@@ -1,7 +1,9 @@
+import { fireAndForget } from '@core/util/fireAndForget';
 import { useEntitySubscription } from '@service-connection/client';
 import type { TrackEntityMessage } from '@service-connection/generated/schemas/trackEntityMessage';
 import type { MessageParent } from '@service-storage/messages';
-import type { Accessor } from 'solid-js';
+import { type Accessor, createEffect, onCleanup } from 'solid-js';
+import { useQueryAccount } from '../auth/use-query-account';
 import { queryClient } from '../client';
 import { messageKeys } from './keys';
 
@@ -20,8 +22,60 @@ function invalidateParent(
 
 /** Each view holds a reference to its source parent's tracking subscription. */
 export function useMessageSubscription(parent: Accessor<MessageParent>) {
+  if (import.meta.env.MODE === 'selfhost') {
+    const account = useQueryAccount();
+    createEffect(() => {
+      const p = parent(),
+        scope = account();
+      if (!scope || p.type !== 'document' || !p.id) return;
+      const key = JSON.stringify([scope.userId, scope.session, p.id]);
+      let watch = watches.get(key);
+      if (!watch) {
+        const source = new EventSource(
+          `/dss/workspace/documents/${encodeURIComponent(p.id)}/discussion-events`
+        );
+        const refresh = () =>
+          fireAndForget(refreshPrivateParent(p), 'workspace-discussion');
+        source.onmessage = refresh;
+        source.addEventListener('unavailable', () => {
+          source.close();
+          refresh();
+        });
+        watch = { source, users: 0 };
+        watches.set(key, watch);
+      }
+      const current = watch;
+      current.users++;
+      onCleanup(() => {
+        if (--current.users === 0) {
+          current.source.close();
+          watches.delete(key);
+        }
+      });
+    });
+    return;
+  }
   useEntitySubscription(
     () => ({ entity_type: parent().type, entity_id: parent().id }),
     invalidateParent
+  );
+}
+
+// A document timeline and each opened reply thread share one subscription.
+const watches = new Map<string, { source: EventSource; users: number }>();
+
+async function refreshPrivateParent(parent: MessageParent) {
+  // An in-flight *first* read has no cached data. Merely invalidating it
+  // can reuse the earlier response and miss a post that just committed.
+  await Promise.all(
+    [
+      messageKeys.messages,
+      messageKeys.messagesByIds,
+      messageKeys.threadReplies,
+    ].map(async (key) => {
+      const filter = { queryKey: [...key._def, parent] };
+      await queryClient.cancelQueries(filter);
+      await queryClient.invalidateQueries(filter);
+    })
   );
 }

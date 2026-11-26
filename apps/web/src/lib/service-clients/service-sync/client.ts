@@ -77,6 +77,18 @@ export type HistoryVersionId = {
   counter: number;
 };
 
+// Private history requires a live workspace cookie and a current room
+// grant. Do not mix that identity with a bearer credential.
+async function historyHeaders(documentId: string) {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/octet-stream',
+  };
+  if (import.meta.env.MODE !== 'selfhost') {
+    headers.Authorization = `Bearer ${await getPermissionToken('document', documentId)}`;
+  }
+  return headers;
+}
+
 export const syncServiceClient = {
   async wakeup(args: { documentId: string }) {
     await syncFetch(`/document/${args.documentId}/wakeup`, {
@@ -169,15 +181,10 @@ export const syncServiceClient = {
     });
   },
   async getDocumentMetadata(args: { documentId: string }) {
-    const token = await getPermissionToken('document', args.documentId);
-
     const response = await syncFetch<DocumentMetadata>(
       `/document/${args.documentId}/metadata`,
       {
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          Authorization: `Bearer ${token}`,
-        },
+        headers: await historyHeaders(args.documentId),
         method: 'GET',
       }
     );
@@ -219,13 +226,11 @@ export const syncServiceClient = {
     });
   },
   async getSnapshot(args: { documentId: string }) {
-    const token = await getPermissionToken('document', args.documentId);
     const response = await platformFetch(
       `${SYNC_SERVICE_WORKER_URL}/document/${args.documentId}/snapshot`,
       {
         headers: {
-          'Content-Type': 'application/octet-stream',
-          Authorization: `Bearer ${token}`,
+          ...(await historyHeaders(args.documentId)),
           ...(isTauri() && { Origin: SYNC_ORIGIN }),
         },
         method: 'GET',

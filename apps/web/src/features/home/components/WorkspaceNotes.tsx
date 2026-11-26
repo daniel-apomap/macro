@@ -4,7 +4,7 @@ import { usePending } from '@app/observability/flow';
 import { useUserId } from '@core/context/user';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { useWorkspaceCapabilities } from '@queries/call/meetings';
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 import {
   useNewWorkspaceFolder,
   useNewWorkspaceNote,
@@ -13,6 +13,12 @@ import {
   useWorkspaceNotes,
   workspaceNoteUrl,
 } from '../queries/workspace-notes';
+import {
+  WorkspaceFolderActions,
+  WorkspaceNoteMove,
+  WorkspaceTrash,
+} from './WorkspaceFiling';
+import { WorkspaceTaskStatus } from './WorkspaceTaskStatus';
 
 /** The private Home uses the same notes and editor as Drive. It doesn't
  * mount the hosted activity feed or prompt employees to connect cloud apps. */
@@ -22,6 +28,7 @@ export function WorkspaceNotes() {
   const [title, setTitle] = createSignal('');
   const [folder, setFolder] = createSignal<string>();
   const [folderName, setFolderName] = createSignal('');
+  const [showTrash, setShowTrash] = createSignal(false);
   const folders = useWorkspaceFolders();
   const createFolder = useNewWorkspaceFolder();
   const notes = useWorkspaceNotes(term, folder);
@@ -39,6 +46,10 @@ export function WorkspaceNotes() {
   const selected = createMemo(() =>
     folderRows().find((row) => row.id === folder())
   );
+  createEffect(() => {
+    if (folder() && folders.isSuccess && !folders.hasNextPage && !selected())
+      setFolder(undefined);
+  });
   const rows = createMemo(
     () =>
       notes.data?.pages.flatMap((page) =>
@@ -106,7 +117,16 @@ export function WorkspaceNotes() {
             </button>
           </Show>
           <Show when={selected()?.owner_id === user() && selected()} keyed>
-            {(row) => <WorkspaceShare id={row.id} type="project" />}
+            {(row) => (
+              <>
+                <WorkspaceShare id={row.id} type="project" />
+                <WorkspaceFolderActions
+                  id={row.id}
+                  name={row.name}
+                  onTrash={() => setFolder(undefined)}
+                />
+              </>
+            )}
           </Show>
           <form
             class="flex flex-wrap gap-2"
@@ -139,6 +159,17 @@ export function WorkspaceNotes() {
               Could not create the folder. Check your edit access.
             </p>
           </Show>
+          <button
+            type="button"
+            class="self-start text-sm"
+            aria-expanded={showTrash()}
+            onClick={() => setShowTrash(!showTrash())}
+          >
+            Folder trash
+          </button>
+          <Show when={showTrash()}>
+            <WorkspaceTrash />
+          </Show>
         </section>
         <form
           class="flex flex-wrap gap-2"
@@ -160,6 +191,16 @@ export function WorkspaceNotes() {
             type="submit"
           >
             New note
+          </button>
+          <button
+            class="rounded border border-edge px-3 py-1"
+            type="button"
+            disabled={create.isPending}
+            onClick={() =>
+              create.mutate({ title: title(), folder: folder(), task: true })
+            }
+          >
+            New task
           </button>
         </form>
         <label class="flex flex-wrap items-center gap-2">
@@ -228,12 +269,23 @@ export function WorkspaceNotes() {
                     class="block min-w-0 flex-1 rounded px-2 py-3 hover:bg-hover"
                   >
                     <span class="font-medium">{row.name || 'Untitled'}</span>
+                    <Show when={row.sub_type === 'task'}>
+                      <span class="ml-2 text-xs text-ink-muted">Task</span>
+                    </Show>
                     <span class="block truncate text-xs text-ink-muted">
                       {row.owner_id.replace(/^macro\|/, '')}
                     </span>
                   </a>
                   <Show when={row.owner_id === user()}>
                     <WorkspaceShare id={row.id} type="document" />
+                    <WorkspaceNoteMove
+                      id={row.id}
+                      current={row.metadata?.project_id}
+                      folders={folderRows()}
+                    />
+                  </Show>
+                  <Show when={row.sub_type === 'task'}>
+                    <WorkspaceTaskStatus id={row.id} />
                   </Show>
                 </div>
               </li>

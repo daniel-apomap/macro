@@ -18,6 +18,31 @@ document or their independent direct grant. Import accepts one UTF-8 `.md` or
 `.markdown` file up to 128 KiB. The open editor's **Download** action saves
 Markdown text, not an archive of attachments, comments or history.
 
+Use **Move note** on an owned note to change its folder. Moving to **Workspace
+root** removes the old folder's inherited access, not direct shares. The
+destination requires Edit access. **Trash folder** asks for confirmation and
+trashes notes and subfolders recursively. The owner's **Folder trash** lists
+restorable folders. Restore the parent first. Macro restores the subtree,
+including already trashed descendants; it does not permanently delete room
+history, and it does not refile databases or forms returned to the root.
+
+In the private desktop editor, open **File actions**, then **History** to see
+the editing sessions and inspect a past version. **Fork** creates a new note
+owned by the caller at the workspace root. The source note, later edits and
+source ACL do not become part of the fork. Referenced media still checks access
+to the original note; a fork is not a standalone attachment export.
+
+Private Home also creates **New task** in the selected folder. **Task status**
+reads and updates Macro's ordinary status property, including Completed and
+In Review. A viewer can read it but needs Edit access to change it. This
+profile creates personal tasks; it does not offer implicit team-wide sharing
+or assignment notifications.
+
+Signed-in coworkers can read a private note's **Discussion**. Comment or Edit
+access is required to post or reply. Open copies of the document refetch
+comments and edits without reloading the page. Each fetch checks current
+access. This does not send email or grant access to mentioned users.
+
 For DSS sync rollout checks, use PostHog flag `sync-via-gateway` (dev and
 production) and recreate document sessions after the client receives the updated
 flag. A reload can initially read PostHog's cached value; open sessions do not

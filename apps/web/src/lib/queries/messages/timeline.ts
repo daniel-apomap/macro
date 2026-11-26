@@ -240,7 +240,12 @@ export function messageTimelineQueryOptions(
       }
       // Rejoining a project must recover missed edits, reactions and deletions
       // on existing discussions. A created-at delta only includes new roots.
-      if (parent.type === 'initiative') {
+      // The private transport signals that the parent changed, not which
+      // row changed. Re-read existing roots to pick up edits and resolutions.
+      if (
+        parent.type === 'initiative' ||
+        (parent.type === 'document' && import.meta.env.MODE === 'selfhost')
+      ) {
         return fetchMessageTimelinePage(parent, null, null);
       }
       const watermark = readMessageTimelineWatermark(parent);

@@ -65,9 +65,15 @@ const buildSearchQuery = (params: SearchParams) => {
 };
 
 export const searchClient = {
-  async workspaceFolders(params: SearchParams, signal: AbortSignal) {
+  async workspaceFolders(
+    params: SearchParams,
+    signal: AbortSignal,
+    trash = false
+  ) {
+    const query = new URLSearchParams(buildSearchQuery(params));
+    if (trash) query.set('trash', 'true');
     return searchServiceFetch<UnifiedSearchResponse>(
-      `/workspace/folders${buildSearchQuery(params)}`,
+      `/workspace/folders?${query}`,
       { method: 'GET', signal }
     );
   },
