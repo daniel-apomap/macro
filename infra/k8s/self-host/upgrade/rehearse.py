@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Rehearse a MacroDB release upgrade and a fresh install on private scratch PostgreSQL 18."""
+import argparse
+import difflib
+import os
+import subprocess
+import tarfile
+import tempfile
+from pathlib import Path
+from urllib.parse import urlencode
+
+from preflight import MIGRATIONS, catalog, git, revision, unchanged
+
+
+def export_migrations(commit, directory):
+    directory.mkdir()
+    with tempfile.TemporaryFile() as archive:
+        subprocess.run(["git", "archive", f"{commit}:{MIGRATIONS}"], stdout=archive, check=True)
+        archive.seek(0)
+        with tarfile.open(fileobj=archive) as tar:
+            for entry in tar:
+                if entry.isfile() and "/" not in entry.name and entry.name.endswith(".sql"):
+                    (directory / entry.name).write_bytes(tar.extractfile(entry).read())
+
+
+def rehearse(old, new, seed, probe):
+    if os.geteuid() == 0:
+        raise SystemExit("Run as a non-root user (initdb requirement).")
+    old, new = revision(old), revision(new)
+    if git("merge-base", old, new) != old:
+        raise SystemExit("The proposed upgrade does not contain the old release.")
+    old_files, _ = catalog(old)
+    new_files, _ = catalog(new)
+    unchanged(old_files, new_files, "released fork")
+    if not subprocess.check_output(["postgres", "--version"], text=True).split()[2].startswith("18."):
+        raise SystemExit("Use PostgreSQL 18 binaries with the pgvector extension installed.")
+    with tempfile.TemporaryDirectory(prefix="macro-upgrade-") as temp:
+        root = Path(temp)
+        for commit, label in ((old, "old"), (new, "new")):
+            export_migrations(commit, root / label)
+        sock = root / "socket"
+        sock.mkdir()
+        # Never use the caller's database, service definition, password or role.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PG") and k != "DATABASE_URL"}
+        env.update(PGHOST=str(sock), PGPORT="5432", PGUSER="operator", LC_ALL="C")
+
+        def run(command, *, database="postgres", sql=None, quiet=False):
+            return subprocess.run(command, check=True, input=sql, text=True, capture_output=quiet,
+                                  env={**env, "PGDATABASE": database, "DATABASE_URL":
+                                       f"postgresql://operator@localhost/{database}?" + urlencode({"host": sock})}).stdout
+
+        run(["initdb", "-D", root / "data", "-U", "operator", "-A", "trust", "--no-locale",
+             "--encoding=UTF8"], quiet=True)
+        with (root / "data/postgresql.conf").open("a") as f:
+            f.write("\nlisten_addresses = ''\nmax_locks_per_transaction = 8192\n"
+                    "shared_preload_libraries = 'pg_stat_statements'\n"
+                    f"unix_socket_directories = '{str(sock).replace(chr(39), chr(39)*2)}'\n")
+        run(["pg_ctl", "-D", root / "data", "-l", root / "postgres.log", "-w", "start"])
+        try:
+            def migrate(db, label):
+                run(["sqlx", "migrate", "run", "--source", root / label], database=db, quiet=True)
+
+            def fingerprint():
+                return run(["psql", "-XqAt", "-v", "ON_ERROR_STOP=1"], database="upgrade",
+                           sql="BEGIN READ ONLY;\n" + probe.read_text() + "\nROLLBACK;", quiet=True)
+
+            run(["createdb", "upgrade"])
+            run(["createdb", "fresh"])
+            print(f"Installing prior release {old}", flush=True)
+            migrate("upgrade", "old")
+            run(["psql", "-Xq", "-1", "-v", "ON_ERROR_STOP=1", "-f", seed], database="upgrade")
+            before = fingerprint()
+            if not before.strip():
+                raise ValueError("Seed probe returned no data")
+            print(f"Upgrading populated database to {new}", flush=True)
+            migrate("upgrade", "new")
+            migrate("upgrade", "new")  # verifies SQLx's applied ledger; no double application
+            if fingerprint() != before:
+                raise ValueError("Seeded data changed across upgrade")
+            migrate("fresh", "new")
+            dumps = [run(["pg_dump", "--schema-only", "--no-owner", "--restrict-key=UpgradeRehearsal"],
+                         database=db, quiet=True) for db in ("upgrade", "fresh")]
+            if dumps[0] != dumps[1]:
+                diff = difflib.unified_diff(*[d.splitlines(True) for d in dumps],
+                                            fromfile="upgraded-schema", tofile="fresh-schema")
+                raise ValueError("Fresh and upgraded schemas differ:\n" + "".join(diff))
+            print("PASS: seeded data survived; repeated migration and fresh schema comparison passed.")
+        except subprocess.CalledProcessError as error:
+            # The cluster only contains explicitly supplied test fixtures.
+            raise SystemExit(error.stderr or str(error)) from error
+        finally:
+            run(["pg_ctl", "-D", root / "data", "-m", "fast", "-w", "stop"])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("old_release")
+    parser.add_argument("candidate")
+    parser.add_argument("--seed", type=Path, required=True, help="trusted synthetic old-release fixture SQL")
+    parser.add_argument("--probe", type=Path, required=True, help="trusted deterministic nonempty SELECT(s)")
+    args = parser.parse_args()
+    rehearse(args.old_release, args.candidate, args.seed, args.probe)

@@ -12,7 +12,7 @@ use macro_authorization::{InternalOnly, MacroAuthorizationExtractor, MacroAuthor
 use super::{DocumentRouterState, Params};
 use crate::domain::ports::DocumentService;
 
-/// Accepts raw snapshot bytes and stores them in S3.
+/// Publishes an optional editor seed. The live sync service owns the document.
 #[tracing::instrument(skip(state, body, _internal_authorization))]
 pub async fn put_snapshot_handler<
     T: DocumentService,

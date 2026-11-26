@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(SELECT 1 FROM workspace_sync.peers WHERE document_id=$1 AND peer=ANY($2) AND author<>$3) AS \"mismatch!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mismatch!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "10479e0cda42733fa2906ee5cfc9b3344a7397bce5f482258bcc897d7670a521"
+}

@@ -39,6 +39,9 @@ function startFirstRunEmailSync() {
  * behind that navigation is disposed with the chrome before it runs.
  */
 export function useFirstRunSetup() {
+  // Workspace members are enrolled by an operator. There is no hosted
+  // inbox-link or signup journey to initialize on their first navigation.
+  if (import.meta.env.MODE === 'selfhost') return;
   const userInfoQuery = useUserInfoQuery();
   const navigate = useNavigate();
   const location = useLocation();

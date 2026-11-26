@@ -13,6 +13,13 @@ export function LoginPicker(props: {
   onApple: () => void;
   onEmail: () => void;
 }) {
+  if (import.meta.env.MODE === 'selfhost') {
+    return (
+      <AuthButton autofocus onClick={props.onEmail}>
+        Continue with email
+      </AuthButton>
+    );
+  }
   return (
     <div class="flex flex-col gap-3">
       <AuthButton autofocus onClick={props.onGoogle}>

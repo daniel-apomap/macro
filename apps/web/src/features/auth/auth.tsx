@@ -123,7 +123,8 @@ function PostAuthGate(props: { user: AuthUser; redirect: unknown }) {
       postAuthTarget({
         tutorialComplete: props.user.tutorialComplete,
         isAgent: props.user.isAgent,
-        onboardsOnThisDevice: !isNativeMobilePlatform(),
+        onboardsOnThisDevice:
+          import.meta.env.MODE !== 'selfhost' && !isNativeMobilePlatform(),
         redirect: props.redirect,
       }),
     undefined,

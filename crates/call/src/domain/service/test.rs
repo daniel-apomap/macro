@@ -613,6 +613,7 @@ fn build_get_or_create_service<B: MacroEventBroker + Clone, Cn: ConnectionServic
     );
     let service = if recording_enabled {
         service.with_egress(EgressS3Config {
+            endpoint: None,
             bucket: "recordings".to_string(),
             region: "us-east-1".to_string(),
             access_key: "access-key".to_string(),

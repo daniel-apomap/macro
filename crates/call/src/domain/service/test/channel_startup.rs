@@ -148,6 +148,7 @@ async fn channel_token_does_not_wait_for_media_or_recipient_notifications() {
         "wss://example.com",
     )
     .with_egress(EgressS3Config {
+        endpoint: None,
         bucket: "test".into(),
         region: "test".into(),
         access_key: "test".into(),

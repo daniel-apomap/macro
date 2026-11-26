@@ -162,7 +162,7 @@ export function registerMarkdownEditing(options: MarkdownEditingOptions) {
       })
     )
     .use(actionsPlugin({ menu: menus.actions, peerIdValidator }))
-    .use(mediaPlugin())
+    .use(mediaPlugin(filesBlockId))
     .use(blockDecoratorNavigationPlugin())
     .use(
       tablePlugin({

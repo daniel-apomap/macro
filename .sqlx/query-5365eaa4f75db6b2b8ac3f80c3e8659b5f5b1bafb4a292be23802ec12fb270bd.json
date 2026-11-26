@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workspace_sync.search_documents(document_id,wanted) VALUES ($1,$2) ON CONFLICT(document_id) DO UPDATE SET wanted=EXCLUDED.wanted",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5365eaa4f75db6b2b8ac3f80c3e8659b5f5b1bafb4a292be23802ec12fb270bd"
+}

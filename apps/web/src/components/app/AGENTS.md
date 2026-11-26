@@ -1,5 +1,8 @@
 # App shell
 
+`FirstRunSetup.ts` runs hosted onboarding and mailbox initialization; do not
+start either for an operator-enrolled `selfhost` browser session.
+
 ## Item dragging
 
 `ItemDragAndDrop.tsx` supplies the shared item drag context. Keep lifecycle logic

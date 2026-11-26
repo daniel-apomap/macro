@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-gateway}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: workspace-gateway}}
+  template:
+    metadata: {labels: {app: workspace-gateway}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 101, runAsGroup: 101, fsGroup: 101, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: web
+          image: workspace-web:local
+          imagePullPolicy: IfNotPresent
+          command: [nginx, -g, "daemon off;"]
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /app/index.html, port: http}}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: nginx, mountPath: /etc/nginx/conf.d, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: nginx, configMap: {name: workspace-gateway-nginx}}
+        - {name: tmp, emptyDir: {sizeLimit: 16Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: workspace-gateway}
+spec:
+  selector: {app: workspace-gateway}
+  ports: [{name: http, port: 8080, targetPort: http}]

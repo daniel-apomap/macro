@@ -118,6 +118,14 @@ fn bot_receipt(document_id: &str) -> EntityAccessReceipt<ViewAccessLevel> {
 struct TestUploadUrlPort;
 
 impl PresignedUploadUrlPort for TestUploadUrlPort {
+    async fn document_download_url(
+        &self,
+        key: &str,
+        config: &CloudFrontConfig,
+    ) -> anyhow::Result<String> {
+        Ok(config.url_for_key(key))
+    }
+
     async fn delete_object(&self, _key: &str) -> anyhow::Result<()> {
         Ok(())
     }
@@ -2200,6 +2208,14 @@ struct RecordingUploadUrlPort {
 }
 
 impl PresignedUploadUrlPort for RecordingUploadUrlPort {
+    async fn document_download_url(
+        &self,
+        key: &str,
+        config: &CloudFrontConfig,
+    ) -> anyhow::Result<String> {
+        Ok(config.url_for_key(key))
+    }
+
     async fn delete_object(&self, key: &str) -> anyhow::Result<()> {
         self.deletions.lock().unwrap().push(key.to_string());
         if self.fail_delete {
@@ -3510,7 +3526,7 @@ fn presigned_url_path_percent_encodes_the_owner_segment_of_the_object_key() {
     // The object key stays the raw principal; only the URL path is encoded.
     assert_eq!(key, "macro|owner@user.com/doc-1/7");
     assert_eq!(
-        service.cloudfront_url_for_key(&key),
+        service.cloudfront_config.url_for_key(&key),
         "https://cdn.example.test/macro%7Cowner%40user.com/doc-1/7"
     );
 }
@@ -3522,7 +3538,7 @@ fn presigned_url_path_for_a_converted_docx_matches_the_legacy_encoding() {
     let key = build_docx_to_pdf_converted_document_key(&owner, "doc-1");
 
     assert_eq!(
-        service.cloudfront_url_for_key(&key),
+        service.cloudfront_config.url_for_key(&key),
         "https://cdn.example.test/macro%7Cowner%40user.com/doc-1/converted.pdf"
     );
 }
@@ -3534,11 +3550,15 @@ fn presigned_url_path_for_bot_and_team_owners_uses_their_principals() {
     let team = Owner::from_principal_str("00000000-0000-0000-0000-000000000456").unwrap();
 
     assert_eq!(
-        service.cloudfront_url_for_key(&build_cloud_storage_bucket_document_key(&bot, "doc-1", 7)),
+        service
+            .cloudfront_config
+            .url_for_key(&build_cloud_storage_bucket_document_key(&bot, "doc-1", 7)),
         "https://cdn.example.test/bot%7C00000000-0000-0000-0000-00000000a1a1/doc-1/7"
     );
     assert_eq!(
-        service.cloudfront_url_for_key(&build_cloud_storage_bucket_document_key(&team, "doc-1", 7)),
+        service
+            .cloudfront_config
+            .url_for_key(&build_cloud_storage_bucket_document_key(&team, "doc-1", 7)),
         "https://cdn.example.test/00000000-0000-0000-0000-000000000456/doc-1/7"
     );
 }

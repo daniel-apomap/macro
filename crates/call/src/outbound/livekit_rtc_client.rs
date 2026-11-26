@@ -100,6 +100,8 @@ fn build_room_composite_egress_request(
         file_type: EncodedFileType::Mp4 as i32,
         filepath: format!("calls/{room_name}/{{time}}"),
         output: Some(encoded_file_output::Output::S3(S3Upload {
+            endpoint: s3_config.endpoint.clone().unwrap_or_default(),
+            force_path_style: s3_config.endpoint.is_some(),
             bucket: s3_config.bucket.clone(),
             region: s3_config.region.clone(),
             access_key: s3_config.access_key.clone(),

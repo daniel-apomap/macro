@@ -1,5 +1,10 @@
 ## Development Commands
 
+- The web-only `selfhost` Vite mode sends the API and sync transports to the
+  serving origin. Keep it independent of the `development` proxy and local
+  cookie/test-auth behavior. Its login uses Better Auth email OTP and secure
+  cookies, never hosted SSO or browser-stored refresh tokens. See
+  `infra/k8s/self-host/README.md`.
 - Use `bun` as the package manager and script runner (`bun run build`, `bunx tsc`).
 - `bun run test`: run tests 
 - `bun run test` keeps a module cache in `.cache/vitest-modules` that keeps resolved import paths across a rename: delete that directory when tests fail with `Cannot find module` naming a file's old path.
@@ -2347,3 +2352,12 @@ legacy header does not reserve an empty band. The responsive vault fixture is ex
 per-file worker (`lib/core/password-import`); the parsed export lives only in
 the import primitive's closure while the dialog is open, and sessionStorage
 holds only the import id. See the [Passwords walkthrough](../../docs/agent-guide/passwords.md).
+## Private workspace Home
+
+`MODE=selfhost` mounts `features/home/components/WorkspaceNotes.tsx` on Home.
+It uses private document browse/search and grants, not the hosted activity
+feed. Show meeting links only when the private API reports meetings enabled.
+Use the shared meeting router, media preview and call controller, not a second
+RTC implementation. The private profile has no guest joins or calendar dependency.
+Keep note creation and the editor on the existing Markdown path. Test
+with two enrolled employees using `services/workspace-documents/tests/browser.mjs`.

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workspace_sync.search_documents SET body=CASE WHEN wanted=$3 THEN $4 ELSE body END,indexed=CASE WHEN wanted=$3 THEN $3 ELSE indexed END,lease=NULL,available_at=now() WHERE document_id=$1 AND lease=$2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2c0eb6ff863660e6d919d0e54e4f6d1a395a0a9ce46c54db18ef34291a06a636"
+}

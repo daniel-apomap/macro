@@ -47,6 +47,11 @@ export type MeetingParticipants = {
 const host: string = SERVER_HOSTS['document-storage-service'];
 
 export const callServiceClient = {
+  workspaceCapabilities() {
+    return fetchWithToken<{ meetings: boolean }>(
+      `${host}/workspace/capabilities`
+    );
+  },
   getGuestChatThread(callId: string, token: string) {
     return safeFetch<GuestChatThread>(
       `${host}/call/guest-chat/${encodeURIComponent(callId)}/thread`,
@@ -217,6 +222,11 @@ export const callServiceClient = {
   },
 
   getMeeting(shareToken: string) {
+    if (import.meta.env.MODE === 'selfhost') {
+      return fetchWithToken<Meeting>(
+        `${host}/call/join/${encodeURIComponent(shareToken)}`
+      );
+    }
     return safeFetch<Meeting>(
       `${host}/call/join/${encodeURIComponent(shareToken)}`,
       { credentials: 'omit' }

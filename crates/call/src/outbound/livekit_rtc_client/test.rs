@@ -65,6 +65,7 @@ fn room_composite_egress_uses_speaker_layout() {
     let request = build_room_composite_egress_request(
         "room-1",
         &EgressS3Config {
+            endpoint: Some("https://storage.example.test".to_owned()),
             bucket: "test-bucket".to_owned(),
             region: "us-east-1".to_owned(),
             access_key: "test-access-key".to_owned(),
@@ -73,6 +74,14 @@ fn room_composite_egress_uses_speaker_layout() {
     );
 
     assert_eq!(request.options.layout, "speaker");
+    let [EgressOutput::File(file)] = request.outputs.as_slice() else {
+        panic!("expected one recording file");
+    };
+    let Some(encoded_file_output::Output::S3(upload)) = &file.output else {
+        panic!("expected S3 output");
+    };
+    assert_eq!(upload.endpoint, "https://storage.example.test");
+    assert!(upload.force_path_style);
 }
 
 #[tokio::test]

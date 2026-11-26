@@ -1,4 +1,5 @@
 import { thrownResultErrorHasCode, throwOnErr } from '@core/util/result';
+import { useQueryAccount } from '@queries/auth/use-query-account';
 import { queryClient } from '@queries/client';
 import {
   type CreateMeetingRequest,
@@ -8,6 +9,16 @@ import {
 import { queryOptions, useMutation, useQuery } from '@tanstack/solid-query';
 import type { Accessor } from 'solid-js';
 import { callKeys } from './keys';
+
+const privateCapabilities = queryOptions({
+  queryKey: ['workspace-capabilities'],
+  queryFn: () => throwOnErr(() => callServiceClient.workspaceCapabilities()),
+  staleTime: 60_000,
+});
+
+export function useWorkspaceCapabilities() {
+  return useQuery(() => privateCapabilities);
+}
 
 function meetingQueryOptions(shareToken: string) {
   return queryOptions({
@@ -62,17 +73,32 @@ export function useInviteMeetingUsersMutation() {
   }));
 }
 
-const meetingsQueryOptions = queryOptions({
-  queryKey: callKeys.meetings.queryKey,
-  queryFn: () => throwOnErr(() => callServiceClient.getMeetings()),
-  retry: (count, error) =>
-    !thrownResultErrorHasCode(error, 'MEETINGS_UNAVAILABLE') && count < 3,
-  refetchOnWindowFocus: (query) =>
-    !thrownResultErrorHasCode(query.state.error, 'MEETINGS_UNAVAILABLE'),
-});
+function meetingsQueryOptions(
+  key: readonly (string | number | undefined)[],
+  enabled: boolean
+) {
+  return queryOptions({
+    queryKey: key,
+    enabled,
+    queryFn: () => throwOnErr(() => callServiceClient.getMeetings()),
+    retry: (count, error) =>
+      !thrownResultErrorHasCode(error, 'MEETINGS_UNAVAILABLE') && count < 3,
+    refetchOnWindowFocus: (query) =>
+      !thrownResultErrorHasCode(query.state.error, 'MEETINGS_UNAVAILABLE'),
+  });
+}
 
 export function useMeetingsQuery() {
-  return useQuery(() => meetingsQueryOptions);
+  if (import.meta.env.MODE === 'selfhost') {
+    const account = useQueryAccount();
+    return useQuery(() =>
+      meetingsQueryOptions(
+        [...callKeys.meetings.queryKey, account()?.userId, account()?.session],
+        Boolean(account())
+      )
+    );
+  }
+  return useQuery(() => meetingsQueryOptions(callKeys.meetings.queryKey, true));
 }
 
 export function useCreateMeetingMutation() {

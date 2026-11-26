@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH next AS (SELECT document_id FROM workspace_sync.search_documents\n        WHERE indexed<wanted AND available_at<=now() ORDER BY available_at,document_id LIMIT 1 FOR UPDATE SKIP LOCKED)\n        UPDATE workspace_sync.search_documents s SET lease=$1,available_at=now()+interval '30 seconds'\n        FROM next WHERE s.document_id=next.document_id RETURNING s.document_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "document_id",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7ef0027f42a1d0cd63dd16025c60bdc1c77a32425b140d15e414ef43414cfa01"
+}

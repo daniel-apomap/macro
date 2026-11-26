@@ -65,6 +65,12 @@ const buildSearchQuery = (params: SearchParams) => {
 };
 
 export const searchClient = {
+  async workspaceDocuments(params: SearchParams, signal: AbortSignal) {
+    return searchServiceFetch<UnifiedSearchResponse>(
+      `/workspace/documents${buildSearchQuery(params)}`,
+      { method: 'GET', signal }
+    );
+  },
   /**
    * Dates typed into the search (`after:`, `newer_than:`) count days in the
    * person's time zone unless the request names another. A browser that

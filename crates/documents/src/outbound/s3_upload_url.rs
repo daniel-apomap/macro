@@ -1,6 +1,6 @@
 //! S3 adapter for generating presigned upload URLs and direct S3 storage operations.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
 use aws_sdk_s3::{presigning::PresigningConfig, primitives::ByteStream};
@@ -9,6 +9,9 @@ use model::document::ContentType;
 use s3_key::{SYNC_SERVICE_SNAPSHOT_PREFIX, document_key_url_path};
 
 use crate::domain::ports::PresignedUploadUrlPort;
+
+mod snapshot_cache;
+pub use snapshot_cache::SnapshotCache;
 
 fn snapshot_key(document_id: &str) -> String {
     format!("{SYNC_SERVICE_SNAPSHOT_PREFIX}/{document_id}")
@@ -19,6 +22,7 @@ pub struct S3UploadUrlAdapter {
     client: aws_sdk_s3::Client,
     document_storage_bucket: String,
     docx_upload_bucket: String,
+    snapshot_cache: Option<SnapshotCache>,
 }
 
 impl S3UploadUrlAdapter {
@@ -32,14 +36,53 @@ impl S3UploadUrlAdapter {
             client,
             document_storage_bucket: document_storage_bucket.into(),
             docx_upload_bucket: docx_upload_bucket.into(),
+            snapshot_cache: None,
         }
+    }
+
+    /// Store disposable editor seeds in a dedicated cache instead of object storage.
+    pub fn with_snapshot_cache(mut self, cache: SnapshotCache) -> Self {
+        self.snapshot_cache = Some(cache);
+        self
     }
 }
 
 impl PresignedUploadUrlPort for S3UploadUrlAdapter {
+    #[tracing::instrument(skip_all, err)]
+    async fn document_download_url(
+        &self,
+        key: &str,
+        config: &crate::domain::models::CloudFrontConfig,
+    ) -> anyhow::Result<String> {
+        if macro_aws_config::s3_endpoint().is_some() {
+            let request = self
+                .client
+                .get_object()
+                .bucket(&self.document_storage_bucket)
+                .key(key)
+                .presigned(PresigningConfig::expires_in(Duration::from_secs(
+                    config.presigned_url_expiry_seconds,
+                ))?)
+                .await?;
+            return Ok(request.uri().to_owned());
+        }
+        let url = config.url_for_key(key);
+        if macro_aws_config::is_localstack_s3() {
+            return Ok(url);
+        }
+        let options = cloudfront_sign::SignedOptions {
+            key_pair_id: config.signer_public_key_id.clone(),
+            date_less_than: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()
+                + config.presigned_url_expiry_seconds,
+            private_key: config.signer_private_key.clone(),
+            ..Default::default()
+        };
+        Ok(cloudfront_sign::get_signed_url(&url, &options)?)
+    }
+
     #[tracing::instrument(skip(self), err)]
     async fn delete_object(&self, key: &str) -> anyhow::Result<()> {
-        if macro_aws_config::is_local_aws() {
+        if macro_aws_config::is_localstack_s3() {
             return Ok(());
         }
         self.client
@@ -87,7 +130,7 @@ impl PresignedUploadUrlPort for S3UploadUrlAdapter {
 
     #[tracing::instrument(skip(self), err)]
     async fn copy_object(&self, source_key: &str, destination_key: &str) -> anyhow::Result<()> {
-        if macro_aws_config::is_local_aws() {
+        if macro_aws_config::is_localstack_s3() {
             return Ok(());
         }
 
@@ -109,6 +152,9 @@ impl PresignedUploadUrlPort for S3UploadUrlAdapter {
 
     #[tracing::instrument(skip(self), err)]
     async fn get_snapshot(&self, document_id: &str) -> anyhow::Result<Option<Vec<u8>>> {
+        if let Some(cache) = &self.snapshot_cache {
+            return cache.read(document_id).await;
+        }
         let key = snapshot_key(document_id);
 
         let resp = self
@@ -137,7 +183,10 @@ impl PresignedUploadUrlPort for S3UploadUrlAdapter {
 
     #[tracing::instrument(skip(self, bytes), err)]
     async fn upload_snapshot(&self, document_id: &str, bytes: Vec<u8>) -> anyhow::Result<()> {
-        if macro_aws_config::is_local_aws() {
+        if let Some(cache) = &self.snapshot_cache {
+            return cache.publish(document_id, &bytes).await;
+        }
+        if macro_aws_config::is_localstack_s3() {
             return Ok(());
         }
 

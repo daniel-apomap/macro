@@ -1,4 +1,6 @@
+import { toBaseRelative } from '@app/constants/routerBase';
 import { getActiveMeetingPath, getMeetingPath } from '@channel/Call/call-link';
+import { useIsAuthenticated } from '@core/context/user';
 import { useLocation, useNavigate } from '@solidjs/router';
 import { createMemo, Match, Show, Suspense, Switch } from 'solid-js';
 import { parseMeetingRoute } from './core/meeting-navigation';
@@ -8,6 +10,44 @@ import { createMeetingNavigation } from './primitives/meeting-navigation';
 
 /** One matched route keeps media/session ownership alive as its phase changes. */
 export function MeetingRouter() {
+  if (import.meta.env.MODE === 'selfhost') return <WorkspaceMeetingRouter />;
+  return <MeetingRoutes />;
+}
+
+function WorkspaceMeetingRouter() {
+  const authenticated = useIsAuthenticated();
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <Show
+      when={authenticated() === true}
+      fallback={
+        <main class="grid h-dvh place-content-center gap-4 text-center">
+          <Show
+            when={authenticated() === false}
+            fallback={<p>Loading meeting…</p>}
+          >
+            <h1>Sign in to join this workspace meeting</h1>
+            <button
+              type="button"
+              onClick={() =>
+                navigate(
+                  `/login?redirect=${encodeURIComponent(toBaseRelative(location.pathname))}`
+                )
+              }
+            >
+              Sign in
+            </button>
+          </Show>
+        </main>
+      }
+    >
+      <MeetingRoutes />
+    </Show>
+  );
+}
+
+function MeetingRoutes() {
   const location = useLocation();
   const navigate = useNavigate();
   const navigation = createMeetingNavigation({
@@ -19,7 +59,10 @@ export function MeetingRouter() {
           : getMeetingPath(target.shareToken),
         { replace: true }
       ),
-    returnToApp: (path) => navigate(path, { replace: true }),
+    returnToApp: (path) =>
+      navigate(import.meta.env.MODE === 'selfhost' ? '/home' : path, {
+        replace: true,
+      }),
   });
   return (
     <Suspense fallback={<div class="p-6 text-ink-muted">Loading call…</div>}>

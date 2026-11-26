@@ -461,6 +461,17 @@ pub struct CloudFrontConfig {
     pub browser_cache_expiry_seconds: u64,
 }
 
+impl CloudFrontConfig {
+    /// Encode only the URL path, never the raw storage key.
+    pub fn url_for_key(&self, key: &str) -> String {
+        format!(
+            "{}/{}",
+            self.distribution_url,
+            s3_key::document_key_url_path(key)
+        )
+    }
+}
+
 /// Represents a file type update: either set to a specific type or clear to null.
 #[derive(serde::Serialize, serde::Deserialize, Eq, PartialEq, Debug, Clone)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]

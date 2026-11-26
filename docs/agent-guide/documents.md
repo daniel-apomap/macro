@@ -1,5 +1,13 @@
 # Documents
 
+In the Kubernetes `selfhost` build, use `/app/home` to browse and search
+workspace notes. Use **New note** to open the editor and **Manage access**
+on an owned note to grant or revoke a coworker's access. Notes open at
+`/app/md/<id>` after employee sign-in. Direct grants control both the document and its
+embedded media. Pasting a supported image uploads it to the private RustFS
+bucket; it is not a public CDN link. Revocation prevents a fresh open, search
+hit or media download; it cannot retract content already downloaded.
+
 For DSS sync rollout checks, use PostHog flag `sync-via-gateway` (dev and
 production) and recreate document sessions after the client receives the updated
 flag. A reload can initially read PostHog's cached value; open sessions do not

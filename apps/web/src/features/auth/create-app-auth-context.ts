@@ -55,6 +55,7 @@ export function createAppAuthContext(): AuthContext {
     // earlier lets a visibility-triggered refresh re-latch the old generation.
     unsetTokenPromise();
     await invalidateAllAfterLogin();
+    if (import.meta.env.MODE === 'selfhost') return;
     await initEmailLink().match(
       () => {},
       (error) => {

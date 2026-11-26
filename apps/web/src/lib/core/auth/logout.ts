@@ -155,7 +155,16 @@ export function useLogout() {
     // Must run before the session is torn down — the unregister call is
     // authenticated. Time-boxed so a hung request can't block logout.
     await raceTimeout(unregisterPushRegistrationsForLogout(), 3000);
-    await Promise.all([clearLocalAuthSession(), authServiceClient.logout()]);
+    if (import.meta.env.MODE === 'selfhost') {
+      // Better Auth owns the server-side session. Don't report sign-out or
+      // navigate away if it couldn't be revoked; the user can retry.
+      const result = await authServiceClient.logout();
+      if (result.isErr())
+        throw new Error('Could not sign out of the workspace');
+      await clearLocalAuthSession();
+    } else {
+      await Promise.all([clearLocalAuthSession(), authServiceClient.logout()]);
+    }
     analytics.track('sign_out');
     analytics.reset();
 

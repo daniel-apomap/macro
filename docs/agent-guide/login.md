@@ -1,5 +1,11 @@
 # Login
 
+In the Kubernetes `selfhost` web build, **Continue with email** uses Better
+Auth and the company's SMTP relay. Only an enrolled human primary profile
+can sign in. Enter the six-digit code from that mailbox. It is never returned
+by the login API. Sign-out revokes the Better Auth session. Hosted signup,
+social sign-in and first-run mail linking below do not apply to this build.
+
 ## Flow
 
 1. Navigate to `/app`. Unauthenticated sessions land on `/app/welcome`.

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workspace_sync.media SET object_version=$2 WHERE id=$1 AND (object_version IS NULL OR object_version=$2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c1a97ee2b71a1996f2ae37697fe03227a12bc04b77a6c7592f4d43f30a8f22a3"
+}

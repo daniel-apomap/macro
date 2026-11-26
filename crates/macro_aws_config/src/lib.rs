@@ -16,9 +16,35 @@ maybe_env_var! {
     pub struct LocalAwsPublicUrl;
 }
 
-/// Creates an S3 client
+/// Explicit private S3 endpoint. Use the same hostname for signing and HTTP
+/// transport (split DNS is fine); rewriting the host invalidates SigV4.
+pub fn s3_endpoint() -> Option<String> {
+    macro_env_var::maybe_read_env("AWS_ENDPOINT_URL_S3")
+}
+
+/// Whether S3 itself is emulated, rather than just the queue/KMS clients.
+pub fn is_localstack_s3() -> bool {
+    is_local_aws() && s3_endpoint().is_none()
+}
+
+/// Creates an S3 client without changing any other service's endpoint or identity.
 #[cfg(feature = "s3")]
 pub async fn s3_client() -> aws_sdk_s3::Client {
+    if let Some(endpoint) = s3_endpoint() {
+        // Private stores get their own injected access keys. Never look for
+        // Amazon credentials via STS, container metadata or instance metadata.
+        let config = sdk_defaults()
+            .credentials_provider(
+                aws_config::environment::credentials::EnvironmentVariableCredentialsProvider::new(),
+            )
+            .load()
+            .await;
+        let config = aws_sdk_s3::config::Builder::from(&config)
+            .endpoint_url(endpoint)
+            .force_path_style(true)
+            .build();
+        return aws_sdk_s3::Client::from_conf(config);
+    }
     let s3_config = aws_sdk_s3::config::Builder::from(&get_macro_aws_config().await)
         .force_path_style(is_local_aws())
         .build();
@@ -39,11 +65,12 @@ pub async fn get_macro_aws_config() -> aws_config::SdkConfig {
     if let Some(local_aws_url) = LocalAwsUrl::new() {
         local_aws_config(local_aws_url.as_ref()).await
     } else {
-        aws_config::defaults(aws_config::BehaviorVersion::latest())
-            .region("us-east-1")
-            .load()
-            .await
+        sdk_defaults().load().await
     }
+}
+
+fn sdk_defaults() -> aws_config::ConfigLoader {
+    aws_config::defaults(aws_config::BehaviorVersion::latest()).region("us-east-1")
 }
 
 /// Creates an AWS SDK config pointed at a LocalStack endpoint.
@@ -99,7 +126,7 @@ fn transform_local_url(url: &str, public_url: Option<&str>) -> String {
 /// `LOCAL_AWS_PUBLIC_URL`, when set by the local stack, supplies the browser-facing
 /// endpoint so named instances can use their HTTPS storage proxy.
 pub fn transform_aws_url(url: &str) -> String {
-    if is_local_aws() {
+    if is_localstack_s3() {
         let public_url = LocalAwsPublicUrl::new();
         return transform_local_url(url, public_url.as_ref().map(|url| url.as_ref()));
     }
@@ -142,7 +169,9 @@ fn transform_internal_url(url: &str, local_aws_url: &str, public_url: Option<&st
 /// origin and proxy prefix so container clients reach LocalStack directly.
 /// Legacy localhost URLs are also supported. No-op outside local AWS.
 pub fn transform_aws_url_for_internal_fetch(url: &str) -> String {
-    if let Some(local_aws_url) = LocalAwsUrl::new() {
+    if s3_endpoint().is_none()
+        && let Some(local_aws_url) = LocalAwsUrl::new()
+    {
         let public_url = LocalAwsPublicUrl::new();
         return transform_internal_url(
             url,

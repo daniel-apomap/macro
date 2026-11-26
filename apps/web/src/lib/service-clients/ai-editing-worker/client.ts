@@ -15,12 +15,14 @@ const overrideUrl: string | undefined = import.meta.env
   .VITE_AI_EDITING_WORKER_URL;
 
 const AI_EDITING_WORKER_HOST =
-  overrideUrl?.replace(/\/$/, '') ??
-  developmentProxyUrl(
-    import.meta.env.MODE === 'development'
-      ? 'https://ai-editing-worker-dev.macroverse.workers.dev'
-      : 'https://ai-editing-worker.macroverse.workers.dev'
-  );
+  import.meta.env.MODE === 'selfhost'
+    ? `${globalThis.location.origin}/ai-editing`
+    : (overrideUrl?.replace(/\/$/, '') ??
+      developmentProxyUrl(
+        import.meta.env.MODE === 'development'
+          ? 'https://ai-editing-worker-dev.macroverse.workers.dev'
+          : 'https://ai-editing-worker.macroverse.workers.dev'
+      ));
 
 /**
  * Model fallback chains per worker role. Mirrors the chains the backend

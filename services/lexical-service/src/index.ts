@@ -19,6 +19,7 @@ import { NotionLinksEndpoint } from './endpoints/notion-links';
 import { NotionSnapshotEndpoint } from './endpoints/notion-snapshot';
 import { PlaintextEndpoint } from './endpoints/plaintext';
 import { SearchTextEndpoint } from './endpoints/search-text';
+import { SnapshotPlaintextEndpoint } from './endpoints/snapshot-plaintext';
 import { XmlEndpoint } from './endpoints/xml';
 
 type Bindings = {
@@ -79,6 +80,7 @@ openapi.get('/comment-mark/:docId/:markId', CommentMarkEndpoint);
 openapi.post('/comment-only-change', CommentOnlyChangeEndpoint);
 openapi.get('/xml/:docId', XmlEndpoint);
 openapi.post('/snapshot/markdown', MarkdownSnapshotEndpoint);
+openapi.post('/snapshot/plaintext', SnapshotPlaintextEndpoint);
 openapi.post('/snapshot/notion', NotionSnapshotEndpoint);
 openapi.post('/snapshot/notion-links', NotionLinksEndpoint);
 openapi.post('/html', HtmlEndpoint);

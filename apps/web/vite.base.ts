@@ -683,6 +683,27 @@ export const createAppViteConfig = (): UserConfigFn => {
         wasm(),
         loroAsyncWasm(),
         htmlPreloads(),
+        // Only hosted builds need a second connection for the API. A "/" URL
+        // in a preconnect tag is treated as a file by Vite's HTML bundler.
+        ENV_MODE !== 'selfhost' && {
+          name: 'hosted-gateway-preconnect',
+          transformIndexHtml(_html, ctx) {
+            if (ctx.path !== '/index.html' && ctx.path !== '/') return;
+            return [
+              {
+                tag: 'link',
+                attrs: {
+                  rel: 'preconnect',
+                  crossorigin: 'use-credentials',
+                  href:
+                    ENV_MODE === 'development'
+                      ? 'https://dev-gateway.macro.com'
+                      : 'https://gateway.macro.com',
+                },
+              },
+            ];
+          },
+        },
         tailwind(),
         solidSvg({ defaultAsComponent: true }),
         tsconfigpaths({
@@ -832,6 +853,10 @@ export const createAppViteConfig = (): UserConfigFn => {
 
 function getAssetsPath(mode: string, command: string): string {
   switch (mode) {
+    case 'selfhost':
+      // index.html adds its own slash. A bare "/" would make the favicon
+      // URL start with "//" and send the browser to another hostname.
+      return '';
     case 'development':
       return command === 'serve' ? '/local' : '/dev';
     case 'staging':
@@ -855,12 +880,6 @@ function defineEnv(mode: string, command: string) {
     'import.meta.env.__APP_VERSION__': JSON.stringify(appVersion),
     'import.meta.env.__APP_BUILD_TIME__': JSON.stringify(appBuildTime),
     'import.meta.env.ASSETS_PATH': JSON.stringify(getAssetsPath(mode, command)),
-    // index.html preconnects to the API gateway; keep in sync with servers.ts.
-    'import.meta.env.GATEWAY_ORIGIN': JSON.stringify(
-      mode === 'development'
-        ? 'https://dev-gateway.macro.com'
-        : 'https://gateway.macro.com'
-    ),
     'import.meta.env.__LOCAL_DOCKER__': process.env.LOCAL_DOCKER === 'true',
     'import.meta.env.__LOCAL_JWT__': JSON.stringify(process.env.LOCAL_JWT),
     'import.meta.env.__GIT_BRANCH__': JSON.stringify(

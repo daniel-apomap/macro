@@ -22,6 +22,30 @@ afterEach(() => {
   vi.resetModules();
 });
 
+it('keeps the self-host web transports on the serving origin', async () => {
+  vi.stubEnv('MODE', 'selfhost');
+  vi.stubEnv('VITE_SYNC_SERVICE_HOST', 'unused.example.test');
+  const page = new URL('https://workspace.example.test:8443/app/');
+  vi.stubGlobal('location', page);
+  vi.resetModules();
+  const {
+    SERVER_HOSTS,
+    SYNC_SERVICE_HOSTS,
+    SYNC_PERMISSION_TOKEN_DSS_HOST,
+    staticFileReferenceEndpoint,
+    usesLocalStackProxy,
+  } = await import('./servers');
+  for (const url of Object.values(SERVER_HOSTS)) {
+    expect(new URL(url).host).toBe(page.host);
+  }
+  expect(SYNC_SERVICE_HOSTS.ws).toBe('wss://workspace.example.test:8443/sync');
+  expect(SYNC_PERMISSION_TOKEN_DSS_HOST).toBe(`${page.origin}/dss`);
+  expect(staticFileReferenceEndpoint('image')).toBe(
+    `${page.origin}/static-file/file/image`
+  );
+  expect(usesLocalStackProxy()).toBe(false);
+});
+
 it('keeps browser image URLs proxied but gives the agent a fetchable hosted URL', async () => {
   vi.stubEnv('MODE', 'development');
   vi.stubEnv('VITE_DEV_PROXY', 'true');

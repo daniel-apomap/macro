@@ -1,0 +1,12 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-gateway}
+spec:
+  template:
+    spec:
+      containers:
+        - name: web
+          volumeMounts:
+            - {name: rtc-routes, mountPath: /etc/nginx/workspace-routes, readOnly: true}
+      volumes:
+        - {name: rtc-routes, configMap: {name: workspace-meeting-routes}}

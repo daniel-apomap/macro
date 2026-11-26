@@ -1,0 +1,376 @@
+//! Use the existing MacroDB registration and sharing policies. A workspace
+//! session alone is never sufficient to read or change a document.
+use crate::store;
+use access_requests::{
+    domain::{ports::SystemClock, service::AccessRequestService},
+    outbound::postgres::PgRequestRepository,
+};
+use anyhow::{Context, ensure};
+use bots::outbound::pg_bots_repo::PgBotsRepo;
+use documents::{
+    domain::{
+        content::{DocumentContent, DocumentContentLocation},
+        models::{
+            CreateDocumentRepoArgs, CreateMarkdownDocumentRequest, CreateMarkdownDocumentResponse,
+            EMPTY_SHA256, NewDocument,
+        },
+        permission_token::encode_receipt_permission_token,
+        ports::DocumentRepo,
+        response::{DocumentMetadataWithContent, GetDocumentResponseData},
+    },
+    outbound::pg_document_repo::{PgDocumentRepo, insert_new_document},
+};
+use entity_access::{
+    domain::{
+        models::{
+            AccessError, EditAccessLevel, EntityAccessReceipt, EntityPermission, EntityType,
+            RequiredPermission, ViewAccessLevel,
+        },
+        ports::EntityAccessService,
+        service::EntityAccessServiceImpl,
+    },
+    outbound::PgAccessRepository,
+};
+use entity_registry::OwnerGrantPolicy;
+use entity_registry_db_utils::OwnedEntityRegistrar;
+use jsonwebtoken::{Algorithm, DecodingKey, Validation};
+use macro_auth::middleware::decode_jwt::MacroAccessToken;
+use macro_user_id::user_id::MacroUserIdStr;
+use model::document::{DocumentPermissionsToken, FileType, response::DocumentResponseMetadata};
+use model_owner::Owner;
+use models_permissions::share_permission::{
+    InitialLinkShare, LinkShareState, SharePermissionV2, access_level::AccessLevel,
+};
+use sqlx::{PgPool, postgres::PgListener};
+use std::{sync::Arc, time::Duration};
+use tokio::sync::broadcast;
+use unicode_segmentation::UnicodeSegmentation;
+use uuid::Uuid;
+
+type Access = EntityAccessServiceImpl<PgAccessRepository>;
+pub type User = MacroUserIdStr<'static>;
+
+pub struct Workspace {
+    pub calls: Option<Arc<crate::meetings::Calls>>,
+    pub media: Option<crate::media::Objects>,
+    pub seeds: Option<documents::outbound::s3_upload_url::SnapshotCache>,
+    pub pool: PgPool,
+    pub origin: String,
+    cookie_key: DecodingKey,
+    validation: Validation,
+    document_key: String,
+    pub(crate) access: Arc<Access>,
+    registrar: OwnedEntityRegistrar<PgBotsRepo>,
+    pub repo: PgDocumentRepo<PgBotsRepo>,
+    pub sharing: AccessRequestService<PgRequestRepository, Access>,
+    pub wake: broadcast::Sender<(Uuid, Option<Arc<[u8]>>)>,
+    pub lexical: Lexical,
+}
+
+pub struct Lexical {
+    client: reqwest::Client,
+    url: String,
+    key: String,
+}
+
+impl Lexical {
+    pub fn new(url: String, key: String) -> anyhow::Result<Self> {
+        Ok(Self {
+            client: reqwest::Client::builder()
+                .timeout(Duration::from_secs(3))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()?,
+            url,
+            key,
+        })
+    }
+    pub async fn plaintext(&self, state: serde_json::Value) -> anyhow::Result<String> {
+        #[derive(serde::Deserialize)]
+        struct Plaintext {
+            text: String,
+        }
+        Ok(self
+            .post("/snapshot/plaintext", state)
+            .await?
+            .json::<Plaintext>()
+            .await?
+            .text)
+    }
+    async fn post(&self, path: &str, body: serde_json::Value) -> anyhow::Result<reqwest::Response> {
+        Ok(self
+            .client
+            .post(format!("{}{path}", self.url))
+            .header("x-internal-auth-key", &self.key)
+            .json(&body)
+            .send()
+            .await?
+            .error_for_status()?)
+    }
+    pub async fn comment_only(
+        &self,
+        before: serde_json::Value,
+        after: serde_json::Value,
+    ) -> anyhow::Result<bool> {
+        let result: serde_json::Value = self
+            .post(
+                "/comment-only-change",
+                serde_json::json!({ "before":{"root":before},"after":{"root":after} }),
+            )
+            .await?
+            .json()
+            .await?;
+        Ok(result["commentOnly"].as_bool() == Some(true))
+    }
+}
+
+impl Workspace {
+    pub async fn new(
+        pool: PgPool,
+        origin: String,
+        audience: String,
+        key: String,
+        document_key: String,
+    ) -> anyhow::Result<Self> {
+        let mut validation = Validation::new(Algorithm::HS256);
+        validation.set_audience(&[audience]);
+        validation.set_issuer(&[&origin]);
+        validation.set_required_spec_claims(&["aud", "iss", "exp", "sub"]);
+        validation.leeway = 0;
+        let registrar =
+            OwnedEntityRegistrar::new(OwnerGrantPolicy::new(PgBotsRepo::new(pool.clone())));
+        let access = Arc::new(Access::new(PgAccessRepository::new(pool.clone())));
+        let mut listener = PgListener::connect_with(&pool).await?;
+        listener.listen(store::WAKE_CHANNEL).await?;
+        let (wake, _) = broadcast::channel(1024);
+        let sender = wake.clone();
+        tokio::spawn(async move {
+            loop {
+                match listener.recv().await {
+                    Ok(message) => {
+                        let (id, awareness) = match message.payload().split_once(':') {
+                            Some((id, data)) => (id, hex::decode(data).ok().map(Arc::from)),
+                            None => (message.payload(), None),
+                        };
+                        if let Ok(id) = id.parse() {
+                            let _ = sender.send((id, awareness));
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error,"sync listener unavailable");
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                    }
+                }
+            }
+        });
+        let lexical = Lexical::new(
+            macro_env_var::read_env("LEXICAL_SERVICE_URL")?,
+            macro_env_var::read_env("LEXICAL_SERVICE_AUTH_KEY")?,
+        )?;
+        Ok(Self {
+            calls: crate::meetings::configured(&pool, &origin)?,
+            media: crate::media::Objects::configured().await?,
+            seeds: macro_env_var::maybe_read_env("SNAPSHOT_CACHE_URL")
+                .map(|url| documents::outbound::s3_upload_url::SnapshotCache::new(&url))
+                .transpose()?,
+            sharing: AccessRequestService::new(
+                Arc::new(PgRequestRepository::new(pool.clone())),
+                access.clone(),
+                SystemClock,
+            ),
+            repo: PgDocumentRepo::new(pool.clone(), registrar.clone()),
+            pool,
+            origin,
+            cookie_key: DecodingKey::from_secret(key.as_bytes()),
+            validation,
+            document_key,
+            access,
+            registrar,
+            wake,
+            lexical,
+        })
+    }
+
+    pub fn session(&self, token: &str) -> Option<(User, usize, Uuid)> {
+        let data =
+            jsonwebtoken::decode::<MacroAccessToken>(token, &self.cookie_key, &self.validation)
+                .ok()?;
+        let c = data.claims;
+        if data.header.kid.as_deref() != Some("workspace-session")
+            || c.root_macro_id.as_deref() != Some(&c.fusion_user_id)
+        {
+            return None;
+        }
+        Some((
+            User::try_from(c.macro_user_id).ok()?,
+            c.exp,
+            c.fusion_user_id.parse().ok()?,
+        ))
+    }
+
+    pub async fn require_member(&self, user: &User, subject: Uuid) -> Result<(), AccessError> {
+        let live=sqlx::query_scalar!(r#"SELECT EXISTS(SELECT 1 FROM "User" WHERE id=$1 AND macro_user_id=$2 AND NOT "isAgent") AS "live!""#,user.as_ref(),subject)
+            .fetch_one(&self.pool).await.map_err(|_| AccessError::internal("member lookup failed"))?;
+        if live {
+            Ok(())
+        } else {
+            Err(AccessError::Unauthorized)
+        }
+    }
+
+    pub async fn receipt<T: RequiredPermission>(
+        &self,
+        user: &User,
+        id: Uuid,
+    ) -> Result<EntityAccessReceipt<T>, AccessError> {
+        let id = id.to_string();
+        let receipt = self
+            .access
+            .generate_entity_access_receipt::<T>(user, None, &id, EntityType::Document)
+            .await?;
+        self.require_room(&id).await?;
+        Ok(receipt)
+    }
+
+    pub async fn require_room(&self, id: &str) -> Result<(), AccessError> {
+        let live=sqlx::query_scalar!(r#"SELECT EXISTS(SELECT 1 FROM workspace_sync.rooms r JOIN "Document" d ON d.id=r.document_id WHERE document_id=$1 AND d."deletedAt" IS NULL) AS "live!""#,id)
+            .fetch_one(&self.pool).await.map_err(|_| AccessError::internal("room lookup failed"))?;
+        if live {
+            Ok(())
+        } else {
+            Err(AccessError::NotFound("No private document"))
+        }
+    }
+    pub fn token(&self, receipt: &EntityAccessReceipt<ViewAccessLevel>) -> anyhow::Result<String> {
+        let EntityPermission::AccessLevel { access_level } = receipt.entity_permission() else {
+            anyhow::bail!("invalid document permission")
+        };
+        Ok(
+            encode_receipt_permission_token(receipt, *access_level, &self.document_key)?
+                .into_inner(),
+        )
+    }
+    pub fn grant(&self, token: &str, user: &User, id: Uuid) -> Option<DocumentPermissionsToken> {
+        let c =
+            macro_sync_service_jwt::decode::<DocumentPermissionsToken>(token, &self.document_key)
+                .ok()?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs();
+        (c.iss == macro_sync_service_jwt::ISSUER
+            && c.exp as u64 > now
+            && c.document_id == id.to_string()
+            && c.user_id.as_ref() == Some(user))
+        .then_some(c)
+    }
+    pub async fn metadata(
+        &self,
+        receipt: EntityAccessReceipt<ViewAccessLevel>,
+    ) -> anyhow::Result<GetDocumentResponseData> {
+        let id = &receipt.entity().entity_id;
+        let m = self.repo.get_document_metadata(id).await?;
+        let view_location = self
+            .repo
+            .get_user_view_location(
+                receipt.acting_user_id().context("missing reader")?.as_ref(),
+                id,
+            )
+            .await?;
+        let EntityPermission::AccessLevel { access_level } = receipt.entity_permission() else {
+            anyhow::bail!("invalid document permission")
+        };
+        Ok(GetDocumentResponseData {
+            document_metadata: DocumentMetadataWithContent::new(
+                m,
+                DocumentContent::ready(DocumentContentLocation::SyncService),
+            ),
+            user_access_level: *access_level,
+            view_location,
+        })
+    }
+    pub async fn create(
+        &self,
+        user: &User,
+        req: CreateMarkdownDocumentRequest,
+    ) -> anyhow::Result<CreateMarkdownDocumentResponse> {
+        ensure!(
+            req.document_name.graphemes(true).count()
+                <= model::document::MAX_DOCUMENT_NAME_GRAPHEMES,
+            "document name too long"
+        );
+        if let Some(folder) = req.project_id {
+            self.access
+                .generate_entity_access_receipt::<EditAccessLevel>(
+                    user,
+                    None,
+                    &folder.to_string(),
+                    EntityType::Project,
+                )
+                .await?;
+        }
+        let markdown = req.markdown.unwrap_or_default();
+        let seed = if markdown.is_empty() {
+            store::SEED.to_vec()
+        } else {
+            self.lexical
+                .post(
+                    "/snapshot/markdown",
+                    serde_json::json!({"markdown":markdown}),
+                )
+                .await?
+                .bytes()
+                .await?
+                .to_vec()
+        };
+        ensure!(
+            seed.len() <= store::MAX_UPDATE,
+            "initial document too large"
+        );
+        let mut tx = self.pool.begin().await?;
+        let id = macro_uuid::generate_uuid_v7();
+        let private = LinkShareState::Off;
+        let metadata = insert_new_document(
+            &mut tx,
+            &self.registrar,
+            CreateDocumentRepoArgs {
+                owner: Owner::User(user.clone()),
+                document: NewDocument {
+                    id: Some(id),
+                    document_name: req.document_name,
+                    sha: EMPTY_SHA256.into(),
+                    file_type: Some(FileType::Md),
+                    project_id: req.project_id,
+                    team_id: None,
+                    share_with_team: false,
+                    created_at: None,
+                    updated_at: None,
+                    sub_type: None,
+                    skip_history: req.skip_history,
+                    initial_link_share: InitialLinkShare::Exact(private),
+                },
+            },
+            &SharePermissionV2::from_link_share_state(private),
+        )
+        .await?;
+        let id_text = id.to_string();
+        store::initialize(&mut tx, &id_text, &seed).await?;
+        let content = DocumentContent::ready(DocumentContentLocation::SyncService);
+        sqlx::query!(r#"UPDATE "Document" SET uploaded=true,"contentState"=$2,"contentLocation"=$3 WHERE id=$1"#,&id_text,content.state_db_value(),content.location_db_value())
+            .execute(&mut *tx).await?;
+        let token = documents::domain::permission_token::encode_permission_token(
+            Some(user.to_string()),
+            id_text.clone(),
+            AccessLevel::Edit,
+            &self.document_key,
+            None,
+        )?
+        .into_inner();
+        let response = CreateMarkdownDocumentResponse {
+            document_id: id_text,
+            document_metadata: DocumentResponseMetadata::from_document_metadata(&metadata)?,
+            token,
+        };
+        tx.commit().await?;
+        Ok(response)
+    }
+}

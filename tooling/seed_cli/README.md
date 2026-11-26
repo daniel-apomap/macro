@@ -1,5 +1,10 @@
 # Seed CLI
 
+For a self-hosted installation, `examples/create_workspace_member.rs` provisions
+one operator-verified human account using MacroDB's normal account transaction.
+It does not run the local scenario seeder. See the
+[Better Auth enrollment instructions](../../infra/k8s/self-host/README.md#better-auth).
+
 Used to populate your local environment with sample data.
 
 Please ensure you have read [RUNNING\_LOCALLY](../../docs/development/running-locally.md) and

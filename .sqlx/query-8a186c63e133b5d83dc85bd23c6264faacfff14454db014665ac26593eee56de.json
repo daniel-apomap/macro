@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT candidates.entity_id FROM unnest($1::text[]) source(id)\n        CROSS JOIN LATERAL (SELECT DISTINCT ea.entity_id FROM entity_access ea\n        WHERE ea.source_id=source.id AND ea.entity_type='document' AND ea.entity_id>$2\n        ORDER BY ea.entity_id LIMIT 257) candidates ORDER BY candidates.entity_id LIMIT 257",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "entity_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8a186c63e133b5d83dc85bd23c6264faacfff14454db014665ac26593eee56de"
+}

@@ -25,6 +25,7 @@ import {
 } from '@macro-inc/lexical-core';
 import { Telemetry } from '@macro-inc/observability';
 import { fetchBinaryDocumentData } from '@queries/storage/binary-document';
+import { uploadWorkspaceDocumentMedia } from '@queries/storage/document-media';
 import { fileExtension } from '@service-storage/util/filename';
 import {
   $createNodeSelection,
@@ -176,13 +177,27 @@ async function processFile(file: UploadFile): Promise<UploadFile> {
  * Upload a file to the static file service. Resolves to its static file id, or
  * undefined when the upload fails.
  */
-async function uploadStaticFile(file: File): Promise<string | undefined> {
+async function uploadStaticFile(
+  file: File,
+  documentId?: string
+): Promise<string | undefined> {
   const uploaded = await ResultAsync.fromPromise(
     processFile(createUploadFile(file)),
     () => undefined
-  ).andThen((processed) =>
-    ResultAsync.fromPromise(createStaticUploadFile(processed), () => undefined)
-  );
+  ).andThen((processed) => {
+    if (import.meta.env.MODE === 'selfhost' && documentId) {
+      return ResultAsync.fromPromise(
+        uploadWorkspaceDocumentMedia(documentId, processed.file),
+        () => undefined
+      ).andThen((result) =>
+        result.map((value) => value.id).mapErr(() => undefined)
+      );
+    }
+    return ResultAsync.fromPromise(
+      createStaticUploadFile(processed),
+      () => undefined
+    );
+  });
   return uploaded.unwrapOr(undefined);
 }
 
@@ -302,7 +317,7 @@ export function $upgradeDSSMediaUrl(
   if (media && media.getUrl() !== url) media.setUrl(url, false);
 }
 
-function registerMediaPlugin(editor: LexicalEditor) {
+function registerMediaPlugin(editor: LexicalEditor, documentId?: string) {
   let consumeNextDelete = false;
   const uploadsByFileKey = new Map<string, Promise<string | undefined>>();
   const uploadingKeys = new Set<NodeKey>();
@@ -341,7 +356,7 @@ function registerMediaPlugin(editor: LexicalEditor) {
     const fileKey = keyed.value;
     let upload = uploadsByFileKey.get(fileKey);
     if (!upload) {
-      upload = uploadStaticFile(file);
+      upload = uploadStaticFile(file, documentId);
       uploadsByFileKey.set(fileKey, upload);
     }
     const id = await upload;
@@ -623,6 +638,6 @@ function registerMediaPlugin(editor: LexicalEditor) {
   );
 }
 
-export function mediaPlugin() {
-  return (editor: LexicalEditor) => registerMediaPlugin(editor);
+export function mediaPlugin(documentId?: string) {
+  return (editor: LexicalEditor) => registerMediaPlugin(editor, documentId);
 }

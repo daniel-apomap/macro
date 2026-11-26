@@ -100,7 +100,6 @@ collab_surface = { path = "../../crates/collab_surface", features = [
   "inbound",
   "postgres",
 ] }
-cloudfront_sign = { workspace = true }
 comms_db_client = { path = "../../crates/comms_db_client" }
 complete_graph = { path = "../../crates/complete_graph" }
 connection = { path = "../../crates/connection", default-features = false, features = [
@@ -237,7 +236,6 @@ properties = { path = "../../crates/properties" }
 rate_limit = { path = "../../crates/rate_limit", default-features = false, features = [
   "axum",
 ] }
-rayon = "1.10.0"
 readonly_pool = { path = "../../crates/readonly_pool" }
 redis = { workspace = true, features = [
   "aio",

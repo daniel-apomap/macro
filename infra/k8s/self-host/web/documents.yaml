@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-documents}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: workspace-documents}}
+  template:
+    metadata: {labels: {app: workspace-documents, macro-cache-client: "true"}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: api
+          image: workspace-documents:local
+          envFrom: [{secretRef: {name: workspace-documents-config}}]
+          env:
+            - {name: ENVIRONMENT, value: prod}
+            - {name: SSL_CERT_FILE, value: /trust/ca.crt}
+            - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
+            - {name: LEXICAL_SERVICE_URL, value: "http://127.0.0.1:8096"}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /health, port: http}}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts: [{name: ca, mountPath: /trust, readOnly: true}]
+        - name: lexical
+          image: workspace-lexical:local
+          env:
+            - name: INTERNAL_AUTH_KEY
+              valueFrom: {secretKeyRef: {name: workspace-documents-config, key: LEXICAL_SERVICE_AUTH_KEY}}
+            - name: SYNC_SERVICE_AUTH_KEY
+              valueFrom: {secretKeyRef: {name: workspace-documents-config, key: LEXICAL_SERVICE_AUTH_KEY}}
+            - {name: SYNC_SERVICE_URL, value: "http://127.0.0.1:8080/sync"}
+          readinessProbe: {tcpSocket: {port: 8096}}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+      volumes: [{name: ca, configMap: {name: workspace-ca}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: workspace-documents}
+spec:
+  selector: {app: workspace-documents}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-documents}
+spec:
+  podSelector: {matchLabels: {app: workspace-documents}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-gateway}}}]
+      ports: [{protocol: TCP, port: 8080}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: macro-postgres}}}]
+      ports: [{protocol: TCP, port: 5432}]
+    - to: [{podSelector: {matchLabels: {app: macro-snapshot-cache}}}]
+      ports: [{protocol: TCP, port: 6379}]
+    - to: [{podSelector: {matchLabels: {app: macro-rustfs}}}]
+      ports: [{protocol: TCP, port: 9000}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-gateway-document-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-gateway}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-documents}}}]
+      ports: [{protocol: TCP, port: 8080}]

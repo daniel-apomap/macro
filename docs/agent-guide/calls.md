@@ -1,5 +1,12 @@
 # Calls
 
+In the private Kubernetes meetings profile use **Start a video meeting** on
+`/app/home`, preview the devices, start the call and copy its link to other
+enrolled employees. Use **Manage meeting links** on Home to revoke future
+joins. Guest join, cloud calendar, ringing and recording are not part of
+this profile. Test normal ICE and forced TURN/TLS with the
+[meetings acceptance check](../../infra/k8s/self-host/meetings/README.md#acceptance-check).
+
 ## Calls — `/app/calls`
 
 The Calls list starts with the Calls `TutorialRow` (from `features/video-tutorials`) once that video is in its catalog; it sits outside the virtualized rows.

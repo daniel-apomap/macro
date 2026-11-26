@@ -33,6 +33,8 @@ in-call chat.
 - `src/outbound/ai_call_summarizer.rs`, `src/outbound/s3_recording_storage.rs`:
   call recording/summarization.
 - Recording downloads use the call record's view-access receipt and stream S3 chunks through `RecordingStorage`.
+- With `AWS_ENDPOINT_URL_S3`, recording egress uses path-style uploads to that
+  origin, and recording and preview links use S3 signatures instead of CloudFront.
 
 ## Scope
 

@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-livekit}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: workspace-livekit}}
+  template:
+    metadata: {labels: {app: workspace-livekit}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: livekit
+          # livekit/livekit-server:v1.13.11
+          image: docker.io/livekit/livekit-server@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
+          env:
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - name: TURN_DOMAIN
+              valueFrom: {configMapKeyRef: {name: workspace-meeting-network, key: turn-domain}}
+            - name: SIGNING_KEY
+              valueFrom: {secretKeyRef: {name: workspace-livekit-auth, key: api-key}}
+            - name: SIGNING_SECRET
+              valueFrom: {secretKeyRef: {name: workspace-livekit-auth, key: api-secret}}
+            - {name: LIVEKIT_KEYS, value: "$(SIGNING_KEY): $(SIGNING_SECRET)"}
+            - name: LIVEKIT_CONFIG
+              value: |
+                port: 7880
+                rtc:
+                  node_ip: "$(POD_IP)"
+                  use_external_ip: false
+                  use_ice_lite: true
+                  udp_port: 7882
+                  tcp_port: 7881
+                  stun_servers: ["$(TURN_DOMAIN):3478"]
+                turn:
+                  enabled: true
+                  domain: "$(TURN_DOMAIN)"
+                  udp_port: 3478
+                  tls_port: 5349
+                  cert_file: /tls/tls.crt
+                  key_file: /tls/tls.key
+                  relay_range_start: 30000
+                  relay_range_end: 30199
+                  allow_restricted_peer_cidrs: ["$(POD_IP)/32"]
+                room:
+                  auto_create: false
+                  max_participants: 32
+          ports:
+            - {name: signal, containerPort: 7880}
+            - {name: ice-tcp, containerPort: 7881}
+            - {name: ice-udp, containerPort: 7882, protocol: UDP}
+            - {name: turn-udp, containerPort: 3478, protocol: UDP}
+            - {name: turn-tls, containerPort: 5349}
+          readinessProbe: {httpGet: {path: /, port: signal}}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts: [{name: turn-tls, mountPath: /tls, readOnly: true}]
+      volumes:
+        - {name: turn-tls, secret: {secretName: workspace-turn-tls, defaultMode: 0440}}
+---
+# Only the workspace API and signaling proxy may reach the admin/signaling port.
+apiVersion: v1
+kind: Service
+metadata: {name: workspace-livekit}
+spec:
+  selector: {app: workspace-livekit}
+  ports: [{name: signal, port: 7880, targetPort: signal}]
+---
+# Use a dedicated company-controlled IP. TCP 443 is raw TURN/TLS, not HTTPS.
+apiVersion: v1
+kind: Service
+metadata: {name: workspace-turn}
+spec:
+  type: LoadBalancer
+  selector: {app: workspace-livekit}
+  ports:
+    - {name: turn-tls, port: 443, targetPort: turn-tls}
+    - {name: turn-udp, port: 3478, targetPort: turn-udp, protocol: UDP}

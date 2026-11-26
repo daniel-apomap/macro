@@ -353,6 +353,7 @@ async fn meeting_recording_stops_if_call_ends_just_after_attachment() {
 
 fn test_egress_config() -> EgressS3Config {
     EgressS3Config {
+        endpoint: None,
         bucket: "test".into(),
         region: "test".into(),
         access_key: "test".into(),

@@ -1,0 +1,119 @@
+# Updating the private workspace fork
+
+Keep one Git history with `macro-inc/macro`. Keep private services and deployment
+configuration separate, but use the upstream entity records, authorization
+services and file formats. Do not copy new upstream files into the fork by hand.
+A source update does **not** automatically require a data migration.
+
+## 1. Check for incoming changes
+
+Set `origin` to your fork. Add the canonical project as a separate remote once
+per clone. A fetch-only upstream avoids publishing private commits to it:
+
+```sh
+git remote add upstream https://github.com/macro-inc/macro.git
+git remote set-url --push upstream DISABLED
+git remote -v
+```
+
+Run the following periodically on your **build host**, not in the disconnected
+cluster. `RELEASE` must be the deployed fork commit, not a moving branch name.
+If development has advanced beyond it, run the merge preview against the fork
+tip as well. Mirror upstream Git objects internally for disconnected builds.
+
+```sh
+git fetch --no-tags upstream refs/heads/main:refs/remotes/upstream/main
+TARGET=$(git rev-parse upstream/main)
+git log --oneline "$RELEASE..$TARGET"
+python3 infra/k8s/self-host/upgrade/preflight.py "$TARGET" --release "$RELEASE"
+```
+
+The check needs Git 2.38+ and Python 3. It runs `git merge-tree` without changing
+your branch, index or files. It reports paths both sides touched, incoming
+migrations and some integration dependencies. Also review the full incoming
+diff; a renamed upstream contract can break a fork file Git didn't conflict on.
+Nothing schedules a merge, pushes code or deploys images.
+
+## 2. Integrate on a candidate branch
+
+Start a review branch at the maintained fork tip. Merge the **pinned** target;
+do not rebase a shared deployment branch. Preserve upstream behavior outside
+the private profile. Review request/response contracts, access checks, SQL
+grants, auth/session semantics, Loro versions, image pins and new egress.
+Regenerate generated artifacts with the candidate's tools, not by choosing a
+side of a lockfile conflict. Commit the resolution and verify both histories:
+
+```sh
+git switch -c upgrade/private-workspace "$FORK_TIP"
+git merge --no-ff "$TARGET"
+python3 infra/k8s/self-host/upgrade/preflight.py "$TARGET" \
+  --release "$RELEASE" --candidate HEAD
+```
+
+Use unique time-based IDs for **new** SQLx migrations and keep released files
+byte-identical. Git can merge two different filenames with the same version;
+SQLx keys its ledger by the number, not the filename. The preflight blocks
+duplicates and modified/deleted historical files. Do not rename an applied
+migration or edit `_sqlx_migrations` to silence a mismatch. If an **already
+shipped** fork migration collides with incoming upstream SQL, stop the release:
+inventory the deployed ledgers, choose and review a dedicated reconciliation
+with the upstream maintainer, and restore-test each supported starting state.
+Do not automatically renumber either released history.
+
+## 3. Run the database rehearsal
+
+Run trusted, reviewed migration SQL only. The rehearsal creates its **own**
+PostgreSQL cluster, not a database on the server in `DATABASE_URL`. It accepts
+only Unix-socket connections in a private temporary directory and stops and
+removes the scratch cluster on exit. Run it as a non-root user. Put PostgreSQL
+18 (`initdb`, `pg_ctl`, `postgres`, `psql`, `createdb`, `pg_dump`),
+`pg_stat_statements`, pgvector and the repo-compatible `sqlx` CLI on that host.
+Budget space for two migrated databases. PostgreSQL is not a security sandbox.
+
+```sh
+CHECKS=infra/k8s/self-host/upgrade
+python3 -m unittest discover -s "$CHECKS"
+python3 "$CHECKS/rehearse.py" "$RELEASE" HEAD \
+  --seed "$CHECKS/seed.sql" --probe "$CHECKS/probe.sql"
+```
+
+The script installs the old schema, seeds an employee, document, grant, room
+update, media version reference and search text, and records their values. It
+applies the candidate migrations twice, checks the values, then compares the
+upgraded schema with a clean candidate install. The shipped fixture expects
+the old private document profile; supply an appropriate `--seed` and `--probe`
+when upgrading an older release. A probe must return a nonempty, deterministic
+result. Add probes for new storage. The script does not copy production data.
+It does not check production lock duration, backfill completeness, auth DB
+migrations, RustFS bytes, application behavior, or whether images can roll.
+
+## 4. Qualify the actual release before promoting it
+
+1. Record fork/upstream SHAs, image digests, extension versions, enabled
+   overlays, applied migration IDs/checksums, runtime grants, and old manifests.
+   Mirror build inputs and images before disabling external network access.
+2. Restore a protected, consistent backup of MacroDB, the separate Better Auth
+   database and **the referenced RustFS object versions** in an isolated staging
+   namespace. Use staging-only credentials, a mail sink and no production
+   callbacks. Verify that an old-image employee can open a pre-upgrade note
+   and its attachment. A Docker image tag is not a data backup.
+3. Review migration locks/order and data backfills. Run SQLx as the migration
+   owner, Better Auth's `migrate` command against its separate DB, then
+   reapply the [runtime SQL grants](../web/documents-grants.sql) and any
+   [meeting grants](../meetings/grants.sql). Do not grant the application
+   migration-owner privileges. Operators must also review obsolete grants.
+4. When old and new binaries can coexist, make additive changes first, roll
+   readers/writers, backfill with restartable checkpoints and verify counts.
+   Remove old columns/formats in a later release. Otherwise schedule a write
+   freeze, drain workers and close active editors before taking the final
+   coordinated backup. Reject an upgrade with no tested recovery.
+5. Test two employees through the built app under the production egress policy:
+   OTP, old and new edits, share/revoke, search and attachment reads. Restart
+   pods and reopen pre-upgrade data. Qualify every enabled optional profile; a
+   successful login doesn't demonstrate TURN connectivity.
+6. Promote only the tested digests with explicit approval. Roll back **images
+   alone** only if the old release passed against the migrated schema and
+   new writes. Otherwise stop writers and restore the coordinated backup and
+   old manifests; writes after the backup require replay or will be lost.
+   Do not use `sqlx migrate revert` as a generic rollback. Dragonfly seeds
+   are disposable; do not restore them as document history.

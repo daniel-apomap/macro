@@ -417,8 +417,9 @@ export function MeetingPage(props: {
                         : 'Join call'}
                 </Button>
                 <p class="text-xs text-ink-muted">
-                  Calls are recorded and transcribed for the organizer and Macro
-                  participants.
+                  {import.meta.env.MODE === 'selfhost'
+                    ? 'This workspace does not record or transcribe meetings.'
+                    : 'Calls are recorded and transcribed for the organizer and Macro participants.'}
                 </p>
               </form>
             </div>

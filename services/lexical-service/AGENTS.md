@@ -49,6 +49,10 @@ comment/markdown rendering. Production runs on ECS behind the gateway at
 
 ## Gotchas
 
+`POST /snapshot/plaintext` converts the supplied editor state without a
+second read from sync. The private indexer uses it to bind visible text to
+the exact revision it read. Keep it behind the `/snapshot/*` internal key.
+
 - Called only internally, authenticated by `x-internal-auth-key`
   (`INTERNAL_AUTH_KEY`); it also calls `sync-service` with
   `SYNC_SERVICE_AUTH_KEY`. On ECS these come from its Doppler project and

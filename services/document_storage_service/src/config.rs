@@ -67,6 +67,8 @@ env_vars! {
 }
 
 maybe_env_vars! {
+    /// Dedicated evictable cache for published editor seeds. Unset keeps S3.
+    pub struct SnapshotCacheUrl;
     /// Passwords vault endpoint; provision together with issuer and signing key.
     pub struct OpenbaoAddress;
     /// Issuer accepted by the namespace-scoped OpenBao JWT role.
@@ -102,6 +104,7 @@ maybe_env_vars! {
 #[derive(macro_config::MacroConfig)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub struct Config {
+    pub snapshot_cache_url: SnapshotCacheUrl,
     pub openbao_address: OpenbaoAddress,
     pub passwords_jwt_issuer: PasswordsJwtIssuer,
     pub passwords_jwt_signing_key: PasswordsJwtSigningKey,

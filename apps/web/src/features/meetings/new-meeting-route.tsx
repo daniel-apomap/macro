@@ -40,7 +40,11 @@ function NewMeetingSetup(props: {
   const navigate = useNavigate();
   const lifecycle = useMeetingSessionLifecycle();
   const author = useAuthor();
-  const people = useMeetingTeammatesSource(() => props.userId, idToDisplayName);
+  const privateWorkspace = import.meta.env.MODE === 'selfhost';
+  const people = useMeetingTeammatesSource(
+    () => (privateWorkspace ? undefined : props.userId),
+    idToDisplayName
+  );
   const create = useCreateMeetingMutation();
   const invite = useInviteMeetingUsersMutation();
   const join = useJoinMeetingMutation();
@@ -66,7 +70,9 @@ function NewMeetingSetup(props: {
   });
   const shareToken = () => draft.meeting()?.shareToken ?? '';
   const meeting = useMeetingQuery(shareToken);
-  const record = useCallRecordQuery(() => call.activeCallId() ?? '');
+  const record = useCallRecordQuery(() =>
+    privateWorkspace ? '' : (call.activeCallId() ?? '')
+  );
   const discussion = () => callDiscussionOf(record, call.activeCallId());
   const canRename = () =>
     record.isSuccess &&
@@ -118,19 +124,29 @@ function NewMeetingSetup(props: {
       }}
       onRename={canRename() ? rename : undefined}
       renderInvite={(joining) => (
-        <div class="flex flex-col gap-2">
-          <MeetingInvite
-            source={people}
-            selected={draft.selected}
-            setSelected={draft.select}
-            disabled={joining()}
-          />
-          <Show when={draft.selectionError()}>
-            <p role="alert" class="text-sm text-failure">
-              {draft.selectionError()}
+        <Show
+          when={!privateWorkspace}
+          fallback={
+            <p>
+              Start the meeting, then copy the link for your coworkers. They
+              must sign in to join.
             </p>
-          </Show>
-        </div>
+          }
+        >
+          <div class="flex flex-col gap-2">
+            <MeetingInvite
+              source={people}
+              selected={draft.selected}
+              setSelected={draft.select}
+              disabled={joining()}
+            />
+            <Show when={draft.selectionError()}>
+              <p role="alert" class="text-sm text-failure">
+                {draft.selectionError()}
+              </p>
+            </Show>
+          </div>
+        </Show>
       )}
       session={{
         lifecycle,
@@ -180,6 +196,7 @@ function NewMeetingSetup(props: {
               localName={name()}
               footerLeading={copyButton}
               showTeamSharing={false}
+              showChat={!privateWorkspace}
               discussion={{
                 label: () => undefined,
                 opensByDefault: () => false,

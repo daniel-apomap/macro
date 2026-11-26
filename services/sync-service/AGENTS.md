@@ -7,6 +7,10 @@ Powers real-time collaboration on Documents and other collab surfaces
 one Durable Object per collaborative document ("room"), syncing Loro CRDT
 updates over WebSocket.
 
+The private Kubernetes WebSocket adapter is `services/workspace-documents`.
+It consumes this service's generated Bebop schema and the same Loro format;
+keep its session-grant and comment restrictions in sync with the worker.
+
 ## Start here
 
 - `README.md`: project structure, Durable Object lifecycle (in-memory vs

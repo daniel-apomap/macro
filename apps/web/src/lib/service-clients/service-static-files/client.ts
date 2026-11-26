@@ -37,6 +37,19 @@ function staticFetch<T extends ObjectLike = never>(
 type WithFileId = { file_id: string };
 
 export const staticFileClient = {
+  /** Private workspace media inherits its document's permissions. Keep the
+   * same id if fetchWithToken has to refresh the cookie and retry the PUT. */
+  async uploadDocumentMedia(documentId: string, file: File) {
+    const id = crypto.randomUUID();
+    return fetchWithToken<{ id: string }>(
+      `${SERVER_HOSTS['document-storage-service']}/documents/${encodeURIComponent(documentId)}/media/${id}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file,
+      }
+    );
+  },
   getFileBlob(
     args: WithFileId,
     options: {

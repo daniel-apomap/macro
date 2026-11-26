@@ -85,6 +85,7 @@ Real files live in `.agents/`; tool-specific directories only symlink to it.
   per-fix confirmation.
 - Keep each feature's development, validation, and local preview on one branch/worktree.
 - Flag real risks; once the user decides, act on it.
+- For an approved multi-step goal, continue through implementation and verification without asking for routine intermediate approvals.
 - When the user gives improvement advice that applies beyond the current task, update the agent guidance it belongs in, in the same change (see **Keeping guidance current**).
 - Disagree when they're wrong. No flattery.
 - Answer simple questions directly.

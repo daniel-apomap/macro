@@ -25,6 +25,7 @@ import { HomeReturnBreadcrumb } from './components/HomeReturnBreadcrumb';
 import { HomeSetupPromotion } from './components/HomeSetupPromotion';
 import { HomeTabs } from './components/HomeTabs';
 import { HomeViewLayout } from './components/HomeViewLayout';
+import { WorkspaceNotes } from './components/WorkspaceNotes';
 import { HomeViewProvider, useHomeView } from './home-view-context';
 import { homeTour } from './tour';
 import type { HomeViewStateOptions } from './types';
@@ -259,6 +260,15 @@ export function HomeDetailRouteView() {
 
 /** Composable heterogeneous Home built on the shared view and Soup primitives. */
 export function HomeView(props: HomeViewProps) {
+  if (import.meta.env.MODE === 'selfhost') {
+    return (
+      <SplitPanel.Root>
+        <SplitPanel.Body>
+          <WorkspaceNotes />
+        </SplitPanel.Body>
+      </SplitPanel.Root>
+    );
+  }
   return (
     <DebugSuspense name="HomeView.root">
       <HomeViewProvider initialState={props.initialState}>

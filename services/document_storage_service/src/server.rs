@@ -642,6 +642,12 @@ async fn run_server() -> anyhow::Result<()> {
         config.document_storage_bucket.as_ref(),
         config.docx_document_upload_bucket.as_ref(),
     );
+    let s3_upload_adapter = match config.snapshot_cache_url.value() {
+        Some(uri) => s3_upload_adapter.with_snapshot_cache(
+            documents_hex::outbound::s3_upload_url::SnapshotCache::new(uri)?,
+        ),
+        None => s3_upload_adapter,
+    };
     let markdown_initializer =
         documents_hex::outbound::markdown_init::LexicalSyncMarkdownInitializer::detached(
             lexical_client.as_ref().clone(),
@@ -882,6 +888,7 @@ async fn run_server() -> anyhow::Result<()> {
         (Some(bucket), Some(region), Some(access_key), Some(secret)) => {
             tracing::info!(bucket = bucket.as_ref(), "call recording enabled");
             Some(call::domain::models::EgressS3Config {
+                endpoint: macro_aws_config::s3_endpoint(),
                 bucket: bucket.as_ref().to_string(),
                 region: region.as_ref().to_string(),
                 access_key: access_key.as_ref().to_string(),

@@ -10,6 +10,12 @@ word docs, Illustrator/Photoshop files).
 
 - `src/lib.rs`: the hexagonal layout (`domain`/`inbound`/`outbound`) and which
   Cargo features gate each module.
+- `outbound/s3_upload_url/snapshot_cache.rs` (under `src/`): optional Dragonfly
+  store for shallow editor seeds. A miss must not affect live sync, permission
+  checks, or object uploads. Never put durable room updates here.
+- `PgDocumentRepo` also exposes the transactional creation operation to
+  `workspace_documents`. It adds the private room to that transaction rather
+  than inventing a second set of owner, version, and sharing rows.
 - `src/domain/service.rs` + `src/domain/ports.rs`: orchestration and the ports
   adapters implement.
 - `src/domain/service/lifecycle.rs`: `DocumentLifecycleReads` supplies physical

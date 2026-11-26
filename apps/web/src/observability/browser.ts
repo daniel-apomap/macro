@@ -31,6 +31,8 @@ import { initializeUiOperationTelemetry } from './ui-operation';
 async function browserTelemetryEnabled(hasExporter: boolean): Promise<boolean> {
   const override = import.meta.env.VITE_ENABLE_BROWSER_OTEL;
 
+  if (import.meta.env.MODE === 'selfhost')
+    return override === 'true' && hasExporter;
   if (override === 'false') return false;
   if (override === 'true') return true;
 

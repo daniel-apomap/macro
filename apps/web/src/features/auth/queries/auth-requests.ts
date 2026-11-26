@@ -35,7 +35,7 @@ export async function sendEmailCode(input: {
   isAgent: boolean;
 }): Promise<SendCodeResult> {
   const { email, password, isAgent } = input;
-  if (await isPasswordLogin(email)) {
+  if (import.meta.env.MODE !== 'selfhost' && (await isPasswordLogin(email))) {
     if (!password) return { t: 'password-required' };
     const tokens = await authServiceClient.passwordLogin({ password, email });
     return tokens.isErr()
@@ -104,6 +104,22 @@ export async function verifyEmailCode(input: {
   email: string;
   code: string;
 }): Promise<VerifyCodeResult> {
+  if (import.meta.env.MODE === 'selfhost') {
+    const response = await platformFetch(
+      `${SERVER_HOSTS['auth-service']}/login/verify-code`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      }
+    ).catch(() => undefined);
+    if (response?.ok) return { t: 'verified' };
+    if (response?.status === 401) return { t: 'invalid-code' };
+    if (response?.status === 429) return { t: 'rate-limited' };
+    return { t: 'failed' };
+  }
   const result = await authServiceClient.passwordlessCallback(input);
   if (result.isOk()) return { t: 'verified' };
   const code = result.error[0]?.code;

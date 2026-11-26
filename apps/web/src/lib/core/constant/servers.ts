@@ -102,10 +102,20 @@ function resolveProxyOrigin(configured: string | undefined) {
   }
 }
 
-export const SERVER_HOSTS: Servers =
-  import.meta.env.MODE === 'development'
-    ? selectLocalServers()
-    : serverHostRemote;
+export const SERVER_HOSTS: Servers = selectServers();
+
+function selectServers(): Servers {
+  if (import.meta.env.MODE === 'selfhost') {
+    const origin = globalThis.location.origin;
+    return {
+      ...gatewayServers(origin, origin.replace(/^http/, 'ws')),
+      'auth-logout': `${origin}/app/login`,
+      'pdf-service': `${origin}/pdf`,
+    };
+  }
+  if (import.meta.env.MODE === 'development') return selectLocalServers();
+  return serverHostRemote;
+}
 
 /**
  * The app talks to a self-contained local stack (`run_local`, `just stack`)
@@ -121,6 +131,10 @@ export function usesLocalStackProxy(): boolean {
 
 function proxyServers(): Servers | undefined {
   if (!proxyOrigin || !wsProxyOrigin) return undefined;
+  return gatewayServers(proxyOrigin, wsProxyOrigin);
+}
+
+function gatewayServers(proxyOrigin: string, wsProxyOrigin: string): Servers {
   return {
     'auth-service': `${proxyOrigin}/auth`,
     'auth-logout': serverHostLocal['auth-logout'],
@@ -206,6 +220,13 @@ function selectSyncServiceHost():
   | typeof syncServiceHostRemote
   | typeof syncServiceHostLocal
   | { worker: string; ws: string } {
+  if (import.meta.env.MODE === 'selfhost') {
+    const origin = globalThis.location.origin;
+    return {
+      worker: `${origin}/sync`,
+      ws: `${origin.replace(/^http/, 'ws')}/sync`,
+    };
+  }
   const overrideHost: string | undefined = import.meta.env
     .VITE_SYNC_SERVICE_HOST;
   if (overrideHost) {

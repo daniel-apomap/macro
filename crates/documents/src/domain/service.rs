@@ -21,13 +21,11 @@ use models_properties::api::SetPropertyValue;
 use models_properties::service::property_change_source::PropertyChangeSource;
 use std::borrow::Cow;
 use std::str::FromStr;
-use std::time::{SystemTime, UNIX_EPOCH};
 use unicode_segmentation::UnicodeSegmentation;
 
 use activity::{Actor, AppearanceUpdate, Attribution};
 use anyhow::anyhow;
 use chrono::Utc;
-use cloudfront_sign::{SignedOptions, get_signed_url};
 use connection::domain::models::{InvalidationEvent, InvalidationReason};
 use connection::domain::ports::ConnectionService;
 use document_sub_type::DocumentSubType;
@@ -49,7 +47,7 @@ use model::response::PresignedUrl;
 use model_owner::{CreationPrincipal, Owner};
 use s3_key::{
     build_cloud_storage_bucket_document_key, build_docx_staging_bucket_document_key,
-    build_docx_to_pdf_converted_document_key, document_key_url_path,
+    build_docx_to_pdf_converted_document_key,
 };
 use tracing;
 use uuid::Uuid;
@@ -412,43 +410,11 @@ impl<
         })
     }
 
-    fn get_signed_options(&self) -> SignedOptions {
-        let current_unix_timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        let date_less_than =
-            current_unix_timestamp + self.cloudfront_config.presigned_url_expiry_seconds;
-
-        SignedOptions {
-            key_pair_id: self.cloudfront_config.signer_public_key_id.clone(),
-            date_less_than,
-            private_key: self.cloudfront_config.signer_private_key.clone(),
-            ..Default::default()
-        }
-    }
-
-    /// The CloudFront URL an object key is served from. The key is
-    /// percent-encoded per path segment here, not where it is built.
-    fn cloudfront_url_for_key(&self, key: &str) -> String {
-        format!(
-            "{}/{}",
-            self.cloudfront_config.distribution_url,
-            document_key_url_path(key)
-        )
-    }
-
-    fn make_presigned_url(&self, key: &str) -> anyhow::Result<String> {
-        let constructed_url = self.cloudfront_url_for_key(key);
-        let options = self.get_signed_options();
-
-        let signed_url = if !macro_aws_config::is_local_aws() {
-            get_signed_url(&constructed_url, &options)?
-        } else {
-            constructed_url
-        };
-
-        Ok(signed_url)
+    /// Sign the raw storage key selected by the authorized location or export flow.
+    pub async fn document_download_url(&self, key: &str) -> anyhow::Result<String> {
+        self.upload_url_service
+            .document_download_url(key, &self.cloudfront_config)
+            .await
     }
 
     async fn get_editable_url(
@@ -471,7 +437,7 @@ impl<
         let document_key =
             build_cloud_storage_bucket_document_key(owner, document_id, document_version_id);
 
-        let signed_url = self.make_presigned_url(&document_key)?;
+        let signed_url = self.document_download_url(&document_key).await?;
         Ok(LocationResponseData::PresignedUrl(signed_url))
     }
 
@@ -490,7 +456,7 @@ impl<
         let document_key =
             build_cloud_storage_bucket_document_key(owner, document_id, document_version_id);
 
-        let signed_url = self.make_presigned_url(&document_key)?;
+        let signed_url = self.document_download_url(&document_key).await?;
         Ok(LocationResponseData::PresignedUrl(signed_url))
     }
 
@@ -501,7 +467,7 @@ impl<
     ) -> anyhow::Result<LocationResponseData> {
         let document_key = build_docx_to_pdf_converted_document_key(owner, document_id);
 
-        let signed_url = self.make_presigned_url(&document_key)?;
+        let signed_url = self.document_download_url(&document_key).await?;
         Ok(LocationResponseData::PresignedUrl(signed_url))
     }
 
@@ -522,31 +488,20 @@ impl<
                 .map_err(Into::into)?
         };
 
-        let options = self.get_signed_options();
-        let distribution_url = &self.cloudfront_config.distribution_url;
+        self.document_part_urls(shas).await
+    }
 
-        let presigned_urls: Vec<PresignedUrl> = shas
-            .iter()
-            .filter_map(|sha| {
-                let constructed_url = format!("{}/{}", distribution_url, sha);
-                match get_signed_url(&constructed_url, &options) {
-                    Ok(url) => Some(PresignedUrl {
-                        presigned_url: url,
-                        sha: sha.to_string(),
-                    }),
-                    Err(e) => {
-                        tracing::error!(error=?e, sha=?sha, "unable to generate presigned url");
-                        None
-                    }
-                }
-            })
-            .collect();
-
-        if shas.len() != presigned_urls.len() {
-            anyhow::bail!("unable to generate presigned urls");
+    /// Sign a complete ordered BOM, or return the failure instead of a partial file.
+    pub async fn document_part_urls(
+        &self,
+        shas: Vec<String>,
+    ) -> anyhow::Result<LocationResponseData> {
+        let mut urls = Vec::with_capacity(shas.len());
+        for sha in shas {
+            let presigned_url = self.document_download_url(&sha).await?;
+            urls.push(PresignedUrl { sha, presigned_url });
         }
-
-        Ok(LocationResponseData::PresignedUrls(presigned_urls))
+        Ok(LocationResponseData::PresignedUrls(urls))
     }
 
     async fn get_presigned_url_by_type(

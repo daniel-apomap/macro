@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-auth}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: workspace-auth}}
+  template:
+    metadata: {labels: {app: workspace-auth}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: auth
+          # Build services/workspace-auth/Dockerfile. Set a private, immutable
+          # image reference using the deployment overlay's images transformer.
+          image: workspace-auth:local
+          imagePullPolicy: IfNotPresent
+          envFrom: [{secretRef: {name: workspace-auth-config}}]
+          env:
+            - {name: WORKSPACE_TRUST_GATEWAY, value: "true"}
+            - {name: NODE_EXTRA_CA_CERTS, value: /trust/ca.crt}
+            - {name: BETTER_AUTH_TELEMETRY, value: "0"}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /health, port: http}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ["ALL"]}}
+          volumeMounts: [{name: ca, mountPath: /trust, readOnly: true}]
+      volumes: [{name: ca, configMap: {name: workspace-ca}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: workspace-auth}
+spec:
+  selector: {app: workspace-auth}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-auth-private-network}
+spec:
+  podSelector: {matchLabels: {app: workspace-auth}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-gateway}}}]
+      ports: [{protocol: TCP, port: 8080}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: macro-postgres}}}]
+      ports: [{protocol: TCP, port: 5432}]
+    - to: [{podSelector: {matchLabels: {app: workspace-smtp}}}]
+      ports: [{protocol: TCP, port: 465}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-gateway-auth-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-gateway}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-auth}}}]
+      ports: [{protocol: TCP, port: 8080}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]

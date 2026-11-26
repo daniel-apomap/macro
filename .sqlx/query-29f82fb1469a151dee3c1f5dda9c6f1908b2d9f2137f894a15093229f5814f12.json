@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT object_version FROM workspace_sync.media WHERE id=$1 AND document_id=$2 AND uploader=$3 AND sha256=$4 AND content_type=$5 AND size=$6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "object_version",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Bytea",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "29f82fb1469a151dee3c1f5dda9c6f1908b2d9f2137f894a15093229f5814f12"
+}

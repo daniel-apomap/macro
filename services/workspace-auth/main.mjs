@@ -1,0 +1,142 @@
+import http from 'node:http';
+import { isIP } from 'node:net';
+import { getMigrations } from 'better-auth/db/migration';
+import nodemailer from 'nodemailer';
+import pg from 'pg';
+import { authOptions, workspaceAuth } from './auth.mjs';
+import { enroll } from './profile.mjs';
+
+function required(name) {
+  const value = process.env[name];
+  if (!value?.trim()) throw new Error(`Missing ${name}`);
+  return value;
+}
+
+function secret(name) {
+  const value = required(name);
+  if (Buffer.byteLength(value) < 32)
+    throw new Error(`${name} requires at least 32 bytes`);
+  return value;
+}
+
+const mode = process.argv[2];
+if (!['serve', 'migrate', 'enroll'].includes(mode))
+  throw new Error('Expected serve, migrate or enroll');
+const origin = required('BETTER_AUTH_URL');
+if (new URL(origin).origin !== origin || !origin.startsWith('https://')) {
+  throw new Error('BETTER_AUTH_URL must be the canonical HTTPS origin');
+}
+const authDb = new pg.Pool({
+  connectionString: required('BETTER_AUTH_DATABASE_URL'),
+  max: 8,
+  statement_timeout: 5000,
+});
+const config = { origin, sessionSecret: secret('BETTER_AUTH_SECRET'), authDb };
+let macroDb;
+let server;
+try {
+  if (mode === 'migrate') {
+    // Only the operator runs migrations, never the web process on startup.
+    await (await getMigrations(authOptions(config))).runMigrations();
+  } else {
+    macroDb = new pg.Pool({
+      connectionString: required('MACRO_PROFILE_DATABASE_URL'),
+      max: 8,
+      statement_timeout: 5000,
+    });
+    if (mode === 'enroll') {
+      const [, , , subject, email] = process.argv;
+      if (!subject || !email)
+        throw new Error('Usage: enroll <Macro root UUID> <primary email>');
+      await enroll(authDb, macroDb, subject, email.trim().toLowerCase());
+      console.log('Workspace sign-in enrolled');
+    } else {
+      const smtpUrl = required('WORKSPACE_SMTP_URL');
+      if (new URL(smtpUrl).protocol !== 'smtps:')
+        throw new Error('WORKSPACE_SMTP_URL must use smtps://');
+      const relay = nodemailer.createTransport(smtpUrl);
+      const from = required('WORKSPACE_SMTP_FROM');
+      const behindGateway = process.env.WORKSPACE_TRUST_GATEWAY === 'true';
+      const accessSecret = secret('WORKSPACE_JWT_SECRET');
+      if (accessSecret === config.sessionSecret)
+        throw new Error('Use separate session and JWT secrets');
+      const handle = workspaceAuth({
+        ...config,
+        macroDb,
+        accessSecret,
+        tenant: required('WORKSPACE_TENANT_ID'),
+        audience: required('WORKSPACE_JWT_AUDIENCE'),
+        deliver: (to, otp) =>
+          relay.sendMail({
+            from,
+            to,
+            subject: 'Workspace sign-in code',
+            text: `Your sign-in code is ${otp}. It expires in five minutes.`,
+          }),
+      });
+      server = http.createServer(
+        { requestTimeout: 10000, maxHeaderSize: 16384 },
+        async (req, res) => {
+          try {
+            let length = 0;
+            const parts = [];
+            for await (const chunk of req) {
+              length += chunk.length;
+              if (length > 8192) {
+                res.writeHead(413).end();
+                return;
+              }
+              parts.push(chunk);
+            }
+            const headers = new Headers();
+            for (const name of [
+              'origin',
+              'cookie',
+              'content-type',
+              'authorization',
+              'x-macro-code-execution',
+            ]) {
+              if (req.headers[name]) headers.set(name, req.headers[name]);
+            }
+            // In gateway mode NetworkPolicy restricts traffic to the gateway.
+            // It must overwrite this single IP, not append a forwarding chain.
+            let peer = req.socket.remoteAddress;
+            if (behindGateway && req.url !== '/health') {
+              peer = req.headers['x-real-ip'];
+              if (typeof peer !== 'string' || !isIP(peer)) {
+                res.writeHead(400).end();
+                return;
+              }
+            }
+            const result = await handle(
+              new Request(origin + req.url, {
+                method: req.method,
+                headers,
+                body: length ? Buffer.concat(parts) : undefined,
+              }),
+              peer,
+            );
+            res.writeHead(result.status, {
+              ...Object.fromEntries(result.headers),
+              'set-cookie': result.headers.getSetCookie(),
+            });
+            res.end(await result.text());
+          } catch {
+            // Never log a code, token, address, connection string or request body.
+            console.error('Workspace authentication request failed');
+            res.writeHead(503, { 'cache-control': 'no-store' }).end();
+          }
+        },
+      );
+      server.listen(8080, '0.0.0.0');
+      await new Promise((resolve, reject) => {
+        server.once('error', reject);
+        process.once('SIGTERM', () => server.close(resolve));
+        process.once('SIGINT', () => server.close(resolve));
+      });
+      relay.close();
+    }
+  }
+} finally {
+  await Promise.all([authDb.end(), macroDb?.end()]);
+}

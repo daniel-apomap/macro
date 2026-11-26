@@ -214,6 +214,7 @@ members = [
   "services/deleted_item_poller",
   "services/agent_harness_service/load-test",
   "services/document_storage_service",
+  "services/workspace-documents",
   "services/document_text_extractor",
   "services/document_upload_finalizer_handler",
   "services/docx_unzip_handler",

@@ -83,7 +83,7 @@ export function AuthView(props: {
 
   const signedOut = () => (
     <Switch>
-      <Match when={props.signupJourney}>
+      <Match when={import.meta.env.MODE !== 'selfhost' && props.signupJourney}>
         {(journey) =>
           journey()({
             onGoogle: () => context.startSso('google', 'signup'),

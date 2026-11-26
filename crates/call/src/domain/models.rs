@@ -406,6 +406,8 @@ pub struct ActiveCallsResponse {
 /// Configuration for S3 egress output.
 #[derive(Clone)]
 pub struct EgressS3Config {
+    /// An explicit S3-compatible origin reachable by the recording workers.
+    pub endpoint: Option<String>,
     /// S3 bucket name.
     pub bucket: String,
     /// AWS region.

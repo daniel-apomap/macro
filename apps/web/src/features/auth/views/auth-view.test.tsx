@@ -116,6 +116,22 @@ describe('agent signup', () => {
 });
 
 describe('email sign-in', () => {
+  it('offers only the email flow in a self-hosted workspace', async () => {
+    vi.stubEnv('MODE', 'selfhost');
+    try {
+      setup({ intent: 'signup' });
+      expect(
+        screen.queryByRole('button', { name: /Google|Microsoft|Apple/ })
+      ).toBeNull();
+      click('Continue with email');
+      await typeEmail('member@example.test');
+      click('Continue');
+      await screen.findByLabelText(/code/i);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('updates a signed-in viewer without remounting their workspace on session refresh', () => {
     const { fake } = setup({
       world: {

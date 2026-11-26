@@ -12,6 +12,9 @@ threads, pins, recents, notifications, folders, activity.
   owns multiplex routing and cancellation. Sync-service still owns document state
   and validates scoped tokens. DSS shutdown drains these upgraded sockets.
   This binary WebSocket protocol is intentionally outside the REST OpenAPI/SDK surface.
+- `SNAPSHOT_CACHE_URL` selects a dedicated Dragonfly store for the internal
+  seed publisher and the View-protected `cached_snapshot_url` route. Without
+  it both use object storage. Do not use the evictable store for `REDIS_URI`.
 - `src/api/middleware/crm_access.rs` adds the optional `x-macro-crm-access` retirement hint only for `x-macro-crm-access-signal: 1`; other requests skip signal authentication and lookup. A per-instance 10,000-user LRU coalesces each resident user's lookups and memoizes results/failures/cancellations for three non-sliding seconds from lookup start; admission omits the hint if it would evict an active lookup. The primary read runs concurrently with the handler (200 ms lookup-future budget, 250 ms total signal budget after authentication extraction); failed or expired hints are omitted. This cache never authorizes a record: domain receipts and `GET /crm/member-access` remain fresh. Clients treat a missing hint as unknown and verify changed hints through current authority before changing cache policy.
 - `src/api.rs`: route module list — `documents`, `items`, `entity`,
   `folders_query`, `graphql_soup`, `threads`, `annotations`, `history`,
@@ -60,7 +63,7 @@ threads, pins, recents, notifications, folders, activity.
 - `src/outbound/docx_export.rs`: primary-database parts and immutable DOCX export
   objects keyed by part paths/hashes. The export route maps the documents domain's
   pending result to 409 with `Retry-After`; never reuse document-id-only archives.
-  Location and export URLs share signing helpers in `src/service/cloudfront.rs`.
+  Location, open and export URLs use the documents outbound download signer.
 - The `refresh_calendar` nudge for a new request to join a calendar event,
   which this service hosts while answers belong to `calendar_service`, is
   `calendar_events`' `GatewayCalendarRefresh`, composed in `server.rs`. It

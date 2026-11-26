@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workspace_sync.rooms SET head=$2,checkpoint_seq=$2,checkpoint=$3 WHERE document_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d91c9c05efa3ea36d48e0e31e33f965876a5a46e728229054d591d3eeb16e6b6"
+}

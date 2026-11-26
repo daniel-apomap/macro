@@ -7,6 +7,10 @@ issuance, signup policy and allowlisting, OAuth/OAuth2 account linking
 (Google/Microsoft/GitHub), subscription checkout status, Cursor/Codex API
 key issuance, and account merge/link flows.
 
+The self-host browser uses `services/workspace-auth` (Better Auth), not this
+FusionAuth-backed service. Both issue the existing short-lived access token
+shape; entity access continues to be checked by each Macro backend.
+
 ## Start here
 
 - `src/api.rs`: route module list (`login`, `oauth`, `oauth2`, `session`,
