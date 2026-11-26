@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright';
+import { LoroDoc } from 'loro-crdt';
 import { request, required, signIn } from './browser.mjs';
 
 const origin = required('WORKSPACE_E2E_ORIGIN');
@@ -114,6 +115,13 @@ try {
     'Folder editor cannot change grants',
   );
   await grant('remove');
+  for (const endpoint of ['snapshot', 'metadata']) {
+    assert.ok(
+      [403, 404].includes(
+        (await request(b, `/sync/document/${doc}/${endpoint}`)).status,
+      ),
+    );
+  }
   assert.ok([403, 404].includes((await request(b, path)).status));
   assert.ok(
     [403, 404].includes((await request(b, `/dss/documents/${doc}`)).status),
@@ -134,8 +142,145 @@ try {
     0,
     'Revoked folder absent',
   );
+  const renamed = `${title} renamed`;
+  await a
+    .getByRole('textbox', { name: 'Folder name', exact: true })
+    .fill(renamed);
+  await a.getByRole('button', { name: 'Rename folder', exact: true }).click();
+  await a
+    .getByRole('option', { name: renamed, exact: true })
+    .waitFor({ state: 'attached' });
+  await grant('edit');
+  // An editor cannot trash a shared folder or move another member's note.
+  assert.ok([401, 403].includes((await request(b, path, 'DELETE')).status));
+  assert.equal(
+    (await request(b, `/dss/documents/${doc}`, 'PATCH', { projectId: '' }))
+      .status,
+    403,
+  );
+  const row = a.getByRole('listitem').filter({ hasText: noteTitle });
+  await row.getByRole('button', { name: 'Move note' }).click();
+  await row.getByLabel('Destination folder').selectOption('');
+  const moved = a.waitForResponse(
+    (r) =>
+      r.request().method() === 'PATCH' && r.url().endsWith(`/documents/${doc}`),
+  );
+  await row.getByRole('button', { name: 'Apply move' }).click();
+  assert.equal((await moved).status(), 200);
+  assert.ok(
+    [403, 404].includes((await request(b, `/dss/documents/${doc}`)).status),
+    'Old folder access removed',
+  );
+  assert.equal(
+    (await request(a, `/dss/documents/${doc}`, 'PATCH', { projectId: id }))
+      .status,
+    200,
+  );
+  assert.equal(
+    (await request(b, `/dss/documents/${doc}`)).status,
+    200,
+    'New folder access applied',
+  );
+  await a.getByRole('button', { name: 'Trash folder', exact: true }).click();
+  const trashed = a.waitForResponse(
+    (r) => r.request().method() === 'DELETE' && r.url().endsWith(path),
+  );
+  await a.getByRole('button', { name: 'Move to Trash', exact: true }).click();
+  assert.equal((await trashed).status(), 200);
+  assert.equal((await request(b, `/dss/documents/${doc}`)).status, 404);
+  assert.equal(
+    (await request(b, `/dss/documents/${ownNote.data.documentId}`)).status,
+    404,
+  );
+  assert.ok(
+    [401, 403].includes(
+      (await request(b, `${path}/revert_delete`, 'PUT')).status,
+    ),
+  );
+  await a.getByRole('button', { name: 'Folder trash', exact: true }).click();
+  const trash = a.getByRole('region', { name: 'Folder trash' });
+  const restore = a.waitForResponse((r) =>
+    r.url().endsWith(`${path}/revert_delete`),
+  );
+  await trash
+    .getByText(renamed, { exact: true })
+    .locator('..')
+    .getByRole('button', { name: 'Restore folder' })
+    .click();
+  assert.equal((await restore).status(), 200);
+  await b.reload({ waitUntil: 'domcontentloaded' });
+  await b.getByLabel('Workspace folder').selectOption({ label: renamed });
+  await b.getByRole('link', { name: new RegExp(noteTitle) }).click();
+  await b.getByRole('heading', { name: 'Imported heading' }).waitFor();
+  assert.equal(
+    (await request(b, `/dss/documents/${ownNote.data.documentId}`)).status,
+    200,
+  );
+  // Keep the pre-edit frontier so a later historical fork can be checked for
+  // both missing text and accidental inclusion of later edits in its oplog.
+  async function snapshot(page, id) {
+    const bytes = await page.evaluate(async (url) => {
+      const res = await fetch(url);
+      if (!res.ok) throw Error(`Snapshot failed: ${res.status}`);
+      return [...new Uint8Array(await res.arrayBuffer())];
+    }, `/sync/document/${id}/snapshot`);
+    const state = new LoroDoc();
+    state.import(Uint8Array.from(bytes));
+    return state;
+  }
+  const original = await snapshot(b, doc);
+  const oldVersion = original.frontiers()[0];
+  const observer = await ownerSession.newPage();
+  await observer.goto(`${origin}/app/md/${doc}`, {
+    waitUntil: 'domcontentloaded',
+  });
+  await observer.getByRole('heading', { name: 'Imported heading' }).waitFor();
+  await b.getByLabel('Document content', { exact: true }).click();
+  await b.keyboard.press('Control+End');
+  await b.keyboard.type(' Later revision.');
+  await observer
+    .getByLabel('Document content', { exact: true })
+    .getByText(/Later revision/)
+    .first()
+    .waitFor();
+  await observer.close();
+  await b
+    .getByRole('button', { name: 'File actions', exact: true })
+    .first()
+    .click();
+  await b.getByText('History', { exact: true }).last().click();
+  const history = b.getByRole('region', { name: 'Document history' });
+  await history.getByRole('heading', { name: 'Timeline' }).waitFor();
+  assert.ok(
+    (await request(b, `/sync/document/${doc}/metadata`)).data.peers.some(
+      (p) => p.user_id === `macro|${peer}`,
+    ),
+  );
+  const forked = await request(b, `/dss/documents/${doc}/copy`, 'POST', {
+    documentName: 'Historical fork',
+    versionId: oldVersion,
+  });
+  assert.equal(forked.status, 200);
+  const copyId = forked.data.data.documentMetadata.documentId;
+  const copy = await snapshot(b, copyId);
+  assert.deepEqual(copy.toJSON(), original.toJSON());
+  assert.ok(
+    [403, 404].includes(
+      (await request(a, `/sync/document/${copyId}/snapshot`)).status,
+    ),
+    'Fork has independent private access',
+  );
+  assert.equal(
+    (
+      await request(b, `/dss/documents/${doc}/copy`, 'POST', {
+        documentName: 'Invalid fork',
+        versionId: { peer: oldVersion.peer, counter: 2147483647 },
+      })
+    ).status,
+    400,
+  );
   console.log(
-    'Two signed-in employees created and filed notes, shared a folder, and verified inheritance and revocation.',
+    'Two signed-in employees verified folder lifecycle, moves, history timeline, historical fork content and private access.',
   );
 } finally {
   await browser.close();
