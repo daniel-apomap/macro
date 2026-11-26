@@ -40,6 +40,22 @@ or use its original full clone. If the unpublished ancestors exist only on a
 developer machine, transfer a Git bundle via company storage first. Do not
 use `--allow-unrelated-histories` or invent a common ancestor.
 
+If the old unpublished history cannot be recovered, the complete tracked
+source can still be published **as a new branch with new commit IDs**. Keep the
+original branch unchanged. Verify the fork base independently against your
+release records. On a new branch at that published commit, apply the complete
+tracked difference (including binary files and deletions), commit normally and
+compare `git rev-parse OLD^{tree}` with `git rev-parse NEW^{tree}`. They must match
+before integrating upstream. This is a source recovery, not restoration of the old
+history. Use the preflight and populated-database rehearsal on the new lineage.
+
+Before publication, verify the fork URL and visibility with `git remote -v`
+and your Git host. `git push --dry-run origin HEAD:refs/heads/FEATURE_BRANCH`
+does not modify remote refs. A Git HTTP 403 is a write authorization failure,
+even if the API reports that the account has push access. Configure an approved
+repository-scoped write credential in the runner, not in the checkout or chat.
+Pushing a feature branch does not require a force-push or updating either `main`.
+
 ## 2. Integrate on a candidate branch
 
 Start a review branch at the maintained fork tip. Merge the **pinned** target;
