@@ -18,7 +18,7 @@ use models_search::{
         SearchEntityFilters, UnifiedSearchRequest, UnifiedSearchResponse, UnifiedSearchResponseItem,
     },
 };
-use sqlx::{Postgres, Transaction};
+use sqlx::{PgPool, Postgres, Transaction};
 use std::{sync::Arc, time::Duration};
 use uuid::Uuid;
 
@@ -60,6 +60,8 @@ pub async fn run_indexer(app: Arc<Workspace>) {
 pub struct Page {
     page_size: Option<usize>,
     cursor: Option<Uuid>,
+    /// Set only on the private browse endpoint; search uses document_filters.
+    project_id: Option<Uuid>,
 }
 
 // Return a bounded excerpt around the actual match without splitting UTF-8.
@@ -109,7 +111,7 @@ pub async fn browse(
     member: Member,
     Query(page): Query<Page>,
 ) -> Result<Json<UnifiedSearchResponse>, StatusCode> {
-    let req = UnifiedSearchRequest {
+    let mut req = UnifiedSearchRequest {
         query: String::new(),
         match_type: MatchType::Partial,
         search_on: SearchOn::Name,
@@ -120,6 +122,12 @@ pub async fn browse(
         collapse: None,
         time_zone: None,
     };
+    if let Some(project) = page.project_id {
+        req.filters
+            .document_filters
+            .project_ids
+            .push(project.to_string());
+    }
     page_results(app, member, page, req).await
 }
 
@@ -162,20 +170,16 @@ async fn page_results(
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .0;
-    let candidates = sqlx::query_scalar!(
-        r#"SELECT DISTINCT candidates.entity_id FROM unnest($1::text[]) source(id)
-        CROSS JOIN LATERAL (SELECT DISTINCT ea.entity_id FROM entity_access ea
-        WHERE ea.source_id=source.id AND ea.entity_type='document' AND ea.entity_id>$2
-        ORDER BY ea.entity_id LIMIT 257) candidates ORDER BY candidates.entity_id LIMIT 257"#,
+    let candidates = granted_page(
+        &app.pool,
         &ids,
-        after
+        entity_access::domain::models::EntityType::Document,
+        after,
     )
-    .fetch_all(&app.pool)
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    .await?;
     let window: Vec<String> = candidates
         .iter()
-        .take(256)
+        .take(WINDOW)
         .map(ToString::to_string)
         .collect();
     let check_name = matches!(req.search_on, SearchOn::Name | SearchOn::NameContent);
@@ -269,8 +273,30 @@ async fn page_results(
             break;
         }
     }
-    if response.next_cursor.is_none() && candidates.len() > 256 {
+    if response.next_cursor.is_none() && candidates.len() > WINDOW {
         response.next_cursor = window.last().cloned();
     }
     Ok(Json(response))
+}
+
+pub(crate) const WINDOW: usize = 256;
+pub(crate) async fn granted_page(
+    pool: &PgPool,
+    sources: &[String],
+    kind: entity_access::domain::models::EntityType,
+    after: Uuid,
+) -> Result<Vec<Uuid>, StatusCode> {
+    sqlx::query_scalar!(
+        r#"SELECT DISTINCT candidates.entity_id FROM unnest($1::text[]) source(id)
+        CROSS JOIN LATERAL (SELECT DISTINCT ea.entity_id FROM entity_access ea
+        WHERE ea.source_id=source.id AND ea.entity_type=$3 AND ea.entity_id>$2
+        ORDER BY ea.entity_id LIMIT $4) candidates ORDER BY candidates.entity_id LIMIT $4"#,
+        sources,
+        after,
+        kind.as_ref(),
+        (WINDOW + 1) as i64
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
 }

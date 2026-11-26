@@ -1,5 +1,6 @@
 //! Private workspace composition root. No cloud clients or hosted URL defaults.
 mod api;
+mod folders;
 mod media;
 mod meetings;
 mod search;

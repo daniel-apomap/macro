@@ -167,6 +167,19 @@ where
             });
     }
 
+    /// Create a folder with an explicit initial audience without changing
+    /// how ordinary creation dates the folder and its parent. The caller
+    /// must hold edit access to the destination, as for `create_project`.
+    pub async fn create_project_with_link_share(
+        &self,
+        principal: &CreationPrincipal,
+        args: CreateProjectRequest,
+        initial_link_share: models_permissions::share_permission::InitialLinkShare,
+    ) -> Result<Project, ProjectError> {
+        self.insert_project(principal, args, None, initial_link_share)
+            .await
+    }
+
     /// Create a project. With `updated_at` it starts last edited then and
     /// leaves its parent's last-edit time alone; otherwise both take now.
     async fn insert_project(
@@ -512,10 +525,9 @@ where
         principal: &CreationPrincipal,
         args: CreateProjectRequest,
     ) -> Result<Project, ProjectError> {
-        self.insert_project(
+        self.create_project_with_link_share(
             principal,
             args,
-            None,
             models_permissions::share_permission::InitialLinkShare::EntityDefault,
         )
         .await

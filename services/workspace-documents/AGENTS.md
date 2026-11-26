@@ -8,6 +8,10 @@ entity access checks, the Bebop protocol and the Loro document format.
   enrolled human's cookie; a document grant is not a workspace identity.
 - `service.rs` requests typed receipts and uses `AccessRequestService` to
   change grants. Never authorize on the basis of knowing a room UUID.
+- `folders.rs` uses `projects` for ordinary folder creation and metadata. List
+  only live granted folders; use canonical inherited grants when filing and
+  the existing access-request service for folder shares. Exercise two members
+  on a disposable installation with `node tests/folders.mjs`.
 - `store.rs` stores private rooms in MacroDB. It must commit before sending
   an acknowledgment. Database notifications are wakeups, not storage.
 - `meetings.rs` wires the optional employee-only HTTP routes to `call`'s

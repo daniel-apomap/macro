@@ -87,6 +87,7 @@ pub fn router(app: App) -> Router {
     Router::new()
         .route("/health", get(|| async { StatusCode::OK }))
         .merge(crate::meetings::routes())
+        .merge(crate::folders::routes())
         .route("/dss/documents/create_markdown", post(create))
         .route("/dss/search", post(crate::search::handle))
         .route("/dss/workspace/documents", get(crate::search::browse))
@@ -94,13 +95,13 @@ pub fn router(app: App) -> Router {
         .route("/dss/documents/{id}/location_v3", get(location))
         .route("/dss/documents/{id}/cached_snapshot_url", get(seed))
         .route("/dss/documents/permissions_token/{id}", post(token))
-        .route("/dss/entities/document/{id}/direct-access", get(direct))
+        .route("/dss/entities/{kind}/{id}/direct-access", get(direct))
         .route(
-            "/dss/entities/document/{id}/direct-access/{recipient}",
+            "/dss/entities/{kind}/{id}/direct-access/{recipient}",
             put(set_direct).delete(remove_direct),
         )
         .route(
-            "/dss/entities/document/{id}/access-requests",
+            "/dss/entities/{kind}/{id}/access-requests",
             get(share_state),
         )
         .route("/sync/document/{id}/connect", get(connect))
@@ -210,21 +211,50 @@ async fn seed(
     Ok(([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response())
 }
 
-fn entity(id: Uuid) -> ShareEntity {
-    ShareEntity {
-        entity_id: id,
-        entity_type: ShareEntityType::Document,
-    }
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum WorkspaceKind {
+    Document,
+    Project,
 }
-async fn direct(State(app): State<App>, member: Member, Path(id): Path<Uuid>) -> Response {
-    if let Err(e) = app.require_room(&id.to_string()).await {
-        return access_error(e).into_response();
-    }
-    app.sharing
-        .direct_access(member.user, entity(id))
+
+async fn share_target(
+    app: &Workspace,
+    user: &User,
+    kind: WorkspaceKind,
+    id: Uuid,
+) -> Result<ShareEntity, StatusCode> {
+    let entity_type = match kind {
+        WorkspaceKind::Document => {
+            app.require_room(&id.to_string())
+                .await
+                .map_err(access_error)?;
+            ShareEntityType::Document
+        }
+        WorkspaceKind::Project => {
+            app.folder_receipt::<ViewAccessLevel>(user, id)
+                .await
+                .map_err(access_error)?;
+            ShareEntityType::Project
+        }
+    };
+    Ok(ShareEntity {
+        entity_id: id,
+        entity_type,
+    })
+}
+async fn direct(
+    State(app): State<App>,
+    member: Member,
+    Path((kind, id)): Path<(WorkspaceKind, Uuid)>,
+) -> Result<Response, StatusCode> {
+    let entity = share_target(&app, &member.user, kind, id).await?;
+    Ok(app
+        .sharing
+        .direct_access(member.user, entity)
         .await
         .map(Json)
-        .into_response()
+        .into_response())
 }
 #[derive(Deserialize, Default)]
 struct Page {
@@ -234,37 +264,39 @@ struct Page {
 async fn share_state(
     State(app): State<App>,
     member: Member,
-    Path(id): Path<Uuid>,
+    Path((kind, id)): Path<(WorkspaceKind, Uuid)>,
     Query(page): Query<Page>,
-) -> Response {
-    if let Err(e) = app.require_room(&id.to_string()).await {
-        return access_error(e).into_response();
-    }
-    app.sharing
-        .state(member.user, entity(id), page.offset)
+) -> Result<Response, StatusCode> {
+    let entity = share_target(&app, &member.user, kind, id).await?;
+    Ok(app
+        .sharing
+        .state(member.user, entity, page.offset)
         .await
         .map(Json)
-        .into_response()
+        .into_response())
 }
 async fn set_direct(
     State(app): State<App>,
     member: Member,
-    Path((id, user)): Path<(Uuid, String)>,
+    Path((kind, id, user)): Path<(WorkspaceKind, Uuid, String)>,
     Json(body): Json<SetDirectAccess>,
-) -> Response {
-    if let Err(e) = app.require_room(&id.to_string()).await {
-        return access_error(e).into_response();
-    }
+) -> Result<Response, StatusCode> {
+    let entity = share_target(&app, &member.user, kind, id).await?;
     let Ok(target) = User::try_from(user) else {
-        return StatusCode::BAD_REQUEST.into_response();
+        return Err(StatusCode::BAD_REQUEST);
     };
-    app.sharing
-        .set_direct_access(member.user, entity(id), target, body.access_level)
+    Ok(app
+        .sharing
+        .set_direct_access(member.user, entity, target, body.access_level)
         .await
         .map(Json)
-        .into_response()
+        .into_response())
 }
-async fn remove_direct(state: State<App>, member: Member, path: Path<(Uuid, String)>) -> Response {
+async fn remove_direct(
+    state: State<App>,
+    member: Member,
+    path: Path<(WorkspaceKind, Uuid, String)>,
+) -> Result<Response, StatusCode> {
     set_direct(
         state,
         member,

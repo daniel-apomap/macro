@@ -51,6 +51,7 @@ type Access = EntityAccessServiceImpl<PgAccessRepository>;
 pub type User = MacroUserIdStr<'static>;
 
 pub struct Workspace {
+    pub folders: crate::folders::Folders,
     pub calls: Option<Arc<crate::meetings::Calls>>,
     pub media: Option<crate::media::Objects>,
     pub seeds: Option<documents::outbound::s3_upload_url::SnapshotCache>,
@@ -167,6 +168,7 @@ impl Workspace {
             macro_env_var::read_env("LEXICAL_SERVICE_AUTH_KEY")?,
         )?;
         Ok(Self {
+            folders: crate::folders::configured(&pool, registrar.clone()),
             calls: crate::meetings::configured(&pool, &origin)?,
             media: crate::media::Objects::configured().await?,
             seeds: macro_env_var::maybe_read_env("SNAPSHOT_CACHE_URL")
@@ -299,14 +301,7 @@ impl Workspace {
             "document name too long"
         );
         if let Some(folder) = req.project_id {
-            self.access
-                .generate_entity_access_receipt::<EditAccessLevel>(
-                    user,
-                    None,
-                    &folder.to_string(),
-                    EntityType::Project,
-                )
-                .await?;
+            self.folder_receipt::<EditAccessLevel>(user, folder).await?;
         }
         let markdown = req.markdown.unwrap_or_default();
         let seed = if markdown.is_empty() {
@@ -327,6 +322,10 @@ impl Workspace {
             "initial document too large"
         );
         let mut tx = self.pool.begin().await?;
+        // Serialize filing and grant propagation with changes to the folder.
+        if req.project_id.is_some() {
+            entity_access_db_utils::team_share::acquire_guard(&mut tx).await?;
+        }
         let id = macro_uuid::generate_uuid_v7();
         let private = LinkShareState::Off;
         let metadata = insert_new_document(
@@ -353,6 +352,15 @@ impl Workspace {
         )
         .await?;
         let id_text = id.to_string();
+        if let Some(parent) = req.project_id {
+            entity_access_db_utils::project_grants::inherit_project_grants(
+                &mut tx,
+                &id,
+                EntityType::Document,
+                &parent,
+            )
+            .await?;
+        }
         store::initialize(&mut tx, &id_text, &seed).await?;
         let content = DocumentContent::ready(DocumentContentLocation::SyncService);
         sqlx::query!(r#"UPDATE "Document" SET uploaded=true,"contentState"=$2,"contentLocation"=$3 WHERE id=$1"#,&id_text,content.state_db_value(),content.location_db_value())

@@ -19,6 +19,12 @@ GRANT INSERT, UPDATE ON "Document", "UserHistory", "ItemLastAccessed", entity,
     entity_access, source_items, source_items_mutex TO :"documents_role";
 GRANT INSERT ON "DocumentInstance", "DocumentPermission", "SharePermission",
     entity_access_request_event TO :"documents_role";
+-- The project writer and the canonical project grant/descendant queries.
+GRANT SELECT, INSERT ON "ProjectPermission" TO :"documents_role";
+GRANT INSERT, UPDATE ON "Project" TO :"documents_role";
+GRANT SELECT (id, default_link_share) ON team TO :"documents_role";
+GRANT SELECT (database_id, project_id) ON database_entities TO :"documents_role";
+GRANT SELECT (id, project_id) ON forms TO :"documents_role";
 GRANT DELETE ON entity_access, source_items TO :"documents_role";
 GRANT USAGE ON SEQUENCE "DocumentInstance_id_seq", entity_access_id_seq TO :"documents_role";
 GRANT SELECT, INSERT, UPDATE ON workspace_sync.rooms, workspace_sync.media,

@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT candidate.id::uuid AS \"id!\",p.name,p.\"parentId\" AS parent_id,p.\"userId\" AS owner,\n                  p.\"createdAt\"::timestamptz AS \"created!\",p.\"updatedAt\"::timestamptz AS \"updated!\"\n        FROM unnest($1::text[]) candidate(id) JOIN \"Project\" p ON p.id=candidate.id\n        WHERE p.\"deletedAt\" IS NULL AND NOT p.\"uploadPending\" AND EXISTS (\n            SELECT 1 FROM entity_access ea WHERE ea.entity_id=candidate.id::uuid\n            AND ea.entity_type='project' AND ea.source_id IN (\n                SELECT $2::text UNION ALL SELECT team_id::text FROM team_user WHERE user_id=$2\n                UNION ALL SELECT channel_id::text FROM comms_channel_participants WHERE user_id=$2 AND left_at IS NULL))\n        ORDER BY p.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "parent_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "owner",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "created!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "updated!",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      true,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "68ff368c69f3a0b463065ff69108684a23c1ed614f446d186990a556086ad1c6"
+}

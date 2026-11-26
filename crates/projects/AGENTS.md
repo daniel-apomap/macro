@@ -46,6 +46,9 @@ soft delete/restore/purge, and bulk upload into a project tree.
 
 - Add a mutation route: `src/domain/ports.rs` (`ProjectService` method) →
   `src/domain/service.rs` → `src/inbound/axum_router.rs`.
+- Hosts that require link sharing off at creation use
+  `create_project_with_link_share` after checking the destination's Edit grant.
+  Do not use import dates or change a permission after the folder is visible.
 - Add an AI tool: `src/inbound/toolset.rs` → the `ai_tools` feature gate in
   `Cargo.toml`.
 - Copy a folder tree in from elsewhere (an import): create each folder with
