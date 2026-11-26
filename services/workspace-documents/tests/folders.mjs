@@ -16,8 +16,10 @@ const options = {
   ignoreHTTPSErrors: process.env.WORKSPACE_E2E_DISPOSABLE_CA === 'true',
 };
 try {
-  const a = await browser.newPage(options),
-    b = await browser.newPage(options);
+  const ownerSession = await browser.newContext(options);
+  const peerSession = await browser.newContext(options);
+  const a = await ownerSession.newPage();
+  const b = await peerSession.newPage();
   await signIn(a, origin, mail, owner);
   await signIn(b, origin, mail, peer);
   await Promise.all(
@@ -80,7 +82,7 @@ try {
   await b.reload({ waitUntil: 'domcontentloaded' });
   await b.getByLabel('Workspace folder').selectOption({ label: title });
   await b.getByRole('link', { name: new RegExp(noteTitle) }).waitFor();
-  const opened = await b.context().newPage();
+  const opened = await peerSession.newPage();
   await opened.goto(`${origin}/app/md/${doc}`, {
     waitUntil: 'domcontentloaded',
   });
