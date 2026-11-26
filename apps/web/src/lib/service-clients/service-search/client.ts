@@ -65,9 +65,21 @@ const buildSearchQuery = (params: SearchParams) => {
 };
 
 export const searchClient = {
-  async workspaceDocuments(params: SearchParams, signal: AbortSignal) {
+  async workspaceFolders(params: SearchParams, signal: AbortSignal) {
     return searchServiceFetch<UnifiedSearchResponse>(
-      `/workspace/documents${buildSearchQuery(params)}`,
+      `/workspace/folders${buildSearchQuery(params)}`,
+      { method: 'GET', signal }
+    );
+  },
+  async workspaceDocuments(
+    params: SearchParams,
+    signal: AbortSignal,
+    folder?: string
+  ) {
+    const query = new URLSearchParams(buildSearchQuery(params));
+    if (folder) query.set('project_id', folder);
+    return searchServiceFetch<UnifiedSearchResponse>(
+      `/workspace/documents?${query}`,
       { method: 'GET', signal }
     );
   },

@@ -1,11 +1,14 @@
 import { ROUTER_BASE_CONCAT } from '@app/constants/routerBase';
 import { ManageMeetingsDialog } from '@app/features/meetings/manage-meetings-dialog';
+import { usePending } from '@app/observability/flow';
 import { useUserId } from '@core/context/user';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { useWorkspaceCapabilities } from '@queries/call/meetings';
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import {
+  useNewWorkspaceFolder,
   useNewWorkspaceNote,
+  useWorkspaceFolders,
   useWorkspaceGrant,
   useWorkspaceNotes,
   workspaceNoteUrl,
@@ -17,15 +20,25 @@ export function WorkspaceNotes() {
   const [input, setInput] = createSignal('');
   const [term, setTerm] = createSignal('');
   const [title, setTitle] = createSignal('');
-  const notes = useWorkspaceNotes(term);
+  const [folder, setFolder] = createSignal<string>();
+  const [folderName, setFolderName] = createSignal('');
+  const folders = useWorkspaceFolders();
+  const createFolder = useNewWorkspaceFolder();
+  const notes = useWorkspaceNotes(term, folder);
+  usePending('workspace.folders', () => folders.isLoading);
+  const folderRows = createMemo(
+    () =>
+      folders.data?.pages.flatMap((page) =>
+        page.results.flatMap((row) => (row.type === 'project' ? [row] : []))
+      ) ?? []
+  );
   const capabilities = useWorkspaceCapabilities();
   const [managingMeetings, setManagingMeetings] = createSignal(false);
   const create = useNewWorkspaceNote();
   const user = useUserId();
-  const grant = useWorkspaceGrant();
-  const [editing, setEditing] = createSignal<string>();
-  const [email, setEmail] = createSignal('');
-  const [level, setLevel] = createSignal<'view' | 'edit' | null>('view');
+  const selected = createMemo(() =>
+    folderRows().find((row) => row.id === folder())
+  );
   const rows = createMemo(
     () =>
       notes.data?.pages.flatMap((page) =>
@@ -56,11 +69,82 @@ export function WorkspaceNotes() {
             <ManageMeetingsDialog onClose={() => setManagingMeetings(false)} />
           </Show>
         </Show>
+        <section class="flex flex-col gap-2" aria-label="Folders">
+          <label class="flex flex-wrap items-center gap-2">
+            Folder
+            <select
+              class="min-w-0 max-w-full rounded border border-edge bg-panel px-2 py-1"
+              aria-label="Workspace folder"
+              value={folder() ?? ''}
+              onChange={(e) => setFolder(e.currentTarget.value || undefined)}
+            >
+              <option value="">All accessible notes</option>
+              <For each={folderRows()}>
+                {(row) => <option value={row.id}>{row.name}</option>}
+              </For>
+            </select>
+          </label>
+          <Show when={folders.isError}>
+            <button
+              type="button"
+              onClick={() =>
+                fireAndForget(folders.refetch(), 'workspace-folders')
+              }
+            >
+              Could not load folders. Retry
+            </button>
+          </Show>
+          <Show when={folders.hasNextPage}>
+            <button
+              type="button"
+              disabled={folders.isFetchingNextPage}
+              onClick={() =>
+                fireAndForget(folders.fetchNextPage(), 'workspace-folders')
+              }
+            >
+              More folders
+            </button>
+          </Show>
+          <Show when={selected()?.owner_id === user() && selected()} keyed>
+            {(row) => <WorkspaceShare id={row.id} type="project" />}
+          </Show>
+          <form
+            class="flex flex-wrap gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              createFolder.mutate(
+                { name: folderName().trim(), projectParentId: folder() },
+                { onSuccess: () => setFolderName('') }
+              );
+            }}
+          >
+            <input
+              class="min-w-0 flex-1 rounded border border-edge bg-panel px-3 py-2"
+              required
+              aria-label="New folder name"
+              placeholder="Folder name"
+              value={folderName()}
+              onInput={(e) => setFolderName(e.currentTarget.value)}
+            />
+            <button
+              class="rounded border border-edge px-3 py-1"
+              disabled={createFolder.isPending || !folderName().trim()}
+              type="submit"
+            >
+              New folder
+            </button>
+          </form>
+          <Show when={createFolder.isError}>
+            <p role="alert">
+              Could not create the folder. Check your edit access.
+            </p>
+          </Show>
+        </section>
         <form
           class="flex flex-wrap gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            create.mutate(title());
+            create.mutate({ title: title(), folder: folder() });
           }}
         >
           <input
@@ -78,8 +162,23 @@ export function WorkspaceNotes() {
             New note
           </button>
         </form>
+        <label class="flex flex-wrap items-center gap-2">
+          Import Markdown
+          <input
+            type="file"
+            accept=".md,.markdown"
+            disabled={create.isPending}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = '';
+              if (file) create.mutate({ file, folder: folder() });
+            }}
+          />
+        </label>
         <Show when={create.isError}>
-          <p role="alert">Could not create the note. Try again.</p>
+          <p role="alert">
+            {create.error?.message || 'Could not create the note. Try again.'}
+          </p>
         </Show>
         <form
           class="flex gap-2"
@@ -134,79 +233,9 @@ export function WorkspaceNotes() {
                     </span>
                   </a>
                   <Show when={row.owner_id === user()}>
-                    <button
-                      type="button"
-                      class="rounded border border-edge px-3 py-1"
-                      aria-expanded={editing() === row.id}
-                      onClick={() => {
-                        grant.reset();
-                        setEmail('');
-                        setLevel('view');
-                        setEditing(editing() === row.id ? undefined : row.id);
-                      }}
-                    >
-                      Manage access
-                    </button>
+                    <WorkspaceShare id={row.id} type="document" />
                   </Show>
                 </div>
-                <Show when={editing() === row.id && row.owner_id === user()}>
-                  <form
-                    class="mb-3 flex flex-wrap items-center gap-2"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      grant.mutate({
-                        id: row.id,
-                        email: email(),
-                        level: level(),
-                      });
-                    }}
-                  >
-                    <input
-                      type="email"
-                      required
-                      aria-label="Member email"
-                      placeholder="Member email"
-                      value={email()}
-                      onInput={(event) => {
-                        grant.reset();
-                        setEmail(event.currentTarget.value);
-                      }}
-                      class="min-w-0 flex-1 rounded border border-edge bg-panel px-2 py-1"
-                    />
-                    <select
-                      aria-label="Document permission"
-                      value={level() ?? 'remove'}
-                      onChange={(event) => {
-                        grant.reset();
-                        const selection = event.currentTarget.value;
-                        setLevel(
-                          selection === 'edit'
-                            ? 'edit'
-                            : selection === 'view'
-                              ? 'view'
-                              : null
-                        );
-                      }}
-                    >
-                      <option value="view">Can view</option>
-                      <option value="edit">Can edit</option>
-                      <option value="remove">Remove access</option>
-                    </select>
-                    <button
-                      type="submit"
-                      disabled={grant.isPending}
-                      class="rounded border border-edge px-2 py-1"
-                    >
-                      Apply
-                    </button>
-                    <Show when={grant.isError}>
-                      <span role="alert">Could not change access.</span>
-                    </Show>
-                    <Show when={grant.isSuccess}>
-                      <span role="status">Access updated.</span>
-                    </Show>
-                  </form>
-                </Show>
               </li>
             )}
           </For>
@@ -225,5 +254,92 @@ export function WorkspaceNotes() {
         </Show>
       </div>
     </main>
+  );
+}
+
+function WorkspaceShare(props: { id: string; type: 'project' | 'document' }) {
+  const grant = useWorkspaceGrant();
+  const [open, setOpen] = createSignal(false);
+  const [email, setEmail] = createSignal('');
+  const [level, setLevel] = createSignal<'view' | 'edit' | null>('view');
+  return (
+    <div>
+      <button
+        type="button"
+        class="rounded border border-edge px-3 py-1"
+        aria-expanded={open()}
+        onClick={() => {
+          grant.reset();
+          setEmail('');
+          setLevel('view');
+          setOpen(!open());
+        }}
+      >
+        {props.type === 'project' ? 'Manage folder access' : 'Manage access'}
+      </button>
+      <Show when={open()}>
+        <form
+          class="mb-3 flex flex-wrap items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            grant.mutate({
+              id: props.id,
+              type: props.type,
+              email: email(),
+              level: level(),
+            });
+          }}
+        >
+          <input
+            type="email"
+            required
+            aria-label="Member email"
+            placeholder="Member email"
+            value={email()}
+            onInput={(event) => {
+              grant.reset();
+              setEmail(event.currentTarget.value);
+            }}
+            class="min-w-0 flex-1 rounded border border-edge bg-panel px-2 py-1"
+          />
+          <select
+            aria-label={
+              props.type === 'project'
+                ? 'Folder permission'
+                : 'Document permission'
+            }
+            value={level() ?? 'remove'}
+            onChange={(event) => {
+              grant.reset();
+              const selection = event.currentTarget.value;
+              setLevel(
+                selection === 'edit'
+                  ? 'edit'
+                  : selection === 'view'
+                    ? 'view'
+                    : null
+              );
+            }}
+          >
+            <option value="view">Can view</option>
+            <option value="edit">Can edit</option>
+            <option value="remove">Remove access</option>
+          </select>
+          <button
+            type="submit"
+            disabled={grant.isPending}
+            class="rounded border border-edge px-2 py-1"
+          >
+            Apply
+          </button>
+          <Show when={grant.isError}>
+            <span role="alert">Could not change access.</span>
+          </Show>
+          <Show when={grant.isSuccess}>
+            <span role="status">Access updated.</span>
+          </Show>
+        </form>
+      </Show>
+    </div>
   );
 }

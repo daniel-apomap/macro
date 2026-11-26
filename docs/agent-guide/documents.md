@@ -8,6 +8,16 @@ embedded media. Pasting a supported image uploads it to the private RustFS
 bucket; it is not a public CDN link. Revocation prevents a fresh open, search
 hit or media download; it cannot retract content already downloaded.
 
+On private Home, select a **Workspace folder** before using **New note**,
+**Import Markdown** or **New folder** to file the new item there. With **All
+accessible notes** selected, creation goes to the root. The picker shows
+accessible folders; document search within a selected folder covers its direct
+notes. **Manage folder access** grants or removes inherited access to existing
+and future children. Removing a folder grant does not remove someone's own
+document or their independent direct grant. Import accepts one UTF-8 `.md` or
+`.markdown` file up to 128 KiB. The open editor's **Download** action saves
+Markdown text, not an archive of attachments, comments or history.
+
 For DSS sync rollout checks, use PostHog flag `sync-via-gateway` (dev and
 production) and recreate document sessions after the client receives the updated
 flag. A reload can initially read PostHog's cached value; open sessions do not

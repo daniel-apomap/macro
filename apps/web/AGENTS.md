@@ -6,6 +6,9 @@
   cookies, never hosted SSO or browser-stored refresh tokens. See
   `infra/k8s/self-host/README.md`.
 - Use `bun` as the package manager and script runner (`bun run build`, `bunx tsc`).
+- Keep private Home's folder and Markdown import flows on the same DSS project,
+  document creation and direct-grant contracts as the upstream app. Scope page
+  queries to the signed-in account and selected folder.
 - `bun run test`: run tests 
 - `bun run test` keeps a module cache in `.cache/vitest-modules` that keeps resolved import paths across a rename: delete that directory when tests fail with `Cannot find module` naming a file's old path.
 - `bun run check`: check generated entity catalogs, cache contracts, TypeScript, and Biome; `bun run check-entity-icons` runs the catalog guard and generator regression tests.

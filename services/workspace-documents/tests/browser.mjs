@@ -53,7 +53,7 @@ export async function enterEmailCode(page, origin, mailpit, email) {
   assert.equal((await verified).status(), 200);
 }
 
-function request(page, path, method = 'GET', body) {
+export function request(page, path, method = 'GET', body) {
   return page.evaluate(
     async ({ path, method, body }) => {
       const result = await fetch(path, {
