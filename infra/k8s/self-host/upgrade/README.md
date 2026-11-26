@@ -56,6 +56,26 @@ even if the API reports that the account has push access. Configure an approved
 repository-scoped write credential in the runner, not in the checkout or chat.
 Pushing a feature branch does not require a force-push or updating either `main`.
 
+To deliver a reviewed feature branch from a runner without Git write access,
+make a bundle on the runner. It includes committed changes only:
+
+```sh
+branch=$(git branch --show-current)
+base=$(git rev-parse origin/main)
+git merge-base --is-ancestor "$base" HEAD
+git bundle create workspace-update.bundle "refs/heads/$branch" "^$base"
+git bundle verify workspace-update.bundle
+git rev-parse HEAD HEAD^{tree}        # record both with the artifact
+```
+
+Transfer the bundle through company storage. In a full clone of the same
+fork containing `base`, run `git bundle verify /path/to/workspace-update.bundle`
+and `git fetch /path/to/workspace-update.bundle refs/heads/FEATURE_BRANCH`.
+Check `git rev-parse FETCH_HEAD FETCH_HEAD^{tree}` against the recorded pair.
+After approval, `git push origin FETCH_HEAD:refs/heads/FEATURE_BRANCH`
+publishes the feature branch. Replace `FEATURE_BRANCH` with the exact branch
+from `git bundle list-heads`. Do not add the bundle to the repository.
+
 ## 2. Integrate on a candidate branch
 
 Start a review branch at the maintained fork tip. Merge the **pinned** target;
