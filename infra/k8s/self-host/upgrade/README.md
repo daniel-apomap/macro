@@ -83,7 +83,8 @@ python3 "$CHECKS/rehearse.py" "$RELEASE" HEAD \
   --seed "$CHECKS/seed.sql" --probe "$CHECKS/probe.sql"
 ```
 
-The script installs the old schema, seeds an employee, document, grant, room
+The script installs the old schema, seeds two employees, a folder, a filed
+document, direct and inherited grants, a room
 update, media version reference and search text, and records their values. It
 applies the candidate migrations twice, checks the values, then compares the
 upgraded schema with a clean candidate install. The shipped fixture expects
