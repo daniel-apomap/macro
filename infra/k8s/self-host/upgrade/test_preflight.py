@@ -52,6 +52,16 @@ class UpgradeCheck(unittest.TestCase):
         self.commit("0001_base.sql", "SELECT 1; -- different checksum")
         self.assertIn("modified released fork migrations", self.check().stderr)
 
+    def test_shallow_fork_requires_the_real_history(self):
+        shallow = self.repo / "shallow"
+        self.git("clone", "-q", "--depth=1", "--no-local", "--branch=fork", str(self.repo), str(shallow))
+        subprocess.run(["git", "fetch", "-q", "--depth=1", "origin", "main"],
+                       cwd=shallow, check=True)
+        result = subprocess.run([sys.executable, CHECK, "FETCH_HEAD"], cwd=shallow,
+                                text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("full-history clone", result.stderr)
+
     def test_resolution_cannot_drop_upstream_or_published_fork_sql(self):
         self.commit("0002_added.sql", "SELECT 2;")
         self.assertNotEqual(self.check("--candidate", "main").returncode, 0)

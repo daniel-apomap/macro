@@ -56,7 +56,15 @@ def unchanged(old, new, label):
 
 def preflight(release, upstream, candidate=None):
     release, upstream = revision(release), revision(upstream)
-    base = git("merge-base", release, upstream)
+    try:
+        base = git("merge-base", release, upstream)
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1:
+            raise
+        raise ValueError(
+            "no common ancestor is available. Use a full-history clone of the fork "
+            "with the deployed commits, then fetch upstream. Do not merge unrelated histories."
+        ) from error
     print(f"Current release: {release}\nUpstream target: {upstream}\nCommon base:     {base}")
     incoming = paths(base, upstream)
     overlap = sorted(incoming & paths(base, release))

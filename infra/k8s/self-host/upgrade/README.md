@@ -34,6 +34,12 @@ migrations and some integration dependencies. Also review the full incoming
 diff; a renamed upstream contract can break a fork file Git didn't conflict on.
 Nothing schedules a merge, pushes code or deploys images.
 
+If a runner restored only the tip commit, the files can be intact while Git
+cannot prove where the fork diverged. Fetch the missing history from the fork
+or use its original full clone. If the unpublished ancestors exist only on a
+developer machine, transfer a Git bundle via company storage first. Do not
+use `--allow-unrelated-histories` or invent a common ancestor.
+
 ## 2. Integrate on a candidate branch
 
 Start a review branch at the maintained fork tip. Merge the **pinned** target;
