@@ -14,6 +14,8 @@ for their fixed property catalogs.
   setting/reading system property values.
 - `src/domain/port.rs`: the repository port.
 - `src/outbound/pgpool.rs`: the Postgres adapter.
+- `PgSystemPropertiesRepository::initialize_task_in` applies the required
+  property catalog and initial status only inside a caller's new-task transaction.
 
 ## Scope
 

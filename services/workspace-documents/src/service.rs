@@ -51,6 +51,8 @@ type Access = EntityAccessServiceImpl<PgAccessRepository>;
 pub type User = MacroUserIdStr<'static>;
 
 pub struct Workspace {
+    pub properties: crate::tasks::Properties,
+    pub discussion_events: broadcast::Sender<Option<Uuid>>,
     pub folders: crate::folders::Folders,
     pub calls: Option<Arc<crate::meetings::Calls>>,
     pub media: Option<crate::media::Objects>,
@@ -97,7 +99,11 @@ impl Lexical {
             .await?
             .text)
     }
-    async fn post(&self, path: &str, body: serde_json::Value) -> anyhow::Result<reqwest::Response> {
+    pub(crate) async fn post(
+        &self,
+        path: &str,
+        body: serde_json::Value,
+    ) -> anyhow::Result<reqwest::Response> {
         Ok(self
             .client
             .post(format!("{}{path}", self.url))
@@ -142,12 +148,21 @@ impl Workspace {
         let access = Arc::new(Access::new(PgAccessRepository::new(pool.clone())));
         let mut listener = PgListener::connect_with(&pool).await?;
         listener.listen(store::WAKE_CHANNEL).await?;
+        listener.listen(crate::discussions::CHANGED).await?;
+        let (discussion_events, _) = broadcast::channel(256);
+        let discussion_sender = discussion_events.clone();
         let (wake, _) = broadcast::channel(1024);
         let sender = wake.clone();
         tokio::spawn(async move {
             loop {
                 match listener.recv().await {
                     Ok(message) => {
+                        if message.channel() == crate::discussions::CHANGED {
+                            if let Ok(id) = message.payload().parse() {
+                                let _ = discussion_sender.send(Some(id));
+                            }
+                            continue;
+                        }
                         let (id, awareness) = match message.payload().split_once(':') {
                             Some((id, data)) => (id, hex::decode(data).ok().map(Arc::from)),
                             None => (message.payload(), None),
@@ -157,6 +172,7 @@ impl Workspace {
                         }
                     }
                     Err(error) => {
+                        let _ = discussion_sender.send(None);
                         tracing::warn!(%error,"sync listener unavailable");
                         tokio::time::sleep(Duration::from_secs(1)).await;
                     }
@@ -168,6 +184,8 @@ impl Workspace {
             macro_env_var::read_env("LEXICAL_SERVICE_AUTH_KEY")?,
         )?;
         Ok(Self {
+            discussion_events,
+            properties: crate::tasks::configured(&pool, access.clone()),
             folders: crate::folders::configured(&pool, registrar.clone()),
             calls: crate::meetings::configured(&pool, &origin)?,
             media: crate::media::Objects::configured().await?,
@@ -295,11 +313,6 @@ impl Workspace {
         user: &User,
         req: CreateMarkdownDocumentRequest,
     ) -> anyhow::Result<CreateMarkdownDocumentResponse> {
-        ensure!(
-            req.document_name.graphemes(true).count()
-                <= model::document::MAX_DOCUMENT_NAME_GRAPHEMES,
-            "document name too long"
-        );
         if let Some(folder) = req.project_id {
             self.folder_receipt::<EditAccessLevel>(user, folder).await?;
         }
@@ -317,13 +330,39 @@ impl Workspace {
                 .await?
                 .to_vec()
         };
+        self.create_from_seed(
+            user,
+            req.document_name,
+            req.project_id,
+            req.skip_history,
+            seed,
+            None,
+        )
+        .await
+    }
+
+    /// Create private metadata, owner grant and room in the same commit.
+    /// Seeds come only from trusted conversion or a checked source-room read.
+    pub(crate) async fn create_from_seed(
+        &self,
+        user: &User,
+        name: String,
+        parent: Option<Uuid>,
+        skip_history: bool,
+        seed: Vec<u8>,
+        task: Option<system_properties::StatusOption>,
+    ) -> anyhow::Result<CreateMarkdownDocumentResponse> {
+        ensure!(
+            name.graphemes(true).count() <= model::document::MAX_DOCUMENT_NAME_GRAPHEMES,
+            "document name too long"
+        );
         ensure!(
             seed.len() <= store::MAX_UPDATE,
             "initial document too large"
         );
         let mut tx = self.pool.begin().await?;
         // Serialize filing and grant propagation with changes to the folder.
-        if req.project_id.is_some() {
+        if parent.is_some() {
             entity_access_db_utils::team_share::acquire_guard(&mut tx).await?;
         }
         let id = macro_uuid::generate_uuid_v7();
@@ -335,16 +374,16 @@ impl Workspace {
                 owner: Owner::User(user.clone()),
                 document: NewDocument {
                     id: Some(id),
-                    document_name: req.document_name,
+                    document_name: name,
                     sha: EMPTY_SHA256.into(),
                     file_type: Some(FileType::Md),
-                    project_id: req.project_id,
+                    project_id: parent,
                     team_id: None,
                     share_with_team: false,
                     created_at: None,
                     updated_at: None,
-                    sub_type: None,
-                    skip_history: req.skip_history,
+                    sub_type: task.map(|_| document_sub_type::DocumentSubType::Task),
+                    skip_history,
                     initial_link_share: InitialLinkShare::Exact(private),
                 },
             },
@@ -352,7 +391,13 @@ impl Workspace {
         )
         .await?;
         let id_text = id.to_string();
-        if let Some(parent) = req.project_id {
+        if let Some(status) = task {
+            system_properties::PgSystemPropertiesRepository::initialize_task_in(
+                &mut tx, &id_text, status,
+            )
+            .await?;
+        }
+        if let Some(parent) = parent {
             entity_access_db_utils::project_grants::inherit_project_grants(
                 &mut tx,
                 &id,

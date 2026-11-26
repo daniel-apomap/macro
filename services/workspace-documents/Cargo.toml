@@ -9,21 +9,27 @@ access_requests = { path = "../../crates/access_requests" }
 anyhow.workspace = true
 axum = { workspace = true, features = ["ws"] }
 aws-sdk-s3.workspace = true
+base64.workspace = true
 bebop.workspace = true
 bots = { path = "../../crates/bots", default-features = false, features = ["outbound"] }
 call = { path = "../../crates/call", default-features = false, features = ["inbound", "outbound"] }
 connection = { path = "../../crates/connection", default-features = false, features = ["ports"] }
+databases = { path = "../../crates/databases", features = ["postgres"] }
 documents = { path = "../../crates/documents", default-features = false, features = ["axum", "outbound", "document_create_adapters"] }
+document_sub_type = { path = "../../crates/document_sub_type", features = ["sqlx"] }
 entity_access = { path = "../../crates/entity_access" }
 entity_access_db_utils = { path = "../../crates/entity_access_db_utils" }
 entity_access_management = { path = "../../crates/entity_access_management", default-features = false, features = ["ports", "outbound"] }
 entity_registry = { path = "../../crates/entity_registry/entity_registry" }
 entity_registry_db_utils = { path = "../../crates/entity_registry/entity_registry_db_utils" }
+forms = { path = "../../crates/forms", features = ["postgres"] }
+futures.workspace = true
 hex.workspace = true
 infer.workspace = true
 jsonwebtoken.workspace = true
 loro.workspace = true
 macro_auth = { path = "../../crates/macro_auth" }
+macro_authorization = { path = "../../crates/macro_authorization", default-features = false, features = ["axum"] }
 macro_aws_config = { path = "../../crates/macro_aws_config", features = ["s3"] }
 macro_env_var = { path = "../../crates/macro_env_var" }
 macro_event_broker = { path = "../../crates/macro_event_broker", default-features = false }
@@ -31,11 +37,15 @@ macro_sync_service_jwt = { path = "../../crates/macro_sync_service_jwt" }
 macro_user_id.workspace = true
 macro_uuid = { path = "../../crates/macro_uuid" }
 model = { path = "../../crates/model" }
+model_user = { path = "../../crates/model_user" }
+messages = { path = "../../crates/messages", features = ["inbound", "outbound"] }
 model_owner = { path = "../../crates/model_owner" }
 models_permissions = { path = "../../crates/models_permissions" }
+models_properties = { path = "../../crates/models_properties" }
 models_search = { path = "../../crates/models_search" }
 notification = { path = "../../crates/notification", default-features = false }
 projects = { path = "../../crates/projects", default-features = false, features = ["inbound", "outbound", "service"] }
+properties = { path = "../../crates/properties", default-features = false, features = ["inbound", "outbound"] }
 regex.workspace = true
 reqwest = { workspace = true, features = ["json"] }
 rootcause.workspace = true
@@ -44,6 +54,7 @@ serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 sync_service_bebop_schema = { path = "../sync-service/bebop-schema" }
+system_properties = { path = "../../crates/system_properties" }
 tokio = { workspace = true, features = ["signal", "sync", "time", "net"] }
 tokio-util = { workspace = true, features = ["io"] }
 thiserror.workspace = true

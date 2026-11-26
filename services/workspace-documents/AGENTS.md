@@ -12,6 +12,18 @@ entity access checks, the Bebop protocol and the Loro document format.
   only live granted folders; use canonical inherited grants when filing and
   the existing access-request service for folder shares. Exercise two members
   on a disposable installation with `node tests/folders.mjs`.
+- Route folder lifecycle through `projects`, and note moves through the
+  documents repository transaction that updates filing and inherited access
+  together. Do not mount the upstream permanent-delete route.
+- `history.rs` serves full Loro snapshots and author metadata to current
+  viewers. Fork the selected state **before** exporting a shallow seed:
+  compacting the live document at an older frontier would include later edits.
+- `discussions.rs` mounts the upstream messages service only for private
+  document parents and employee sessions. Publish only invalidations through
+  Postgres and SSE. Do not put message contents or identities in `NOTIFY`.
+- `tasks.rs` creates personal native tasks with a Loro room, required system
+  properties and initial status in one transaction. Keep the existing property
+  types and service validators; do not implement status as a private flag.
 - `store.rs` stores private rooms in MacroDB. It must commit before sending
   an acknowledgment. Database notifications are wakeups, not storage.
 - `meetings.rs` wires the optional employee-only HTTP routes to `call`'s

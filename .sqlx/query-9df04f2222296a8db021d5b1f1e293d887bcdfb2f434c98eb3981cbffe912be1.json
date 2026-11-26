@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT peer AS peer_id,author AS user_id\n            FROM workspace_sync.peers WHERE document_id=$1 ORDER BY peer LIMIT 4097",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "peer_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "9df04f2222296a8db021d5b1f1e293d887bcdfb2f434c98eb3981cbffe912be1"
+}

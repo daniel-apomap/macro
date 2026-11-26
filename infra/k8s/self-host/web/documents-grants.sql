@@ -25,6 +25,23 @@ GRANT INSERT, UPDATE ON "Project" TO :"documents_role";
 GRANT SELECT (id, default_link_share) ON team TO :"documents_role";
 GRANT SELECT (database_id, project_id) ON database_entities TO :"documents_role";
 GRANT SELECT (id, project_id) ON forms TO :"documents_role";
+-- Recursive folder trash/restore changes visibility but cannot purge file bytes.
+GRANT SELECT ("pinnedItemId"), DELETE ON "Pin" TO :"documents_role";
+GRANT DELETE ON "UserHistory" TO :"documents_role";
+GRANT UPDATE ("deletedAt") ON "Chat" TO :"documents_role";
+GRANT UPDATE (project_id, updated_at) ON forms,database_entities TO :"documents_role";
+-- The upstream messages repository owns text, thread state and reactions.
+GRANT INSERT,UPDATE ON comms_messages,comms_message_threads TO :"documents_role";
+GRANT SELECT,INSERT,DELETE ON comms_reactions,comms_entity_mentions TO :"documents_role";
+GRANT INSERT,DELETE ON comms_attachments TO :"documents_role";
+GRANT SELECT ON migrated_comment_id,migrated_comment_thread_id TO :"documents_role";
+GRANT SELECT (macro_user_id,first_name,last_name) ON macro_user_info TO :"documents_role";
+GRANT INSERT ON document_sub_type TO :"documents_role";
+GRANT SELECT ON property_definitions,property_options,entity_properties TO :"documents_role";
+GRANT INSERT, UPDATE ON entity_properties TO :"documents_role";
+-- PostgreSQL requires UPDATE privilege on a column for option validation's
+-- FOR KEY SHARE. The application has no definition/option-management routes.
+GRANT UPDATE (id) ON property_definitions,property_options TO :"documents_role";
 GRANT DELETE ON entity_access, source_items TO :"documents_role";
 GRANT USAGE ON SEQUENCE "DocumentInstance_id_seq", entity_access_id_seq TO :"documents_role";
 GRANT SELECT, INSERT, UPDATE ON workspace_sync.rooms, workspace_sync.media,

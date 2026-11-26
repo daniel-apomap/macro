@@ -27,11 +27,24 @@ impl PgSystemPropertiesRepository {
     pub fn new(pool: Pool<Postgres>) -> Self {
         Self { pool }
     }
-}
+    /// Attach all required properties, including an initial status, inside
+    /// the transaction creating a task. Never use this to reset an existing task.
+    pub async fn initialize_task_in(
+        conn: &mut sqlx::PgConnection,
+        id: &str,
+        status: StatusOption,
+    ) -> Result<(), SystemPropertyError> {
+        let mut rows = crate::domain::service::collect_task_property_rows(id);
+        for row in &mut rows {
+            if row.property_definition_id() == SystemPropertyKey::STATUS_UUID {
+                *row = PropertyRow::task_status(id, status)?;
+            }
+        }
+        Self::bulk_upsert_in(conn, rows).await
+    }
 
-impl SystemPropertiesRepository for PgSystemPropertiesRepository {
-    async fn bulk_upsert_properties(
-        &self,
+    async fn bulk_upsert_in(
+        conn: &mut sqlx::PgConnection,
         rows: Vec<PropertyRow>,
     ) -> Result<(), SystemPropertyError> {
         if rows.is_empty() {
@@ -80,10 +93,22 @@ impl SystemPropertiesRepository for PgSystemPropertiesRepository {
             &property_ids,
             &values,
         )
-        .execute(&self.pool)
+        .execute(&mut *conn)
         .await?;
 
         Ok(())
+    }
+}
+
+impl SystemPropertiesRepository for PgSystemPropertiesRepository {
+    async fn bulk_upsert_properties(
+        &self,
+        rows: Vec<PropertyRow>,
+    ) -> Result<(), SystemPropertyError> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        Self::bulk_upsert_in(&mut *self.pool.acquire().await?, rows).await
     }
 
     async fn bulk_insert_properties_if_absent(

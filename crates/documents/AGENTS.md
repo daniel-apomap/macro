@@ -16,6 +16,9 @@ word docs, Illustrator/Photoshop files).
 - `PgDocumentRepo` also exposes the transactional creation operation to
   `workspace_documents`. It adds the private room to that transaction rather
   than inventing a second set of owner, version, and sharing rows.
+- `PgDocumentRepo::move_owned_note` files a private note and replaces only
+  its inherited folder grants in one transaction. The caller checks destination
+  Edit access; the write locks the live destination and verifies the persisted owner.
 - `src/domain/service.rs` + `src/domain/ports.rs`: orchestration and the ports
   adapters implement.
 - `src/domain/service/lifecycle.rs`: `DocumentLifecycleReads` supplies physical

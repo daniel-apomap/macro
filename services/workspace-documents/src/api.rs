@@ -88,10 +88,16 @@ pub fn router(app: App) -> Router {
         .route("/health", get(|| async { StatusCode::OK }))
         .merge(crate::meetings::routes())
         .merge(crate::folders::routes())
+        .merge(crate::history::routes())
+        .merge(crate::discussions::routes(app.clone()))
+        .merge(crate::tasks::routes())
         .route("/dss/documents/create_markdown", post(create))
         .route("/dss/search", post(crate::search::handle))
         .route("/dss/workspace/documents", get(crate::search::browse))
-        .route("/dss/documents/{id}", get(metadata))
+        .route(
+            "/dss/documents/{id}",
+            get(metadata).patch(crate::filing::handle),
+        )
         .route("/dss/documents/{id}/location_v3", get(location))
         .route("/dss/documents/{id}/cached_snapshot_url", get(seed))
         .route("/dss/documents/permissions_token/{id}", post(token))

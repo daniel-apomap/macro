@@ -53,6 +53,59 @@ impl<B: BotFacts + 'static> PgDocumentRepo<B> {
         Self { pool, registrar }
     }
 
+    /// File a UUID document as its recorded human owner. The caller has
+    /// checked edit access to the destination; hold its live row, the source
+    /// document, and the grant guard until metadata and inheritance commit.
+    #[tracing::instrument(skip_all, fields(document.id=%id), err)]
+    pub async fn move_owned_note(
+        &self,
+        id: uuid::Uuid,
+        actor: &MacroUserIdStr<'_>,
+        parent: Option<uuid::Uuid>,
+    ) -> Result<(), DocumentError> {
+        use entity_access_db_utils::{project_grants, team_share};
+        let mut tx = self.pool.begin().await?;
+        team_share::acquire_guard(&mut tx).await?;
+        let id_text = id.to_string();
+        let parent_text = parent.map(|id| id.to_string());
+        if let Some(target) = parent_text.as_deref() {
+            sqlx::query_scalar!(
+                r#"SELECT id FROM "Project" WHERE id=$1 AND "deletedAt" IS NULL FOR SHARE"#,
+                target
+            )
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| DocumentError::NotFound(target.into()))?;
+        }
+        let previous=sqlx::query!(r#"SELECT "projectId" AS parent FROM "Document" WHERE id=$1 AND owner=$2 AND "deletedAt" IS NULL FOR UPDATE"#,&id_text,actor.as_ref())
+            .fetch_optional(&mut *tx).await?.ok_or(DocumentError::Unauthorized)?.parent;
+        if previous != parent_text {
+            if let Some(target) = parent {
+                project_grants::refuse_filing(&mut tx, &id, EntityType::Document, &target).await?;
+            }
+            if let Some(old) = previous {
+                let old =
+                    uuid::Uuid::parse_str(&old).map_err(|e| DocumentError::Internal(e.into()))?;
+                project_grants::drop_project_grants(&mut tx, &id, EntityType::Document, &old)
+                    .await?;
+            }
+            edit::update_document_metadata(
+                &mut tx,
+                &id_text,
+                None,
+                Some(parent_text.as_deref().unwrap_or("")),
+                None,
+            )
+            .await?;
+            if let Some(target) = parent {
+                project_grants::inherit_project_grants(&mut tx, &id, EntityType::Document, &target)
+                    .await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     async fn reused_email_document(
         &self,
         document_id: String,

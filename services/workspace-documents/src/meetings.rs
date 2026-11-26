@@ -30,7 +30,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 mod admission;
 mod delivery;
-use delivery::NoDelivery;
+pub(crate) use delivery::NoDelivery;
 
 pub(crate) type Calls = CallServiceImpl<
     PgCallRepo,

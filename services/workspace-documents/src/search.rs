@@ -156,7 +156,6 @@ async fn page_results(
     if !filters.should_include_documents
         || docs.is_email_attachment == Some(true)
         || docs.importance == Some(false)
-        || !docs.sub_types.is_empty()
         || (requested_types && !docs.file_types.iter().any(|ft| ft == "md"))
     {
         return Ok(empty());
@@ -186,11 +185,13 @@ async fn page_results(
     let check_body = matches!(req.search_on, SearchOn::Content | SearchOn::NameContent);
     let rows=sqlx::query!(r#"SELECT s.document_id,d.name,d.owner,d."projectId" AS project,
         d."createdAt"::timestamptz AS created,d."updatedAt"::timestamptz AS updated,
+        subtype.sub_type AS "subtype?:document_sub_type::DocumentSubType",
         CASE WHEN $4 AND s.indexed=s.wanted THEN
           substr(s.body,greatest(1,strpos(CASE WHEN $5 THEN lower(s.body) ELSE s.body END,$2)-100),850)
         END AS excerpt
         FROM unnest($1::text[]) candidate(id) JOIN workspace_sync.search_documents s ON s.document_id=candidate.id
-        JOIN "Document" d ON d.id=candidate.id WHERE d."deletedAt" IS NULL
+        JOIN "Document" d ON d.id=candidate.id
+        LEFT JOIN document_sub_type subtype ON subtype.document_id=d.id WHERE d."deletedAt" IS NULL
         AND (($3 AND strpos(CASE WHEN $5 THEN lower(d.name) ELSE d.name END,$2)>0)
           OR ($4 AND s.indexed=s.wanted AND strpos(CASE WHEN $5 THEN lower(s.body) ELSE s.body END,$2)>0))
         ORDER BY s.document_id"#,&window,if partial{term.to_lowercase()}else{term.to_owned()},check_name,check_body,partial)
@@ -205,6 +206,13 @@ async fn page_results(
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     for row in rows {
+        if !docs.sub_types.is_empty()
+            && !row
+                .subtype
+                .is_some_and(|s| docs.sub_types.contains(&s.to_string()))
+        {
+            continue;
+        }
         if (!docs.document_ids.is_empty() && !docs.document_ids.contains(&row.document_id))
             || (!docs.owners.is_empty() && !docs.owners.contains(&row.owner))
             || (!docs.project_ids.is_empty()
@@ -254,7 +262,7 @@ async fn page_results(
                     document_id: id,
                     document_name: row.name,
                     file_type: Some("md".into()),
-                    sub_type: None,
+                    sub_type: row.subtype,
                     document_search_results: vec![DocumentSearchResult {
                         node_id: None,
                         highlight: SearchHighlight {

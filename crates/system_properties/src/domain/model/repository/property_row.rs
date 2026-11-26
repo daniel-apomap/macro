@@ -15,6 +15,21 @@ pub struct PropertyRow {
 }
 
 impl PropertyRow {
+    /// The initial status of a newly created task, in the regular property
+    /// representation consumed by both Drive and the Properties service.
+    pub(crate) fn task_status(
+        id: &str,
+        status: crate::StatusOption,
+    ) -> Result<Self, serde_json::Error> {
+        Ok(Self {
+            entity_id: id.into(),
+            entity_type: EntityType::Task,
+            property_definition_id: crate::SystemPropertyKey::STATUS_UUID,
+            values: serde_json::to_value(models_properties::api::PropertyValue::SelectOption(
+                vec![status.uuid()],
+            ))?,
+        })
+    }
     // =========================================================================
     // Constructors - enforce valid JSON structure
     // =========================================================================

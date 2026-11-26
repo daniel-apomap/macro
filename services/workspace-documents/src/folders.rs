@@ -1,5 +1,6 @@
 //! Private folders are Macro projects. Do not maintain a second folder tree
 //! or a separate sharing model beside the upstream project service.
+mod lifecycle;
 use crate::{
     api::{Member, access_error},
     service::{User, Workspace},
@@ -37,8 +38,8 @@ use projects::{
     domain::{
         ports::{
             ProjectRepo, ProjectService, UnavailableBulkUploadRequestPort,
-            UnavailableFiledItemsUnfiler, UnavailableProjectSearchIndexer,
-            UnavailableProjectUploadUrlPort, UnavailableShaCounterPort,
+            UnavailableProjectSearchIndexer, UnavailableProjectUploadUrlPort,
+            UnavailableShaCounterPort,
         },
         service::ProjectServiceImpl,
     },
@@ -56,7 +57,7 @@ pub type Folders = ProjectServiceImpl<
     UnavailableShaCounterPort,
     EntityAccessManagementServiceImpl<PgRepository>,
     UnavailableProjectSearchIndexer,
-    UnavailableFiledItemsUnfiler,
+    lifecycle::FiledItems,
     NoopMacroEventBroker,
 >;
 pub fn configured(pool: &PgPool, registrar: OwnedEntityRegistrar<PgBotsRepo>) -> Folders {
@@ -67,7 +68,7 @@ pub fn configured(pool: &PgPool, registrar: OwnedEntityRegistrar<PgBotsRepo>) ->
         UnavailableShaCounterPort,
         EntityAccessManagementServiceImpl::new(PgRepository::new(pool.clone())),
         UnavailableProjectSearchIndexer,
-        UnavailableFiledItemsUnfiler,
+        lifecycle::FiledItems::new(pool),
         None,
         NoopMacroEventBroker,
     )
@@ -101,7 +102,16 @@ impl Workspace {
 pub fn routes() -> Router<Arc<Workspace>> {
     Router::new()
         .route("/dss/projects", post(create))
-        .route("/dss/projects/{id}", get(metadata))
+        .route(
+            "/dss/projects/{id}",
+            get(metadata)
+                .patch(lifecycle::rename)
+                .delete(lifecycle::trash),
+        )
+        .route(
+            "/dss/projects/{id}/revert_delete",
+            axum::routing::put(lifecycle::restore),
+        )
         .route("/dss/workspace/folders", get(list))
 }
 #[tracing::instrument(skip_all)]
@@ -147,6 +157,8 @@ async fn metadata(
 #[derive(Deserialize)]
 struct Cursor {
     cursor: Option<Uuid>,
+    #[serde(default)]
+    trash: bool,
 }
 #[tracing::instrument(skip_all, err)]
 async fn list(
@@ -154,7 +166,7 @@ async fn list(
     member: Member,
     Query(page): Query<Cursor>,
 ) -> Result<Json<UnifiedSearchResponse>, StatusCode> {
-    app.folder_page(&member.user, page.cursor.unwrap_or_default())
+    app.folder_page(&member.user, page.cursor.unwrap_or_default(), page.trash)
         .await
         .map(Json)
 }
@@ -164,6 +176,7 @@ impl Workspace {
         &self,
         user: &User,
         after: Uuid,
+        trash: bool,
     ) -> Result<UnifiedSearchResponse, StatusCode> {
         let sources = entity_access::outbound::get_user_source_ids(&self.pool, Some(user))
             .await
@@ -178,16 +191,20 @@ impl Workspace {
             .collect();
         let folders = sqlx::query!(
         r#"SELECT candidate.id::uuid AS "id!",p.name,p."parentId" AS parent_id,p."userId" AS owner,
-                  p."createdAt"::timestamptz AS "created!",p."updatedAt"::timestamptz AS "updated!"
+                  p."createdAt"::timestamptz AS "created!",p."updatedAt"::timestamptz AS "updated!",
+                  p."deletedAt"::timestamptz AS deleted
         FROM unnest($1::text[]) candidate(id) JOIN "Project" p ON p.id=candidate.id
-        WHERE p."deletedAt" IS NULL AND NOT p."uploadPending" AND EXISTS (
+        WHERE (p."deletedAt" IS NOT NULL)=$3 AND NOT p."uploadPending"
+        AND (NOT $3 OR (p."userId"=$2 AND NOT EXISTS (
+            SELECT 1 FROM "Project" parent WHERE parent.id=p."parentId" AND parent."deletedAt" IS NOT NULL)))
+        AND EXISTS (
             SELECT 1 FROM entity_access ea WHERE ea.entity_id=candidate.id::uuid
             AND ea.entity_type='project' AND ea.source_id IN (
                 SELECT $2::text UNION ALL SELECT team_id::text FROM team_user WHERE user_id=$2
                 UNION ALL SELECT channel_id::text FROM comms_channel_participants WHERE user_id=$2 AND left_at IS NULL))
         ORDER BY p.id"#,
         &window,
-        user.as_ref()
+        user.as_ref(),trash
     )
     .fetch_all(&self.pool)
     .await
@@ -210,7 +227,7 @@ impl Workspace {
                             updated_at: r.updated,
                             viewed_at: None,
                             parent_project_id: r.parent_id,
-                            deleted_at: None,
+                            deleted_at: r.deleted,
                         }),
                         properties: None,
                     })

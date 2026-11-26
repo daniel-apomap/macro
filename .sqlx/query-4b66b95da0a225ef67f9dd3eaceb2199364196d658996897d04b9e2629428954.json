@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT \"projectId\" AS parent FROM \"Document\" WHERE id=$1 AND owner=$2 AND \"deletedAt\" IS NULL FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "parent",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "4b66b95da0a225ef67f9dd3eaceb2199364196d658996897d04b9e2629428954"
+}
