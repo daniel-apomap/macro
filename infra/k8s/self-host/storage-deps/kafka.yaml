@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-kafka}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: workspace-kafka}}
+  template:
+    metadata: {labels: {app: workspace-kafka}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: kafka
+          # docker.io/apache/kafka:3.9.1
+          image: docker.io/apache/kafka@sha256:4ceccc577f03f51f6af8dbfda55194d0d892f4fa7913ffbded567ce3895622ed
+          env:
+            - {name: CLUSTER_ID, value: "_QHT9YsvTUy1EBos3DS91g"}
+            - {name: KAFKA_NODE_ID, value: "1"}
+            - {name: KAFKA_PROCESS_ROLES, value: "broker,controller"}
+            - {name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@127.0.0.1:9093"}
+            - {name: KAFKA_CONTROLLER_LISTENER_NAMES, value: CONTROLLER}
+            # Even Kafka's internal broker traffic stays on loopback.
+            - {name: KAFKA_INTER_BROKER_LISTENER_NAME, value: INTERNAL}
+            - {name: KAFKA_LISTENERS, value: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://127.0.0.1:9093,INTERNAL://127.0.0.1:29092"}
+            - {name: KAFKA_ADVERTISED_LISTENERS, value: "PLAINTEXT://workspace-kafka:9092,INTERNAL://127.0.0.1:29092"}
+            - {name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT"}
+            - {name: KAFKA_HEAP_OPTS, value: "-Xms384m -Xmx384m"}
+            - {name: KAFKA_AUTO_CREATE_TOPICS_ENABLE, value: "true"}
+            - {name: KAFKA_DEFAULT_REPLICATION_FACTOR, value: "1"}
+            - {name: KAFKA_MIN_INSYNC_REPLICAS, value: "1"}
+            - {name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1"}
+            - {name: KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS, value: "1"}
+            - {name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "1"}
+            - {name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "1"}
+            - {name: KAFKA_TRANSACTION_STATE_LOG_NUM_PARTITIONS, value: "1"}
+            - {name: KAFKA_LOG_DIRS, value: /var/lib/kafka/data}
+            - {name: KAFKA_LOG_RETENTION_HOURS, value: "6"}
+            - {name: KAFKA_LOG_RETENTION_BYTES, value: "33554432"}
+            - {name: KAFKA_LOG_SEGMENT_BYTES, value: "16777216"}
+            - {name: LOG_DIR, value: /tmp/kafka-logs}
+          ports: [{name: kafka, containerPort: 9092}]
+          startupProbe:
+            tcpSocket: {port: kafka}
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe: {tcpSocket: {port: kafka}}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 256Mi}
+            limits: {cpu: "1", memory: 768Mi, ephemeral-storage: 1280Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/kafka/data}
+            # The official image generates its configuration here on startup.
+            - {name: config, mountPath: /opt/kafka/config}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: data, emptyDir: {sizeLimit: 1Gi}}
+        - {name: config, emptyDir: {sizeLimit: 16Mi}}
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: workspace-kafka}
+spec:
+  type: ClusterIP
+  selector: {app: workspace-kafka}
+  ports: [{name: kafka, port: 9092, targetPort: kafka}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-kafka-private}
+spec:
+  podSelector: {matchLabels: {app: workspace-kafka}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-storage}}}]
+      ports: [{protocol: TCP, port: 9092}]
+  egress: []

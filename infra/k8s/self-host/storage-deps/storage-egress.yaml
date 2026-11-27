@@ -1,0 +1,15 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-storage-deps-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-storage}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-dragonfly}}}]
+      ports: [{protocol: TCP, port: 6379}]
+    - to: [{podSelector: {matchLabels: {app: workspace-kafka}}}]
+      ports: [{protocol: TCP, port: 9092}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchExpressions: [{key: k8s-app, operator: In, values: [kube-dns, coredns]}]}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
