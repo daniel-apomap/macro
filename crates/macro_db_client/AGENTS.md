@@ -25,6 +25,11 @@ updates must be backed up and restored as part of the same MacroDB snapshot.
 - Not here: domain logic, authorization decisions, or caching built on top of
   these queries — those live in the owning domain crate/service that calls in.
 
+`bulk_upload_requests` and `bulk_upload_request_documents` store folder archive
+status for the projects adapter. Deleting an uploader cascades to their
+requests and document statuses. Folder and document IDs are historical results,
+not foreign keys. There is no backfill from DynamoDB.
+
 `activity_events.agent_verb` is nullable so older writers and historical rows remain valid during a rolling deploy.
 
 `agent_session_notification` is an additive leased outbox owned by

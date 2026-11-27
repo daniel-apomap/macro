@@ -138,6 +138,14 @@ maybe_env_vars! {
     pub struct PosthogHost;
 }
 
+/// Storage for folder archive request state.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BulkUploadRequestBackend {
+    DynamoDb,
+    Postgres,
+}
+
 /// The configuration parameters for the application.
 #[derive(macro_config::MacroConfig)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -178,7 +186,9 @@ pub struct Config {
     pub document_storage_service_cloudfront_signer_public_key_id:
         DocumentStorageServiceCloudfrontSignerPublicKeyId,
     pub redis_uri: RedisUri,
-    pub bulk_upload_requests_table: BulkUploadRequestsTable,
+    #[macro_config_default(BulkUploadRequestBackend::DynamoDb)]
+    pub bulk_upload_request_backend: BulkUploadRequestBackend,
+    pub bulk_upload_requests_table: Option<BulkUploadRequestsTable>,
     pub upload_staging_bucket: UploadStagingBucket,
     pub sync_service_auth_key: LocalOrRemoteSecret<SyncServiceAuthKey>,
     /// Credential for resolving the selected inbox's Google grant.

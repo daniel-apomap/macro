@@ -546,6 +546,7 @@ fn router_with(
             access_service: Arc::new(FakeEntityAccessService { access_level }),
             authorization_state: MacroAuthorizationState::new(Arc::new(FakeAuthorizationService)),
             non_user_owners,
+            archive_extraction_available: true,
         },
     )
 }
@@ -1184,6 +1185,7 @@ async fn internal_upload_accepts_a_ten_thousand_file_folder() {
         access_service: Arc::new(FakeEntityAccessService { access_level: None }),
         authorization_state: MacroAuthorizationState::new(Arc::new(FakeAuthorizationService)),
         non_user_owners: NonUserOwners::Disabled,
+        archive_extraction_available: true,
     });
 
     let response = router
@@ -1214,6 +1216,45 @@ async fn user_upload_keeps_the_default_body_limit() {
 
     assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
     assert!(flags.lock().expect("upload flag lock poisoned").is_empty());
+}
+
+#[tokio::test]
+async fn without_an_extractor_only_archive_creation_is_unavailable() {
+    let router = projects_router::<_, _, _, ()>(ProjectRouterState {
+        service: Arc::new(FakeProjectService::with_project(USER_ID, false)),
+        access_service: Arc::new(FakeEntityAccessService { access_level: None }),
+        authorization_state: MacroAuthorizationState::new(Arc::new(FakeAuthorizationService)),
+        non_user_owners: NonUserOwners::Disabled,
+        archive_extraction_available: false,
+    });
+    // The fake's create method panics if the router tries to start a job.
+    let start = router
+        .clone()
+        .oneshot(authenticated_json_request(
+            "POST",
+            "/upload_extract",
+            json!({ "sha": "archive-sha" }),
+        ))
+        .await
+        .expect("router should respond");
+    assert_eq!(start.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    let status = router
+        .clone()
+        .oneshot(authenticated_request("/upload_extract/request-1"))
+        .await
+        .expect("router should respond");
+    assert_eq!(status.status(), StatusCode::OK);
+
+    let ordinary = router
+        .oneshot(authenticated_json_request(
+            "POST",
+            "/upload",
+            json!({ "rootFolderName": "Folder", "content": [], "uploadRequestId": "ordinary" }),
+        ))
+        .await
+        .expect("router should respond");
+    assert_eq!(ordinary.status(), StatusCode::OK);
 }
 
 #[tokio::test]
@@ -1357,6 +1398,7 @@ async fn mark_uploaded_preserves_exact_lambda_request_and_response_json() {
         access_service: Arc::new(FakeEntityAccessService { access_level: None }),
         authorization_state: MacroAuthorizationState::new(Arc::new(FakeAuthorizationService)),
         non_user_owners: NonUserOwners::Disabled,
+        archive_extraction_available: true,
     };
     let router = Router::new()
         .route(

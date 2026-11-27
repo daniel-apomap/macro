@@ -24,9 +24,12 @@ soft delete/restore/purge, and bulk upload into a project tree.
   `DuplicateEntity` impl). It recreates subfolders here and copies documents
   and chats through the `ProjectContentCopier` port, which DSS implements
   over the documents and chat capabilities.
-- `src/outbound/pg_project_repo.rs`, `src/outbound/dynamo_bulk_upload.rs`,
-  `src/outbound/s3_upload_urls.rs`, `src/outbound/sqs_search_indexer.rs`:
-  the adapters behind those ports.
+- `src/outbound/pg_project_repo.rs`, `src/outbound/s3_upload_urls.rs`,
+  `src/outbound/sqs_search_indexer.rs`: project repository, upload URLs, and
+  search and deletion adapters.
+- `src/outbound/dynamo_bulk_upload.rs` and `src/outbound/pg_bulk_upload.rs`:
+  bulk-upload request state adapters. The PostgreSQL adapter implements the
+  same request port, not the archive extractor or its queue.
 
 ## Scope
 

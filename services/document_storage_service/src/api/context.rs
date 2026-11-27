@@ -67,7 +67,6 @@ use documents_hex::outbound::document_purge::{
 };
 use documents_hex::outbound::pg_document_repo::PgDocumentRepo;
 use documents_hex::outbound::s3_upload_url::S3UploadUrlAdapter;
-use dynamodb_client::DynamodbClient;
 use email::{
     domain::{ports::ReadonlyEmailPreviewAdapter, service::EmailServiceImpl},
     outbound::EmailPgRepo,
@@ -145,7 +144,7 @@ use projects_hex::{
     domain::service::ProjectServiceImpl,
     inbound::axum_router::ProjectRouterState,
     outbound::{
-        DynamoBulkUploadAdapter, PgProjectRepo, S3ProjectUploadAdapter, ShaCountAdapter,
+        BulkUploadRequestAdapter, PgProjectRepo, S3ProjectUploadAdapter, ShaCountAdapter,
         SqsProjectSearchIndexer,
     },
 };
@@ -512,7 +511,7 @@ pub(crate) type DocumentsState =
 pub(crate) type ProjectService = ProjectServiceImpl<
     PgProjectRepo<PgBotsRepo>,
     S3ProjectUploadAdapter,
-    DynamoBulkUploadAdapter,
+    BulkUploadRequestAdapter,
     ShaCountAdapter,
     EntityAccessManagementService,
     SqsProjectSearchIndexer<DssEventBroker>,
@@ -1047,8 +1046,6 @@ pub(crate) struct ApiContext {
     pub github_pull_request_index_state: DssGithubPullRequestIndexState,
     pub github_pull_request_state: DssGithubPullRequestState,
     pub github_pull_request_changes_state: DssGithubPullRequestChangesState,
-    pub dynamodb_client: Arc<DynamodbClient>,
-    pub dynamo_db: aws_sdk_dynamodb::Client,
     pub soup_router_state: DssSoupState,
     pub graphql_soup_schema: DssGraphqlSoupSchema,
     pub agent_session_log_subscriptions: complete_graph::AgentSessionLogSubscriptions,

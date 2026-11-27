@@ -25,7 +25,9 @@ use axum::{
 };
 use entity_access::domain::ports::EntityAccessService;
 use entity_registry::NonUserOwners;
-use macro_authorization::{MacroAuthorizationService, MacroAuthorizationState};
+use macro_authorization::{
+    MacroAuthorizationExtractor, MacroAuthorizationService, MacroAuthorizationState, UserOrInternal,
+};
 use model::response::GenericErrorResponse;
 use serde::Deserialize;
 
@@ -55,6 +57,8 @@ pub struct ProjectRouterState<T, Svc, Auth> {
     pub authorization_state: MacroAuthorizationState<Auth>,
     /// Whether a team bot with no acting user may own what it creates.
     pub non_user_owners: NonUserOwners,
+    /// Whether this host can dispatch and process ZIP extraction requests.
+    pub archive_extraction_available: bool,
 }
 
 // A derived implementation would unnecessarily require all service types to be `Clone`.
@@ -65,6 +69,7 @@ impl<T, Svc, Auth> Clone for ProjectRouterState<T, Svc, Auth> {
             access_service: self.access_service.clone(),
             authorization_state: self.authorization_state.clone(),
             non_user_owners: self.non_user_owners,
+            archive_extraction_available: self.archive_extraction_available,
         }
     }
 }
@@ -123,7 +128,7 @@ impl IntoResponse for ProjectError {
     }
 }
 
-/// Build the project router.
+/// Build the project router. ZIP extraction starts only when the host runs an extractor.
 pub fn projects_router<T, Svc, Auth, S>(state: ProjectRouterState<T, Svc, Auth>) -> Router<S>
 where
     T: ProjectService,
@@ -163,6 +168,22 @@ where
             ensure_project_exists::<T, Svc, Auth>,
         ));
 
+    let start_archive_extraction = if state.archive_extraction_available {
+        axum::routing::post(upload_extract_folder_handler::<T, Svc, Auth>)
+    } else {
+        axum::routing::post(
+            |_: MacroAuthorizationExtractor<Auth, UserOrInternal>| async {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(GenericErrorResponse {
+                        error: true,
+                        message: "ZIP extraction is not configured on this host".to_string(),
+                    }),
+                )
+            },
+        )
+    };
+
     Router::new()
         .merge(project_routes)
         .route(
@@ -182,10 +203,7 @@ where
             "/upload",
             axum::routing::post(upload_folder_handler::<T, Svc, Auth>),
         )
-        .route(
-            "/upload_extract",
-            axum::routing::post(upload_extract_folder_handler::<T, Svc, Auth>),
-        )
+        .route("/upload_extract", start_archive_extraction)
         .route(
             "/upload_extract/{request_id}",
             axum::routing::get(get_upload_extract_status_handler::<T, Svc, Auth>),

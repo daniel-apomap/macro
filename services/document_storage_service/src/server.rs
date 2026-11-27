@@ -10,8 +10,8 @@ use crate::{
         },
     },
     config::{
-        self, CalEventTypeContentNamesKey, CalWebhookSecretKey, Config, Environment,
-        MetaAccessToken, MetaPixelId, MetaTestEventCode,
+        self, BulkUploadRequestBackend, CalEventTypeContentNamesKey, CalWebhookSecretKey, Config,
+        Environment, MetaAccessToken, MetaPixelId, MetaTestEventCode,
     },
     db_pools, outbound,
     service::{self, s3::S3},
@@ -154,8 +154,8 @@ use projects_hex::{
     domain::service::ProjectServiceImpl,
     inbound::axum_router::ProjectRouterState,
     outbound::{
-        DynamoBulkUploadAdapter, PgProjectRepo, S3ProjectUploadAdapter, ShaCountAdapter,
-        SqsProjectSearchIndexer,
+        BulkUploadRequestAdapter, DynamoBulkUploadAdapter, PgBulkUploadAdapter, PgProjectRepo,
+        S3ProjectUploadAdapter, ShaCountAdapter, SqsProjectSearchIndexer,
     },
 };
 use properties::{
@@ -293,13 +293,27 @@ async fn run_server() -> anyhow::Result<()> {
         }
     };
 
-    let dynamo_db = aws_sdk_dynamodb::Client::new(&aws_config);
-
-    let dynamodb_client = DynamodbClient::new_from_client(
-        dynamo_db.clone(),
-        Some(config.bulk_upload_requests_table.as_ref().to_string()),
-    );
-    tracing::trace!("initialized dynamodb client");
+    let (bulk_upload_requests, archive_extraction_available) =
+        match config.bulk_upload_request_backend {
+            BulkUploadRequestBackend::DynamoDb => {
+                let table = config.bulk_upload_requests_table.as_ref().context(
+                    "BULK_UPLOAD_REQUESTS_TABLE is required for the DynamoDB bulk upload backend",
+                )?;
+                let client = DynamodbClient::new_from_client(
+                    aws_sdk_dynamodb::Client::new(&aws_config),
+                    Some(table.as_ref().to_string()),
+                );
+                (
+                    BulkUploadRequestAdapter::DynamoDb(DynamoBulkUploadAdapter::new(client)),
+                    true,
+                )
+            }
+            BulkUploadRequestBackend::Postgres => (
+                BulkUploadRequestAdapter::Postgres(PgBulkUploadAdapter::new(db.clone())),
+                // The deployed extractor still reads and writes DynamoDB.
+                false,
+            ),
+        };
 
     let s3_client = macro_aws_config::s3_client().await;
 
@@ -715,7 +729,7 @@ async fn run_server() -> anyhow::Result<()> {
             config.docx_document_upload_bucket.as_ref(),
             config.upload_staging_bucket.as_ref(),
         ),
-        DynamoBulkUploadAdapter::new(dynamodb_client.clone()),
+        bulk_upload_requests,
         ShaCountAdapter::new(Redis::new(redis_client.clone())),
         entity_access_management_service.clone(),
         SqsProjectSearchIndexer::new(Arc::new(sqs_client.clone()), macro_event_broker.clone()),
@@ -2990,8 +3004,6 @@ async fn run_server() -> anyhow::Result<()> {
         readonly_db: readonly_pool::ReadOnlyPool(readonly_db.clone()),
         redis_client: redis_sha_client,
         s3_client: s3,
-        dynamodb_client: Arc::new(dynamodb_client),
-        dynamo_db,
         macro_event_broker: macro_event_broker.clone(),
         sqs_client: sqs_client.clone(),
         document_purger,
@@ -3017,6 +3029,7 @@ async fn run_server() -> anyhow::Result<()> {
             access_service: entity_access_service.clone(),
             authorization_state: authorization_state.clone(),
             non_user_owners,
+            archive_extraction_available,
         },
         documents_state: DocumentRouterState {
             service: document_service,

@@ -15,6 +15,13 @@ threads, pins, recents, notifications, folders, activity.
 - `SNAPSHOT_CACHE_URL` selects a dedicated Dragonfly store for the internal
   seed publisher and the View-protected `cached_snapshot_url` route. Without
   it both use object storage. Do not use the evictable store for `REDIS_URI`.
+- `BULK_UPLOAD_REQUEST_BACKEND` defaults to `dynamodb`, which requires
+  `BULK_UPLOAD_REQUESTS_TABLE`. Self-hosted DSS can set it to `postgres` to use
+  MacroDB for folder archive state without DynamoDB. In this mode
+  `POST /projects/upload_extract` returns 503 before creating a request or URL:
+  the deployed S3 EventBridge trigger and SQS extractor still use DynamoDB.
+  Status routes remain mounted and read only the selected store; DynamoDB
+  requests are not copied. Ordinary folder/document uploads do not use the gate.
 - `src/api/middleware/crm_access.rs` adds the optional `x-macro-crm-access` retirement hint only for `x-macro-crm-access-signal: 1`; other requests skip signal authentication and lookup. A per-instance 10,000-user LRU coalesces each resident user's lookups and memoizes results/failures/cancellations for three non-sliding seconds from lookup start; admission omits the hint if it would evict an active lookup. The primary read runs concurrently with the handler (200 ms lookup-future budget, 250 ms total signal budget after authentication extraction); failed or expired hints are omitted. This cache never authorizes a record: domain receipts and `GET /crm/member-access` remain fresh. Clients treat a missing hint as unknown and verify changed hints through current authority before changing cache policy.
 - `src/api.rs`: route module list — `documents`, `items`, `entity`,
   `folders_query`, `graphql_soup`, `threads`, `annotations`, `history`,

@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT r.root_project_id AS \"root_project_id!\",\n                   d.document_id AS \"document_id?\",\n                   d.status AS \"status?\"\n            FROM bulk_upload_requests r\n            LEFT JOIN bulk_upload_request_documents d ON d.request_id = r.request_id\n            WHERE r.request_id = $1 AND r.root_project_id IS NOT NULL\n            ORDER BY d.document_id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "root_project_id!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "document_id?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "status?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "607ab7b11b1e272e7dfcc090c2fdc2a182cfdf88dafbc0705e75b88b7f61d901"
+}
