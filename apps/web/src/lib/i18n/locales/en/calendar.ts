@@ -27,6 +27,7 @@ export default {
   fileUnsupported:
     'Choose an iCalendar 2.0 export, not an invitation, reply, or cancellation.',
   fileReadFailed: 'Could not read the file. Choose it again.',
+  filePreviousPreview: 'The previous preview is still shown.',
   periods: 'Calendar periods',
   tools: 'Calendar tools',
   when: 'When',
