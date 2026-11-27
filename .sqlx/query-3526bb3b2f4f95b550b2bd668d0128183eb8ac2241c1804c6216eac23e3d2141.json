@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT p.channel_id AS \"id!\", c.channel_type AS \"channel_type!: ChannelType\",\n               c.created_at AS \"created_at!\", c.updated_at AS \"updated_at!\"\n        FROM (\n            SELECT channel_id\n            FROM comms_channel_participants\n            WHERE user_id = $1 AND left_at IS NULL AND channel_id >= $2\n              AND ($3 OR channel_id <> $2)\n            ORDER BY channel_id\n            LIMIT $4\n        ) AS p\n        CROSS JOIN LATERAL (\n            SELECT channel_type, created_at, updated_at\n            FROM comms_channels WHERE id = p.channel_id\n            OFFSET 0\n        ) AS c\n        ORDER BY p.channel_id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "channel_type!: ChannelType",
+        "type_info": {
+          "Custom": {
+            "name": "comms_channel_type",
+            "kind": {
+              "Enum": [
+                "public",
+                "private",
+                "direct_message",
+                "team"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "updated_at!",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Bool",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3526bb3b2f4f95b550b2bd668d0128183eb8ac2241c1804c6216eac23e3d2141"
+}

@@ -3,8 +3,12 @@ import { ManageMeetingsDialog } from '@app/features/meetings/manage-meetings-dia
 import { usePending } from '@app/observability/flow';
 import { useUserId } from '@core/context/user';
 import { fireAndForget } from '@core/util/fireAndForget';
+import { HighlightRender } from '@core/util/searchHighlight';
+import type { QueryAccount } from '@queries/auth/account-scope';
+import { useQueryAccount } from '@queries/auth/use-query-account';
 import { useWorkspaceCapabilities } from '@queries/call/meetings';
-import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
+import { queryReadyGate } from '@queries/gate';
+import { batch, createMemo, createSignal, For, Show } from 'solid-js';
 import {
   useNewWorkspaceFolder,
   useNewWorkspaceNote,
@@ -14,6 +18,7 @@ import {
   workspaceNoteUrl,
 } from '../queries/workspace-notes';
 import { WorkspaceConversations } from './WorkspaceConversations';
+import { WorkspaceFiles } from './WorkspaceFiles';
 import {
   WorkspaceBulkMove,
   WorkspaceFolderActions,
@@ -21,12 +26,24 @@ import {
   WorkspaceTrash,
 } from './WorkspaceFiling';
 import { WorkspaceInference } from './WorkspaceInference';
+import { WorkspaceNotifications } from './WorkspaceNotifications';
+import { WorkspaceSavedViews } from './WorkspaceSavedViews';
+import { WorkspaceSearchExtras } from './WorkspaceSearchExtras';
 import { WorkspaceTaskBoard } from './WorkspaceTaskBoard';
 import { WorkspaceTaskStatus } from './WorkspaceTaskStatus';
 
 /** The private Home uses the same notes and editor as Drive. It doesn't
  * mount the hosted activity feed or prompt employees to connect cloud apps. */
 export function WorkspaceNotes() {
+  const account = useQueryAccount();
+  return (
+    <Show when={account()} keyed>
+      {(scope) => <WorkspaceNotesContent account={scope} />}
+    </Show>
+  );
+}
+
+function WorkspaceNotesContent(props: { account: QueryAccount }) {
   const [input, setInput] = createSignal('');
   const [term, setTerm] = createSignal('');
   const [title, setTitle] = createSignal('');
@@ -39,36 +56,68 @@ export function WorkspaceNotes() {
   const createFolder = useNewWorkspaceFolder();
   const [board, setBoard] = createSignal(false);
   const notes = useWorkspaceNotes(term, folder, board);
+  const account = useQueryAccount();
   usePending('workspace.folders', () => folders.isLoading);
-  const folderRows = createMemo(
-    () =>
-      folders.data?.pages.flatMap((page) =>
-        page.results.flatMap((row) => (row.type === 'project' ? [row] : []))
-      ) ?? []
+  usePending('workspace.search', () => !!term() && notes.isLoading);
+  usePending('workspace.documents', () => notes.isLoading);
+  const folderRows = createMemo(() =>
+    queryReadyGate(folders)
+      ? folders.data.pages.flatMap((page) =>
+          page.results.flatMap((row) => (row.type === 'project' ? [row] : []))
+        )
+      : []
   );
   const capabilities = useWorkspaceCapabilities();
+  const workspace = () =>
+    capabilities.isPending ? undefined : capabilities.data;
   const [managingMeetings, setManagingMeetings] = createSignal(false);
   const create = useNewWorkspaceNote();
   const user = useUserId();
   const selected = createMemo(() =>
     folderRows().find((row) => row.id === folder())
   );
-  createEffect(() => {
-    if (folder() && folders.isSuccess && !folders.hasNextPage && !selected())
-      setFolder(undefined);
+  const refreshingSearch = () => !!term() && notes.isRefetching;
+  const searchRows = createMemo(() => {
+    // A failed recheck is not proof that any previously read hit is visible.
+    if (
+      !account() ||
+      notes.isPending ||
+      (term() && (!notes.isSuccess || refreshingSearch()))
+    ) {
+      return [];
+    }
+    return queryReadyGate(notes)
+      ? notes.data.pages.flatMap((page) => page.results)
+      : [];
   });
-  const rows = createMemo(
-    () =>
-      notes.data?.pages.flatMap((page) =>
-        page.results.flatMap((row) => (row.type === 'document' ? [row] : []))
-      ) ?? []
+  const rows = createMemo(() =>
+    searchRows().filter((row) => row.type === 'document')
   );
+  const extraRows = createMemo(() =>
+    searchRows().filter(
+      (row) =>
+        row.type === 'project' ||
+        row.type === 'channel' ||
+        row.type === 'channelMessage'
+    )
+  );
+  function openFolderFromSearch(id: string) {
+    setFolder(id);
+    setInput('');
+    setTerm('');
+  }
   return (
     <main class="h-full overflow-y-auto px-5 py-8 text-ink touch:pt-(--mobile-content-inset-top)">
       <div class="mx-auto flex max-w-2xl flex-col gap-5">
         <h1 class="text-xl font-semibold">Workspace documents</h1>
-        <Show when={capabilities.data?.inference && user()} keyed>
-          {(_user) => <WorkspaceInference />}
+        <WorkspaceNotifications />
+        <Show
+          when={workspace()?.inference || workspace()?.externalInferenceHost}
+        >
+          <WorkspaceInference
+            local={workspace()?.inference === true}
+            externalHost={workspace()?.externalInferenceHost}
+          />
         </Show>
         <button
           type="button"
@@ -81,7 +130,7 @@ export function WorkspaceNotes() {
         <Show when={showMessages() && user()} keyed>
           {(_user) => <WorkspaceConversations />}
         </Show>
-        <Show when={capabilities.data?.meetings}>
+        <Show when={workspace()?.meetings}>
           <div class="flex flex-wrap gap-2">
             <a
               class="self-start rounded border border-edge px-4 py-2 hover:bg-hover"
@@ -107,12 +156,22 @@ export function WorkspaceNotes() {
             <select
               class="min-w-0 max-w-full rounded border border-edge bg-panel px-2 py-1"
               aria-label="Workspace folder"
-              value={folder() ?? ''}
               onChange={(e) => setFolder(e.currentTarget.value || undefined)}
             >
-              <option value="">All accessible notes</option>
+              <option value="" selected={!folder()}>
+                All accessible notes
+              </option>
+              <Show when={folder() && !selected()}>
+                <option value={folder()} selected>
+                  Selected folder (not listed)
+                </option>
+              </Show>
               <For each={folderRows()}>
-                {(row) => <option value={row.id}>{row.name}</option>}
+                {(row) => (
+                  <option value={row.id} selected={row.id === folder()}>
+                    {row.name}
+                  </option>
+                )}
               </For>
             </select>
           </label>
@@ -192,6 +251,7 @@ export function WorkspaceNotes() {
             <WorkspaceTrash />
           </Show>
         </section>
+        <WorkspaceFiles folder={folder()} />
         <form
           class="flex flex-wrap gap-2"
           onSubmit={(event) => {
@@ -261,13 +321,22 @@ export function WorkspaceNotes() {
           class="flex gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            setTerm(input().trim());
+            const next = input().trim();
+            if (next && next === term()) {
+              fireAndForget(notes.refetch(), 'workspace-search');
+            } else {
+              setTerm(next);
+            }
           }}
         >
           <input
             type="search"
             aria-label="Search workspace documents"
-            placeholder="Search titles and text"
+            placeholder={
+              folder() || board()
+                ? 'Search titles and text'
+                : 'Search notes, folders and messages'
+            }
             value={input()}
             onInput={(e) => {
               setInput(e.currentTarget.value);
@@ -279,21 +348,41 @@ export function WorkspaceNotes() {
             Search
           </button>
         </form>
-        <Show when={notes.isPending}>
-          <p role="status">Loading documents…</p>
+        <WorkspaceSavedViews
+          account={props.account}
+          filters={{ text: term(), folderId: folder() }}
+          onOpen={({ text, folderId }) =>
+            batch(() => {
+              setFolder(folderId);
+              setInput(text);
+              setTerm(text);
+            })
+          }
+        />
+        <Show when={notes.isPending || refreshingSearch()}>
+          <p role="status">
+            {term() ? 'Searching workspace…' : 'Loading documents…'}
+          </p>
         </Show>
         <Show when={notes.isError}>
           <button
             type="button"
             onClick={() => fireAndForget(notes.refetch(), 'workspace-notes')}
           >
-            Could not load documents. Retry
+            {term()
+              ? 'Could not search the workspace. Retry'
+              : 'Could not load documents. Retry'}
           </button>
         </Show>
         <Show
-          when={notes.isSuccess && !notes.hasNextPage && rows().length === 0}
+          when={
+            notes.isSuccess &&
+            !refreshingSearch() &&
+            !notes.hasNextPage &&
+            searchRows().length === 0
+          }
         >
-          <p>No matching documents.</p>
+          <p>{term() ? 'No matching results.' : 'No matching documents.'}</p>
         </Show>
         <button
           type="button"
@@ -339,6 +428,18 @@ export function WorkspaceNotes() {
                       <span class="block truncate text-xs text-ink-muted">
                         {row.owner_id.replace(/^macro\|/, '')}
                       </span>
+                      <Show
+                        when={
+                          row.document_search_results[0]?.highlight.content?.[0]
+                        }
+                        keyed
+                      >
+                        {(snippet) => (
+                          <span class="block break-words text-sm text-ink-muted">
+                            <HighlightRender text={snippet} />
+                          </span>
+                        )}
+                      </Show>
                     </a>
                     <Show when={row.owner_id === user()}>
                       <WorkspaceShare id={row.id} type="document" />
@@ -360,16 +461,22 @@ export function WorkspaceNotes() {
             </For>
           </ul>
         </Show>
+        <Show when={term() && extraRows().length > 0}>
+          <WorkspaceSearchExtras
+            rows={extraRows()}
+            onOpenFolder={openFolderFromSearch}
+          />
+        </Show>
         <Show when={notes.hasNextPage}>
           <button
             type="button"
             class="self-start rounded border border-edge px-3 py-2"
-            disabled={notes.isFetchingNextPage}
+            disabled={notes.isFetching}
             onClick={() =>
               fireAndForget(notes.fetchNextPage(), 'workspace-notes')
             }
           >
-            More documents
+            {term() ? 'More results' : 'More documents'}
           </button>
         </Show>
       </div>

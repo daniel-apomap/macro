@@ -47,17 +47,20 @@ use tokio::sync::broadcast;
 use unicode_segmentation::UnicodeSegmentation;
 use uuid::Uuid;
 
-type Access = EntityAccessServiceImpl<PgAccessRepository>;
+pub(crate) type Access = EntityAccessServiceImpl<PgAccessRepository>;
 pub type User = MacroUserIdStr<'static>;
 
 pub struct Workspace {
+    pub(crate) notifications: crate::notifications::WorkspaceNotifications,
     pub inference: Option<crate::inference::Inference>,
     pub properties: crate::tasks::Properties,
     pub discussion_events: broadcast::Sender<Option<Uuid>>,
     pub folders: crate::folders::Folders,
     pub calls: Option<Arc<crate::meetings::Calls>>,
     pub media: Option<crate::media::Objects>,
+    pub files: Option<crate::files::Files>,
     pub seeds: Option<documents::outbound::s3_upload_url::SnapshotCache>,
+    pub(crate) saved_views: crate::home_saved_views::Service,
     pub pool: PgPool,
     pub origin: String,
     cookie_key: DecodingKey,
@@ -146,7 +149,9 @@ impl Workspace {
         validation.leeway = 0;
         let registrar =
             OwnedEntityRegistrar::new(OwnerGrantPolicy::new(PgBotsRepo::new(pool.clone())));
-        let access = Arc::new(Access::new(PgAccessRepository::new(pool.clone())));
+        let access = Arc::new(Access::new(
+            PgAccessRepository::new(pool.clone()).with_fresh_memberships(),
+        ));
         let mut listener = PgListener::connect_with(&pool).await?;
         listener.listen(store::WAKE_CHANNEL).await?;
         listener.listen(crate::discussions::CHANGED).await?;
@@ -185,12 +190,14 @@ impl Workspace {
             macro_env_var::read_env("LEXICAL_SERVICE_AUTH_KEY")?,
         )?;
         Ok(Self {
+            notifications: crate::notifications::configured(&pool, access.clone()),
             discussion_events,
             inference: crate::inference::Inference::configured()?,
             properties: crate::tasks::configured(&pool, access.clone()),
             folders: crate::folders::configured(&pool, registrar.clone()),
             calls: crate::meetings::configured(&pool, &origin)?,
             media: crate::media::Objects::configured().await?,
+            files: crate::files::configured(&pool).await?,
             seeds: macro_env_var::maybe_read_env("SNAPSHOT_CACHE_URL")
                 .map(|url| documents::outbound::s3_upload_url::SnapshotCache::new(&url))
                 .transpose()?,
@@ -200,6 +207,7 @@ impl Workspace {
                 SystemClock,
             ),
             repo: PgDocumentRepo::new(pool.clone(), registrar.clone()),
+            saved_views: crate::home_saved_views::configured(&pool),
             pool,
             origin,
             cookie_key: DecodingKey::from_secret(key.as_bytes()),

@@ -1,10 +1,10 @@
 import http from 'node:http';
 import { isIP } from 'node:net';
 import { getMigrations } from 'better-auth/db/migration';
-import { workspaceRelay } from './smtp.mjs';
 import pg from 'pg';
 import { authOptions, workspaceAuth } from './auth.mjs';
 import { enroll, offboard } from './profile.mjs';
+import { workspaceRelay } from './smtp.mjs';
 
 function required(name) {
   const value = process.env[name];

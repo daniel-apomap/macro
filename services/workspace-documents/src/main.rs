@@ -2,12 +2,15 @@
 mod api;
 mod conversations;
 mod discussions;
+mod files;
 mod filing;
 mod folders;
 mod history;
+mod home_saved_views;
 mod inference;
 mod media;
 mod meetings;
+mod notifications;
 mod search;
 mod service;
 mod socket;

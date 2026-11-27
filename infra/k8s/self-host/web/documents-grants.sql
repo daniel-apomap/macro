@@ -41,6 +41,10 @@ GRANT SELECT (macro_user_id,email,is_verified) ON macro_user_email_verification 
 GRANT SELECT (email) ON "BlockedEmail" TO :"documents_role";
 GRANT SELECT, INSERT ON comms_channels TO :"documents_role";
 GRANT INSERT ON comms_channel_participants TO :"documents_role";
+-- The upstream channel patch names all five columns even for rename-only
+-- requests. The private route rejects team conversions and auto-join.
+GRANT UPDATE (name,channel_type,team_id,auto_join_team,updated_at) ON comms_channels TO :"documents_role";
+GRANT UPDATE (role,joined_at,left_at), DELETE ON comms_channel_participants TO :"documents_role";
 GRANT INSERT ON comms_activity TO :"documents_role";
 GRANT SELECT (id,entity_type,entity_id,actor_id,occurred_at,action,action_payload) ON activity_events TO :"documents_role";
 GRANT SELECT (channel_id,kind,user_id,bot_id) ON comms_channel_agents TO :"documents_role";
@@ -66,4 +70,22 @@ GRANT SELECT, INSERT, UPDATE ON workspace_sync.rooms, workspace_sync.media,
     workspace_sync.search_documents TO :"documents_role";
 GRANT SELECT, INSERT, DELETE ON workspace_sync.updates TO :"documents_role";
 GRANT SELECT, INSERT ON workspace_sync.peers TO :"documents_role";
+GRANT SELECT, INSERT ON workspace_sync.folder_files TO :"documents_role";
+GRANT UPDATE (object_version) ON workspace_sync.folder_files TO :"documents_role";
+-- The in-app projection runs as the outbox writer, in the grant transaction.
+-- It never acknowledges hosted delivery.
+GRANT SELECT, INSERT, DELETE ON workspace_sync.share_notifications TO :"documents_role";
+GRANT UPDATE (dismissed_at) ON workspace_sync.share_notifications TO :"documents_role";
+GRANT EXECUTE ON FUNCTION workspace_sync.capture_direct_document_share() TO :"documents_role";
+SET LOCAL lock_timeout = '2s';
+CREATE OR REPLACE TRIGGER workspace_direct_document_share
+    AFTER INSERT ON public.entity_access_request_event
+    FOR EACH ROW
+    WHEN (NEW.request_id IS NULL AND NEW.payload #>> '{entity,entityType}' = 'document')
+    EXECUTE FUNCTION workspace_sync.capture_direct_document_share();
+-- Saved-view revision writes and the upstream deletion tombstone trigger.
+GRANT SELECT, INSERT, DELETE ON saved_view TO :"documents_role";
+GRANT UPDATE (name, config, shared_team_id, revision, updated_at) ON saved_view TO :"documents_role";
+GRANT SELECT ON saved_view_position TO :"documents_role";
+GRANT SELECT, INSERT ON saved_view_tombstone TO :"documents_role";
 COMMIT;

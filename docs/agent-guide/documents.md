@@ -18,6 +18,13 @@ document or their independent direct grant. Import accepts one UTF-8 `.md` or
 `.markdown` file up to 128 KiB. The open editor's **Download** action saves
 Markdown text, not an archive of attachments, comments or history.
 
+After choosing a folder or submitting a search, use **Save filters** on private
+Home and give the view a name. To restore the saved folder and search, click the
+view's name under **Saved views**. Results reflect current documents and access.
+If a folder is no longer listed, Home keeps the filter until you choose another
+folder or **All accessible notes**. Only you can see, rename or delete your
+saved views. Deleting a view leaves the documents alone.
+
 Use **Move note** on an owned note to change its folder. Moving to **Workspace
 root** removes the old folder's inherited access, not direct shares. The
 destination requires Edit access. **File multiple documents** moves up to

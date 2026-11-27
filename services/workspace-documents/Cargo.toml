@@ -51,6 +51,7 @@ properties = { path = "../../crates/properties", default-features = false, featu
 regex.workspace = true
 reqwest = { workspace = true, features = ["json"] }
 rootcause.workspace = true
+saved_views = { path = "../../crates/saved_views" }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

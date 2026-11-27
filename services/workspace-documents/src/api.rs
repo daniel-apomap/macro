@@ -87,6 +87,8 @@ pub fn router(app: App) -> Router {
     Router::new()
         .route("/health", get(|| async { StatusCode::OK }))
         .merge(crate::meetings::routes())
+        .merge(crate::notifications::routes())
+        .merge(crate::home_saved_views::routes())
         .merge(crate::conversations::routes())
         .merge(crate::folders::routes())
         .merge(crate::history::routes())
@@ -115,6 +117,7 @@ pub fn router(app: App) -> Router {
         .route("/sync/document/{id}/connect", get(connect))
         .layer(DefaultBodyLimit::max(1024 * 1024))
         .merge(crate::media::routes())
+        .merge(crate::files::routes())
         .layer(axum::middleware::map_response(
             |mut res: Response| async move {
                 res.headers_mut().insert(

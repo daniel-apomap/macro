@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workspace_sync.folder_files SET object_version = $3\n             WHERE folder_id = $1 AND id = $2 AND (object_version IS NULL OR object_version = $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "75802d65965cb9ad45b5b840b871962715f221e17d9c4ca57a2b4853fe888da1"
+}

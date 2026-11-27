@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Select a bounded window before touching message bodies. Each lateral read\n-- walks idx_comms_messages_parent_history, including replies. The extra row\n-- says whether to resume within this set of conversations.\nWITH scanned AS MATERIALIZED (\n    SELECT c.id AS channel_id, c.channel_type::text AS channel_type, m.id, m.created_at\n    FROM unnest($1::uuid[]) AS candidate(id)\n    CROSS JOIN LATERAL (\n        SELECT id, channel_type\n        FROM comms_channels\n        WHERE id = candidate.id AND channel_type IN ('direct_message', 'private')\n        OFFSET 0\n    ) AS c\n    CROSS JOIN LATERAL (\n        SELECT 1\n        FROM comms_channel_participants\n        WHERE channel_id = c.id AND user_id = $2 AND left_at IS NULL\n        OFFSET 0\n    ) AS p\n    CROSS JOIN LATERAL (\n        SELECT id, created_at\n        FROM comms_messages\n        WHERE parent_entity_type = 'channel' AND parent_entity_id = c.id::text\n          AND (created_at, id) < (\n              COALESCE(CASE WHEN c.id = $3 THEN $4::timestamptz END, 'infinity'::timestamptz),\n              COALESCE($5::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)\n          )\n        ORDER BY created_at DESC, id DESC\n        LIMIT $6\n    ) AS m\n    ORDER BY c.id, m.created_at DESC, m.id DESC\n    LIMIT $6\n)\nSELECT scanned.channel_id AS \"channel_id!\", scanned.channel_type AS \"channel_type!\",\n       scanned.id AS \"id!\", scanned.created_at AS \"created_at!\",\n       m.updated_at AS \"updated_at!\", m.sender_id AS \"sender_id!\", m.thread_id,\n       CASE WHEN m.deleted_at IS NULL AND t.root_id IS NOT NULL AND t.deleted_at IS NULL\n            AND strpos(CASE WHEN $8 THEN lower(m.content) ELSE m.content END, $7) > 0\n            THEN substr(m.content,\n                greatest(1, strpos(CASE WHEN $8 THEN lower(m.content) ELSE m.content END, $7) - 100),\n                850)\n       END AS excerpt\nFROM scanned\nCROSS JOIN LATERAL (\n    SELECT updated_at, sender_id, thread_id, deleted_at, content\n    FROM comms_messages WHERE id = scanned.id\n    OFFSET 0\n) AS m\nLEFT JOIN LATERAL (\n    SELECT root_id, deleted_at\n    FROM comms_message_threads WHERE root_id = COALESCE(m.thread_id, scanned.id)\n    OFFSET 0\n) AS t ON true\nORDER BY scanned.channel_id, scanned.created_at DESC, scanned.id DESC\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "channel_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "channel_type!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "created_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "updated_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "sender_id!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "thread_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "excerpt",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Text",
+        "Uuid",
+        "Timestamptz",
+        "Uuid",
+        "Int8",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "64bfda1c2889d9d32184fecd1db218d6c5cd56bfe9bc260d7e405cf96b9174da"
+}

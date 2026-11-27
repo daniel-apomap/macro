@@ -2363,8 +2363,21 @@ holds only the import id. See the [Passwords walkthrough](../../docs/agent-guide
 
 `MODE=selfhost` mounts `features/home/components/WorkspaceNotes.tsx` on Home.
 It uses private document browse/search and grants, not the hosted activity
-feed. Show meeting links only when the private API reports meetings enabled.
+feed. Its Notifications panel reads direct document shares for the current
+account and session. Do not persist titles or render them during a refetch.
+Show meeting links only when the private API reports meetings enabled.
 Use the shared meeting router, media preview and call controller, not a second
 RTC implementation. The private profile has no guest joins or calendar dependency.
+Keep private Home's saved filters on the canonical `workspace-home` definition
+contract. Restore the applied search and folder ID as one change to the existing
+document query. Do not clear a saved folder filter when it is absent from a
+folder page or display it as All accessible notes.
 Keep note creation and the editor on the existing Markdown path. Test
 with two enrolled employees using `services/workspace-documents/tests/browser.mjs`.
+Mount the inference form for a signed-in account only when the private
+capabilities report a local model or an external hostname. Only an explicit
+external action sends a question outside the workspace; name the recipient
+and never include workspace items, past questions or an automatic retry.
+
+Folder files use a separate download-only panel on private Home. Keep its
+queries and selected uploads scoped to the current folder and sign-in session.

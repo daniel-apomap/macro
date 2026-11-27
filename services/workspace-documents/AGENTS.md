@@ -6,8 +6,17 @@ entity access checks, the Bebop protocol and the Loro document format.
 
 - `api.rs` and `socket.rs` adapt the existing browser APIs. Accept only the
   enrolled human's cookie; a document grant is not a workspace identity.
+- `home_saved_views.rs` mounts the canonical definitions REST contract for
+  `workspace-home` only. Compose `saved_views` with no team membership or
+  hosted pushes. Do not mount sharing, reorder, or legacy routes. Exercise
+  the owner and another enrolled member with `node tests/saved-views.mjs`.
 - `service.rs` requests typed receipts and uses `AccessRequestService` to
   change grants. Never authorize on the basis of knowing a room UUID.
+- `notifications/` lists and dismisses a member's own in-app direct document
+  shares. Recheck live View receipts before returning titles. After the
+  migration, reapply `web/documents-grants.sql` in the private overlay to
+  install the outbox projection. Never change the canonical delivery state.
+  `tests/notifications.mjs` exercises the private inbox on a disposable stack.
 - `folders.rs` uses `projects` for ordinary folder creation and metadata. List
   only live granted folders; use canonical inherited grants when filing and
   the existing access-request service for folder shares. Exercise two members
@@ -21,6 +30,8 @@ entity access checks, the Bebop protocol and the Loro document format.
 - `conversations.rs` opens human DMs and private groups using the canonical
   channel service. Require an active participant receipt for channel message
   reads and subscriptions, including rechecks on every wakeup.
+- `conversations/roster.rs` requires an owner receipt for group changes;
+  do not expose the upstream public join or team conversion paths.
 - `discussions.rs` mounts the upstream messages service for private documents
   and channels under employee sessions. Publish only invalidations through
   Postgres and SSE. Do not put message contents or identities in `NOTIFY`.
@@ -37,10 +48,17 @@ entity access checks, the Bebop protocol and the Loro document format.
   Neither opening it nor attempting a write may create or overwrite it.
 - `media.rs` pins the accepted RustFS version; never resolve a guessed file ID
   or fetch the latest version without checking the parent document's receipt.
+- `files/` stores download-only folder files in a separate private namespace.
+  Require a live folder receipt on every request; binary uploads never enter
+  Markdown, media or conversion routes. `node tests/files.mjs` checks the
+  real Home workflow, byte round trips and revoke/trash behavior.
 - `search.rs` coalesces edit revisions into leased jobs. Keep the lease and
   revision checks on publication and current access checks on excerpts.
-- `inference.rs` accepts only employee-submitted text. Keep its in-cluster
-  destination fixed, disable redirects and bound time, output and concurrency.
+- `inference.rs` accepts only employee-submitted text. An omitted destination
+  is always local; an external request must confirm the disclosed hostname.
+  Pin external HTTPS to the operator's egress `/32`. Never retry, fall back,
+  or return or trace upstream errors, credentials, prompts, or answer text
+  as diagnostics. Run the inference tests with loopback doubles only.
 - Run `cargo test -p workspace_documents` against a disposable migrated
   MacroDB. `tests/browser.mjs` covers the actual built app and SMTP login.
 - The image and deployment are private to `infra/k8s/self-host`. Do not add a

@@ -190,6 +190,9 @@ In the workspace namespace provide `workspace-documents-config`:
 
 As the database owner run `psql -v documents_role=YOUR_RUNTIME_ROLE -f infra/k8s/self-host/web/documents-grants.sql` against the migrated MacroDB.
 The role must already exist; do not give it the migration owner's password.
+Reapply the grants when upgrading to a release with private Home saved views.
+The adapter uses MacroDB's existing saved-view definitions, positions and
+deletion tombstones; no separate storage or gateway is required.
 Mount a trusted CA, set the DB connection's `sslrootcert=/trust/ca.crt` and
 `sslmode=verify-full`, and restrict ingress to the workspace gateway. The two
 replicas need neither sticky sessions nor a Durable Object. Each uses a row
@@ -205,6 +208,26 @@ current view access. PostgreSQL binds a file to its parent, SHA-256 and exact
 RustFS version. No S3 event queue is needed to mark it ready. The API proxies
 media at `/static-file/file/{id}`: keep the bucket private. Plan object cleanup
 for retired documents and abandoned uploads before using this at scale.
+
+For download-only **Folder files** on private Home, apply
+`workspace_folder_files`, reapply the runtime grants, and set
+`WORKSPACE_FILES_BUCKET` in `workspace-documents-config`. Use a private,
+versioned RustFS bucket. In addition to the HTTPS endpoint and credentials
+above, grant `PutObject`, `GetObject` (retry verification) and
+`GetObjectVersion` on `private-files/*` in this bucket. No browser bucket
+access or object-origin CORS is needed. Do not allow anonymous access or
+other writers to change this prefix.
+
+Uploads and downloads go through the same-origin gateway. The API handles
+files up to 25 MiB and allows four concurrent transfers per API replica.
+Ensure the company ingress permits requests up to that size. Files inherit
+the folder's live view/edit grants and are served only as attachments.
+The API checks the pinned version, exact length and SHA-256 before delivery.
+No conversion, indexing or scanning runs. Removing `WORKSPACE_FILES_BUCKET`
+disables the feature without deleting data. Back up the `workspace_sync.folder_files`
+rows and the RustFS versions they reference together. Keep pinned versions
+when configuring lifecycle policies; cleanup of abandoned uploads and folder
+purges is not automated.
 
 Each replica also claims PostgreSQL jobs to index the **visible editor text** of
 changed notes. The in-pod Lexical converter extracts text from the claimed
@@ -222,6 +245,9 @@ mailboxes as `WORKSPACE_E2E_OWNER_EMAIL` and `WORKSPACE_E2E_EDITOR_EMAIL`.
 Run `node services/workspace-documents/tests/browser.mjs` with Playwright's
 Chromium installed or `CHROMIUM_PATH` set. It makes a real note and revokes
 the recipient's access after editing, media and search checks.
+With the same environment, `node services/workspace-documents/tests/saved-views.mjs`
+checks saved filters across reloads and confirms that another employee cannot
+read or change them.
 
 In the self-host build, `/app/home` lists private workspace notes. Create a
 note there, search by title or text, or use **Manage access** to grant an
