@@ -361,6 +361,17 @@ backend-free regression mounts the real message body on desktop, a narrow
 split, and phone:
 `bunx playwright test --config src/lib/core/component/LexicalMarkdown/component/decorator/browser-test/playwright.config.ts contact-mention.browser.e2e.ts`.
 
+A routine step's entity knobs (the real `RoutineSteps` and a `SuggestionCard`,
+with stand-ins for the picked items' names) have a backend-free desktop,
+narrow-pane and phone regression: every picked item stays inside its card, a
+sentence of many items wraps with short names whole, a long item ends in an
+ellipsis with the comma after it on its line and its whole name on hover, a
+long value under Settings leaves its label room, and a link there with
+nowhere to break breaks to fit its column.
+Keep `KnobEntityValue` an inline grid whose name column can shrink to 0: an
+inline flex row is as wide as its whole name, which pushed the card's edge aside:
+`bunx playwright test --config src/features/routines/browser-test/playwright.config.ts knob-overflow.browser.e2e.ts`.
+
 Pinch zoom on opened image files (Drive details and image splits) has a
 backend-free phone and tablet regression:
 `bunx playwright test --config src/features/block-image/browser-test/playwright.config.ts`.
@@ -1232,7 +1243,8 @@ resolved session ID; keep the existing `AgentSessionProvider` subscription to
   uncertain enqueues. Space failed coordinator registrations with bounded,
   cancelable waits; a missing startup frame is not proof of untouched storage.
   A coordinator that ends without a word is noticed through the Web Lock it
-  holds, or an unanswered `ping`, and handled the same way.
+  holds, or an unanswered `ping`, and handled the same way. One that never
+  answers is replaced under a new name (`CoordinatorGenerations`).
 - Nothing but a newer build ends a browser cache for the page: bound retries in
   rate, never in number, and never quarantine a scope over a handoff, drain,
   timeout or transport failure. While nothing can open the database the host is
@@ -2015,7 +2027,10 @@ below it (`transcript.browser.e2e.ts`): the press must land and the group must
 stay put, which `ThreadList`'s `holdOnDisclosure` provides.
 
 Reuse the responsive import review for Notion, Linear and Jira; scope report
-queries and cancellation to the saved draft source. Issue tracker handoffs
+queries and cancellation to the saved draft source. Compare edits with the latest
+queued draft, including a reversion to the saved value while a save is in flight.
+Approval flushes those edits before submitting their acknowledged revision; keep
+server conflicts fail-closed. Issue tracker handoffs
 call the reviewed workspace tools, and show separate task/project totals.
 Import review metadata decodes `plan.dependencyOf` into **Linked from** and
 `plan.inlineOn` into **Linked from** labels on existing rows. Readable sources
@@ -2024,7 +2039,8 @@ Link; ticking removes their id from the saved draft's excluded list. Including
 a parent must not opt in external children. Refresh the saved review when new
 dependencies arrive, keeping them excluded until its defaults are saved. Use
 ordinary inclusion and sharing controls;
-unavailable by-hand rows stay disabled and show their reason. Desktop and touch
+unavailable by-hand rows stay disabled and show their reason. Ticking a skipped
+Notion page saves an explicit Copy choice for that page in the review draft. Desktop and touch
 keep the same controls; phone rows let titles wrap, put counts and badges on a second line, and wrap
 **Linked from** onto its own full-width line below them. Keep editable per-row
 sharing controls available even when the current sharing choices are uniform. On phones, the counted notices disclosure starts collapsed
