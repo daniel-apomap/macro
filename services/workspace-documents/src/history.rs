@@ -20,7 +20,7 @@ use documents::domain::{
 };
 use entity_access::domain::models::{EntityAccessReceipt, ViewAccessLevel};
 use loro::{ExportMode, ID};
-use model::sync_service::{DocumentMetadata, PeerWithUserId};
+use model::sync_service::DocumentMetadata;
 use std::{borrow::Cow, sync::Arc};
 use uuid::Uuid;
 
@@ -50,32 +50,12 @@ impl Workspace {
         &self,
         view: &EntityAccessReceipt<ViewAccessLevel>,
     ) -> Result<DocumentMetadata, StatusCode> {
-        let id = &view.entity().entity_id;
-        let doc = self.history_replica(view).await?.doc;
-        // Bound work for old, unusually high-churn rooms rather than returning
-        // partial authorship. A peer id is an integer string, never a JSON number.
-        let peers = sqlx::query_as!(
-            PeerWithUserId,
-            r#"SELECT peer AS peer_id,author AS user_id
-            FROM workspace_sync.peers WHERE document_id=$1 ORDER BY peer LIMIT 4097"#,
-            id
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        if peers.len() > 4096 {
-            return Err(StatusCode::PAYLOAD_TOO_LARGE);
-        }
-        Ok(DocumentMetadata {
-            id: id.clone(),
-            peers,
-            version_id: doc
-                .state_frontiers()
-                .iter()
-                .map(|op| op.to_string())
-                .collect::<Vec<_>>()
-                .join("|"),
-        })
+        store::metadata(&self.pool, view)
+            .await
+            .map_err(|e| match e {
+                store::management::RoomError::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+                _ => StatusCode::SERVICE_UNAVAILABLE,
+            })
     }
     async fn fork_version(
         &self,

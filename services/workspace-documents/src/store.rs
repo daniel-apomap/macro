@@ -6,13 +6,16 @@ use entity_access::domain::models::{
     CommentAccessLevel, EditAccessLevel, EntityAccessReceipt, ViewAccessLevel,
 };
 use loro::{ExportMode, LoroDoc, ToJson, VersionVector};
+use model::sync_service::DocumentMetadata;
 use sqlx::{PgPool, Postgres, Transaction};
+
+pub(crate) mod management;
 
 #[cfg(test)]
 mod tests;
 
 pub const MAX_UPDATE: usize = 4 * 1024 * 1024;
-const MAX_SNAPSHOT: usize = 32 * 1024 * 1024;
+pub(crate) const MAX_SNAPSHOT: usize = 32 * 1024 * 1024;
 const CHECKPOINT_INTERVAL: i64 = 64;
 pub const SEED: &[u8] = include_bytes!("../../../static_assets/markdown-golden.1.bin");
 pub const WAKE_CHANNEL: &str = "workspace_document_changed";
@@ -73,19 +76,66 @@ pub async fn initialize(
     id: &str,
     bytes: &[u8],
 ) -> anyhow::Result<()> {
-    sqlx::query!(
-        "INSERT INTO workspace_sync.rooms(document_id, checkpoint) VALUES ($1, $2)",
+    let seed = LoroDoc::from_snapshot(bytes)?;
+    ensure!(
+        insert_seed(tx, id, bytes, &seed, None).await?,
+        "snapshot already exists"
+    );
+    Ok(())
+}
+
+async fn insert_seed(
+    tx: &mut Transaction<'_, Postgres>,
+    id: &str,
+    bytes: &[u8],
+    seed: &LoroDoc,
+    source_id: Option<&str>,
+) -> anyhow::Result<bool> {
+    let inserted = sqlx::query!(
+        "INSERT INTO workspace_sync.rooms(document_id, checkpoint) VALUES ($1, $2)
+         ON CONFLICT (document_id) DO NOTHING",
         id,
         bytes
     )
     .execute(&mut **tx)
-    .await?;
-    let seed = LoroDoc::from_snapshot(bytes)?;
+    .await?
+    .rows_affected();
+    if inserted == 0 {
+        return Ok(false);
+    }
+
     crate::search::enqueue(tx, id, 0).await?;
     let peers: Vec<String> = seed.oplog_vv().keys().map(ToString::to_string).collect();
-    sqlx::query!("INSERT INTO workspace_sync.peers(document_id,peer,author) SELECT $1,p,'system' FROM unnest($2::text[]) p",id,&peers)
-        .execute(&mut **tx).await?;
-    Ok(())
+    // Copy only authors whose operations are in the copy. A historical
+    // snapshot does not need to disclose participants from later revisions.
+    sqlx::query!(
+        r#"INSERT INTO workspace_sync.peers(document_id, peer, author)
+           SELECT $1, seed.peer, COALESCE(source.author, 'system')
+           FROM unnest($2::text[]) AS seed(peer)
+           LEFT JOIN LATERAL (
+               SELECT author FROM workspace_sync.peers
+               WHERE document_id = $3 AND peer = seed.peer OFFSET 0
+           ) AS source ON true"#,
+        id,
+        &peers,
+        source_id,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(true)
+}
+
+pub(crate) async fn room_exists(pool: &PgPool, id: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(r#"SELECT EXISTS(SELECT 1 FROM workspace_sync.rooms r JOIN "Document" d ON d.id=r.document_id WHERE document_id=$1 AND d."deletedAt" IS NULL) AS "live!""#,id)
+        .fetch_one(pool)
+        .await
+}
+
+pub(crate) async fn metadata(
+    pool: &PgPool,
+    access: &EntityAccessReceipt<ViewAccessLevel>,
+) -> Result<DocumentMetadata, management::RoomError> {
+    management::metadata(pool, &access.entity().entity_id).await
 }
 
 // Reads also take the room lock while catching up: a checkpoint cannot prune

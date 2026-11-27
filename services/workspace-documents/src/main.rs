@@ -8,6 +8,7 @@ mod folders;
 mod history;
 mod home_saved_views;
 mod inference;
+mod internal_sync;
 mod media;
 mod meetings;
 mod notifications;
@@ -21,7 +22,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, ensure};
+use axum::{Router, http::HeaderValue};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use tokio::net::TcpListener;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -42,6 +45,24 @@ async fn main() -> anyhow::Result<()> {
         key.len() >= 32 && document_key.len() >= 32 && key != document_key,
         "use distinct signing keys of at least 32 bytes"
     );
+    let lexical_key = macro_env_var::read_env("LEXICAL_SERVICE_AUTH_KEY")?;
+    let sync_key = macro_env_var::optional_read_env_var("SYNC_SERVICE_AUTH_KEY")?
+        .map(|sync_key| -> anyhow::Result<HeaderValue> {
+            ensure!(
+                sync_key.len() >= 32
+                    && sync_key != key
+                    && sync_key != document_key
+                    && sync_key != lexical_key,
+                "use a distinct SYNC_SERVICE_AUTH_KEY of at least 32 bytes"
+            );
+            let mut value = HeaderValue::try_from(sync_key)
+                .context("invalid SYNC_SERVICE_AUTH_KEY header value")?;
+            value.set_sensitive(true);
+            Ok(value)
+        })
+        .transpose()?;
+    let lexical =
+        service::Lexical::new(macro_env_var::read_env("LEXICAL_SERVICE_URL")?, lexical_key)?;
     let state = Arc::new(
         service::Workspace::new(
             pool,
@@ -49,6 +70,7 @@ async fn main() -> anyhow::Result<()> {
             macro_env_var::read_env("WORKSPACE_JWT_AUDIENCE")?,
             key,
             document_key,
+            lexical,
         )
         .await?,
     );
@@ -58,8 +80,29 @@ async fn main() -> anyhow::Result<()> {
         tokio::spawn(run_stale_call_sweeper(calls.clone(), SWEEP_INTERVAL));
     }
     let port = macro_env_var::maybe_read_env("PORT").unwrap_or_else(|| "8080".into());
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port.parse::<u16>()?)).await?;
-    axum::serve(listener, api::router(state))
+    let listener = TcpListener::bind(("0.0.0.0", port.parse::<u16>()?)).await?;
+    let sync = if let Some(key) = sync_key {
+        let listener = TcpListener::bind(("0.0.0.0", internal_sync::PORT))
+            .await
+            .context("bind internal document sync")?;
+        Some((listener, internal_sync::router(state.clone(), key)))
+    } else {
+        None
+    };
+    tokio::try_join!(serve(listener, api::router(state)), async {
+        if let Some((listener, router)) = sync {
+            serve(listener, router)
+                .await
+                .context("serve internal sync")?;
+        }
+        Ok(())
+    })?;
+    indexer.abort();
+    Ok(())
+}
+
+async fn serve(listener: TcpListener, router: Router) -> anyhow::Result<()> {
+    axum::serve(listener, router)
         .with_graceful_shutdown(async {
             if let Ok(mut signal) =
                 tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -68,7 +111,5 @@ async fn main() -> anyhow::Result<()> {
             }
         })
         .await
-        .context("serve documents")?;
-    indexer.abort();
-    Ok(())
+        .context("serve workspace documents")
 }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workspace_sync.peers(document_id, peer, author)\n           SELECT $1, seed.peer, COALESCE(source.author, 'system')\n           FROM unnest($2::text[]) AS seed(peer)\n           LEFT JOIN LATERAL (\n               SELECT author FROM workspace_sync.peers\n               WHERE document_id = $3 AND peer = seed.peer OFFSET 0\n           ) AS source ON true",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c5e13b29324cc4925b297c00b20e56b70fed5326bee398d12ff6628d29aa3844"
+}

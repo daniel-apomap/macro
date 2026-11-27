@@ -35,6 +35,7 @@ use entity_registry::OwnerGrantPolicy;
 use entity_registry_db_utils::OwnedEntityRegistrar;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use macro_auth::middleware::decode_jwt::MacroAccessToken;
+use macro_sync_service_jwt::session::SessionKind;
 use macro_user_id::user_id::MacroUserIdStr;
 use model::document::{DocumentPermissionsToken, FileType, response::DocumentResponseMetadata};
 use model_owner::Owner;
@@ -49,6 +50,37 @@ use uuid::Uuid;
 
 pub(crate) type Access = EntityAccessServiceImpl<PgAccessRepository>;
 pub type User = MacroUserIdStr<'static>;
+
+#[derive(serde::Deserialize)]
+struct SocketClaims {
+    #[serde(flatten)]
+    document: DocumentPermissionsToken,
+    session_kind: Option<SessionKind>,
+    surface_id: Option<String>,
+    actor: Option<String>,
+    agent_correlation_id: Option<Uuid>,
+}
+
+pub(crate) struct SocketGrant {
+    user: User,
+    exp: usize,
+    ceiling: AccessLevel,
+}
+
+pub(crate) struct SocketAccess {
+    pub(crate) grant: SocketGrant,
+    subject: Uuid,
+}
+
+impl SocketGrant {
+    pub(crate) fn expires_at(&self) -> usize {
+        self.exp
+    }
+
+    pub(crate) fn ceiling(&self) -> AccessLevel {
+        self.ceiling
+    }
+}
 
 pub struct Workspace {
     pub(crate) notifications: crate::notifications::WorkspaceNotifications,
@@ -71,7 +103,14 @@ pub struct Workspace {
     pub repo: PgDocumentRepo<PgBotsRepo>,
     pub sharing: AccessRequestService<PgRequestRepository, Access>,
     pub wake: broadcast::Sender<(Uuid, Option<Arc<[u8]>>)>,
+    listener: tokio::task::JoinHandle<()>,
     pub lexical: Lexical,
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        self.listener.abort();
+    }
 }
 
 pub struct Lexical {
@@ -141,6 +180,7 @@ impl Workspace {
         audience: String,
         key: String,
         document_key: String,
+        lexical: Lexical,
     ) -> anyhow::Result<Self> {
         let mut validation = Validation::new(Algorithm::HS256);
         validation.set_audience(&[audience]);
@@ -159,7 +199,7 @@ impl Workspace {
         let discussion_sender = discussion_events.clone();
         let (wake, _) = broadcast::channel(1024);
         let sender = wake.clone();
-        tokio::spawn(async move {
+        let listener = tokio::spawn(async move {
             loop {
                 match listener.recv().await {
                     Ok(message) => {
@@ -185,10 +225,6 @@ impl Workspace {
                 }
             }
         });
-        let lexical = Lexical::new(
-            macro_env_var::read_env("LEXICAL_SERVICE_URL")?,
-            macro_env_var::read_env("LEXICAL_SERVICE_AUTH_KEY")?,
-        )?;
         Ok(Self {
             notifications: crate::notifications::configured(&pool, access.clone()),
             discussion_events,
@@ -216,6 +252,7 @@ impl Workspace {
             access,
             registrar,
             wake,
+            listener,
             lexical,
         })
     }
@@ -278,8 +315,9 @@ impl Workspace {
     }
 
     pub async fn require_room(&self, id: &str) -> Result<(), AccessError> {
-        let live=sqlx::query_scalar!(r#"SELECT EXISTS(SELECT 1 FROM workspace_sync.rooms r JOIN "Document" d ON d.id=r.document_id WHERE document_id=$1 AND d."deletedAt" IS NULL) AS "live!""#,id)
-            .fetch_one(&self.pool).await.map_err(|_| AccessError::internal("room lookup failed"))?;
+        let live = store::room_exists(&self.pool, id)
+            .await
+            .map_err(|_| AccessError::internal("room lookup failed"))?;
         if live {
             Ok(())
         } else {
@@ -295,19 +333,69 @@ impl Workspace {
                 .into_inner(),
         )
     }
-    pub fn grant(&self, token: &str, user: &User, id: Uuid) -> Option<DocumentPermissionsToken> {
-        let c =
-            macro_sync_service_jwt::decode::<DocumentPermissionsToken>(token, &self.document_key)
-                .ok()?;
+    pub(crate) fn socket_grant(&self, token: &str, id: Uuid) -> Option<SocketGrant> {
+        let claims =
+            macro_sync_service_jwt::decode::<SocketClaims>(token, &self.document_key).ok()?;
+        let document = claims.document;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .ok()?
             .as_secs();
-        (c.iss == macro_sync_service_jwt::ISSUER
-            && c.exp as u64 > now
-            && c.document_id == id.to_string()
-            && c.user_id.as_ref() == Some(user))
-        .then_some(c)
+        (document.iss == macro_sync_service_jwt::ISSUER
+            && document.exp as u64 > now
+            && document.document_id == id.to_string()
+            && claims.session_kind.unwrap_or(SessionKind::Document) == SessionKind::Document
+            && claims.surface_id.is_none()
+            && claims.actor.is_none()
+            && claims.agent_correlation_id.is_none())
+        .then_some(SocketGrant {
+            user: document.user_id?,
+            exp: document.exp,
+            ceiling: document.access_level,
+        })
+    }
+
+    pub(crate) async fn browser_socket_access(
+        &self,
+        id: Uuid,
+        token: &str,
+        user: &User,
+        exp: usize,
+        subject: Uuid,
+    ) -> Result<SocketAccess, AccessError> {
+        let mut grant = self
+            .socket_grant(token, id)
+            .filter(|grant| &grant.user == user)
+            .ok_or(AccessError::Unauthorized)?;
+        grant.exp = grant.exp.min(exp);
+        self.receipt::<ViewAccessLevel>(user, id).await?;
+        Ok(SocketAccess { grant, subject })
+    }
+
+    pub(crate) async fn proxy_socket_access(
+        &self,
+        id: Uuid,
+        grant: SocketGrant,
+    ) -> Result<SocketAccess, AccessError> {
+        // The proxy forwards a signed document grant, not a browser
+        // cookie. Check the same enrolled human profile and current ACL.
+        let subject = self
+            .active_profile(&grant.user)
+            .await?
+            .ok_or(AccessError::Unauthorized)?;
+        self.receipt::<ViewAccessLevel>(&grant.user, id).await?;
+        Ok(SocketAccess { grant, subject })
+    }
+
+    pub(crate) async fn socket_receipt(
+        &self,
+        id: Uuid,
+        access: &SocketAccess,
+    ) -> Result<EntityAccessReceipt<ViewAccessLevel>, AccessError> {
+        self.require_member(&access.grant.user, access.subject)
+            .await?;
+        self.receipt::<ViewAccessLevel>(&access.grant.user, id)
+            .await
     }
     pub async fn metadata(
         &self,

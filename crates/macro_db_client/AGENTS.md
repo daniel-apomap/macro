@@ -17,8 +17,10 @@ queries used across Rust services.
 ## Scope
 
 `workspace_sync` stores the private Kubernetes document rooms. Its rows
-reference the real `Document` identity. The room header and incremental
-updates must be backed up and restored as part of the same MacroDB snapshot.
+reference the real `Document` identity. The room header, incremental
+updates, and retired room IDs must be backed up and restored as part of the
+same MacroDB snapshot. Never allow a retired room ID to be initialized again:
+replicas and snapshot caches use the ID and the room-local revision.
 
 - Owns: MacroDB's schema (`migrations/`) and the `sqlx::query!` call sites for
   the tables listed in `src/lib.rs`.

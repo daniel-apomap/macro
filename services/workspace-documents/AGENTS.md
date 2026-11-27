@@ -4,8 +4,14 @@ This native HTTP and WebSocket server runs inside the private Kubernetes
 workspace. Keep the existing metadata and direct-share contracts, Macro's
 entity access checks, the Bebop protocol and the Loro document format.
 
-- `api.rs` and `socket.rs` adapt the existing browser APIs. Accept only the
-  enrolled human's cookie; a document grant is not a workspace identity.
+- `api.rs` and `socket.rs` adapt the existing browser APIs. The direct socket
+  requires the enrolled human's cookie plus a document grant.
+- `internal_sync.rs` serves DSS's document room API on a separate opt-in
+  listener (TCP 8081) when `SYNC_SERVICE_AUTH_KEY` is set. Never add these
+  routes to `api::router` or forward them from the public gateway. Use the
+  same internal key and `DOCUMENT_PERMISSION_JWT` as DSS. The proxied socket
+  uses a signed document grant, a current enrolled human profile, and live
+  document access. Its grant limits writes for the life of the connection.
 - `home_saved_views.rs` mounts the canonical definitions REST contract for
   `workspace-home` only. Compose `saved_views` with no team membership or
   hosted pushes. Do not mount sharing, reorder, or legacy routes. Exercise
@@ -41,6 +47,12 @@ entity access checks, the Bebop protocol and the Loro document format.
   types and service validators; do not implement status as a private flag.
 - `store.rs` stores private rooms in MacroDB. It must commit before sending
   an acknowledgment. Database notifications are wakeups, not storage.
+- `store/management.rs` initializes and copies only registered live Markdown
+  documents. DSS must await initialization before reporting a body ready.
+  DSS must purge the `Document` before calling the internal delete route.
+  The foreign key erases the room; a tombstone prevents that ID from serving
+  a different room to old sockets or cache readers. Do not grant room deletion
+  to the runtime role. The internal API does not implement `/surface/` or agent editing.
 - `meetings.rs` wires the optional employee-only HTTP routes to `call`'s
   existing domain service, PG repo, LiveKit client and sweeper. Do not expose
   hosted guest endpoints, provider administration, or recording credentials.

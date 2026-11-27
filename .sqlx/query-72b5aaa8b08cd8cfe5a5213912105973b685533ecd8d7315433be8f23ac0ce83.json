@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workspace_sync.rooms(document_id, checkpoint) VALUES ($1, $2)\n         ON CONFLICT (document_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "72b5aaa8b08cd8cfe5a5213912105973b685533ecd8d7315433be8f23ac0ce83"
+}

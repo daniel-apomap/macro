@@ -1,21 +1,26 @@
 //! Macro's existing framed Bebop protocol over a native WebSocket.
 use crate::{
-    api::Member,
-    service::Workspace,
+    service::{SocketAccess, Workspace},
     store::{self, Replica, Writer},
 };
 use anyhow::{Context, ensure};
-use axum::extract::ws::{Message, WebSocket};
+use axum::{
+    extract::{
+        WebSocketUpgrade,
+        ws::{Message, WebSocket},
+    },
+    response::Response,
+};
 use bebop::{Record, SliceWrapper};
-use entity_access::domain::models::{AccessLevel, ViewAccessLevel};
+use entity_access::domain::models::{EntityAccessReceipt, ViewAccessLevel};
 use loro::{ExportMode, VersionVector, awareness::EphemeralStore};
-use model::document::DocumentPermissionsToken;
 use std::{
     borrow::Cow,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use sync_service_bebop_schema::{FromPeer, FromRemote};
+use tracing::Instrument;
 use uuid::Uuid;
 
 async fn send(ws: &mut WebSocket, msg: FromRemote<'_>) -> anyhow::Result<()> {
@@ -47,14 +52,20 @@ fn decode(raw: &[u8]) -> anyhow::Result<FromPeer<'_>> {
     }
     Ok(FromPeer::deserialize(raw)?)
 }
-pub async fn serve(
-    mut ws: WebSocket,
+pub(crate) fn upgrade(
+    upgrade: WebSocketUpgrade,
     app: Arc<Workspace>,
     id: Uuid,
-    member: Member,
-    grant: DocumentPermissionsToken,
-) {
-    if let Err(error) = run(&mut ws, &app, id, &member, grant).await {
+    access: SocketAccess,
+) -> Response {
+    let span = tracing::info_span!("workspace_sync.socket", document.id = %id);
+    upgrade
+        .max_message_size(store::MAX_UPDATE)
+        .on_upgrade(move |ws| serve(ws, app, id, access).instrument(span))
+}
+
+async fn serve(mut ws: WebSocket, app: Arc<Workspace>, id: Uuid, access: SocketAccess) {
+    if let Err(error) = run(&mut ws, &app, id, &access).await {
         tracing::debug!(%id,%error,"document socket closed");
     }
     let _ = ws.send(Message::Close(None)).await;
@@ -63,19 +74,21 @@ async fn run(
     ws: &mut WebSocket,
     app: &Workspace,
     id: Uuid,
-    member: &Member,
-    grant: DocumentPermissionsToken,
+    access: &SocketAccess,
 ) -> anyhow::Result<()> {
-    let user = &member.user;
-    let expires = grant.exp.min(member.exp) as u64;
+    let expires = access.grant.expires_at() as u64;
     let deadline = tokio::time::Instant::now()
         + Duration::from_secs(
             expires.saturating_sub(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()),
         );
     let mut notifications = app.wake.subscribe();
     let mut local = Replica::new();
-    let view = app.receipt::<ViewAccessLevel>(user, id).await?;
+    let view = app.socket_receipt(id, access).await?;
     store::refresh(&app.pool, &view, &mut local).await?;
+    ensure!(
+        tokio::time::Instant::now() < deadline,
+        "expired document grant"
+    );
     let mut sent = local.doc.oplog_vv();
     let seed = local.doc.export(ExportMode::Snapshot)?;
     let empty = EphemeralStore::new(5000).encode_all();
@@ -117,8 +130,8 @@ async fn run(
                     ensure!(last<=1 && buffer.len()+data.len()<=store::MAX_UPDATE,"frame limit");
                     buffer.extend_from_slice(data);
                     if last==1 {
-                        app.require_member(user, member.subject).await?;
-                        process(ws,app,user,id,grant.access_level,&mut local,decode(&buffer)?).await?;
+                        let view = app.socket_receipt(id, access).await?;
+                        process(ws,app,view,id,access,&mut local,decode(&buffer)?).await?;
                         buffer.clear();
                     }
                     continue;
@@ -131,8 +144,7 @@ async fn run(
                 _=>return Ok(()),
             },
         };
-        app.require_member(user, member.subject).await?;
-        let view = app.receipt::<ViewAccessLevel>(user, id).await?;
+        let view = app.socket_receipt(id, access).await?;
         if let Some(bytes) = awareness {
             send(
                 ws,
@@ -161,13 +173,12 @@ async fn run(
 async fn process(
     ws: &mut WebSocket,
     app: &Workspace,
-    user: &crate::service::User,
+    view: EntityAccessReceipt<ViewAccessLevel>,
     id: Uuid,
-    ceiling: AccessLevel,
+    access: &SocketAccess,
     local: &mut Replica,
     msg: FromPeer<'_>,
 ) -> anyhow::Result<()> {
-    let view = app.receipt::<ViewAccessLevel>(user, id).await?;
     match msg {
         // Bind peers from accepted operations, not client assertions.
         FromPeer::PeerRegisterId { .. } => {}
@@ -218,7 +229,7 @@ async fn process(
             ensure!(op.len() <= 256 && !op.is_empty(), "invalid operation id");
             let writer = Writer::authorize(
                 view,
-                ceiling,
+                access.grant.ceiling(),
                 matches!(msg, FromPeer::PeerCommentUpdate { .. }),
             )?;
             let updates: Vec<&[u8]> = updates.iter().map(|u| &u[..]).collect();

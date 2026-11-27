@@ -318,8 +318,8 @@ async fn remove_direct(
 }
 
 #[derive(Deserialize)]
-struct Grant {
-    token: String,
+pub(crate) struct Grant {
+    pub(crate) token: String,
 }
 async fn connect(
     State(app): State<App>,
@@ -328,13 +328,9 @@ async fn connect(
     Query(query): Query<Grant>,
     upgrade: WebSocketUpgrade,
 ) -> Result<Response, StatusCode> {
-    let grant = app
-        .grant(&query.token, &member.user, id)
-        .ok_or(StatusCode::FORBIDDEN)?;
-    app.receipt::<ViewAccessLevel>(&member.user, id)
+    let access = app
+        .browser_socket_access(id, &query.token, &member.user, member.exp, member.subject)
         .await
         .map_err(access_error)?;
-    Ok(upgrade
-        .max_message_size(crate::store::MAX_UPDATE)
-        .on_upgrade(move |ws| socket::serve(ws, app, id, member, grant)))
+    Ok(socket::upgrade(upgrade, app, id, access))
 }
