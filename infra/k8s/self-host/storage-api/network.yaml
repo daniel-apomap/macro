@@ -1,0 +1,10 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-storage}
+spec:
+  podSelector: {matchLabels: {app: workspace-storage}}
+  policyTypes: [Ingress, Egress]
+  # No gateway peer. Operators can test through an RBAC-restricted port-forward.
+  ingress: []
+  # Step 3 grants DNS and broker/cache access. The installation grants data access.
+  egress: []

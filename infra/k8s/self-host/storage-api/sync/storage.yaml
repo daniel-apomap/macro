@@ -1,0 +1,11 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-storage}
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            - {name: OVERRIDE_SYNC_SERVICE_URL, value: "http://workspace-sync:8081"}
+            - {name: OVERRIDE_LEXICAL_SERVICE_URL, value: "http://workspace-lexical:8096"}

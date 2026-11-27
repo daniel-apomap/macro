@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Service
+metadata: {name: workspace-sync}
+spec:
+  type: ClusterIP
+  selector: {app: workspace-documents}
+  ports: [{name: sync, port: 8081, targetPort: 8081}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: workspace-lexical}
+spec:
+  type: ClusterIP
+  selector: {app: workspace-documents}
+  ports: [{name: lexical, port: 8096, targetPort: 8096}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-storage-sync-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-storage}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-documents}}}]
+      ports: [{protocol: TCP, port: 8081}, {protocol: TCP, port: 8096}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-documents-private-sync-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-documents}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-storage}}}]
+      ports: [{protocol: TCP, port: 8081}, {protocol: TCP, port: 8096}]

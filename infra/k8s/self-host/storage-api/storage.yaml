@@ -1,0 +1,177 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workspace-storage
+  labels: {app: workspace-storage, app.kubernetes.io/instance: workspace-storage-candidate}
+spec:
+  replicas: 0
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: workspace-storage}}
+  template:
+    metadata:
+      labels: {app: workspace-storage, app.kubernetes.io/instance: workspace-storage-candidate}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: api
+          # The installation must replace this reference with a verified digest.
+          image: registry.invalid/workspace-storage:candidate
+          imagePullPolicy: Always
+          env:
+            - {name: PORT, value: "8080"}
+            - {name: ENVIRONMENT, value: prod}
+            - {name: KAFKA_TRANSPORT, value: plaintext}
+            - {name: KAFKA_BROKERS, value: "workspace-kafka:9092"}
+            - {name: REDIS_URI, value: "redis://workspace-dragonfly:6379"}
+            - {name: DSS_DB_POOL_PROFILE, value: pilot}
+            - {name: DSS_SEARCH_BACKEND, value: postgres}
+            - {name: DSS_SQS_CONSUMERS_ENABLED, value: "false"}
+            - {name: DSS_AWAIT_MARKDOWN_INITIALIZATION, value: "true"}
+            - {name: DSS_DEFAULT_DOCUMENT_LINK_SHARE_OFF, value: "true"}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /trust/ca.crt}
+            - {name: MACRO_SECRETS_DIRECTORY, value: /run/workspace-storage/secrets}
+            # Import only these keys. APP_SECRETS_JSON would supersede the pinned settings.
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: DATABASE_URL}}
+            - name: DATABASE_URL_READONLY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: DATABASE_URL_READONLY}}
+            - name: ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: ISSUER}}
+            - name: AUDIENCE
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: AUDIENCE}}
+            - name: MACRO_API_TOKEN_ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
+            - name: DOCUMENT_PERMISSION_JWT
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: DOCUMENT_PERMISSION_JWT}}
+            - name: INTERNAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
+            - name: DOCUMENT_STORAGE_SERVICE_AUTH_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: DOCUMENT_STORAGE_SERVICE_AUTH_KEY}}
+            - name: AWS_ENDPOINT_URL_S3
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: AWS_ENDPOINT_URL_S3}}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: AWS_ACCESS_KEY_ID}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: AWS_SECRET_ACCESS_KEY}}
+            - name: DOCUMENT_STORAGE_BUCKET
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: DOCUMENT_STORAGE_BUCKET}}
+            - name: DOCX_DOCUMENT_UPLOAD_BUCKET
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: DOCX_DOCUMENT_UPLOAD_BUCKET}}
+            - name: UPLOAD_STAGING_BUCKET
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: UPLOAD_STAGING_BUCKET}}
+            - name: GITHUB_PULL_REQUEST_PATCH_BUCKET
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: GITHUB_PULL_REQUEST_PATCH_BUCKET}}
+            - name: BULK_UPLOAD_REQUESTS_TABLE
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: BULK_UPLOAD_REQUESTS_TABLE}}
+            - name: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PUBLIC_KEY_ID
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PUBLIC_KEY_ID}}
+            - name: LIVEKIT_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: LIVEKIT_API_KEY}}
+            - name: LIVEKIT_API_SECRET
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: LIVEKIT_API_SECRET}}
+            - name: GITHUB_SYNC_APP_CLIENT_ID
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: GITHUB_SYNC_APP_CLIENT_ID}}
+            - name: GITHUB_SYNC_APP_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: GITHUB_SYNC_APP_CLIENT_SECRET}}
+            - name: GITHUB_INSTALLATION_STATE_SECRET
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: GITHUB_INSTALLATION_STATE_SECRET}}
+            - name: META_PIXEL_ID
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: META_PIXEL_ID}}
+            - name: META_ACCESS_TOKEN
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: META_ACCESS_TOKEN}}
+            - name: POSTHOG_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: POSTHOG_API_KEY}}
+            - name: OPENAI_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: OPENAI_API_KEY}}
+            - name: COHERE_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: COHERE_API_KEY}}
+            - name: AI_USAGE_FREE_INCLUDED_ALLOWANCE_CENTS
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: AI_USAGE_FREE_INCLUDED_ALLOWANCE_CENTS}}
+            - name: AI_USAGE_INCLUDED_ALLOWANCE_CENTS
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: AI_USAGE_INCLUDED_ALLOWANCE_CENTS}}
+            - name: AI_USAGE_BUSINESS_INCLUDED_ALLOWANCE_CENTS
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: AI_USAGE_BUSINESS_INCLUDED_ALLOWANCE_CENTS}}
+            - name: AI_USAGE_MAX_INCLUDED_ALLOWANCE_CENTS
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: AI_USAGE_MAX_INCLUDED_ALLOWANCE_CENTS}}
+            - name: AI_USAGE_OVERAGE_MARKUP_PERCENT
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: AI_USAGE_OVERAGE_MARKUP_PERCENT}}
+            # These values are filenames in the Secret volume, not credentials.
+            - {name: JWT_SECRET_KEY, value: JWT_SECRET_KEY}
+            - {name: MACRO_API_TOKEN_PUBLIC_KEY, value: MACRO_API_TOKEN_PUBLIC_KEY}
+            - {name: SYNC_SERVICE_AUTH_KEY, value: SYNC_SERVICE_AUTH_KEY}
+            - {name: AUTHENTICATION_SERVICE_SECRET_KEY, value: AUTHENTICATION_SERVICE_SECRET_KEY}
+            - {name: GITHUB_WEBHOOK_SECRET_KEY, value: GITHUB_WEBHOOK_SECRET_KEY}
+            - {name: GITHUB_SYNC_APP_PEM_SECRET_KEY, value: GITHUB_SYNC_APP_PEM_SECRET_KEY}
+            - {name: CAL_WEBHOOK_SECRET_KEY, value: CAL_WEBHOOK_SECRET_KEY}
+            - {name: CAL_EVENT_TYPE_CONTENT_NAMES_KEY, value: CAL_EVENT_TYPE_CONTENT_NAMES_KEY}
+            - {name: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY, value: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY}
+            - {name: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY_SECRET_NAME, value: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY}
+            # Keep unported integrations off the network even if a client is constructed.
+            - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
+            - {name: AWS_ENDPOINT_URL, value: "http://127.0.0.1:1"}
+            - {name: POSTHOG_HOST, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_AUTH_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_CONNECTION_GATEWAY_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_CALENDAR_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_EMAIL_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_STATIC_FILE_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_AI_EDITING_WORKER_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_DOCUMENT_COGNITION_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_AGENT_HARNESS_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_SCHEDULED_ACTION_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_SYNC_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_LEXICAL_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: LIVEKIT_SERVER_URL, value: "http://127.0.0.1:1"}
+            - {name: GITHUB_SYNC_APP_URL, value: "http://127.0.0.1:1"}
+            - {name: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_DISTRIBUTION_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_APP_SERVICE_URL, value: "$(ISSUER)"}
+            - {name: OVERRIDE_DOCUMENT_STORAGE_SERVICE_URL, value: "http://127.0.0.1:1"}
+          ports: [{name: http, containerPort: 8080}]
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 2
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1536Mi}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: ca, mountPath: /trust, readOnly: true}
+            - {name: secrets, mountPath: /run/workspace-storage/secrets, readOnly: true}
+      volumes:
+        - name: ca
+          configMap:
+            name: workspace-ca
+            items: [{key: ca.crt, path: ca.crt}]
+        - name: secrets
+          secret:
+            secretName: workspace-storage-secrets
+            defaultMode: 0440
+            items:
+              - {key: JWT_SECRET_KEY, path: JWT_SECRET_KEY}
+              - {key: MACRO_API_TOKEN_PUBLIC_KEY, path: MACRO_API_TOKEN_PUBLIC_KEY}
+              - {key: SYNC_SERVICE_AUTH_KEY, path: SYNC_SERVICE_AUTH_KEY}
+              - {key: AUTHENTICATION_SERVICE_SECRET_KEY, path: AUTHENTICATION_SERVICE_SECRET_KEY}
+              - {key: GITHUB_WEBHOOK_SECRET_KEY, path: GITHUB_WEBHOOK_SECRET_KEY}
+              - {key: GITHUB_SYNC_APP_PEM_SECRET_KEY, path: GITHUB_SYNC_APP_PEM_SECRET_KEY}
+              - {key: CAL_WEBHOOK_SECRET_KEY, path: CAL_WEBHOOK_SECRET_KEY}
+              - {key: CAL_EVENT_TYPE_CONTENT_NAMES_KEY, path: CAL_EVENT_TYPE_CONTENT_NAMES_KEY}
+              - {key: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY, path: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: workspace-storage
+  labels: {app: workspace-storage, app.kubernetes.io/instance: workspace-storage-candidate}
+spec:
+  type: ClusterIP
+  selector: {app: workspace-storage}
+  ports: [{name: http, port: 8080, targetPort: http}]
