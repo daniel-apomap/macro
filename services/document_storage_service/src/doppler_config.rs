@@ -16,7 +16,7 @@ async fn main() -> anyhow::Result<()> {
         .build()
         .expect("able to grab doppler project");
 
-    dev.load::<config::Config>().await?.opensearch_config()?;
+    dev.load::<config::Config>().await?.storage_backends()?;
 
     let prd = doppler_config::DopplerConfig::builder()
         .token_from_env("DOPPLER_TOKEN")
@@ -25,7 +25,7 @@ async fn main() -> anyhow::Result<()> {
         .build()
         .expect("able to grab doppler project");
 
-    prd.load::<config::Config>().await?.opensearch_config()?;
+    prd.load::<config::Config>().await?.storage_backends()?;
 
     Ok(())
 }

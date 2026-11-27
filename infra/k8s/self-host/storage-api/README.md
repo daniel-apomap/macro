@@ -90,7 +90,7 @@ the overlay; it takes precedence over individual environment settings.
 | `DOCUMENT_PERMISSION_JWT`, `INTERNAL_API_KEY`, `DOCUMENT_STORAGE_SERVICE_AUTH_KEY` | Separate random keys, at least 32 bytes each. The first signs document-scoped tokens, the second is the outbound service credential (including Lexical), and the last is the DSS inbound service key. See sync requirements below before sharing either of the first two. |
 | `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | For the read check, use the closed loopback origin and unused candidate-only values. To qualify object access, use the verified private S3 HTTPS origin and a separate credential scoped to approved buckets and operations. No AWS IAM, storage admin or infrastructure state keys. |
 | `DOCUMENT_STORAGE_BUCKET`, `DOCX_DOCUMENT_UPLOAD_BUCKET`, `UPLOAD_STAGING_BUCKET`, `GITHUB_PULL_REQUEST_PATCH_BUCKET` | Nonempty bucket names in the candidate config. Provision private buckets and grant only the prefixes needed by an enabled feature before exercising it. |
-| `BULK_UPLOAD_REQUESTS_TABLE`, `DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PUBLIC_KEY_ID` | Required identifiers for clients this installation does not use. Supply candidate-only identifiers, not hosted resources. The explicit S3 endpoint selects S3 presigning for document delivery. |
+| `DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PUBLIC_KEY_ID` | Required identifier for the unused signer. Supply a candidate-only identifier, not a hosted resource. The explicit S3 endpoint selects S3 presigning for document delivery. |
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `GITHUB_SYNC_APP_CLIENT_ID`, `GITHUB_SYNC_APP_CLIENT_SECRET`, `GITHUB_INSTALLATION_STATE_SECRET`, `META_PIXEL_ID`, `META_ACCESS_TOKEN`, `POSTHOG_API_KEY`, `OPENAI_API_KEY`, `COHERE_API_KEY` | The binary still requires these values. Generate separate nonempty candidate-only values in the secret manager. Do not connect any of these providers. Supply header-safe text without whitespace around it. |
 | `AI_USAGE_FREE_INCLUDED_ALLOWANCE_CENTS`, `AI_USAGE_INCLUDED_ALLOWANCE_CENTS`, `AI_USAGE_BUSINESS_INCLUDED_ALLOWANCE_CENTS`, `AI_USAGE_MAX_INCLUDED_ALLOWANCE_CENTS`, `AI_USAGE_OVERAGE_MARKUP_PERCENT` | The first four are nonnegative whole cents; the markup is a whole percent from 0 to 99. Zeroes suffice with AI admission enforcement and provider features left off. |
 
@@ -139,12 +139,16 @@ that accepts that region and whose HTTPS certificate the image trusts.
   The older calendar delivery flag alone still drains its queue. Without
   the new switch, most pollers retry and log errors, and the document delete
   loop can retry without a delay. SQS/SNS/DynamoDB-backed work remains
-  unavailable.
+  unavailable. The candidate sets `BULK_UPLOAD_REQUEST_BACKEND=postgres`;
+  it does not connect to a DynamoDB table or accept new ZIP extraction jobs.
 - Over an RBAC-restricted operator port-forward, verify `GET /health` and
-  `GET /dss/comms/channels?limit=1` with an enrolled test account's actual
-  `macro-access-token` cookie. Expect 200 and the caller's channel page; the
-  same read must reject a missing, invalid, expired, wrong-issuer or
-  wrong-audience token. Confirm that the ordinary session cannot call
+  POST the web client's [DriveFolders query](../../../../apps/web/src/lib/service-clients/service-storage/graphql/folders.graphql)
+  to `/dss/items/soup/graphql` with an enrolled test account's real
+  `macro-access-token` cookie. Require no GraphQL errors, one known accessible
+  folder present and an unshared folder absent. The same request must not
+  disclose folders with a missing, invalid, expired, wrong-issuer or
+  wrong-audience token. The [probe grants](../../upcloud-workspace/pilot/storage-probe-grants.sql)
+  are intentionally insufficient to read a channel list. Confirm that the ordinary session cannot call
   `/dss/internal/health`. A 200 from `/health` or a GraphQL introspection query
   does not prove authentication. Do not record tokens in command history
   or logs. Before any public route change, also qualify cross-user grants

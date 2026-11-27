@@ -146,6 +146,22 @@ pub enum BulkUploadRequestBackend {
     Postgres,
 }
 
+pub struct StorageBackends<'a> {
+    pub opensearch: Option<OpenSearchConfig<'a>>,
+    pub dynamodb_table: Option<&'a str>,
+}
+
+impl BulkUploadRequestBackend {
+    fn dynamodb_table(self, table: Option<&str>) -> anyhow::Result<Option<&str>> {
+        match self {
+            Self::DynamoDb => Ok(Some(
+                table.context("missing required value: BULK_UPLOAD_REQUESTS_TABLE")?,
+            )),
+            Self::Postgres => Ok(None),
+        }
+    }
+}
+
 /// The configuration parameters for the application.
 #[derive(macro_config::MacroConfig)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -326,12 +342,17 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn opensearch_config(&self) -> anyhow::Result<Option<OpenSearchConfig<'_>>> {
-        self.dss_search_backend.opensearch_config(
-            self.opensearch_url.as_deref(),
-            self.opensearch_username.as_deref(),
-            self.opensearch_password.as_deref(),
-        )
+    pub fn storage_backends(&self) -> anyhow::Result<StorageBackends<'_>> {
+        Ok(StorageBackends {
+            opensearch: self.dss_search_backend.opensearch_config(
+                self.opensearch_url.as_deref(),
+                self.opensearch_username.as_deref(),
+                self.opensearch_password.as_deref(),
+            )?,
+            dynamodb_table: self
+                .bulk_upload_request_backend
+                .dynamodb_table(self.bulk_upload_requests_table.as_deref())?,
+        })
     }
 
     /// The AI pricing every billing component is composed with. Every value

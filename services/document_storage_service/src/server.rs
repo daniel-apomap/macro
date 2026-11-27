@@ -10,8 +10,8 @@ use crate::{
         },
     },
     config::{
-        self, BulkUploadRequestBackend, CalEventTypeContentNamesKey, CalWebhookSecretKey, Config,
-        Environment, MetaAccessToken, MetaPixelId, MetaTestEventCode,
+        self, CalEventTypeContentNamesKey, CalWebhookSecretKey, Config, Environment,
+        MetaAccessToken, MetaPixelId, MetaTestEventCode,
     },
     db_pools, outbound,
     service::{self, s3::S3},
@@ -240,7 +240,7 @@ async fn run_server() -> anyhow::Result<()> {
         .await
         .context("expected to be able to resolve config secrets")?;
     let non_user_owners = config.non_user_owners()?;
-    let opensearch_config = config.opensearch_config()?;
+    let backends = config.storage_backends()?;
     let sqs_consumers_enabled = config.dss_sqs_consumers_enabled;
 
     if !sqs_consumers_enabled {
@@ -293,27 +293,23 @@ async fn run_server() -> anyhow::Result<()> {
         }
     };
 
-    let (bulk_upload_requests, archive_extraction_available) =
-        match config.bulk_upload_request_backend {
-            BulkUploadRequestBackend::DynamoDb => {
-                let table = config.bulk_upload_requests_table.as_ref().context(
-                    "BULK_UPLOAD_REQUESTS_TABLE is required for the DynamoDB bulk upload backend",
-                )?;
-                let client = DynamodbClient::new_from_client(
-                    aws_sdk_dynamodb::Client::new(&aws_config),
-                    Some(table.as_ref().to_string()),
-                );
-                (
-                    BulkUploadRequestAdapter::DynamoDb(DynamoBulkUploadAdapter::new(client)),
-                    true,
-                )
-            }
-            BulkUploadRequestBackend::Postgres => (
-                BulkUploadRequestAdapter::Postgres(PgBulkUploadAdapter::new(db.clone())),
-                // The deployed extractor still reads and writes DynamoDB.
-                false,
-            ),
-        };
+    let (bulk_upload_requests, archive_extraction_available) = match backends.dynamodb_table {
+        Some(table) => {
+            let client = DynamodbClient::new_from_client(
+                aws_sdk_dynamodb::Client::new(&aws_config),
+                Some(table.to_owned()),
+            );
+            (
+                BulkUploadRequestAdapter::DynamoDb(DynamoBulkUploadAdapter::new(client)),
+                true,
+            )
+        }
+        None => (
+            BulkUploadRequestAdapter::Postgres(PgBulkUploadAdapter::new(db.clone())),
+            // The deployed extractor still reads and writes DynamoDB.
+            false,
+        ),
+    };
 
     let s3_client = macro_aws_config::s3_client().await;
 
@@ -453,7 +449,7 @@ async fn run_server() -> anyhow::Result<()> {
         hosted_runtimes::outbound::pg::PgComputerAgents::new(db.clone()),
     );
 
-    let opensearch_client = if let Some(search) = opensearch_config {
+    let opensearch_client = if let Some(search) = backends.opensearch {
         let client = OpensearchClient::new(
             search.url.to_owned(),
             search.username.to_owned(),
