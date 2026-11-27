@@ -56,6 +56,7 @@ import teamMembers from './en/team-members';
 import timeTracking from './en/time-tracking';
 import tutorials from './en/tutorials';
 import viewMenus from './en/view-menus';
+import workspaceFiles from './en/workspace-files';
 
 /**
  * English, the source catalog. Each namespace lives in its own file under
@@ -120,4 +121,5 @@ export default {
   timeTracking,
   tutorials,
   viewMenus,
+  workspaceFiles,
 };

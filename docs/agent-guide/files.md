@@ -403,6 +403,17 @@ width. Exercise a failed request, retry, cancellation, and changing selection.
 Native save/share dialogs require physical iOS/Android verification in addition
 to browser emulation.
 
+### Folder files in self-hosted workspaces
+
+In private Home, select or create a workspace folder. In **Folder files**,
+choose a file and click **Upload file**. Folder editors can upload up to 25 MiB
+per file. Anyone who can view the folder can click **Download**. A revoked
+folder grant also removes file access, even if the person uploaded the file.
+
+These are ordinary downloads, not editor attachments. Macro doesn't preview,
+convert or scan them. **Import Markdown** and media pasted into a note still
+use their existing flows.
+
 ## Uploading folders
 
 Upload a folder with **Upload folders** in Cmd+K, Drive's **New** menu
