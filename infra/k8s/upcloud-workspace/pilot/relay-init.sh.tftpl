@@ -1,0 +1,52 @@
+#!/bin/sh
+# Forward only TURN traffic. TLS and short-lived relay credentials terminate
+# at LiveKit inside UKS. Neither web HTTP nor the LiveKit admin API belongs here.
+set -eu
+cat >/etc/ssh/sshd_config.d/00-pilot.conf <<'SSH'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+AllowUsers pilotadmin
+SSH
+sshd -t && systemctl reload ssh
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends nftables
+cat >/etc/nftables.conf <<'NFT'
+#!/usr/sbin/nft -f
+flush ruleset
+table inet pilot_filter {
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+    ct state established,related accept
+    ct status dnat ip daddr { ${join(", ", workers)} } tcp dport 30443 accept
+    ct status dnat ip daddr { ${join(", ", workers)} } udp dport 30478 accept
+  }
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iifname "lo" accept
+    ct state established,related accept
+    ip protocol icmp accept
+    udp sport 67 udp dport 68 accept
+    ip saddr { ${join(", ", workers)}, ${operator} } tcp dport 22 accept
+  }
+}
+table ip pilot_nat {
+  chain prerouting {
+    type nat hook prerouting priority dstnat;
+    fib daddr type local tcp dport 443 numgen random mod 2 0 dnat to ${workers[0]}:30443
+    fib daddr type local tcp dport 443 dnat to ${workers[1]}:30443
+    fib daddr type local udp dport 3478 numgen random mod 2 0 dnat to ${workers[0]}:30478
+    fib daddr type local udp dport 3478 dnat to ${workers[1]}:30478
+  }
+  chain postrouting {
+    type nat hook postrouting priority srcnat;
+    ct status dnat masquerade
+  }
+}
+NFT
+nft -c -f /etc/nftables.conf
+systemctl enable nftables
+systemctl restart nftables
+echo 'net.ipv4.ip_forward = 1' >/etc/sysctl.d/90-pilot-relay.conf
+sysctl -p /etc/sysctl.d/90-pilot-relay.conf

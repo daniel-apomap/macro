@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: macro-pilot-web
+  namespace: macro-pilot
+  annotations:
+    service.beta.kubernetes.io/upcloud-load-balancer-config: |
+      {
+        "name": "macro-pilot-web",
+        "plan": "essentials",
+        "labels": [
+          {"key": "project", "value": "macro"},
+          {"key": "environment", "value": "pilot"}
+        ],
+        "frontends": [{
+          "name": "https", "mode": "http", "port": 443,
+          "rules": [{
+            "name": "forward-client-address", "priority": 100, "matchers": [],
+            "actions": [{"type": "set_forwarded_headers", "action_set_forwarded_headers": {}}]
+          }]
+        }],
+        "backends": [{"name": "https", "properties": {"timeout_tunnel": 3600}}]
+      }
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  selector: {app: workspace-gateway}
+  ports: [{name: https, port: 443, targetPort: 8080, protocol: TCP}]

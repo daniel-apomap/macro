@@ -5,6 +5,10 @@ This overlay combines the private data services and web app. It selects
 for both data claims. It does **not** create a cluster, public load balancer,
 certificate, GPU node, mail account or inference subscription.
 
+For separately provisioned UKS, managed PostgreSQL and object storage, see
+the [OpenTofu pilot](pilot/README.md). Do not apply the in-cluster data
+StatefulSets on top of that installation.
+
 1. Use a dedicated namespace. Verify the StorageClass exists and that the
    CoreDNS pods in `kube-system` match the egress policy. UKS uses Cilium;
    verify NetworkPolicy enforcement before loading any company data. If using

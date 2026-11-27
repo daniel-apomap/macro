@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: macro-pilot
+resources:
+  - namespace.yaml
+  - ../../../self-host/meetings
+  - isolation.yaml
+  - data-policy.yaml
+patches:
+  # The managed registry user can pull, not publish. Limit its use to the
+  # deployments that run our four release images; leave other pods alone.
+  - target: {group: apps, version: v1, kind: Deployment, name: "workspace-(auth|documents|gateway)"}
+    patch: |
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value: [{name: pilot-managed-registry-pull}]
+  # Never let UKS create a mixed-protocol public load balancer for TURN.
+  # The dedicated relay forwards to these ports on private workers.
+  - target: {kind: Service, name: workspace-turn}
+    patch: |
+      - op: replace
+        path: /spec/type
+        value: NodePort
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 30443
+      - op: add
+        path: /spec/ports/1/nodePort
+        value: 30478

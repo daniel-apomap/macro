@@ -1,0 +1,30 @@
+# Replace the reserved names and closed placeholder port in the installation's
+# Kustomize overlay with the private endpoints reported by UpCloud. The policy
+# follows the DNS answer when an address changes after a failover.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: pilot-database-egress}
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [workspace-auth, workspace-documents]}
+  egress:
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system}
+          matchExpressions:
+            - {key: "k8s:k8s-app", operator: In, values: [coredns, kube-dns]}
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+          rules: {dns: [{matchPattern: "*"}]}
+    - toFQDNs: [{matchName: db.pilot.invalid}]
+      toPorts: [{ports: [{port: "1", protocol: TCP}]}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: pilot-object-egress}
+spec:
+  endpointSelector:
+    matchLabels: {app: workspace-documents}
+  egress:
+    - toFQDNs: [{matchName: objects.pilot.invalid}]
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
