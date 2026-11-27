@@ -21,7 +21,6 @@ import { useFeatureFlag } from '@app/lib/analytics/posthog';
 import { t } from '@app/lib/i18n';
 import { globalSplitManager } from '@app/signal/splitLayout';
 import { useGoToLeader } from '@components/app/app-sidebar/go-to-leader';
-import { viewExistsInBuild } from '@components/app/self-hosted-views';
 import { useSplitLayout } from '@components/app/split-layout/layout';
 import type {
   OpenWithSplitOptions,
@@ -293,7 +292,7 @@ export const GoToHotkeys = () => {
       notificationsEnabled(),
       external().enabled,
       crmAccessAllowed()
-    ).filter((link) => viewExistsInBuild(link.id))
+    )
   );
 
   const goToLeader = useGoToLeader();

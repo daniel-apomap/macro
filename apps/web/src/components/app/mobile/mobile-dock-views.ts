@@ -30,7 +30,6 @@ import PlugIcon from '@icon/system/regular/plug.svg';
 import { useCurrentTeamQuery } from '@queries/team/teams';
 import { crmAccessAllowed } from '@service-storage/crm-access-authority';
 import { createMemo } from 'solid-js';
-import { viewExistsInBuild } from '../self-hosted-views';
 import type { MobileDockIcon } from './MobileDockButton';
 import type { MobileNavViewId } from './mobile-nav-views';
 
@@ -160,8 +159,9 @@ export function useMobileDockViews() {
     passwords().enabled && team.isSuccess && Boolean(team.data?.team);
   const external = useFeatureFlag(enableWhatsappLinked);
   return createMemo(() =>
-    MOBILE_DOCK_VIEWS.filter((view) => viewExistsInBuild(view.id))
-      .filter((view) => view.id !== 'reviews' || reviews().enabled)
+    MOBILE_DOCK_VIEWS.filter(
+      (view) => view.id !== 'reviews' || reviews().enabled
+    )
       .filter((view) => view.id !== 'companies' || crmAccessAllowed())
       .filter((view) => view.id !== 'passwords' || passwordsAvailable())
       .filter((view) => view.id !== 'external' || external().enabled)

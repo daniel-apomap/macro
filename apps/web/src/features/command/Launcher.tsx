@@ -9,7 +9,6 @@ import { useFeatureFlag } from '@app/lib/analytics/posthog';
 import { t } from '@app/lib/i18n';
 import { openNewChannelModal } from '@channel/CreateChannelModal';
 import { DialogClosesOnNavigation } from '@components/app/mobile/close-on-navigation';
-import { creatableExistsInBuild } from '@components/app/self-hosted-views';
 import { useSplitLayout } from '@components/app/split-layout/layout';
 import type { BlockAlias, BlockName } from '@core/block';
 import { getIconConfig } from '@core/component/EntityIcon';
@@ -934,7 +933,6 @@ export function useCreateMenuBlocks(
     figFlag();
     aiFlag();
     return (source() ?? commands).filter((block) => {
-      if (!creatableExistsInBuild(block.blockName)) return false;
       return block.enabled?.() ?? true;
     });
   });

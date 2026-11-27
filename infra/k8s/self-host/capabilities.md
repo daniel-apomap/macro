@@ -20,14 +20,6 @@ The upstream Pulumi stacks and local emulators are not its production dependenci
 
 ## Remaining implementation order
 
-Private Drive and Home use the same folder and file operations. Hosted Drive's
-GraphQL index, recent/shared filters, tags and external imports are not part
-of the private listing. The `selfhost` build's rail, phone dock, Go To
-shortcuts and create menu list only Home, Drive, Calendar files, notes and
-folders (`apps/web/src/components/app/self-hosted-views.ts`). Add a
-destination there only with its private service. A typed URL can still reach
-a hidden hosted screen, which then reports that it could not load.
-
 1. Qualify the combined build, migrations, runtime grants and selected profiles on staging before using employee data.
 2. Port database editing, attachment-inclusive exports and safe preview processing. Restore-test the exact referenced object versions.
 3. Extend durable notifications beyond direct document shares, and add presence and typing.
