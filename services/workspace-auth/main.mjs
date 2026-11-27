@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { isIP } from 'node:net';
 import { getMigrations } from 'better-auth/db/migration';
-import nodemailer from 'nodemailer';
+import { workspaceRelay } from './smtp.mjs';
 import pg from 'pg';
 import { authOptions, workspaceAuth } from './auth.mjs';
 import { enroll } from './profile.mjs';
@@ -51,10 +51,7 @@ try {
       await enroll(authDb, macroDb, subject, email.trim().toLowerCase());
       console.log('Workspace sign-in enrolled');
     } else {
-      const smtpUrl = required('WORKSPACE_SMTP_URL');
-      if (new URL(smtpUrl).protocol !== 'smtps:')
-        throw new Error('WORKSPACE_SMTP_URL must use smtps://');
-      const relay = nodemailer.createTransport(smtpUrl);
+      const relay = workspaceRelay(required('WORKSPACE_SMTP_URL'));
       const from = required('WORKSPACE_SMTP_FROM');
       const behindGateway = process.env.WORKSPACE_TRUST_GATEWAY === 'true';
       const accessSecret = secret('WORKSPACE_JWT_SECRET');

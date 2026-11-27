@@ -3,7 +3,7 @@ ENV NODE_ENV=production
 WORKDIR /srv/workspace-auth
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
-COPY auth.mjs main.mjs profile.mjs profile.sql ./
+COPY auth.mjs main.mjs profile.mjs profile.sql smtp.mjs ./
 USER node
 EXPOSE 8080
 ENTRYPOINT ["node", "main.mjs"]

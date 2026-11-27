@@ -248,7 +248,7 @@ user and rate-limit tables). Its table names are not the MacroDB schema. Supply
 | `BETTER_AUTH_SECRET` | Random secret of at least 32 bytes, shared across auth replicas. |
 | `BETTER_AUTH_DATABASE_URL` | Better Auth database URL. Use `sslmode=verify-full` and the company CA. |
 | `MACRO_PROFILE_DATABASE_URL` | Read-only MacroDB connection. Grant `SELECT` on `"User"`, `macro_user`, `macro_user_email_verification`, `"RolesOnUsers"`, `"RolesOnPermissions"` and `"BlockedEmail"`. |
-| `WORKSPACE_SMTP_URL`, `WORKSPACE_SMTP_FROM` | Company `smtps://` relay and authorized sender. |
+| `WORKSPACE_SMTP_URL`, `WORKSPACE_SMTP_FROM` | Company relay and authorized sender. Use `smtps://` for implicit TLS or `smtp://` for mandatory STARTTLS. For optional external delivery see [Proton SMTP submission](proton-submission/README.md). |
 | `WORKSPACE_JWT_SECRET` | A separate random signing secret, at least 32 bytes. For Rust validators, mount the **same bytes** via `JWT_SECRET_KEY` and `MACRO_SECRETS_DIRECTORY`. |
 | `WORKSPACE_JWT_AUDIENCE`, `WORKSPACE_TENANT_ID` | Installation-specific audience and tenant identifier. Set the Rust `AUDIENCE` to match and `ISSUER` to `BETTER_AUTH_URL`. |
 
