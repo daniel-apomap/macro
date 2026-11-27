@@ -35,6 +35,38 @@ try {
         .status,
     ),
   );
+  const channelPath = `/dss/channels/${group.data.channel_id}`;
+  const peerMember = { participants: [`macro|${peer}`] };
+  const name = `Review ${randomUUID()}`;
+  assert.equal(
+    (await request(a, channelPath, 'PATCH', { channel_name: name })).status,
+    200,
+  );
+  assert.equal(
+    (await request(a, `${channelPath}/participants`, 'POST', peerMember))
+      .status,
+    200,
+  );
+  const memberList = await request(b, '/dss/workspace/conversations');
+  assert.ok(
+    memberList.data.some((row) => row.name === name && !row.can_manage),
+  );
+  assert.equal(
+    (
+      await request(b, `${channelPath}/participants`, 'DELETE', {
+        participants: [`macro|${owner}`],
+      })
+    ).status,
+    403,
+  );
+  const groupMessages = `/dss/messages/channel/${group.data.channel_id}`;
+  assert.equal((await request(b, groupMessages)).status, 200);
+  assert.equal(
+    (await request(a, `${channelPath}/participants`, 'DELETE', peerMember))
+      .status,
+    200,
+  );
+  assert.ok([403, 404].includes((await request(b, groupMessages)).status));
   const missing = await request(a, '/dss/channels/get_or_create_dm', 'POST', {
     recipient_id: `macro|${randomUUID()}@example.test`,
   });
@@ -81,7 +113,7 @@ try {
     .first()
     .waitFor();
   console.log(
-    'PASS: private group isolation, DM reuse and live delivery to the other browser.',
+    'PASS: owner-managed group membership, revocation, DM reuse and live delivery to a second browser.',
   );
 } finally {
   await browser.close();

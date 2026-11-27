@@ -1,5 +1,6 @@
 //! Employee conversations use the existing channel roster and message threads.
 //! Only expose human DMs and private groups, not public joins or bot credentials.
+mod roster;
 use crate::{
     api::{Member, access_error},
     service::{User, Workspace},
@@ -30,6 +31,7 @@ pub fn routes() -> Router<Arc<Workspace>> {
         .route("/dss/channels/get_or_create_dm", post(dm))
         .route("/dss/channels/get_or_create_private", post(group))
         .route("/dss/workspace/conversations", get(list))
+        .merge(roster::routes())
 }
 
 impl Workspace {
@@ -106,6 +108,7 @@ struct Conversation {
     id: Uuid,
     name: Option<String>,
     members: Vec<String>,
+    can_manage: bool,
 }
 
 #[tracing::instrument(skip_all, err)]
@@ -116,7 +119,7 @@ async fn list(
 ) -> Result<Json<Vec<Conversation>>, StatusCode> {
     let rows = sqlx::query_as!(
         Conversation,
-        r#"SELECT c.id, c.name, ARRAY(
+        r#"SELECT c.id, c.name, (c.channel_type='private' AND p.role='owner') AS "can_manage!", ARRAY(
               SELECT r.user_id FROM comms_channel_participants r WHERE r.channel_id=c.id
                 AND r.left_at IS NULL AND r.user_id<>$1 ORDER BY r.user_id LIMIT 16
            ) AS "members!"

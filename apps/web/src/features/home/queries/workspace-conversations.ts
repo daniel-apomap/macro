@@ -18,6 +18,7 @@ const pageSchema = z.array(
     id: z.string().uuid(),
     name: z.string().nullable(),
     members: z.array(z.string()),
+    can_manage: z.boolean().optional(),
   })
 );
 
@@ -77,6 +78,42 @@ export function useOpenWorkspaceConversation() {
       });
       assertQueryAccount(scope);
       return result.channel_id;
+    },
+  }));
+}
+
+export function useManageWorkspaceGroup() {
+  const account = useQueryAccount();
+  const client = useQueryClient();
+  return useMutation(() => ({
+    meta: { queryAccount: account() },
+    mutationFn: async (
+      input: { id: string; action: 'rename' | 'add' | 'remove'; value: string },
+      ctx
+    ) => {
+      const scope = mutationQueryAccount(ctx);
+      assertQueryAccount(scope);
+      const channel_id = input.id;
+      const value = input.value.trim();
+      if (input.action === 'rename') {
+        await throwOnErr(() =>
+          storageServiceClient.patchChannel({ channel_id, channel_name: value })
+        );
+      } else {
+        const args = {
+          channel_id,
+          participants: [`macro|${value.toLowerCase()}`],
+        };
+        await throwOnErr(() =>
+          input.action === 'add'
+            ? storageServiceClient.addParticipantsToChannel(args)
+            : storageServiceClient.removeParticipantsFromChannel(args)
+        );
+      }
+      assertQueryAccount(scope);
+      await client.invalidateQueries({
+        queryKey: conversationOptions(scope).queryKey,
+      });
     },
   }));
 }

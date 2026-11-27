@@ -3,6 +3,7 @@ import { EntityConversation } from '@core/messages/EntityConversation';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { createSignal, For, Show } from 'solid-js';
 import {
+  useManageWorkspaceGroup,
   useOpenWorkspaceConversation,
   useWorkspaceConversations,
 } from '../queries/workspace-conversations';
@@ -91,9 +92,88 @@ export function WorkspaceConversations() {
       </Show>
       <Show when={channel()} keyed>
         {(id) => (
-          <EntityConversation parent={{ type: 'channel', id }} canWrite />
+          <>
+            <Show
+              when={
+                list.data?.pages.flat().find((row) => row.id === id)?.can_manage
+              }
+            >
+              <GroupControls id={id} />
+            </Show>
+            <EntityConversation parent={{ type: 'channel', id }} canWrite />
+          </>
         )}
       </Show>
     </section>
+  );
+}
+
+function GroupControls(props: { id: string }) {
+  const change = useManageWorkspaceGroup();
+  const [name, setName] = createSignal('');
+  const [email, setEmail] = createSignal('');
+  const [action, setAction] = createSignal<'add' | 'remove'>('add');
+  return (
+    <details>
+      <summary>Manage private group</summary>
+      <form
+        class="flex flex-wrap gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          change.mutate({ id: props.id, action: 'rename', value: name() });
+        }}
+      >
+        <label>
+          Group name{' '}
+          <input
+            required
+            maxlength={120}
+            value={name()}
+            onInput={(e) => setName(e.currentTarget.value)}
+          />
+        </label>
+        <button type="submit" disabled={change.isPending || !name().trim()}>
+          Rename group
+        </button>
+      </form>
+      <form
+        class="flex flex-wrap gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          change.mutate(
+            { id: props.id, action: action(), value: email() },
+            { onSuccess: () => setEmail('') }
+          );
+        }}
+      >
+        <label>
+          Group member email{' '}
+          <input
+            type="email"
+            required
+            value={email()}
+            onInput={(e) => setEmail(e.currentTarget.value)}
+          />
+        </label>
+        <select
+          aria-label="Group membership action"
+          onChange={(e) =>
+            setAction(e.currentTarget.value === 'remove' ? 'remove' : 'add')
+          }
+        >
+          <option value="add">Add member</option>
+          <option value="remove">Remove member</option>
+        </select>
+        <button type="submit" disabled={change.isPending}>
+          Apply membership change
+        </button>
+      </form>
+      <Show when={change.isError}>
+        <p role="alert">Could not change this group.</p>
+      </Show>
+      <Show when={change.isSuccess}>
+        <p role="status">Group updated.</p>
+      </Show>
+    </details>
   );
 }
