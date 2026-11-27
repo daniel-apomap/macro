@@ -1,14 +1,13 @@
 -- Build the discovery sources and read their grants in one primary snapshot.
--- Read up to the source cap from each index. The viewer's own source makes
--- any excess a refusal, not an arbitrary subset of the viewer's grants.
+-- A viewer has at most one team. Read up to the source cap of channels.
+-- The viewer's own source makes any excess a refusal, not a truncated scope.
 WITH sources AS MATERIALIZED (
     SELECT $1::text AS id, 'user'::entity_access_source_type AS kind
     UNION ALL
-    (SELECT team_id::text, 'team' FROM team_user
-     WHERE user_id = $1 ORDER BY team_id LIMIT $4)
+    SELECT team_id::text, 'team' FROM team_user WHERE user_id = $1
     UNION ALL
-    (SELECT channel_id::text, 'channel' FROM comms_channel_participants
-     WHERE user_id = $1 AND left_at IS NULL ORDER BY channel_id LIMIT $4)
+    (SELECT cp.channel_id::text, 'channel' FROM comms_channel_participants cp
+     WHERE cp.user_id = $1 AND cp.left_at IS NULL ORDER BY cp.channel_id LIMIT $4)
 ), scope AS MATERIALIZED (
     SELECT count(*) > $4 AS too_many_sources FROM sources
 ), grant_windows AS MATERIALIZED (
