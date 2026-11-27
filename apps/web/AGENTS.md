@@ -2397,3 +2397,7 @@ and never include workspace items, past questions or an automatic retry.
 
 Folder files use a separate download-only panel on private Home. Keep its
 queries and selected uploads scoped to the current folder and sign-in session.
+
+List a rail, dock, Go To or create-menu entry in `components/app/self-hosted-views.ts`
+only when the private services answer it; the `selfhost` build hides every other entry.
+Private Drive mounts `WorkspaceNotes` with the folder in the URL, not the hosted file index.

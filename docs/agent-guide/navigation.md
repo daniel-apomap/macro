@@ -1,5 +1,10 @@
 # Navigation and App Structure
 
+In the self-hosted browser build the rail, phone dock, More menu and Go To
+shortcuts offer only **Home**, **Drive** and **Calendar**, and the create menu
+only **Note** and **Folder**. Tasks, messages, files and meeting links are on
+Home. The rest of this guide describes the hosted app.
+
 The native macOS app reserves 40 px above the app layout for the inset overlay
 title bar's traffic-light controls. Drag this top strip to move the window, or
 double-click it to toggle zoom. The loading shell uses the same inset; browser,
