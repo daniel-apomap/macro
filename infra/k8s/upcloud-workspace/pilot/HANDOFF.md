@@ -42,6 +42,11 @@ Verify each item before relying on it; it may have changed.
   main is merged in. Commit small logical changes and push; no force-push.
 - **Namespace `macro-pilot`:** `workspace-gateway` (2), `workspace-auth` (2),
   `workspace-documents` (2, with a `lexical` sidecar), `workspace-livekit` (1).
+  `workspace-dragonfly` and `workspace-kafka` each run one private replica.
+  Both workers pulled the managed amd64 images by digest. An authorized
+  client received Redis PONG and Kafka ApiVersions; an unrelated pod could
+  not connect to either Service IP. All three initial Kafka topics had an
+  in-sync leader. No gateway routes changed in this deployment.
   The namespace denies all ingress and egress by default
   ([`cluster/isolation.yaml`](cluster/isolation.yaml)); every new pod needs
   explicit policies, including DNS.
@@ -63,22 +68,24 @@ Verify each item before relying on it; it may have changed.
   server binds UDP 3478 and TCP 443 and advertises the relay address. A real
   call has not been tested. Storage needs the same LiveKit settings
   (section 4).
-- **Kubernetes API allow list:** contains the original runner's address and
-  one workstation address. The OpenTofu variable `operator_ipv4` only knows
-  the first, so `tofu plan` will show drift on the cluster's IP filter.
-  Either remove the workstation address or add a variable for extra
-  addresses before the next apply. Do not apply a plan that removes access
-  you still need.
+- **Kubernetes API allow list:** set `operator_ipv4` and
+  `additional_api_operator_ipv4s` to account for all permanent operators.
+  A runner can use a temporary `/32` during a release. Remove only that
+  entry afterwards. Do not apply a plan that removes another operator.
 - **Database roles:** `pilot_session` (auth database), `pilot_profile`
   (read-only user tables in MacroDB), `pilot_documents` (narrow grants for
-  `workspace-documents`, plus `TEMPORARY`). The database is private; reach it
+  `workspace-documents`, plus `TEMPORARY`), and `pilot_storage_probe` (Drive
+  folder reader only; credential in `workspace-storage-probe-db`). The
+  preflight confirmed it cannot connect to `workspace_auth`, write project
+  rows, create temporary tables or read the profile table. The database is private; reach it
   only from a pod in the namespace with a matching egress policy.
-- **MacroDB migrations:** applied up to the commit the original images were
-  built from. The branch now contains newer upstream migrations. Run
-  `sqlx migrate run --source crates/macro_db_client/migrations` (sqlx-cli
-  0.8.6, matching `Cargo.lock`) as the database owner before starting any
-  image built from the current branch. Some migrations read
-  `_sqlx_migrations`, so applying the SQL files by hand does not work.
+- **MacroDB migrations:** at `b99c0b9`, the pilot ledger matched all 933
+  forward SQLx migrations, including their SHA-384 checksums. None were
+  reapplied. At each release, compare the new image's source to the ledger
+  again. Review pending migrations and use `sqlx migrate run --source
+  crates/macro_db_client/migrations` (sqlx-cli 0.8.6) as the database owner
+  if needed. Stop on a failed, unknown or modified migration. Do not replay
+  SQL files by hand or change the recorded checksums.
 
 ## 3. Work already done on this branch for the replacement
 
@@ -97,19 +104,21 @@ Verify each item before relying on it; it may have changed.
   check no longer aborts startup when `ENVIRONMENT=local`. Compiled only as
   part of the unfinished image build.
 - Private Drive (`apps/web/src/features/drive-view`) and the shared
-  `WorkspaceNewFolder` form exist on the branch. They are part of what step 7
+  `WorkspaceNewFolder` form exist in the legacy build. They are part of what step 5
   removes.
 
 ## 4. Facts about the upstream service that shape the work
 
 Verified by reading the code; file references are starting points.
 
-- **`ENVIRONMENT` must be `local`.** Any other value makes Kafka clients use
-  IAM SASL (`crates/kafka_util/src/lib.rs`) and resolves
-  `LocalOrRemoteSecret` settings through a cloud secrets manager
-  (`crates/remote_env_var/src/lib.rs`). Queue names and service URLs default
-  per environment; each has an `OVERRIDE_<NAME>` variable
-  (`crates/macro_service_urls/src/lib.rs`).
+- **Keep `ENVIRONMENT=prod` for employees.** Local mode is not a private
+  production profile: it selects a different login cookie, permits HTTP
+  webhook destinations and changes feature checks. With the original
+  storage binary the production Kafka client requires IAM SASL, and
+  OpenSearch is mandatory. Do not cut over until the private broker and
+  search configurations work without changing authentication. Use
+  `MACRO_SECRETS_DIRECTORY` for secret references; override service URLs
+  rather than depending on hosted defaults (`crates/macro_service_urls`).
 - **Tokens line up.** Upstream validates HS256 from the `macro-access-token`
   cookie with `JWT_SECRET_KEY`, `AUDIENCE` and `ISSUER`
   (`crates/macro_auth/src/middleware/decode_jwt.rs`). `workspace-auth`
@@ -185,22 +194,28 @@ Done when a worker pod pulls each reference with `imagePullPolicy: Always`.
 
 ### Step 2. Database
 
-1. Run the pending MacroDB migrations as the owner (section 2).
-2. Create a role for storage, for example `pilot_storage`, with `LOGIN`, a
-   connection limit, `CONNECT` and `TEMPORARY` on MacroDB, `USAGE` on
-   `public`, and `SELECT, INSERT, UPDATE, DELETE` on all tables plus `USAGE`
-   on all sequences in `public`. Add default privileges for objects the
-   owner creates later. It must not own objects or create in `public`.
+1. Check the migration ledger against the release first (section 2).
+2. Start the private candidate with a separate read-only login, a bounded
+   connection limit and only the columns needed for the selected read routes.
+   Use [`storage-probe-grants.sql`](storage-probe-grants.sql) for the first
+   authenticated Drive folder query. These grants are not a full DSS role.
+   Storage starts background workers before it accepts traffic. Do not give
+   a shadow deployment write access to live records, credentials, the
+   Better Auth database or the meeting server. When enabling a writer, grant
+   the tables and sequences for that workflow and exercise its denied case.
+   Do not grant DML on all tables or access to all future tables. No runtime
+   role should own objects or create in `public`.
 3. Keep `sslmode=verify-full` with the mounted CA, as the other roles do.
 
-Done when the role connects from a pod and
+Done when the read-only role connects from a pod over verified TLS, can
+read the selected data and cannot write. Once document writes are enabled,
 [`check-document-writer.sql`](../../self-host/web/check-document-writer.sql)
 passes for it.
 
 ### Step 3. Dragonfly and Kafka manifests
 
-Add a Kustomize directory under `infra/k8s/self-host/` (for example
-`storage/`), following the style of `web/documents.yaml`:
+Use the [storage dependencies layer](../../self-host/storage-deps/README.md).
+It does not create a namespace, a worker or a persistent volume.
 
 - **Dragonfly:** one replica, memory limit, no persistence, a Service, and a
   NetworkPolicy admitting only storage (and later `connection_gateway`).
@@ -218,32 +233,35 @@ them while an unlabelled pod cannot.
 
 ### Step 4. Storage deployment
 
-1. Add the Deployment, Service and policies: ingress from the gateway on
-   8080; egress to Dragonfly, Kafka, DNS, the sync target (step 6), the
-   meeting server on 7880, and the `lexical` service. Add
-   `workspace-storage` to the selectors of `pilot-database-egress` and
-   `pilot-object-egress` in [`cluster/data-policy.yaml`](cluster/data-policy.yaml).
+1. Keep the candidate private, with **no gateway ingress**. Allow egress
+   only to Dragonfly, Kafka, DNS and the managed database for this reader.
+   Do not open object storage, sync, Lexical or LiveKit for the reader check.
 2. Create the Secret `workspace-storage-config` on the cluster, never in Git:
-   database URL for the new role, the shared JWT values, internal keys,
-   object storage endpoint, buckets and a dedicated access key, LiveKit
-   server URL and the existing `workspace-livekit-auth` values, and the
-   placeholders from section 4. The object storage user and policy belong in
-   [`object-access.tf`](object-access.tf); follow the existing document user.
+   use the **probe login for both DSNs**, the existing employee JWT verifier,
+   and independent candidate-only internal keys. Point unused providers
+   at closed endpoints. Do not supply working object or meeting credentials
+   to a shadow deployment. Add scoped object credentials and egress only
+   when explicitly qualifying upload and download.
 3. Start one replica. Read the logs and resolve each startup failure. For
    each, prefer configuration; change code only when a dependency is
    contacted at startup and the decision in section 1 removes it.
 
-Done when `/health` answers and an authenticated request to a simple read
-route (for example the Soup GraphQL endpoint with a trivial query) returns
-200 with a token issued by `workspace-auth`.
+Done when the actual `DriveFolders` operation (`user.folders`) returns the
+expected accessible folder and excludes an unshared folder with no GraphQL
+errors, using the cookie issued by Better Auth. Repeat without a session
+and confirm no folder data is returned. A 200 response, schema introspection
+or `/health` alone does not exercise the database or authorization.
 
 ### Step 5. Route the gateway and ship the upstream screens
 
-1. In [`../../self-host/web/default.conf`](../../self-host/web/default.conf)
-   and the overlay's copy, send `/dss/` to storage. Keep `/sync/` and any
-   path still served only by `workspace-documents` pointed there until
-   step 6. Keep `/auth/` on `workspace-auth` and `/rtc` on the meeting
-   server. Preserve WebSocket upgrades for the Soup subscription path.
+1. Save the previous release overlay and image digests outside the cluster.
+   In [`../../self-host/web/default.conf`](../../self-host/web/default.conf)
+   and the overlay's copy, move only reviewed public routes whose read,
+   write and denial cases passed. Never proxy all `/dss/` routes to the
+   candidate: private/versioned routes and service-only headers are not
+   public APIs. Keep the current writers, sync, auth and calls on their
+   working paths until replacements pass. Preserve WebSocket upgrades for
+   the Soup subscription path.
 2. Web app (`apps/web`, Vite `MODE=selfhost`): remove the self-hosted
    overrides so the upstream views render:
    - `features/home/home-view.tsx` (the `WorkspaceNotes` branch),
@@ -268,6 +286,13 @@ Done when the owner can open Home, Drive, Tasks and Projects and lists load
 without 404s. List the requests that still fail (browser network panel or
 gateway access log) and classify each by owning service; that list drives
 steps 6 to 9.
+
+If a cutover fails, restore the previous gateway config and web digest
+from that release, wait for the gateway rollout, and check login and a
+signed-in document read before recording the rollback. Scale only the
+candidate to zero. Retiring a candidate also requires disabling its
+database login, closing its sessions and removing its dedicated grants,
+credentials and Secrets. Reverting a manifest does not revoke a database grant.
 
 ### Step 6. Document content (largest item)
 

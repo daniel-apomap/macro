@@ -10,12 +10,23 @@ locals {
 }
 
 variable "operator_ipv4" {
-  description = "Single trusted IPv4 address allowed to administer UKS, not the public application address."
+  description = "Primary operator IPv4 address for the UKS API and relay SSH, not the public application address."
   type        = string
   nullable    = false
   validation {
     condition     = can(cidrnetmask("${var.operator_ipv4}/32"))
     error_message = "Specify one IPv4 address without a CIDR prefix."
+  }
+}
+
+variable "additional_api_operator_ipv4s" {
+  description = "Additional trusted IPv4 addresses for the UKS API only. These do not grant access to relay SSH."
+  type        = set(string)
+  default     = []
+  nullable    = false
+  validation {
+    condition     = alltrue([for ip in var.additional_api_operator_ipv4s : can(cidrnetmask("${ip}/32"))])
+    error_message = "Supply individual IPv4 addresses, without CIDR prefixes."
   }
 }
 
@@ -57,7 +68,7 @@ resource "upcloud_kubernetes_cluster" "pilot" {
   private_node_groups     = true
   storage_encryption      = "data-at-rest"
   network                 = upcloud_network.pilot.id
-  control_plane_ip_filter = ["${var.operator_ipv4}/32"]
+  control_plane_ip_filter = [for ip in sort(tolist(setunion([var.operator_ipv4], var.additional_api_operator_ipv4s))) : "${ip}/32"]
   fetch_kubeconfig        = false
   depends_on              = [upcloud_gateway.nat]
 }

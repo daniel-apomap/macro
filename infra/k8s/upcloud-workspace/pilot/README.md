@@ -81,6 +81,11 @@ the relay address or update TURN DNS, and do not bypass `prevent_destroy`.
    **separate** `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the state
    backend. Set `STATE_ENDPOINT` to the recovery service's HTTPS S3 endpoint,
    and `TF_VAR_operator_ipv4` to the trusted operator's public IPv4 address.
+   List any other **persistent** UKS administrators' individual IPv4 addresses
+   in `TF_VAR_additional_api_operator_ipv4s` (a JSON array). This extends the
+   API filter without extending relay SSH access. Before planning, compare
+   the combined list with the live filter. Remove a temporary runner entry
+   after its deployment; do not replace another operator's entry.
    These are not employee network restrictions. Do not pass secrets on the
    command line or put them in backend files.
 
