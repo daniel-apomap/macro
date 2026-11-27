@@ -2,6 +2,9 @@
 -- role to psql with -v documents_role=... . Do not run as that role.
 \set ON_ERROR_STOP on
 BEGIN;
+-- Document and task writes fire source_items_prepare(), which creates
+-- session-local tables even when TEMPORARY has been revoked from PUBLIC.
+GRANT TEMPORARY ON DATABASE :"DBNAME" TO :"documents_role";
 GRANT USAGE ON SCHEMA public, workspace_sync TO :"documents_role";
 -- Reads used by Macro's member, permission, team, document and sharing
 -- queries, including paths inherited through messages or email attachments.

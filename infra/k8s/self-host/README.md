@@ -190,6 +190,11 @@ In the workspace namespace provide `workspace-documents-config`:
 
 As the database owner run `psql -v documents_role=YOUR_RUNTIME_ROLE -f infra/k8s/self-host/web/documents-grants.sql` against the migrated MacroDB.
 The role must already exist; do not give it the migration owner's password.
+The source-item triggers used by note and task writes need `TEMPORARY` on
+this database, not `CREATE` on the `public` schema. The grant script assigns
+it to the document role without relying on the default privileges of `PUBLIC`.
+In a fresh connection as that role, run `psql -X -f infra/k8s/self-host/web/check-document-writer.sql`
+to exercise the creation trigger without inserting a document.
 Reapply the grants when upgrading to a release with private Home saved views.
 The adapter uses MacroDB's existing saved-view definitions, positions and
 deletion tombstones; no separate storage or gateway is required.
