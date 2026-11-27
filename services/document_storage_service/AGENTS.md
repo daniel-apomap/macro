@@ -83,7 +83,8 @@ threads, pins, recents, notifications, folders, activity.
 - `src/server.rs` also runs `bots::inbound::profile_consumer`, which pushes a
   changed bot's current profile to the people who see it (see
   `crates/bots/README.md`).
-- `README.md`: local setup (`just run_dbs`, `.env` from `.env.sample`).
+- `README.md`: local setup and the explicit private pilot settings. Keep
+  `ENVIRONMENT=prod` for the production cookie and webhook policy.
 
 ## Scope
 
@@ -172,7 +173,8 @@ threads, pins, recents, notifications, folders, activity.
   apart from the primary. Dev's readonly pool keeps 2–20 connections: three
   tasks allow 60 replica sessions, or 120 while a rolling deployment overlaps
   all three. Production's keeps 10–50, so 7 tasks allow 350 and a deployment
-  700. Both pools wait 30 s for a connection.
+  700. Both pools wait 30 s for a connection. The explicit `pilot` pool profile
+  uses 2–10 per pool and caps the separate lazy follow-up lock pool at 2.
 - A read is never retried on the primary. The only fallback is at startup: a
   task that cannot reach the replica reads the primary for its lifetime and
   reports no `readonly` pool metrics.

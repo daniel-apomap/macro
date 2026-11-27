@@ -47,6 +47,8 @@ use std::collections::HashSet;
 use tracing::Instrument as _;
 use uuid::Uuid;
 
+pub(in crate::api::search) mod postgres;
+
 /// Whether calendar events may appear in this search.
 ///
 /// The flag overrides the request, never the reverse. The AI search tools
@@ -396,12 +398,18 @@ async fn search_content(
     args: UnifiedSearchArgs,
     states: &ThreadStates,
 ) -> Result<ContentHits, SearchError> {
+    let client = ctx
+        .opensearch_client
+        .as_deref()
+        .ok_or(SearchError::UnsupportedInPostgres(
+            "full-text search requires OpenSearch",
+        ))?;
     if states.is_empty()
         || !args
             .search_indices
             .contains(&models_opensearch::OpenSearchEntityType::Emails)
     {
-        let (hits, cursor) = ctx.opensearch_client.search_unified(args).await?;
+        let (hits, cursor) = client.search_unified(args).await?;
         return Ok(ContentHits {
             hits,
             cursor,
@@ -412,7 +420,7 @@ async fn search_content(
     let email_search = &ctx.email_search();
     let (content, rounds) = read_until_page_kept(
         args,
-        |args| async move { Ok(ctx.opensearch_client.search_unified(args).await?) },
+        |args| async move { Ok(client.search_unified(args).await?) },
         |thread_ids| async move {
             email_search
                 .matching_threads(user_id, &thread_ids, states)
@@ -1407,6 +1415,10 @@ pub async fn handler(
     extract::Json(req): extract::Json<UnifiedSearchRequest>,
 ) -> Result<Json<SimpleSearchResponse>, SearchError> {
     let user = &authorization.authorization.user;
+    if ctx.opensearch_client.is_none() {
+        let page = postgres::search(&ctx, user, query_params, req).await?;
+        return Ok(Json(page.into_simple()));
+    }
 
     tracing::info!(
         user_id = user.user_context.user_id,

@@ -334,11 +334,16 @@ Done when two users exchange channel messages live and see typing.
 
 In this order, each behind the existing trait:
 
-1. **Search:** replace the OpenSearch-backed `/search` handlers with a
-   PostgreSQL implementation. The bounded search in
-   `services/workspace-documents/src/search.rs` is a starting point; a
-   `tsvector` index is the better end state. Then drop the three
-   `OPENSEARCH_*` settings for this build or leave them as placeholders.
+1. **Search:** set `DSS_SEARCH_BACKEND=postgres` for the DSS document-title
+   slice. It uses live direct, team, channel and inherited grants and the
+   existing `/search` and `/search/simple` responses. No `OPENSEARCH_*`
+   settings are needed in that mode. See the [PostgreSQL search
+   contract](../../../../crates/search_service/AGENTS.md#postgresql-mode) for supported
+   requests and pagination. This does not port document body indexing or
+   other entity types. The private body projection in `workspace-documents`
+   depends on its sync writer. Design and measure an indexed content adapter
+   before enabling a broader search scope. Before rollout, verify a title
+   search with two authenticated accounts, then revoke a grant and repeat.
 2. **Queues:** `sqs_client::SQS` and `sqs_worker::SQSWorker` are concrete.
    Extract a trait, then add a PostgreSQL queue (a table read with
    `FOR UPDATE SKIP LOCKED`, visibility timeout, attempt count). Ports that

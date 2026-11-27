@@ -2586,6 +2586,38 @@ async fn create_document_repo_receives_disabled_share_when_team_turned_link_shar
 }
 
 #[tokio::test]
+async fn private_default_creates_notes_and_tasks_without_a_link_grant() {
+    for subtype in [None, Some(DocumentSubType::Task)] {
+        let mut repo = make_mock_repo();
+        let created_metadata = make_test_metadata();
+        repo.expect_get_owner_team().times(0);
+        repo.expect_create_document()
+            .withf(move |args, permission| {
+                args.document.sub_type == subtype
+                    && permission.link_share_state() == LinkShareState::Off
+            })
+            .times(1)
+            .returning(move |_, _| Box::pin(std::future::ready(Ok(created_metadata.clone()))));
+        repo.expect_set_document_content()
+            .returning(|_, _| Box::pin(std::future::ready(Ok(()))));
+        repo.expect_get_team_task_metadata()
+            .returning(|_| Box::pin(std::future::ready(Ok(None))));
+        let service = make_test_service(repo).with_default_link_share_off(true);
+
+        let mut document = new_document(FileType::Md);
+        document.sub_type = subtype;
+        crate::domain::ports::DocumentService::create_document(
+            &service,
+            &CreationPrincipal::User(test_user()),
+            document,
+            None,
+        )
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
 async fn exact_initial_link_share_bypasses_md_public_edit_default() {
     use models_permissions::share_permission::access_level::AccessLevel;
     use models_permissions::share_permission::{LinkShare, LinkShareState};
@@ -2612,7 +2644,7 @@ async fn exact_initial_link_share_bypasses_md_public_edit_default() {
             .returning(|_, _| Box::pin(std::future::ready(Ok(()))));
         repo.expect_get_team_task_metadata()
             .returning(|_| Box::pin(std::future::ready(Ok(None))));
-        let (service, _event_broker) = make_test_service_with_event_broker(repo);
+        let service = make_test_service(repo).with_default_link_share_off(true);
 
         let mut document = new_document(FileType::Md);
         document.initial_link_share = InitialLinkShare::Exact(state);

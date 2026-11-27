@@ -20,7 +20,9 @@ word docs, Illustrator/Photoshop files).
   its inherited folder grants in one transaction. The caller checks destination
   Edit access; the write locks the live destination and verifies the persisted owner.
 - `src/domain/service.rs` + `src/domain/ports.rs`: orchestration and the ports
-  adapters implement.
+  adapters implement. `DocumentServiceImpl::with_default_link_share_off` opts
+  a host into private initial document permissions without overriding exact
+  grants or changing another host's entity/team defaults.
 - `src/domain/service/lifecycle.rs`: `DocumentLifecycleReads` supplies physical
   existence/trash facts to trusted imports through the owning repository port.
   Missing rows are false; read failures propagate. No viewer or content access.

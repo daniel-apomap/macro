@@ -14,6 +14,8 @@ use opentelemetry::{
 use sqlx::{PgPool, postgres::PgConnectOptions};
 use tokio_util::sync::CancellationToken;
 
+use crate::config::DbPoolProfile;
+
 const PROBE_INTERVAL: Duration = Duration::from_secs(1);
 
 const POOL_NAME: &str = "db.client.connection.pool.name";
@@ -43,13 +45,23 @@ const APPLICATION_NAME: &str = "document_storage_service";
 /// sqlx's default, written out.
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(30);
 
+const PILOT_POOL_LIMITS: PoolLimits = PoolLimits {
+    min_connections: 2,
+    max_connections: 10,
+    acquire_timeout: ACQUIRE_TIMEOUT,
+};
+
 pub(crate) fn connect_options(database_url: &str) -> Result<PgConnectOptions, sqlx::Error> {
     Ok(PgConnectOptions::from_str(database_url)?.application_name(APPLICATION_NAME))
 }
 
 /// Per task. Normally each task runs about one query at a time; a larger
 /// max only lets a slow database pile up more sessions.
-pub(crate) fn primary_limits(environment: Environment) -> PoolLimits {
+pub(crate) fn primary_limits(environment: Environment, profile: DbPoolProfile) -> PoolLimits {
+    if matches!(profile, DbPoolProfile::Pilot) {
+        return PILOT_POOL_LIMITS;
+    }
+
     let (min_connections, max_connections) = match environment {
         Environment::Production => (10, 50),
         Environment::Develop => (25, 100),
@@ -65,7 +77,11 @@ pub(crate) fn primary_limits(environment: Environment) -> PoolLimits {
 
 /// Per task, against the read replica, set apart from the primary because the
 /// replica is shared and its sessions add up across every task.
-pub(crate) fn readonly_limits(environment: Environment) -> PoolLimits {
+pub(crate) fn readonly_limits(environment: Environment, profile: DbPoolProfile) -> PoolLimits {
+    if matches!(profile, DbPoolProfile::Pilot) {
+        return PILOT_POOL_LIMITS;
+    }
+
     let (min_connections, max_connections) = match environment {
         Environment::Production => (10, 50),
         // 3 tasks hold at most 60 sessions, 6 tasks in a rolling deployment 120.
@@ -77,6 +93,19 @@ pub(crate) fn readonly_limits(environment: Environment) -> PoolLimits {
         min_connections,
         max_connections,
         acquire_timeout: ACQUIRE_TIMEOUT,
+    }
+}
+
+/// A separate, lazy pool holds advisory locks across email follow-up I/O.
+pub(crate) fn followup_lock_capacity(environment: Environment, profile: DbPoolProfile) -> u32 {
+    if matches!(profile, DbPoolProfile::Pilot) {
+        return 2;
+    }
+
+    match environment {
+        Environment::Production => 32,
+        Environment::Develop => 16,
+        Environment::Local => 8,
     }
 }
 

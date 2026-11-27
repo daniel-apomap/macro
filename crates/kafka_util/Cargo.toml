@@ -8,11 +8,13 @@ version = "0.1.0"
 aws-msk-iam-sasl-signer = { workspace = true }
 aws-types = { workspace = true }
 either = { workspace = true }
+macro_config = { path = "../macro_config" }
 macro_env = { path = "../macro_env" }
 macro_env_var = { path = "../macro_env_var" }
 nom = { workspace = true }
 opentelemetry = { workspace = true, features = ["metrics", "trace"] }
 rdkafka = { workspace = true }
+serde = { workspace = true }
 strum = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }

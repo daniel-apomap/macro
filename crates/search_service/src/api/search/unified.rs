@@ -6,7 +6,7 @@ use crate::api::{
         enrich::enrich_search_response,
         simple::{
             SearchError,
-            simple_unified::{UnifiedSearchPage, perform_unified_search},
+            simple_unified::{UnifiedSearchPage, perform_unified_search, postgres},
         },
     },
 };
@@ -48,6 +48,10 @@ pub async fn handler(
     extract::Json(req): extract::Json<UnifiedSearchRequest>,
 ) -> Result<Json<UnifiedSearchResponse>, SearchError> {
     let user = &authorization.authorization.user;
+    if ctx.opensearch_client.is_none() {
+        let page = postgres::search(&ctx, user, query_params, req).await?;
+        return Ok(Json(page.into_unified()));
+    }
     let user_context = &user.user_context;
 
     tracing::info!(

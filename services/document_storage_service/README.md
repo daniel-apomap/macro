@@ -57,6 +57,30 @@ These are controlled, repetitive fixtures, **not production traffic statistics**
 Small messages can grow. CSV `*_frame_bytes` columns also count the WebSocket
 header; HTTP handshake, TCP/IP, and TLS overhead are excluded.
 
+## Private self-hosted pilot
+
+Use the normal service build without the `local` or `local_auth` Cargo features.
+Keep `ENVIRONMENT=prod` so DSS reads the `macro-access-token` cookie, validates
+it with the existing JWT validator, and requires HTTPS webhook endpoints. Point
+`MACRO_SECRETS_DIRECTORY` at the read-only secrets mount. Configure the same
+`ISSUER`, `AUDIENCE`, and JWT signing key as the auth service; do not use local
+cookies or credentials. The pilot settings do not change auth or webhook policy.
+
+| Value | Effect |
+| --- | --- |
+| `KAFKA_TRANSPORT=plaintext` | Connect all DSS Kafka producers and consumers to `KAFKA_BROKERS` without TLS or IAM. Only use a private broker network that is isolated from untrusted clients. Hosted deployments still use MSK IAM by default. |
+| `DSS_SEARCH_BACKEND=postgres` | Use PostgreSQL document title search and omit `OPENSEARCH_URL`, `OPENSEARCH_USERNAME` and `OPENSEARCH_PASSWORD`. Otherwise DSS uses OpenSearch and requires the three settings. An OpenSearch health failure in production never changes the backend. |
+| `DSS_DB_POOL_PROFILE=pilot` | Maintain two connections and allow at most ten in each of `DATABASE_URL` and `DATABASE_URL_READONLY`. The pools are separate even when both URLs target the same server. The separate lazy email follow-up lock pool allows two more connections, for a total cap of 22 per service instance across these pools. Account for all instances and rollout overlap when sizing PostgreSQL. |
+| `DSS_SQS_CONSUMERS_ENABLED=false` | Skip webhook delivery and its Kafka-to-SQS ingestion, document-delete SQS processing, reminder dispatch (including the calendar queue drain), and access-request delivery out of Postgres. Neither the workers nor their consumers acknowledge or drain pending work in this mode. Kafka realtime streams remain enabled. |
+| `DSS_AWAIT_MARKDOWN_INITIALIZATION=true` | Wait for sync-service to persist the initial snapshot on DSS Markdown-backed creation, including notes and tasks. A failed seed is returned as an error. |
+| `DSS_DEFAULT_DOCUMENT_LINK_SHARE_OFF=true` | Default new documents and copies created through the DSS document service to link sharing off. This includes notes and tasks. Explicit authorized grants still work. |
+
+Keep queue-dependent routes and integrations outside the pilot. The SQS switch
+stops consumers, not producers; it does not simulate successful queue writes or
+promise later delivery for events that leave Kafka retention. Provision the
+queues and leave the switch unset (the default is `true`) before enabling their
+features. Enable the rest of the integrations separately with their own config.
+
 ## Prerequisites
 
 Install and setup **Rust** ecosystem on your machine.

@@ -431,22 +431,19 @@ pub async fn build_tool_service_context_from_env(
         Arc::new(lexical_client.clone()),
         &side_effect_clients,
     );
-    let document_service = documents::domain::service::DocumentServiceImpl {
-        repo: document_repo,
+    let document_service = documents::domain::service::DocumentServiceImpl::new(
+        document_repo,
         cloudfront_config,
-        sync_service_client: sync_client.as_ref().clone(),
-        upload_url_service: s3_upload_adapter,
+        sync_client.as_ref().clone(),
+        s3_upload_adapter,
         task_properties_service,
-        connection_service: NoOpConnectionService,
-        entity_access_management_service:
-            entity_access_management::domain::service::EntityAccessManagementServiceImpl::new(
-                entity_access_management::outbound::PgRepository::new(pool.clone()),
-            ),
-        foreign_entity_service: ForeignEntityServiceImpl::new(PgForeignEntityRepo::new(
-            pool.clone(),
-        )),
-        macro_event_broker: macro_event_broker.clone(),
-    };
+        NoOpConnectionService,
+        entity_access_management::domain::service::EntityAccessManagementServiceImpl::new(
+            entity_access_management::outbound::PgRepository::new(pool.clone()),
+        ),
+        ForeignEntityServiceImpl::new(PgForeignEntityRepo::new(pool.clone())),
+        macro_event_broker.clone(),
+    );
 
     let document_tool_context = DocumentToolContext::new(
         document_service,

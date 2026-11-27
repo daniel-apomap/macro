@@ -133,7 +133,7 @@ fn state(
     SearchHandlerState {
         db: readonly_pool::ReadOnlyPool(pool.clone()),
         crm_db: pool.clone(),
-        opensearch_client: index,
+        opensearch_client: Some(index),
         entity_access_service: std::sync::Arc::new(
             entity_access::domain::service::EntityAccessServiceImpl::new(
                 entity_access::outbound::PgAccessRepository::new(pool),

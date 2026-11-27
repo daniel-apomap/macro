@@ -329,3 +329,74 @@ async fn a_position_past_the_log_is_reset_and_counted() {
         "the warning still reaches the inner context"
     );
 }
+
+#[test]
+fn default_transport_preserves_the_hosted_iam_requirement() {
+    assert_eq!(
+        KafkaConfig {
+            kafka_transport: None
+        }
+        .transport(Environment::Production),
+        KafkaTransport::MskIam,
+    );
+    assert_eq!(
+        KafkaConfig {
+            kafka_transport: None
+        }
+        .transport(Environment::Develop),
+        KafkaTransport::MskIam,
+    );
+    assert_eq!(
+        KafkaConfig {
+            kafka_transport: None
+        }
+        .transport(Environment::Local),
+        KafkaTransport::Plaintext,
+    );
+}
+
+#[tokio::test]
+async fn private_kafka_can_publish_and_consume_without_iam_in_prod() {
+    let cluster = MockCluster::new(1).expect("mock Kafka broker");
+    cluster.create_topic("private", 1, 1).expect("test topic");
+    let brokers = cluster.bootstrap_servers();
+    let transport = KafkaConfig {
+        kafka_transport: Some(KafkaTransport::Plaintext),
+    }
+    .transport(Environment::Production);
+
+    let producer = create_producer(producer_config(&brokers), transport).expect("producer");
+    producer
+        .send("private", "key", None, b"payload")
+        .await
+        .expect("publish over plaintext");
+
+    let consumer: KafkaEventConsumer<TestConsumerGroup> = create_consumer(
+        grouped_config::<TestConsumerGroup>(&brokers),
+        None,
+        transport,
+    )
+    .expect("grouped consumer");
+    consumer.subscribe(&["private"]).expect("subscribe");
+
+    let independent: KafkaEventConsumer<Ungrouped> =
+        create_consumer(ungrouped_config(&brokers), None, transport).expect("ungrouped consumer");
+    independent
+        .assign_topics(
+            &["private"],
+            InitialOffset::Earliest,
+            Duration::from_secs(5),
+        )
+        .expect("assign topic");
+
+    let grouped = tokio::time::timeout(Duration::from_secs(10), consumer.recv())
+        .await
+        .expect("grouped receive deadline")
+        .expect("grouped receive");
+    let ungrouped = tokio::time::timeout(Duration::from_secs(5), independent.recv())
+        .await
+        .expect("ungrouped receive deadline")
+        .expect("ungrouped receive");
+    assert_eq!(grouped.payload(), Some(b"payload".as_slice()));
+    assert_eq!(ungrouped.payload(), Some(b"payload".as_slice()));
+}

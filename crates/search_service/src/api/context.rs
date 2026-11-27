@@ -23,10 +23,10 @@ pub type SearchAuthorizationService = MacroAuthorizationServiceImpl<MacroAuthJwt
 pub struct SearchHandlerState {
     /// Read-only database connection for search queries
     pub db: ReadOnlyPool,
-    /// Primary database for fresh CRM authorization.
+    /// Primary database for fresh CRM authorization and PostgreSQL search.
     pub crm_db: sqlx::PgPool,
-    /// OpenSearch client for full-text search
-    pub opensearch_client: Arc<OpensearchClient>,
+    /// OpenSearch client. `None` selects PostgreSQL document title search.
+    pub opensearch_client: Option<Arc<OpensearchClient>>,
     /// Resolves the caller's team membership to mint CRM capability receipts.
     pub entity_access_service: Arc<SearchEntityAccessService>,
     /// Authorization state used to authenticate search requests.
@@ -53,6 +53,17 @@ pub struct SearchHandlerState {
 }
 
 impl SearchHandlerState {
+    /// Assemble title search on the primary, where committed revocations are visible.
+    pub(crate) fn document_title_search(
+        &self,
+    ) -> crate::domain::document_titles::DocumentTitleSearch<
+        crate::outbound::document_titles::PgDocumentTitleSource,
+    > {
+        crate::domain::document_titles::DocumentTitleSearch(
+            crate::outbound::document_titles::PgDocumentTitleSource(self.crm_db.clone()),
+        )
+    }
+
     /// Assemble the email search scoping use case from read-only adapters.
     pub(crate) fn email_search(
         &self,

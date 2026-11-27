@@ -80,6 +80,7 @@ use connection_gateway_client::client::ConnectionGatewayClient;
 use documents_hex::domain::models::CloudFrontConfig;
 use documents_hex::domain::service::DocumentServiceImpl;
 use documents_hex::inbound::axum_router::DocumentRouterState;
+use documents_hex::outbound::markdown_init::LexicalSyncMarkdownInitializer;
 use documents_hex::outbound::pg_document_repo::PgDocumentRepo;
 use documents_hex::outbound::s3_upload_url::S3UploadUrlAdapter;
 use dynamodb_client::DynamodbClient;
@@ -239,10 +240,16 @@ async fn run_server() -> anyhow::Result<()> {
         .await
         .context("expected to be able to resolve config secrets")?;
     let non_user_owners = config.non_user_owners()?;
+    let opensearch_config = config.opensearch_config()?;
+    let sqs_consumers_enabled = config.dss_sqs_consumers_enabled;
+
+    if !sqs_consumers_enabled {
+        tracing::info!("SQS-dependent consumers disabled by configuration");
+    }
 
     tracing::trace!("initialized config");
 
-    let primary_limits = db_pools::primary_limits(config.environment);
+    let primary_limits = db_pools::primary_limits(config.environment, config.dss_db_pool_profile);
 
     let db = PgPoolOptions::new()
         .min_connections(primary_limits.min_connections)
@@ -260,7 +267,7 @@ async fn run_server() -> anyhow::Result<()> {
         "initialized db connection"
     );
 
-    let readonly_limits = db_pools::readonly_limits(config.environment);
+    let readonly_limits = db_pools::readonly_limits(config.environment, config.dss_db_pool_profile);
 
     let readonly_connection = async {
         PgPoolOptions::new()
@@ -304,20 +311,12 @@ async fn run_server() -> anyhow::Result<()> {
     let notification_queue = macro_queues::NotificationIngressQueue::new();
     let gmail_ops_queue = macro_queues::GmailOpsQueue::new();
     let email_scheduled_queue = macro_queues::EmailScheduledQueue::new();
-    let reminder_dispatch_queue = macro_queues::ReminderDispatchQueue::new();
-    let calendar_reminder_dispatch_queue = macro_queues::CalendarReminderDispatchQueue::new();
     let sqs_client = sqs_client::SQS::new(aws_sdk_sqs::Client::new(&aws_config))
         .search_event_queue(&search_event_queue)
         .document_delete_queue(&document_delete_queue)
         .gmail_ops_queue(&gmail_ops_queue)
         .gmail_label_write_batches(config.gmail_label_write_batches_enabled)
         .email_scheduled_queue(&email_scheduled_queue);
-    let webhook_event_queue = webhook::outbound::SqsWebhookQueue::new(
-        Arc::new(sqs_client.clone()),
-        macro_queues::WebhookEventQueue::new().to_string(),
-        config.webhook_queue_max_messages,
-        config.webhook_queue_wait_time_seconds,
-    );
 
     let contacts_ingress = Arc::new(contacts::domain::service::SqsContactsIngress {
         queue: contacts::outbound::ingress::SqsContactsQueue::new(
@@ -440,23 +439,28 @@ async fn run_server() -> anyhow::Result<()> {
         hosted_runtimes::outbound::pg::PgComputerAgents::new(db.clone()),
     );
 
-    // Initialize OpenSearch client
-    let opensearch_client = OpensearchClient::new(
-        config.opensearch_url.to_string(),
-        config.opensearch_username.to_string(),
-        config.opensearch_password.to_string(),
-    )
-    .context("unable to create opensearch client")?;
+    let opensearch_client = if let Some(search) = opensearch_config {
+        let client = OpensearchClient::new(
+            search.url.to_owned(),
+            search.username.to_owned(),
+            search.password.to_owned(),
+        )
+        .context("unable to create opensearch client")?;
 
-    // Only the search routes use this client. A local or private installation
-    // may run without a search cluster; its search requests then fail alone.
-    if let Err(e) = opensearch_client.health().await {
-        tracing::error!(error=?e, "error connecting to opensearch");
-        if !matches!(config.environment, Environment::Local) {
-            return Err(e);
+        // Preserve the local health warning, but never switch search backends
+        // when a hosted OpenSearch cluster fails its health check.
+        if let Err(error) = client.health().await {
+            tracing::error!(?error, "error connecting to opensearch");
+            if !matches!(config.environment, Environment::Local) {
+                return Err(error);
+            }
         }
-    }
-    tracing::trace!("initialized opensearch client");
+        tracing::trace!("initialized opensearch client");
+        Some(Arc::new(client))
+    } else {
+        tracing::info!("using PostgreSQL search");
+        None
+    };
 
     let frecency_storage = FrecencyPgStorage::new(db.clone());
     let frecency_service = FrecencyQueryServiceImpl::new(frecency_storage.clone());
@@ -652,11 +656,17 @@ async fn run_server() -> anyhow::Result<()> {
         ),
         None => s3_upload_adapter,
     };
-    let markdown_initializer =
-        documents_hex::outbound::markdown_init::LexicalSyncMarkdownInitializer::detached(
+    let markdown_initializer = if config.dss_await_markdown_initialization {
+        LexicalSyncMarkdownInitializer::new(
             lexical_client.as_ref().clone(),
             sync_service_client.as_ref().clone(),
-        );
+        )
+    } else {
+        LexicalSyncMarkdownInitializer::detached(
+            lexical_client.as_ref().clone(),
+            sync_service_client.as_ref().clone(),
+        )
+    };
 
     let connection_gateway = Arc::new(ConnectionGatewayImpl::new(conn_gateway_client.clone()));
 
@@ -668,18 +678,20 @@ async fn run_server() -> anyhow::Result<()> {
             entity_access_service.clone(),
             access_requests::domain::ports::SystemClock,
         ));
-    consumer_tracker.spawn(access_requests::inbound::dispatch::run(
-        access_requests_repo,
-        crate::outbound::access_requests::AccessRequestDelivery {
-            withdrawal: Arc::new(
-                notification::outbound::withdrawal::PgNotificationWithdrawal(db.clone()),
-            ),
-            ingress: notification_ingress_service.clone(),
-            reader: graphql_notification_reader.clone(),
-            connection: connection_gateway.clone(),
-        },
-        consumer_cancellation_token.clone(),
-    ));
+    if sqs_consumers_enabled {
+        consumer_tracker.spawn(access_requests::inbound::dispatch::run(
+            access_requests_repo,
+            crate::outbound::access_requests::AccessRequestDelivery {
+                withdrawal: Arc::new(
+                    notification::outbound::withdrawal::PgNotificationWithdrawal(db.clone()),
+                ),
+                ingress: notification_ingress_service.clone(),
+                reader: graphql_notification_reader.clone(),
+                connection: connection_gateway.clone(),
+            },
+            consumer_cancellation_token.clone(),
+        ));
+    }
 
     let connection_service =
         ConnectionServiceImpl::new(entity_access_service.clone(), connection_gateway.clone());
@@ -716,21 +728,24 @@ async fn run_server() -> anyhow::Result<()> {
         macro_event_broker.clone(),
     ));
 
-    let document_service = Arc::new(DocumentServiceImpl::new(
-        document_repo,
-        cloudfront_config,
-        sync_service_client.as_ref().clone(),
-        s3_upload_adapter,
-        TaskPropertiesAdapter {
-            system_properties: system_properties_service.clone(),
-            properties: properties_service.clone(),
-            entity_access_service: entity_access_service.clone(),
-        },
-        connection_service,
-        entity_access_management_service.clone(),
-        ForeignEntityServiceImpl::new(PgForeignEntityRepo::new(db.clone())),
-        macro_event_broker.clone(),
-    ));
+    let document_service = Arc::new(
+        DocumentServiceImpl::new(
+            document_repo,
+            cloudfront_config,
+            sync_service_client.as_ref().clone(),
+            s3_upload_adapter,
+            TaskPropertiesAdapter {
+                system_properties: system_properties_service.clone(),
+                properties: properties_service.clone(),
+                entity_access_service: entity_access_service.clone(),
+            },
+            connection_service,
+            entity_access_management_service.clone(),
+            ForeignEntityServiceImpl::new(PgForeignEntityRepo::new(db.clone())),
+            macro_event_broker.clone(),
+        )
+        .with_default_link_share_off(config.dss_default_document_link_share_off),
+    );
 
     let foreign_entity_service = Arc::new(ForeignEntityServiceImpl::new(PgForeignEntityRepo::new(
         db.clone(),
@@ -1247,71 +1262,80 @@ async fn run_server() -> anyhow::Result<()> {
         }
     });
 
-    let webhook_ingestion_service =
-        webhook::domain::ingestion::WebhookEventIngestionServiceImpl::new(
-            entity_access_service.clone(),
-            webhook_repository,
-            webhook_event_queue.clone(),
+    if sqs_consumers_enabled {
+        let webhook_event_queue = webhook::outbound::SqsWebhookQueue::new(
+            Arc::new(sqs_client.clone()),
+            macro_queues::WebhookEventQueue::new().to_string(),
+            config.webhook_queue_max_messages,
+            config.webhook_queue_wait_time_seconds,
         );
-    let webhook_delivery_repository =
-        webhook::outbound::PgWebhookDeliveryRepository::new(db.clone());
-    let webhook_delivery_service = webhook::domain::delivery::WebhookEventDeliveryServiceImpl::new(
-        webhook_delivery_repository,
-        webhook_http_client,
-    );
-    let webhook_worker = webhook::inbound::worker::WebhookEventWorker::new(
-        webhook_event_queue,
-        webhook_delivery_service,
-    );
-    let webhook_worker_task = tokio::spawn(async move {
-        tracing::info!("starting webhook event worker");
-        webhook_worker.run().await;
-    });
-    tokio::spawn(async move {
-        match webhook_worker_task.await {
-            Ok(()) => tracing::error!("webhook event worker exited unexpectedly"),
-            Err(error) => {
-                tracing::error!(error = ?error, "webhook event worker exited unexpectedly");
+        let webhook_ingestion_service =
+            webhook::domain::ingestion::WebhookEventIngestionServiceImpl::new(
+                entity_access_service.clone(),
+                webhook_repository,
+                webhook_event_queue.clone(),
+            );
+        let webhook_delivery_repository =
+            webhook::outbound::PgWebhookDeliveryRepository::new(db.clone());
+        let webhook_delivery_service =
+            webhook::domain::delivery::WebhookEventDeliveryServiceImpl::new(
+                webhook_delivery_repository,
+                webhook_http_client,
+            );
+        let webhook_worker = webhook::inbound::worker::WebhookEventWorker::new(
+            webhook_event_queue,
+            webhook_delivery_service,
+        );
+        let webhook_worker_task = tokio::spawn(async move {
+            tracing::info!("starting webhook event worker");
+            webhook_worker.run().await;
+        });
+        tokio::spawn(async move {
+            match webhook_worker_task.await {
+                Ok(()) => tracing::error!("webhook event worker exited unexpectedly"),
+                Err(error) => {
+                    tracing::error!(error = ?error, "webhook event worker exited unexpectedly");
+                }
             }
-        }
-    });
+        });
 
-    let webhook_consumer_brokers = config.kafka_brokers.as_ref().to_string();
-    consumer_tracker.spawn({
-        let cancellation_token = consumer_cancellation_token.clone();
-        async move {
-            loop {
-                if cancellation_token.is_cancelled() {
-                    break;
-                }
+        let webhook_consumer_brokers = config.kafka_brokers.as_ref().to_string();
+        consumer_tracker.spawn({
+            let cancellation_token = consumer_cancellation_token.clone();
+            async move {
+                loop {
+                    if cancellation_token.is_cancelled() {
+                        break;
+                    }
 
-                tracing::info!("starting webhook event consumer");
-                let result = webhook::inbound::kafka_consumer::run_webhook_event_consumer(
-                    &webhook_consumer_brokers,
-                    webhook_ingestion_service.clone(),
-                    cancellation_token.cancelled(),
-                )
-                .await;
+                    tracing::info!("starting webhook event consumer");
+                    let result = webhook::inbound::kafka_consumer::run_webhook_event_consumer(
+                        &webhook_consumer_brokers,
+                        webhook_ingestion_service.clone(),
+                        cancellation_token.cancelled(),
+                    )
+                    .await;
 
-                if cancellation_token.is_cancelled() {
-                    break;
-                }
+                    if cancellation_token.is_cancelled() {
+                        break;
+                    }
 
-                match result {
-                    Ok(()) => tracing::error!("webhook event consumer exited unexpectedly"),
-                    Err(error) => {
-                        tracing::error!(error = ?error, "webhook event consumer exited unexpectedly");
+                    match result {
+                        Ok(()) => tracing::error!("webhook event consumer exited unexpectedly"),
+                        Err(error) => {
+                            tracing::error!(error = ?error, "webhook event consumer exited unexpectedly");
+                        }
+                    }
+
+                    tokio::select! {
+                        biased;
+                        _ = cancellation_token.cancelled() => break,
+                        _ = tokio::time::sleep(Duration::from_secs(5)) => {}
                     }
                 }
-
-                tokio::select! {
-                    biased;
-                    _ = cancellation_token.cancelled() => break,
-                    _ = tokio::time::sleep(Duration::from_secs(5)) => {}
-                }
             }
-        }
-    });
+        });
+    }
 
     let (timeline_publisher, timeline_delivery) = crate::service::activity::TimelinePublisher::new(
         conn_gateway_client.clone(),
@@ -1439,15 +1463,6 @@ async fn run_server() -> anyhow::Result<()> {
     });
 
     let call_internal_state = InternalCallRouterState::new(call_service.clone());
-
-    // Create the SQS worker for delete document processing before config is moved.
-    #[cfg(feature = "delete_document_worker")]
-    let delete_document_worker = sqs_worker::SQSWorker::new(
-        aws_sdk_sqs::Client::new(&aws_config),
-        document_delete_queue.to_string(),
-        config.queue_max_messages,
-        config.queue_wait_time_seconds,
-    );
 
     let sqs_client = Arc::new(sqs_client);
     let conn_gateway_client = Arc::new(conn_gateway_client);
@@ -1966,11 +1981,8 @@ async fn run_server() -> anyhow::Result<()> {
     // pool handle, so cloning is cheap and `SoupImpl` needs an owned service.
     // Additional connections for guards spanning email I/O. HTTP requests and
     // dispatch share this budget, independently of the main data pool.
-    let followup_lock_capacity = match config.environment {
-        Environment::Production => 32,
-        Environment::Develop => 16,
-        Environment::Local => 8,
-    };
+    let followup_lock_capacity =
+        db_pools::followup_lock_capacity(config.environment, config.dss_db_pool_profile);
     let email_followups = reminders::domain::email_followup::service::EmailFollowupService::new(
         PgRemindersRepo::with_followup_lock_capacity(db.clone(), followup_lock_capacity),
         email_service.clone(),
@@ -2534,71 +2546,73 @@ async fn run_server() -> anyhow::Result<()> {
         ),
     );
 
-    // Reminder dispatch. An EventBridge rule drops a sweep tick on this queue
-    // every minute; the sweep fans one message out per due firing, onto the
-    // same queue, and every task in the pool delivers them in parallel.
-    let reminder_dispatch_worker = {
-        let queue = SqsDispatchQueue::new(
-            aws_sdk_sqs::Client::new(&aws_config),
-            reminder_dispatch_queue.to_string(),
-        );
-        let dispatch_service = ReminderDispatchService::new(
-            PgRemindersRepo::new(db.clone()),
-            NotificationReminderNotifier::new((*notification_ingress_service).clone()),
-            queue.clone(),
-        );
-        DispatchWorker::new(
-            reminders::domain::email_followup::dispatch::EmailReminderDispatch::new(
-                dispatch_service,
-                email_followups.clone(),
-            ),
-            queue,
-        )
-    };
+    if sqs_consumers_enabled {
+        // Reminder dispatch. An EventBridge rule drops a sweep tick on this queue
+        // every minute; the sweep fans one message out per due firing, onto the
+        // same queue, and every task in the pool delivers them in parallel.
+        let reminder_dispatch_worker = {
+            let queue = SqsDispatchQueue::new(
+                aws_sdk_sqs::Client::new(&aws_config),
+                macro_queues::ReminderDispatchQueue::new().to_string(),
+            );
+            let dispatch_service = ReminderDispatchService::new(
+                PgRemindersRepo::new(db.clone()),
+                NotificationReminderNotifier::new((*notification_ingress_service).clone()),
+                queue.clone(),
+            );
+            DispatchWorker::new(
+                reminders::domain::email_followup::dispatch::EmailReminderDispatch::new(
+                    dispatch_service,
+                    email_followups.clone(),
+                ),
+                queue,
+            )
+        };
 
-    consumer_tracker.spawn({
-        let cancellation_token = consumer_cancellation_token.clone();
-        async move {
-            tracing::info!("starting reminder dispatch worker");
-            reminder_dispatch_worker.run(cancellation_token).await;
-            tracing::info!("reminder dispatch worker stopped");
-        }
-    });
-
-    // Calendar event reminder dispatch: same sweep/deliver shape as reminders,
-    // on its own queue. Behind a master switch — when off, the worker drains
-    // the minutely tick so the queue neither backs up nor dead-letters.
-    let calendar_reminder_dispatch_worker = {
-        let queue = SqsCalendarDispatchQueue::new(
-            aws_sdk_sqs::Client::new(&aws_config),
-            calendar_reminder_dispatch_queue.to_string(),
-        );
-        let dispatch_service = CalendarReminderDispatchService::new(
-            calendar_events::outbound::pg::PgCalendarRepository::new(db.clone()),
-            NotificationCalendarReminderNotifier::new((*notification_ingress_service).clone()),
-            queue.clone(),
-        );
-        CalendarReminderDispatchWorker::new(dispatch_service, queue)
-    };
-
-    consumer_tracker.spawn({
-        let cancellation_token = consumer_cancellation_token.clone();
-        let enabled = config.calendar_reminder_dispatch_enabled;
-        async move {
-            if enabled {
-                tracing::info!("starting calendar reminder dispatch worker");
-                calendar_reminder_dispatch_worker
-                    .run(cancellation_token)
-                    .await;
-                tracing::info!("calendar reminder dispatch worker stopped");
-            } else {
-                tracing::info!("calendar reminder dispatch disabled; draining its queue");
-                calendar_reminder_dispatch_worker
-                    .drain(cancellation_token)
-                    .await;
+        consumer_tracker.spawn({
+            let cancellation_token = consumer_cancellation_token.clone();
+            async move {
+                tracing::info!("starting reminder dispatch worker");
+                reminder_dispatch_worker.run(cancellation_token).await;
+                tracing::info!("reminder dispatch worker stopped");
             }
-        }
-    });
+        });
+
+        // Calendar event reminder dispatch: same sweep/deliver shape as reminders,
+        // on its own queue. Behind a master switch — when off, the worker drains
+        // the minutely tick so the queue neither backs up nor dead-letters.
+        let calendar_reminder_dispatch_worker = {
+            let queue = SqsCalendarDispatchQueue::new(
+                aws_sdk_sqs::Client::new(&aws_config),
+                macro_queues::CalendarReminderDispatchQueue::new().to_string(),
+            );
+            let dispatch_service = CalendarReminderDispatchService::new(
+                calendar_events::outbound::pg::PgCalendarRepository::new(db.clone()),
+                NotificationCalendarReminderNotifier::new((*notification_ingress_service).clone()),
+                queue.clone(),
+            );
+            CalendarReminderDispatchWorker::new(dispatch_service, queue)
+        };
+
+        consumer_tracker.spawn({
+            let cancellation_token = consumer_cancellation_token.clone();
+            let enabled = config.calendar_reminder_dispatch_enabled;
+            async move {
+                if enabled {
+                    tracing::info!("starting calendar reminder dispatch worker");
+                    calendar_reminder_dispatch_worker
+                        .run(cancellation_token)
+                        .await;
+                    tracing::info!("calendar reminder dispatch worker stopped");
+                } else {
+                    tracing::info!("calendar reminder dispatch disabled; draining its queue");
+                    calendar_reminder_dispatch_worker
+                        .drain(cancellation_token)
+                        .await;
+                }
+            }
+        });
+    }
 
     let api_key_search_buckets: Arc<dyn search_service::SearchTokenBuckets> =
         Arc::new(RedisRateLimitAdapter {
@@ -2986,7 +3000,7 @@ async fn run_server() -> anyhow::Result<()> {
         sync_service_client: sync_service_client.clone(),
         system_properties_service: system_properties_service.clone(),
         properties_service: properties_service.clone(),
-        opensearch_client: Arc::new(opensearch_client),
+        opensearch_client,
         passwords_state,
         passwords_agent_state,
         authorization_state: authorization_state.clone(),
@@ -3094,7 +3108,13 @@ async fn run_server() -> anyhow::Result<()> {
     };
 
     #[cfg(feature = "delete_document_worker")]
-    {
+    if sqs_consumers_enabled {
+        let delete_document_worker = sqs_worker::SQSWorker::new(
+            aws_sdk_sqs::Client::new(&aws_config),
+            document_delete_queue.to_string(),
+            api_context.config.queue_max_messages,
+            api_context.config.queue_wait_time_seconds,
+        );
         let editing_worker_client = Arc::new(
             documents_hex::outbound::editing_worker_client::ReqwestEditingWorkerClient::from_url(
                 AiEditingWorkerUrl::new()?.to_string(),

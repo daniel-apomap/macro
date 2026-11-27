@@ -92,6 +92,20 @@ pub enum SearchError {
         "search rate limit reached for this account's API keys; retry after {retry_after_seconds}s"
     )]
     RateLimited { retry_after_seconds: u64 },
+    /// The configured PostgreSQL backend does not implement the requested search.
+    #[error("{0} in PostgreSQL mode")]
+    UnsupportedInPostgres(&'static str),
+    /// A PostgreSQL query with too much text for title search.
+    #[error("document title query is longer than {0} bytes")]
+    PostgresQueryTooLong(usize),
+    /// A malformed or oversized document title filter.
+    #[error(
+        "invalid document title filter: expected UUIDs for document_ids and at most 100 values per filter"
+    )]
+    InvalidPostgresDocumentFilter,
+    /// The viewer has too many current discovery sources to search in one bounded request.
+    #[error("document title search access scope is too large")]
+    PostgresAccessScopeTooLarge,
     /// Opensearch error occurred
     #[error("unable to search")]
     Search(#[from] OpensearchClientError),
@@ -128,7 +142,11 @@ impl IntoResponse for SearchError {
             | SearchError::TooManyEmailProjects(_)
             | SearchError::InvalidTimeZone
             | SearchError::NoQueryOrTermsProvided
-            | SearchError::NoChannelIds => StatusCode::BAD_REQUEST,
+            | SearchError::NoChannelIds
+            | SearchError::PostgresQueryTooLong(_)
+            | SearchError::InvalidPostgresDocumentFilter => StatusCode::BAD_REQUEST,
+            SearchError::UnsupportedInPostgres(_) => StatusCode::NOT_IMPLEMENTED,
+            SearchError::PostgresAccessScopeTooLarge => StatusCode::SERVICE_UNAVAILABLE,
             SearchError::NameSearch(NameSearchError::IncompatibleCursor) => StatusCode::BAD_REQUEST,
             SearchError::Busy | SearchError::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
             SearchError::Search(_) | SearchError::NameSearch(_) | SearchError::InternalError(_) => {

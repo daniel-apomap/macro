@@ -4,6 +4,8 @@
 
 Shared environment-aware Kafka transports: plaintext locally, MSK IAM in hosted
 environments, with trace propagation and typed grouped/ungrouped consumers.
+Set `KAFKA_TRANSPORT=plaintext` only for an isolated, trusted Kafka network.
+It changes transport for all clients in the process without changing `ENVIRONMENT`.
 
 ## Start here
 

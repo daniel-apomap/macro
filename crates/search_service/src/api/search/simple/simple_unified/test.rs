@@ -5,6 +5,7 @@ use opensearch_client::search::model::Highlight;
 use sqlx::types::Uuid;
 
 mod delegated_inbox;
+mod postgres;
 
 /// Helper to create a TaggedSearchHit for testing
 fn make_tagged_hit(
@@ -1056,14 +1057,14 @@ fn unreachable_state(lanes: SearchLanes) -> SearchHandlerState {
     SearchHandlerState {
         db: readonly_pool::ReadOnlyPool(pool.clone()),
         crm_db: pool.clone(),
-        opensearch_client: std::sync::Arc::new(
+        opensearch_client: Some(std::sync::Arc::new(
             opensearch_client::OpensearchClient::new(
                 "http://127.0.0.1:1".to_string(),
                 String::new(),
                 String::new(),
             )
             .unwrap(),
-        ),
+        )),
         entity_access_service: std::sync::Arc::new(
             entity_access::domain::service::EntityAccessServiceImpl::new(
                 entity_access::outbound::PgAccessRepository::new(pool),

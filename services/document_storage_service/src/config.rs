@@ -14,6 +14,44 @@ pub const DEFAULT_PRESIGNED_URL_EXPIRY_SECONDS: u64 = 900; // 15 minutes
 pub const CALL_RECORDING_PRESIGNED_URL_EXPIRY_SECONDS: u64 = 6 * 60 * 60;
 pub const DEFAULT_PRESIGNED_URL_BROWSER_CACHE_EXPIRY_SECONDS: u64 = 840; // remember that this is just a suggestion to the client browser 
 
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchBackend {
+    OpenSearch,
+    Postgres,
+}
+
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DbPoolProfile {
+    Standard,
+    Pilot,
+}
+
+pub struct OpenSearchConfig<'a> {
+    pub url: &'a str,
+    pub username: &'a str,
+    pub password: &'a str,
+}
+
+impl SearchBackend {
+    fn opensearch_config<'a>(
+        self,
+        url: Option<&'a str>,
+        username: Option<&'a str>,
+        password: Option<&'a str>,
+    ) -> anyhow::Result<Option<OpenSearchConfig<'a>>> {
+        match self {
+            Self::OpenSearch => Ok(Some(OpenSearchConfig {
+                url: url.context("missing required value: OPENSEARCH_URL")?,
+                username: username.context("missing required value: OPENSEARCH_USERNAME")?,
+                password: password.context("missing required value: OPENSEARCH_PASSWORD")?,
+            })),
+            Self::Postgres => Ok(None),
+        }
+    }
+}
+
 env_vars! {
     /// PostHog project key for backend feature flags.
     pub struct PosthogApiKey;
@@ -148,9 +186,12 @@ pub struct Config {
     /// Match email-service's undo-send window for GraphQL delivery.
     #[macro_config_default(10)]
     pub sent_undo_delay_secs: u32,
-    pub opensearch_url: OpensearchUrl,
-    pub opensearch_username: OpensearchUsername,
-    pub opensearch_password: OpensearchPassword,
+    /// OpenSearch is the default and requires all three connection settings.
+    #[macro_config_default(SearchBackend::OpenSearch)]
+    pub dss_search_backend: SearchBackend,
+    pub opensearch_url: Option<OpensearchUrl>,
+    pub opensearch_username: Option<OpensearchUsername>,
+    pub opensearch_password: Option<OpensearchPassword>,
     pub github_sync_app_url: GithubSyncAppUrl,
     pub github_sync_app_client_id: GithubSyncAppClientId,
     pub github_installation_state_secret: GithubInstallationStateSecret,
@@ -179,6 +220,22 @@ pub struct Config {
     /// The environment we are in
     #[macro_config_default(Environment::new_or_prod())]
     pub environment: Environment,
+
+    /// Select bounded connection pools for a small private deployment.
+    #[macro_config_default(DbPoolProfile::Standard)]
+    pub dss_db_pool_profile: DbPoolProfile,
+
+    /// Turn off workers that require SQS when no queues are deployed.
+    #[macro_config_default(true)]
+    pub dss_sqs_consumers_enabled: bool,
+
+    /// Wait for sync-service to store initial Markdown content before returning.
+    #[macro_config_default(false)]
+    pub dss_await_markdown_initialization: bool,
+
+    /// Start documents without link sharing unless the creation operation sets it explicitly.
+    #[macro_config_default(false)]
+    pub dss_default_document_link_share_off: bool,
 
     /// Whether calendar events participate in search. Off by default so a
     /// deployed environment can carry the code before its calendar index has
@@ -259,6 +316,14 @@ pub struct Config {
 }
 
 impl Config {
+    pub fn opensearch_config(&self) -> anyhow::Result<Option<OpenSearchConfig<'_>>> {
+        self.dss_search_backend.opensearch_config(
+            self.opensearch_url.as_deref(),
+            self.opensearch_username.as_deref(),
+            self.opensearch_password.as_deref(),
+        )
+    }
+
     /// The AI pricing every billing component is composed with. Every value
     /// is validated when the configuration loads.
     pub fn ai_pricing(&self) -> ai_billing::AiPricing {

@@ -14,7 +14,8 @@ use models_permissions::share_permission::team_share::{
     authorize_team_share,
 };
 use models_permissions::share_permission::{
-    LinkShare, SharePermissionV2, UpdateSharePermissionRequestV2,
+    LinkShare, LinkShareState, SharePermissionV2, TeamLinkShareDefault,
+    UpdateSharePermissionRequestV2,
 };
 use models_properties::EntityReference;
 use models_properties::api::SetPropertyValue;
@@ -112,6 +113,7 @@ pub struct DocumentServiceImpl<
     pub foreign_entity_service: F,
     /// Macro event broker for publishing document lifecycle events
     pub macro_event_broker: B,
+    default_link_share_off: bool,
 }
 
 /// Blank native spreadsheets have no object upload; importing workbook bytes is
@@ -380,6 +382,25 @@ impl<
             entity_access_management_service,
             foreign_entity_service,
             macro_event_broker,
+            default_link_share_off: false,
+        }
+    }
+
+    /// Select private-by-default document creation, without overriding exact grants.
+    pub fn with_default_link_share_off(mut self, off: bool) -> Self {
+        self.default_link_share_off = off;
+        self
+    }
+
+    fn default_document_share_permission(
+        &self,
+        file_type: Option<FileType>,
+        team_default: Option<TeamLinkShareDefault>,
+    ) -> SharePermissionV2 {
+        if self.default_link_share_off {
+            SharePermissionV2::from_link_share_state(LinkShareState::Off)
+        } else {
+            SharePermissionV2::new_document_share_permission(file_type, team_default)
         }
     }
 
@@ -696,7 +717,7 @@ impl<
             .get_owner_team(&Owner::User(args.owner.clone()))
             .await
             .map_err(|e| DocumentError::Internal(e.into()))?;
-        let share_permission = SharePermissionV2::new_document_share_permission(
+        let share_permission = self.default_document_share_permission(
             file_type,
             owner_team.map(|team| team.default_link_share),
         );
@@ -1716,13 +1737,16 @@ impl<
         let sha = document.sha.clone();
 
         let share_permission = match document.initial_link_share {
+            InitialLinkShare::EntityDefault if self.default_link_share_off => {
+                self.default_document_share_permission(file_type, None)
+            }
             InitialLinkShare::EntityDefault => {
                 let owner_team = self
                     .repo
                     .get_owner_team(&owner)
                     .await
                     .map_err(|e| DocumentError::Internal(e.into()))?;
-                SharePermissionV2::new_document_share_permission(
+                self.default_document_share_permission(
                     file_type,
                     owner_team.map(|team| team.default_link_share),
                 )
@@ -2035,7 +2059,7 @@ impl<
         let copy_team_id = owner_team
             .filter(|_| original_metadata.sub_type == Some(DocumentSubType::Task))
             .map(|team| team.team_id);
-        let share_permission = SharePermissionV2::new_document_share_permission(
+        let share_permission = self.default_document_share_permission(
             file_type,
             owner_team.map(|team| team.default_link_share),
         );

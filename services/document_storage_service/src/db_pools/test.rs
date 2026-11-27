@@ -3,12 +3,17 @@ use std::time::Duration;
 use macro_env::Environment;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
-use super::{ProbeOutcome, connect_options, connection_wait, primary_limits, readonly_limits};
+use crate::config::DbPoolProfile;
+
+use super::{
+    ProbeOutcome, connect_options, connection_wait, followup_lock_capacity, primary_limits,
+    readonly_limits,
+};
 
 #[test]
 fn reader_limits_are_set_apart_from_the_primary() {
-    let primary = primary_limits(Environment::Develop);
-    let readonly = readonly_limits(Environment::Develop);
+    let primary = primary_limits(Environment::Develop, DbPoolProfile::Standard);
+    let readonly = readonly_limits(Environment::Develop, DbPoolProfile::Standard);
 
     assert_eq!(
         (primary.min_connections, primary.max_connections),
@@ -19,6 +24,25 @@ fn reader_limits_are_set_apart_from_the_primary() {
         (2, 20)
     );
     assert_eq!(readonly.acquire_timeout, Duration::from_secs(30));
+}
+
+#[test]
+fn pilot_bounds_prod_connections_without_changing_prod_defaults() {
+    let prod = Environment::Production;
+    let standard = DbPoolProfile::Standard;
+    let pilot = DbPoolProfile::Pilot;
+    for limits in [
+        primary_limits(prod, standard),
+        readonly_limits(prod, standard),
+    ] {
+        assert_eq!((limits.min_connections, limits.max_connections), (10, 50));
+    }
+    for limits in [primary_limits(prod, pilot), readonly_limits(prod, pilot)] {
+        assert_eq!((limits.min_connections, limits.max_connections), (2, 10));
+        assert_eq!(limits.acquire_timeout, Duration::from_secs(30));
+    }
+    assert_eq!(followup_lock_capacity(prod, standard), 32);
+    assert_eq!(followup_lock_capacity(prod, pilot), 2);
 }
 
 #[test]

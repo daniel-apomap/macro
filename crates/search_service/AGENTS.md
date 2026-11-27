@@ -2,9 +2,9 @@
 
 ## What it is
 
-Part of the Search feature. OpenSearch-backed search API —
-per-entity-type search plus a unified search across them — mounted into
-`document_storage_service`, not run standalone.
+Part of the Search feature. DSS mounts this crate's unified and per-entity
+search routes. OpenSearch is the default. The opt-in PostgreSQL backend
+supports a bounded document title search without an index worker.
 
 ## Start here
 
@@ -19,6 +19,9 @@ per-entity-type search plus a unified search across them — mounted into
   every other type name-searches in OpenSearch. `simple_unified.rs` merges
   them and keeps one cursor slot per source.
 - `src/api/context.rs`: `SearchHandlerState`, the shared handler state.
+- `src/domain/document_titles.rs` and `src/outbound/document_titles.sql`: the
+  PostgreSQL title query and the live discovery-grant window. Both unified
+  handlers use the same adapter in `simple/simple_unified/postgres.rs`.
 - `src/outbound.rs` + `src/outbound/agent_session.rs`: the OpenSearch query
   builders.
 
@@ -47,9 +50,50 @@ per-entity-type search plus a unified search across them — mounted into
 - Change the unified search ranking/shape: `src/api/search/unified.rs` and
   its `src/api/search/simple/simple_unified.rs` counterpart together.
 
+## PostgreSQL mode
+
+Use `DSS_SEARCH_BACKEND=postgres` on all DSS replicas. In this mode the
+`OPENSEARCH_*` settings and an index worker are not required for this read
+path. Unset the setting or use `opensearch` to restore upstream search. Do not
+share pagination cursors between the two configurations.
+
+`POST /search` (the browser's `/dss/search`) and `POST /search/simple` search
+uploaded document and task titles in `name` and `name_content` mode. The
+adapter looks up real metadata, including the document's subtype, without
+reading a private `workspace_sync` body index. `partial` tests case-insensitive
+literal substrings; `exact` tests case-sensitive substrings. Every term must
+match the title, quoted phrases stay together, and a minus excludes a match.
+Supported filters include document IDs, owners, searchable file types,
+subtypes and email attachment presence. `type:doc` and `type:task` work
+through the same operator parser as OpenSearch.
+
+Discovery requires a current `entity_access` grant to the caller, their team
+or an active channel they belong to. This includes grants inherited from
+folders. Public and team links by themselves do not make an item discoverable.
+The primary query reads memberships, grants, upload and trash state in one
+statement snapshot. No grants, membership results, or title hits are cached.
+
+The grant window covers at most 128 sources and reads up to 257 grants per
+source before deduplication. It probes at most 257 document IDs and has a two
+second database statement timeout. A page holds at most 100 results in
+ascending UUID order. In `/search`, follow `next_cursor` even when a page is
+empty, because the grant window can contain no matching titles. The simple
+response retains its existing cursorless shape. The service refuses a scope
+of more than 128 sources with 503, rather than silently discarding grants.
+
+This is not full-text or cross-entity search. Mixed requests return only the
+supported document-title portion. Content-only and non-document-only
+requests, channel endpoints, regex and DSL matches, and unsupported document
+operators and filters (folder scope, favorites, task properties, tags and
+notification state) return 501. The adapter does not return content excerpts,
+properties, relevance scores or view history. The older `workspace-documents`
+service still has its own search path and has not been changed.
+
 ## Checks
 
-- `cargo test -p search_service` (`SQLX_OFFLINE` unset).
+- `cargo test -p search_service` (`SQLX_OFFLINE` unset). The route test
+  `title_search_uses_live_grants_on_both_routes` needs a migrated MacroDB,
+  but no replica, private sync schema data, or OpenSearch process.
 - `simple_unified/test/delegated_inbox.rs` searches through both routes
   against Postgres and OpenSearch, so it is ignored: run it with
   `SEARCH_TEST_OPENSEARCH_URL` set to an OpenSearch with the search indices

@@ -1118,7 +1118,8 @@ pub(crate) struct ApiContext {
     pub sync_sessions: sync_router::session::SyncSessionFactory,
     pub system_properties_service: Arc<SystemPropertiesService>,
     pub properties_service: Arc<PropertiesService>,
-    pub opensearch_client: Arc<OpensearchClient>,
+    /// `None` means PostgreSQL search was selected at startup.
+    pub opensearch_client: Option<Arc<OpensearchClient>>,
     pub authorization_state: MacroAuthorizationState<AuthorizationService>,
     pub jwt_validation_args: JwtValidationArgs,
     pub config: Arc<Config>,
