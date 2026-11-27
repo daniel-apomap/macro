@@ -1,5 +1,12 @@
 # Files
 
+In the self-hosted browser, `/app/drive` lists **Workspace documents** instead
+of querying the hosted file index. Enter a **Folder name**, choose **New
+folder**, and select it under **Folder**. New folders and notes go inside the
+selected folder. On Drive the selected folder is in the URL, so reloading or
+opening the link in another tab preserves the selection. Access still depends
+on the signed-in member's grants.
+
 ## Files — `/app/component/documents`
 
 Tabs `Owned` / `Shared` / `Attachments` / `Folders` / `All`; `New` menu; rows show title,

@@ -10,7 +10,6 @@ import { useWorkspaceCapabilities } from '@queries/call/meetings';
 import { queryReadyGate } from '@queries/gate';
 import { batch, createMemo, createSignal, For, Show } from 'solid-js';
 import {
-  useNewWorkspaceFolder,
   useNewWorkspaceNote,
   useWorkspaceFolders,
   useWorkspaceGrant,
@@ -26,34 +25,51 @@ import {
   WorkspaceTrash,
 } from './WorkspaceFiling';
 import { WorkspaceInference } from './WorkspaceInference';
+import { WorkspaceNewFolder } from './WorkspaceNewFolder';
 import { WorkspaceNotifications } from './WorkspaceNotifications';
 import { WorkspaceSavedViews } from './WorkspaceSavedViews';
 import { WorkspaceSearchExtras } from './WorkspaceSearchExtras';
 import { WorkspaceTaskBoard } from './WorkspaceTaskBoard';
 import { WorkspaceTaskStatus } from './WorkspaceTaskStatus';
 
-/** The private Home uses the same notes and editor as Drive. It doesn't
- * mount the hosted activity feed or prompt employees to connect cloud apps. */
-export function WorkspaceNotes() {
+type FolderNavigation = {
+  current(): string | undefined;
+  open(id: string | undefined): void;
+};
+
+/** The private Home and Drive use REST; neither needs the hosted file index. */
+export function WorkspaceNotes(props: { folderNavigation?: FolderNavigation }) {
   const account = useQueryAccount();
   return (
     <Show when={account()} keyed>
-      {(scope) => <WorkspaceNotesContent account={scope} />}
+      {(scope) => (
+        <WorkspaceNotesContent
+          account={scope}
+          folderNavigation={props.folderNavigation}
+        />
+      )}
     </Show>
   );
 }
 
-function WorkspaceNotesContent(props: { account: QueryAccount }) {
+function WorkspaceNotesContent(props: {
+  account: QueryAccount;
+  folderNavigation?: FolderNavigation;
+}) {
   const [input, setInput] = createSignal('');
   const [term, setTerm] = createSignal('');
   const [title, setTitle] = createSignal('');
-  const [folder, setFolder] = createSignal<string>();
-  const [folderName, setFolderName] = createSignal('');
+  const [localFolder, setLocalFolder] = createSignal<string>();
+  const folder = () =>
+    props.folderNavigation ? props.folderNavigation.current() : localFolder();
+  function setFolder(id: string | undefined) {
+    if (props.folderNavigation) props.folderNavigation.open(id);
+    else setLocalFolder(id);
+  }
   const [showTrash, setShowTrash] = createSignal(false);
   const [bulk, setBulk] = createSignal(false);
   const [showMessages, setShowMessages] = createSignal(false);
   const folders = useWorkspaceFolders();
-  const createFolder = useNewWorkspaceFolder();
   const [board, setBoard] = createSignal(false);
   const notes = useWorkspaceNotes(term, folder, board);
   const account = useQueryAccount();
@@ -208,37 +224,7 @@ function WorkspaceNotesContent(props: { account: QueryAccount }) {
               </>
             )}
           </Show>
-          <form
-            class="flex flex-wrap gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              createFolder.mutate(
-                { name: folderName().trim(), projectParentId: folder() },
-                { onSuccess: () => setFolderName('') }
-              );
-            }}
-          >
-            <input
-              class="min-w-0 flex-1 rounded border border-edge bg-panel px-3 py-2"
-              required
-              aria-label="New folder name"
-              placeholder="Folder name"
-              value={folderName()}
-              onInput={(e) => setFolderName(e.currentTarget.value)}
-            />
-            <button
-              class="rounded border border-edge px-3 py-1"
-              disabled={createFolder.isPending || !folderName().trim()}
-              type="submit"
-            >
-              New folder
-            </button>
-          </form>
-          <Show when={createFolder.isError}>
-            <p role="alert">
-              Could not create the folder. Check your edit access.
-            </p>
-          </Show>
+          <WorkspaceNewFolder parentId={folder()} />
           <button
             type="button"
             class="self-start text-sm"

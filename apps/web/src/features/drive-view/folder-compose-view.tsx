@@ -1,3 +1,4 @@
+import { WorkspaceNewFolder } from '@app/features/home/components/WorkspaceNewFolder';
 import { t } from '@app/lib/i18n';
 import { useSplitLayout } from '@components/app/split-layout/layout';
 import { useSplitPanelOrThrow } from '@components/app/split-layout/layoutUtils';
@@ -10,6 +11,7 @@ import ArrowSquareOutIcon from '@icon/system/regular/arrow-square-out.svg';
 import FolderIcon from '@icon/system/regular/folder.svg';
 import { onMount, Suspense } from 'solid-js';
 import type { FolderDraft, FolderSubmission } from './core/folder-composer';
+import { driveFolderContent } from './drive-hosted-content';
 import { createFolderCommands } from './queries/folder-creation';
 import { CreateFolder } from './views/create-folder';
 
@@ -69,12 +71,29 @@ async function settleFolderSubmission(
 export function FolderComposeView(props: FolderComposeProps) {
   const layout = useSplitLayout();
   const panel = useSplitPanelOrThrow();
+  onMount(() => panel.handle.setDisplayName('New folder'));
+  const close = () => panel.handle.close();
+  if (import.meta.env.MODE === 'selfhost') {
+    return (
+      <SplitPanel.Root>
+        <SplitPanel.Body>
+          <section class="p-5" aria-label="Create workspace folder">
+            <WorkspaceNewFolder
+              parentId={props.parentId}
+              onCreated={(id) => {
+                close();
+                layout.openWithSplit(driveFolderContent(id));
+              }}
+            />
+          </section>
+        </SplitPanel.Body>
+      </SplitPanel.Root>
+    );
+  }
   const commands = createFolderCommands({
     parentId: props.parentId,
     source: props.source,
   });
-  onMount(() => panel.handle.setDisplayName('New folder'));
-  const close = () => panel.handle.close();
   return (
     <SplitPanel.Root class="bg-transparent">
       <SplitPanel.Body>

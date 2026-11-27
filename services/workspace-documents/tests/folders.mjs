@@ -27,7 +27,7 @@ try {
   await signIn(b, origin, mail, peer);
   await Promise.all(
     [a, b].map((p) =>
-      p.goto(`${origin}/app/home`, { waitUntil: 'domcontentloaded' }),
+      p.goto(`${origin}/app/drive`, { waitUntil: 'domcontentloaded' }),
     ),
   );
   const title = `Folder ${randomUUID()}`;
@@ -41,6 +41,10 @@ try {
   assert.equal(response.status(), 200, 'Create private root folder');
   const id = (await response.json()).data.id;
   await a.getByLabel('Workspace folder').selectOption({ label: title });
+  await a.waitForURL(`**/drive/folder/${id}`);
+  await a.reload({ waitUntil: 'domcontentloaded' });
+  await a.getByRole('button', { name: 'Manage folder access' }).waitFor();
+  assert.equal(await a.getByLabel('Workspace folder').inputValue(), id);
   const path = `/dss/projects/${id}`;
   assert.ok(
     [403, 404].includes((await request(b, path)).status),
