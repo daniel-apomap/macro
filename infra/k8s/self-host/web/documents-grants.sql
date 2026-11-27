@@ -36,7 +36,25 @@ GRANT SELECT,INSERT,DELETE ON comms_reactions,comms_entity_mentions TO :"documen
 GRANT INSERT,DELETE ON comms_attachments TO :"documents_role";
 GRANT SELECT ON migrated_comment_id,migrated_comment_thread_id TO :"documents_role";
 GRANT SELECT (macro_user_id,first_name,last_name) ON macro_user_info TO :"documents_role";
+GRANT SELECT (id,email) ON macro_user TO :"documents_role";
+GRANT SELECT (macro_user_id,email,is_verified) ON macro_user_email_verification TO :"documents_role";
+GRANT SELECT (email) ON "BlockedEmail" TO :"documents_role";
+GRANT SELECT, INSERT ON comms_channels TO :"documents_role";
+GRANT INSERT ON comms_channel_participants TO :"documents_role";
+GRANT INSERT ON comms_activity TO :"documents_role";
+GRANT SELECT (id,entity_type,entity_id,actor_id,occurred_at,action,action_payload) ON activity_events TO :"documents_role";
+GRANT SELECT (channel_id,kind,user_id,bot_id) ON comms_channel_agents TO :"documents_role";
 GRANT INSERT ON document_sub_type TO :"documents_role";
+-- Team numbering and the canonical managed team share use the same transaction.
+GRANT SELECT, INSERT ON team_task,team_task_counter TO :"documents_role";
+GRANT UPDATE (last_task_num,updated_at) ON team_task_counter TO :"documents_role";
+GRANT UPDATE (team_share_access_level,team_share_team_id,team_share_revision,"updatedAt") ON "SharePermission" TO :"documents_role";
+GRANT SELECT ("chatId","sharePermissionId") ON "ChatPermission" TO :"documents_role";
+GRANT SELECT ("threadId","sharePermissionId") ON "EmailThreadPermission" TO :"documents_role";
+GRANT SELECT (id,user_id,share_permission_id) ON call_entities,external_chat TO :"documents_role";
+GRANT SELECT (id,owner_user_id,share_permission_id) ON initiative TO :"documents_role";
+GRANT SELECT (id,owner_id,share_permission_id) ON agent_session TO :"documents_role";
+GRANT SELECT (user_id,share_permission_id) ON database_entities TO :"documents_role";
 GRANT SELECT ON property_definitions,property_options,entity_properties TO :"documents_role";
 GRANT INSERT, UPDATE ON entity_properties TO :"documents_role";
 -- PostgreSQL requires UPDATE privilege on a column for option validation's

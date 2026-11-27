@@ -72,8 +72,74 @@ try {
   );
   assert.equal((await request(a, grant, 'DELETE')).status, 200);
   assert.equal((await request(b, props)).status, 403);
+  await row.getByLabel('Task assignees').fill(peer);
+  const assigned = a.waitForResponse(
+    (r) => r.request().method() === 'PUT' && r.url().includes(props),
+  );
+  await row.getByRole('button', { name: 'Save assignees' }).click();
+  const assignment = await assigned;
+  assert.equal(assignment.status(), 204);
+  const after = await request(b, props);
+  assert.equal(after.status, 200);
+  assert.ok(
+    after.data.properties.some(
+      (p) =>
+        p.value?.type === 'EntityReference' &&
+        p.value.value.some((ref) => ref.entity_id === `macro|${peer}`),
+    ),
+  );
+  assert.equal(
+    (
+      await request(b, new URL(assignment.url()).pathname, 'PUT', {
+        value: null,
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await request(a, '/dss/documents/create_task', 'POST', {
+        taskName: 'Wrong team',
+        teamId: randomUUID(),
+        shareWithTeam: true,
+      })
+    ).status,
+    403,
+  );
+  // With both fixture users on the same team, test the real managed grant.
+  if (process.env.WORKSPACE_E2E_SHARED_TEAM === 'true') {
+    const teamTask = await request(a, '/dss/documents/create_task', 'POST', {
+      taskName: 'Shared team task',
+      shareWithTeam: true,
+    });
+    assert.equal(teamTask.status, 200);
+    assert.ok(teamTask.data.teamTaskId > 0 && teamTask.data.teamId);
+    assert.equal(
+      (await request(b, `/dss/documents/${teamTask.data.documentId}`)).status,
+      200,
+    );
+  }
+  await b.goto(`${origin}/app/home`, { waitUntil: 'domcontentloaded' });
+  await b.getByLabel('Search workspace documents').fill(name);
+  await b.getByLabel('Search workspace documents').press('Enter');
+  await b.getByRole('button', { name: 'Task board', exact: true }).click();
+  await b
+    .getByRole('region', { name: 'Completed', exact: true })
+    .getByRole('link', { name, exact: true })
+    .waitFor();
+  assert.equal((await request(a, grant, 'DELETE')).status, 200);
+  const revoked = await request(b, '/dss/search', 'POST', {
+    query: name,
+    match_type: 'partial',
+    search_on: 'name',
+    filters: { document_filters: { sub_types: ['task'] } },
+  });
+  assert.equal(revoked.status, 200);
+  assert.ok(
+    !revoked.data.results.some((result) => result.id === task.documentId),
+  );
   console.log(
-    'PASS: private task creation, canonical properties, completion, read-only sharing and revocation.',
+    'PASS: team task checks, owner-only assignments, board status and revoked task exclusion.',
   );
 } finally {
   await browser.close();

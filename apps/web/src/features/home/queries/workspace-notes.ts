@@ -27,10 +27,18 @@ export const workspaceNoteUrl = (id: string) =>
 function workspaceNotesOptions(
   query: string,
   scope: QueryAccount | undefined,
-  folder?: string
+  folder: string | undefined,
+  board: boolean
 ) {
   return {
-    queryKey: ['workspace-notes', scope?.userId, scope?.session, query, folder],
+    queryKey: [
+      'workspace-notes',
+      scope?.userId,
+      scope?.session,
+      board,
+      query,
+      folder,
+    ],
     enabled: !!scope,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: UnifiedSearchResponse) =>
@@ -52,14 +60,17 @@ function workspaceNotesOptions(
                   query,
                   match_type: 'partial',
                   search_on: 'name_content',
-                  ...(folder && {
-                    filters: { document_filters: { project_ids: [folder] } },
-                  }),
+                  filters: {
+                    document_filters: {
+                      ...(folder && { project_ids: [folder] }),
+                      ...(board && { sub_types: ['task'] }),
+                    },
+                  },
                 },
               },
               { signal }
             )
-          : searchClient.workspaceDocuments(params, signal, folder)
+          : searchClient.workspaceDocuments(params, signal, folder, board)
       );
     },
   };
@@ -67,11 +78,12 @@ function workspaceNotesOptions(
 
 export function useWorkspaceNotes(
   term: () => string,
-  folder: () => string | undefined
+  folder: () => string | undefined,
+  board: () => boolean
 ) {
   const account = useQueryAccount();
   return useInfiniteQuery(() =>
-    workspaceNotesOptions(term().trim(), account(), folder())
+    workspaceNotesOptions(term().trim(), account(), folder(), board())
   );
 }
 
@@ -81,7 +93,12 @@ export function useNewWorkspaceNote() {
     meta: { queryAccount: account() },
     mutationFn: async (
       args:
-        | { title: string; folder?: string; task?: boolean }
+        | {
+            title: string;
+            folder?: string;
+            task?: boolean;
+            shareWithTeam?: boolean;
+          }
         | { file: File; folder?: string },
       ctx
     ) => {
@@ -97,7 +114,7 @@ export function useNewWorkspaceNote() {
           ? await createTaskForAccount(scope, {
               title: input.title,
               projectId: args.folder,
-              shareWithTeam: false,
+              shareWithTeam: args.shareWithTeam ?? false,
             })
           : await createMarkdownFile({ ...input, projectId: args.folder });
       if (!id) throw new Error('Could not create note');
@@ -193,6 +210,44 @@ type FilingChange =
   | { action: 'trash' | 'restore'; id: string }
   | { action: 'move'; id: string; folder: string };
 
+const moveWorkspaceNote = (id: string, folder: string) =>
+  throwOnErr(() =>
+    storageServiceClient.editDocument({ documentId: id, projectId: folder })
+  );
+
+export function useMoveWorkspaceNotes() {
+  const account = useQueryAccount();
+  const client = useQueryClient();
+  return useMutation(() => ({
+    meta: { queryAccount: account() },
+    mutationFn: async (
+      { ids, folder }: { ids: string[]; folder: string },
+      ctx
+    ) => {
+      const scope = mutationQueryAccount(ctx);
+      const failed: string[] = [];
+      if (!ids.length || ids.length > 40)
+        throw new Error('Select one to 40 documents.');
+      for (const id of new Set(ids)) {
+        // Each move updates inherited access in its own server transaction.
+        // Stop at an account switch. Do not retry successes under new grants.
+        assertQueryAccount(scope);
+        try {
+          await moveWorkspaceNote(id, folder);
+        } catch {
+          failed.push(id);
+        }
+      }
+      assertQueryAccount(scope);
+      await client.invalidateQueries({
+        queryKey: ['workspace-notes', scope.userId, scope.session],
+      });
+      assertQueryAccount(scope);
+      return failed;
+    },
+  }));
+}
+
 export function useWorkspaceFiling() {
   const account = useQueryAccount();
   const client = useQueryClient();
@@ -204,12 +259,7 @@ export function useWorkspaceFiling() {
       const path = `/projects/${encodeURIComponent(change.id)}`;
       switch (change.action) {
         case 'move':
-          await throwOnErr(() =>
-            storageServiceClient.editDocument({
-              documentId: change.id,
-              projectId: change.folder,
-            })
-          );
+          await moveWorkspaceNote(change.id, change.folder);
           break;
         case 'rename':
           await throwOnErr(() =>

@@ -16,7 +16,10 @@ use axum::{
     },
     routing::get,
 };
-use entity_access::domain::models::ViewAccessLevel;
+use entity_access::domain::{
+    models::{EntityType, MemberParticipantRole, ViewAccessLevel},
+    ports::EntityAccessService,
+};
 use futures::stream::{self, Stream, StreamExt};
 use macro_authorization::{
     InternalIdentityClaims, MacroAuthorizationError, MacroAuthorizationService,
@@ -92,17 +95,22 @@ impl MessageEventPublisher for Invalidate {
 
 pub fn routes(app: Arc<Workspace>) -> Router<Arc<Workspace>> {
     let state = MessagesRouterState {
-        service: Arc::new(MessageService::new(
-            PgMessageRepository::new(app.pool.clone()),
-            Invalidate(app.pool.clone()),
-        )),
+        service: Arc::new(
+            MessageService::new(
+                PgMessageRepository::new(app.pool.clone()),
+                Invalidate(app.pool.clone()),
+            )
+            .with_activity(activity::outbound::pg_activity_repo::PgActivityRepo::new(
+                app.pool.clone(),
+            )),
+        ),
         access: app.access.clone(),
         authorization: MacroAuthorizationState::new(Arc::new(SessionAuthorization(app.clone()))),
     };
     let messages =
         axum_router::router(state).route_layer(middleware::from_fn_with_state(app, private_parent));
     Router::new().nest("/dss/messages", messages).route(
-        "/dss/workspace/documents/{id}/discussion-events",
+        "/dss/workspace/{collection}/{id}/discussion-events",
         get(events),
     )
 }
@@ -114,16 +122,16 @@ async fn private_parent(
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    if path.parent_type != "document" {
-        return Err(StatusCode::NOT_FOUND);
-    }
+    let parent = match path.parent_type.as_str() {
+        "document" => Parent::Document,
+        "channel" => Parent::Channel,
+        _ => return Err(StatusCode::NOT_FOUND),
+    };
     let id = path
         .parent_id
         .parse()
         .map_err(|_| StatusCode::BAD_REQUEST)?;
-    app.receipt::<ViewAccessLevel>(&member.user, id)
-        .await
-        .map_err(access_error)?;
+    parent.check(&app, &member, id).await?;
     // Typing indicators require a presence transport. A successful no-op
     // would incorrectly tell clients their typing update was delivered.
     if request.uri().path().ends_with("/typing") {
@@ -132,16 +140,49 @@ async fn private_parent(
     Ok(next.run(request).await)
 }
 
-#[tracing::instrument(skip_all,fields(document.id=%id),err)]
+#[derive(Clone, Copy)]
+enum Parent {
+    Document,
+    Channel,
+}
+
+impl Parent {
+    async fn check(self, app: &Workspace, member: &Member, id: Uuid) -> Result<(), StatusCode> {
+        match self {
+            Self::Document => {
+                app.receipt::<ViewAccessLevel>(&member.user, id)
+                    .await
+                    .map_err(access_error)?;
+            }
+            Self::Channel => {
+                app.access
+                    .generate_entity_access_receipt::<MemberParticipantRole>(
+                        &member.user,
+                        None,
+                        &id.to_string(),
+                        EntityType::Channel,
+                    )
+                    .await
+                    .map_err(access_error)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[tracing::instrument(skip_all,fields(parent.id=%id),err)]
 async fn events(
     State(app): State<Arc<Workspace>>,
     member: Member,
-    Path(id): Path<Uuid>,
+    Path((collection, id)): Path<(String, Uuid)>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, StatusCode> {
+    let parent = match collection.as_str() {
+        "documents" => Parent::Document,
+        "channels" => Parent::Channel,
+        _ => return Err(StatusCode::NOT_FOUND),
+    };
     let rx = app.discussion_events.subscribe();
-    app.receipt::<ViewAccessLevel>(&member.user, id)
-        .await
-        .map_err(access_error)?;
+    parent.check(&app, &member, id).await?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
@@ -160,10 +201,7 @@ async fn events(
             .require_member(&member.user, member.subject)
             .await
             .is_err()
-            || app
-                .receipt::<ViewAccessLevel>(&member.user, id)
-                .await
-                .is_err()
+            || parent.check(&app, &member, id).await.is_err()
         {
             return Some((
                 Ok(Event::default().event("unavailable").data("refetch")),

@@ -48,7 +48,7 @@ const host: string = SERVER_HOSTS['document-storage-service'];
 
 export const callServiceClient = {
   workspaceCapabilities() {
-    return fetchWithToken<{ meetings: boolean }>(
+    return fetchWithToken<{ meetings: boolean; inference?: boolean }>(
       `${host}/workspace/capabilities`
     );
   },

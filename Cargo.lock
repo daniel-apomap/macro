@@ -24599,6 +24599,7 @@ name = "workspace_documents"
 version = "0.1.0"
 dependencies = [
  "access_requests",
+ "activity",
  "anyhow",
  "aws-sdk-s3",
  "axum",
@@ -24606,6 +24607,7 @@ dependencies = [
  "bebop",
  "bots",
  "call",
+ "channels",
  "connection",
  "databases",
  "document_sub_type",

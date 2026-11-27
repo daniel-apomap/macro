@@ -108,9 +108,10 @@ try {
     (await request(b, base, 'POST', { content: 'Revoked' })).status,
     403,
   );
-  assert.equal(
-    (await request(a, base.replace('/document/', '/channel/'))).status,
-    404,
+  assert.ok(
+    [403, 404].includes(
+      (await request(a, base.replace('/document/', '/channel/'))).status,
+    ),
   );
   console.log(
     'PASS: the second browser received a new discussion without reloading; replies, resolution, ownership and revocation persisted.',

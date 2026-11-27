@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 mod api;
 mod config;
+mod file_job;
 mod model;
 mod process;
 mod utils;
@@ -58,8 +59,19 @@ fn smoke_test_lok(lok_path: &str) -> anyhow::Result<()> {
     }
 }
 
+fn main() -> anyhow::Result<()> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [] => serve(),
+        [mode, source, target] if mode == "--convert-file" => {
+            file_job::convert(source.as_ref(), target.as_ref())
+        }
+        _ => anyhow::bail!("usage: convert_service [--convert-file SOURCE TARGET]"),
+    }
+}
+
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn serve() -> anyhow::Result<()> {
     let env = Environment::new_or_prod();
     MacroEntrypoint::new(env).init();
 

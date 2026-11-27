@@ -137,6 +137,7 @@ Real files live in `.agents/`; tool-specific directories only symlink to it.
   its latest commit.
 - Test the affected packages/services individually before committing. Use the
   relevant guide for setup; there is no root `just test` recipe.
+- When a developer asks for bounded verification, time-limit the changed workflow and report any unrun checks instead of restarting broad suites.
 - For code changes, run `just check` (format/lint/code rules scoped to changes).
   `just check full` adds TypeScript checking and Rust clippy; `just rust-check` is
   the workspace Rust type check. These checks do not replace tests.

@@ -18,11 +18,15 @@ entity access checks, the Bebop protocol and the Loro document format.
 - `history.rs` serves full Loro snapshots and author metadata to current
   viewers. Fork the selected state **before** exporting a shallow seed:
   compacting the live document at an older frontier would include later edits.
-- `discussions.rs` mounts the upstream messages service only for private
-  document parents and employee sessions. Publish only invalidations through
+- `conversations.rs` opens human DMs and private groups using the canonical
+  channel service. Require an active participant receipt for channel message
+  reads and subscriptions, including rechecks on every wakeup.
+- `discussions.rs` mounts the upstream messages service for private documents
+  and channels under employee sessions. Publish only invalidations through
   Postgres and SSE. Do not put message contents or identities in `NOTIFY`.
-- `tasks.rs` creates personal native tasks with a Loro room, required system
-  properties and initial status in one transaction. Keep the existing property
+- `tasks.rs` creates native tasks with a Loro room, required properties and
+  optional team number/grant in one transaction under the team-share guard.
+  Assignee changes grant edit access and require owner authority. Keep the existing property
   types and service validators; do not implement status as a private flag.
 - `store.rs` stores private rooms in MacroDB. It must commit before sending
   an acknowledgment. Database notifications are wakeups, not storage.
@@ -35,6 +39,8 @@ entity access checks, the Bebop protocol and the Loro document format.
   or fetch the latest version without checking the parent document's receipt.
 - `search.rs` coalesces edit revisions into leased jobs. Keep the lease and
   revision checks on publication and current access checks on excerpts.
+- `inference.rs` accepts only employee-submitted text. Keep its in-cluster
+  destination fixed, disable redirects and bound time, output and concurrency.
 - Run `cargo test -p workspace_documents` against a disposable migrated
   MacroDB. `tests/browser.mjs` covers the actual built app and SMTP login.
 - The image and deployment are private to `infra/k8s/self-host`. Do not add a

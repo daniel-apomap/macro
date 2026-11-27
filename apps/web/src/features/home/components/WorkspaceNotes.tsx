@@ -13,11 +13,15 @@ import {
   useWorkspaceNotes,
   workspaceNoteUrl,
 } from '../queries/workspace-notes';
+import { WorkspaceConversations } from './WorkspaceConversations';
 import {
+  WorkspaceBulkMove,
   WorkspaceFolderActions,
   WorkspaceNoteMove,
   WorkspaceTrash,
 } from './WorkspaceFiling';
+import { WorkspaceInference } from './WorkspaceInference';
+import { WorkspaceTaskBoard } from './WorkspaceTaskBoard';
 import { WorkspaceTaskStatus } from './WorkspaceTaskStatus';
 
 /** The private Home uses the same notes and editor as Drive. It doesn't
@@ -29,9 +33,12 @@ export function WorkspaceNotes() {
   const [folder, setFolder] = createSignal<string>();
   const [folderName, setFolderName] = createSignal('');
   const [showTrash, setShowTrash] = createSignal(false);
+  const [bulk, setBulk] = createSignal(false);
+  const [showMessages, setShowMessages] = createSignal(false);
   const folders = useWorkspaceFolders();
   const createFolder = useNewWorkspaceFolder();
-  const notes = useWorkspaceNotes(term, folder);
+  const [board, setBoard] = createSignal(false);
+  const notes = useWorkspaceNotes(term, folder, board);
   usePending('workspace.folders', () => folders.isLoading);
   const folderRows = createMemo(
     () =>
@@ -60,6 +67,20 @@ export function WorkspaceNotes() {
     <main class="h-full overflow-y-auto px-5 py-8 text-ink touch:pt-(--mobile-content-inset-top)">
       <div class="mx-auto flex max-w-2xl flex-col gap-5">
         <h1 class="text-xl font-semibold">Workspace documents</h1>
+        <Show when={capabilities.data?.inference && user()} keyed>
+          {(_user) => <WorkspaceInference />}
+        </Show>
+        <button
+          type="button"
+          class="self-start rounded border border-edge px-3 py-1"
+          aria-expanded={showMessages()}
+          onClick={() => setShowMessages(!showMessages())}
+        >
+          Employee messages
+        </button>
+        <Show when={showMessages() && user()} keyed>
+          {(_user) => <WorkspaceConversations />}
+        </Show>
         <Show when={capabilities.data?.meetings}>
           <div class="flex flex-wrap gap-2">
             <a
@@ -202,6 +223,21 @@ export function WorkspaceNotes() {
           >
             New task
           </button>
+          <button
+            class="rounded border border-edge px-3 py-1"
+            type="button"
+            disabled={create.isPending}
+            onClick={() =>
+              create.mutate({
+                title: title(),
+                folder: folder(),
+                task: true,
+                shareWithTeam: true,
+              })
+            }
+          >
+            New task shared with my team
+          </button>
         </form>
         <label class="flex flex-wrap items-center gap-2">
           Import Markdown
@@ -259,39 +295,71 @@ export function WorkspaceNotes() {
         >
           <p>No matching documents.</p>
         </Show>
-        <ul class="divide-y divide-edge">
-          <For each={rows()}>
-            {(row) => (
-              <li>
-                <div class="flex items-center">
-                  <a
-                    href={workspaceNoteUrl(row.id)}
-                    class="block min-w-0 flex-1 rounded px-2 py-3 hover:bg-hover"
-                  >
-                    <span class="font-medium">{row.name || 'Untitled'}</span>
-                    <Show when={row.sub_type === 'task'}>
-                      <span class="ml-2 text-xs text-ink-muted">Task</span>
+        <button
+          type="button"
+          class="self-start text-sm"
+          aria-expanded={bulk()}
+          onClick={() => setBulk(!bulk())}
+        >
+          File multiple documents
+        </button>
+        <Show when={bulk() && user()} keyed>
+          {(owner) => (
+            <WorkspaceBulkMove
+              notes={rows().filter((row) => row.owner_id === owner)}
+              folders={folderRows()}
+            />
+          )}
+        </Show>
+        <button
+          type="button"
+          aria-pressed={board()}
+          class="self-start rounded border border-edge px-3 py-1"
+          onClick={() => setBoard(!board())}
+        >
+          Task board
+        </button>
+        <Show when={board()}>
+          <WorkspaceTaskBoard tasks={rows()} user={user()} />
+        </Show>
+        <Show when={!board()}>
+          <ul class="divide-y divide-edge">
+            <For each={rows()}>
+              {(row) => (
+                <li>
+                  <div class="flex items-center">
+                    <a
+                      href={workspaceNoteUrl(row.id)}
+                      class="block min-w-0 flex-1 rounded px-2 py-3 hover:bg-hover"
+                    >
+                      <span class="font-medium">{row.name || 'Untitled'}</span>
+                      <Show when={row.sub_type === 'task'}>
+                        <span class="ml-2 text-xs text-ink-muted">Task</span>
+                      </Show>
+                      <span class="block truncate text-xs text-ink-muted">
+                        {row.owner_id.replace(/^macro\|/, '')}
+                      </span>
+                    </a>
+                    <Show when={row.owner_id === user()}>
+                      <WorkspaceShare id={row.id} type="document" />
+                      <WorkspaceNoteMove
+                        id={row.id}
+                        current={row.metadata?.project_id}
+                        folders={folderRows()}
+                      />
                     </Show>
-                    <span class="block truncate text-xs text-ink-muted">
-                      {row.owner_id.replace(/^macro\|/, '')}
-                    </span>
-                  </a>
-                  <Show when={row.owner_id === user()}>
-                    <WorkspaceShare id={row.id} type="document" />
-                    <WorkspaceNoteMove
-                      id={row.id}
-                      current={row.metadata?.project_id}
-                      folders={folderRows()}
-                    />
-                  </Show>
-                  <Show when={row.sub_type === 'task'}>
-                    <WorkspaceTaskStatus id={row.id} />
-                  </Show>
-                </div>
-              </li>
-            )}
-          </For>
-        </ul>
+                    <Show when={row.sub_type === 'task'}>
+                      <WorkspaceTaskStatus
+                        id={row.id}
+                        owner={row.owner_id === user()}
+                      />
+                    </Show>
+                  </div>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
         <Show when={notes.hasNextPage}>
           <button
             type="button"

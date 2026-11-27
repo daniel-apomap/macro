@@ -20,7 +20,13 @@ Markdown text, not an archive of attachments, comments or history.
 
 Use **Move note** on an owned note to change its folder. Moving to **Workspace
 root** removes the old folder's inherited access, not direct shares. The
-destination requires Edit access. **Trash folder** asks for confirmation and
+destination requires Edit access. **File multiple documents** moves up to
+40 owned notes or tasks. Each move commits separately. A partial failure
+leaves the unsuccessful documents selected so they can be retried.
+**Export selected Markdown** downloads the same selection as a ZIP of up to
+16 MiB of Markdown. It rechecks access to each document and does not save a
+partial archive. Attachments, comments and history are not included.
+**Trash folder** asks for confirmation and
 trashes notes and subfolders recursively. The owner's **Folder trash** lists
 restorable folders. Restore the parent first. Macro restores the subtree,
 including already trashed descendants; it does not permanently delete room
@@ -35,8 +41,15 @@ to the original note; a fork is not a standalone attachment export.
 Private Home also creates **New task** in the selected folder. **Task status**
 reads and updates Macro's ordinary status property, including Completed and
 In Review. A viewer can read it but needs Edit access to change it. This
-profile creates personal tasks; it does not offer implicit team-wide sharing
-or assignment notifications.
+profile keeps **New task** personal. **New task shared with my team** assigns
+the next team task number and grants the creator's current team edit access.
+In **Task status**, only the owner can change assignees. Assigning an employee
+grants edit access. Unassigning does not revoke a grant; use **Manage access**
+to revoke it. There are no assignment notifications in this profile.
+
+**Task board** groups accessible tasks by their saved status. The current
+folder and text search apply to the board. **More documents** loads another
+page; column counts describe loaded tasks, not totals for the company.
 
 Signed-in coworkers can read a private note's **Discussion**. Comment or Edit
 access is required to post or reply. Open copies of the document refetch

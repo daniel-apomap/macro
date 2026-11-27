@@ -27,6 +27,7 @@ use uuid::Uuid;
 pub fn routes() -> Router<Arc<Workspace>> {
     Router::new()
         .route("/sync/document/{id}/snapshot", get(snapshot))
+        .route("/sync/document/{id}/raw", get(raw))
         .route("/sync/document/{id}/metadata", get(peers))
         .route("/dss/documents/{id}/copy", post(fork))
 }
@@ -107,7 +108,7 @@ impl Workspace {
         if seed.len() > store::MAX_UPDATE {
             return Err(StatusCode::PAYLOAD_TOO_LARGE);
         }
-        let created = self
+        let (created, _) = self
             .create_from_seed(
                 view.acting_user_id().ok_or(StatusCode::FORBIDDEN)?,
                 req.document_name,
@@ -132,6 +133,24 @@ impl Workspace {
             },
         })
     }
+}
+
+#[tracing::instrument(skip_all,fields(document.id=%id),err)]
+async fn raw(
+    State(app): State<Arc<Workspace>>,
+    member: Member,
+    Path(id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let view = app
+        .receipt::<ViewAccessLevel>(&member.user, id)
+        .await
+        .map_err(access_error)?;
+    let state = app
+        .history_replica(&view)
+        .await?
+        .editor_state()
+        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    Ok(Json(state))
 }
 
 #[tracing::instrument(skip_all,fields(document.id=%id),err)]

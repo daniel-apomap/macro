@@ -27,12 +27,18 @@ export function useMessageSubscription(parent: Accessor<MessageParent>) {
     createEffect(() => {
       const p = parent(),
         scope = account();
-      if (!scope || p.type !== 'document' || !p.id) return;
-      const key = JSON.stringify([scope.userId, scope.session, p.id]);
+      if (!scope || !['document', 'channel'].includes(p.type) || !p.id) return;
+      const collection = p.type === 'channel' ? 'channels' : 'documents';
+      const key = JSON.stringify([
+        scope.userId,
+        scope.session,
+        collection,
+        p.id,
+      ]);
       let watch = watches.get(key);
       if (!watch) {
         const source = new EventSource(
-          `/dss/workspace/documents/${encodeURIComponent(p.id)}/discussion-events`
+          `/dss/workspace/${collection}/${encodeURIComponent(p.id)}/discussion-events`
         );
         const refresh = () =>
           fireAndForget(refreshPrivateParent(p), 'workspace-discussion');

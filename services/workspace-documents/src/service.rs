@@ -51,6 +51,7 @@ type Access = EntityAccessServiceImpl<PgAccessRepository>;
 pub type User = MacroUserIdStr<'static>;
 
 pub struct Workspace {
+    pub inference: Option<crate::inference::Inference>,
     pub properties: crate::tasks::Properties,
     pub discussion_events: broadcast::Sender<Option<Uuid>>,
     pub folders: crate::folders::Folders,
@@ -185,6 +186,7 @@ impl Workspace {
         )?;
         Ok(Self {
             discussion_events,
+            inference: crate::inference::Inference::configured()?,
             properties: crate::tasks::configured(&pool, access.clone()),
             folders: crate::folders::configured(&pool, registrar.clone()),
             calls: crate::meetings::configured(&pool, &origin)?,
@@ -228,13 +230,29 @@ impl Workspace {
     }
 
     pub async fn require_member(&self, user: &User, subject: Uuid) -> Result<(), AccessError> {
-        let live=sqlx::query_scalar!(r#"SELECT EXISTS(SELECT 1 FROM "User" WHERE id=$1 AND macro_user_id=$2 AND NOT "isAgent") AS "live!""#,user.as_ref(),subject)
-            .fetch_one(&self.pool).await.map_err(|_| AccessError::internal("member lookup failed"))?;
-        if live {
+        if self.active_profile(user).await? == Some(subject) {
             Ok(())
         } else {
             Err(AccessError::Unauthorized)
         }
+    }
+
+    /// Match the same verified, unblocked human primary identity as the OTP
+    /// bridge. A still-signed cookie must not outlive a disabled profile.
+    pub(crate) async fn active_profile(&self, user: &User) -> Result<Option<Uuid>, AccessError> {
+        sqlx::query_scalar!(
+            r#"SELECT m.id FROM "User" u
+               JOIN macro_user m ON m.id=u.macro_user_id AND m.email=u.email
+               JOIN macro_user_email_verification v ON v.macro_user_id=m.id AND v.email=u.email
+               WHERE u.id=$1 AND u.email=$2 AND NOT u."isAgent" AND v.is_verified
+               AND NOT EXISTS (SELECT 1 FROM "BlockedEmail" b
+                 WHERE b.email IN (u.email, regexp_replace(u.email, '\+[^@]*@', '@')))"#,
+            user.as_ref(),
+            user.email_str()
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| AccessError::internal("member lookup failed"))
     }
 
     pub async fn receipt<T: RequiredPermission>(
@@ -339,6 +357,7 @@ impl Workspace {
             None,
         )
         .await
+        .map(|(doc, _)| doc)
     }
 
     /// Create private metadata, owner grant and room in the same commit.
@@ -350,8 +369,8 @@ impl Workspace {
         parent: Option<Uuid>,
         skip_history: bool,
         seed: Vec<u8>,
-        task: Option<system_properties::StatusOption>,
-    ) -> anyhow::Result<CreateMarkdownDocumentResponse> {
+        task: Option<crate::tasks::TaskSetup>,
+    ) -> anyhow::Result<(CreateMarkdownDocumentResponse, Option<(Uuid, i32)>)> {
         ensure!(
             name.graphemes(true).count() <= model::document::MAX_DOCUMENT_NAME_GRAPHEMES,
             "document name too long"
@@ -362,9 +381,27 @@ impl Workspace {
         );
         let mut tx = self.pool.begin().await?;
         // Serialize filing and grant propagation with changes to the folder.
-        if parent.is_some() {
+        let team_requested = task.is_some_and(|t| t.share || t.team.is_some());
+        if parent.is_some() || team_requested {
             entity_access_db_utils::team_share::acquire_guard(&mut tx).await?;
         }
+        // Resolve the membership under the same guard as the canonical team
+        // grant and number allocation. Never trust a team ID from the browser.
+        let team = if team_requested {
+            let actual = sqlx::query_scalar!(
+                "SELECT team_id FROM team_user WHERE user_id=$1",
+                user.as_ref()
+            )
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(AccessError::Unauthorized)?;
+            if task.and_then(|t| t.team).is_some_and(|id| id != actual) {
+                return Err(AccessError::Unauthorized.into());
+            }
+            Some(actual)
+        } else {
+            None
+        };
         let id = macro_uuid::generate_uuid_v7();
         let private = LinkShareState::Off;
         let metadata = insert_new_document(
@@ -378,8 +415,8 @@ impl Workspace {
                     sha: EMPTY_SHA256.into(),
                     file_type: Some(FileType::Md),
                     project_id: parent,
-                    team_id: None,
-                    share_with_team: false,
+                    team_id: team,
+                    share_with_team: task.is_some_and(|t| t.share),
                     created_at: None,
                     updated_at: None,
                     sub_type: task.map(|_| document_sub_type::DocumentSubType::Task),
@@ -391,12 +428,26 @@ impl Workspace {
         )
         .await?;
         let id_text = id.to_string();
-        if let Some(status) = task {
+        if let Some(task) = task {
             system_properties::PgSystemPropertiesRepository::initialize_task_in(
-                &mut tx, &id_text, status,
+                &mut tx,
+                &id_text,
+                task.status,
             )
             .await?;
         }
+        let numbering = if let Some(team) = team {
+            let number = sqlx::query_scalar!(
+                "SELECT task_num FROM team_task WHERE document_id=$1 AND team_id=$2",
+                &id_text,
+                team
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            Some((team, number))
+        } else {
+            None
+        };
         if let Some(parent) = parent {
             entity_access_db_utils::project_grants::inherit_project_grants(
                 &mut tx,
@@ -424,6 +475,6 @@ impl Workspace {
             token,
         };
         tx.commit().await?;
-        Ok(response)
+        Ok((response, numbering))
     }
 }

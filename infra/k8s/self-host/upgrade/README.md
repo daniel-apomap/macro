@@ -140,6 +140,14 @@ migrations, RustFS bytes, application behavior, or whether images can roll.
    namespace. Use staging-only credentials, a mail sink and no production
    callbacks. Verify that an old-image employee can open a pre-upgrade note
    and its attachment. A Docker image tag is not a data backup.
+   To check file bytes, set `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE` to the
+   restored database and supply read-only storage credentials in
+   `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Run
+   `python3 verify_media.py --endpoint https://STAGING-RUSTFS --bucket BUCKET --ca CA.pem`
+   from this directory with `psql` and `boto3` installed. The default reads
+   up to ten finalized references and compares version, length and SHA-256.
+   Use `--all` on an isolated restore to check every reference. This does not
+   create a backup or check editor permissions.
 3. Review migration locks/order and data backfills. Run SQLx as the migration
    owner, Better Auth's `migrate` command against its separate DB, then
    reapply the [runtime SQL grants](../web/documents-grants.sql) and any

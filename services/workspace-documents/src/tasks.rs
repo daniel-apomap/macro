@@ -15,7 +15,7 @@ use base64::Engine;
 use documents::domain::models::{CreateTaskRequest, CreateTaskResponse};
 use entity_access::{
     domain::{
-        models::{EditAccessLevel, ViewAccessLevel},
+        models::{AccessError, EditAccessLevel, OwnerAccessLevel, ViewAccessLevel},
         service::EntityAccessServiceImpl,
     },
     outbound::PgAccessRepository,
@@ -34,6 +34,12 @@ use std::sync::Arc;
 use system_properties::{StatusOption, SystemPropertyKey};
 use uuid::Uuid;
 type Access = EntityAccessServiceImpl<PgAccessRepository>;
+#[derive(Clone, Copy)]
+pub(crate) struct TaskSetup {
+    pub status: StatusOption,
+    pub team: Option<Uuid>,
+    pub share: bool,
+}
 pub type Properties = PropertiesServiceImpl<
     PropertiesPgRepo,
     PermissionServiceImpl<Access>,
@@ -77,11 +83,6 @@ impl Workspace {
         member: Member,
         req: CreateTaskRequest,
     ) -> Result<CreateTaskResponse, StatusCode> {
-        // Team-wide publication needs a team administrator integration.
-        // Refuse unsupported requests before writing any part of the task.
-        if req.team_id.is_some() || req.share_with_team {
-            return Err(StatusCode::UNPROCESSABLE_ENTITY);
-        }
         let mut status = StatusOption::NotStarted;
         for property in req.property_values.unwrap_or_default() {
             if property.property_id != SystemPropertyKey::STATUS_UUID.to_string() {
@@ -109,17 +110,24 @@ impl Workspace {
             return Err(StatusCode::PAYLOAD_TOO_LARGE);
         }
         let initial_snapshot = base64::engine::general_purpose::STANDARD.encode(&seed);
-        let task = self
+        let (task, numbering) = self
             .create_from_seed(
                 &member.user,
                 req.task_name,
                 req.project_id,
                 false,
                 seed.to_vec(),
-                Some(status),
+                Some(TaskSetup {
+                    status,
+                    team: req.team_id,
+                    share: req.share_with_team,
+                }),
             )
             .await
             .map_err(|e| {
+                if matches!(e.downcast_ref(), Some(AccessError::Unauthorized)) {
+                    return StatusCode::FORBIDDEN;
+                }
                 tracing::error!(error=%e,"failed private task creation");
                 StatusCode::SERVICE_UNAVAILABLE
             })?;
@@ -128,8 +136,8 @@ impl Workspace {
             document_metadata: task.document_metadata,
             token: task.token,
             initial_snapshot,
-            team_id: None,
-            team_task_id: None,
+            team_id: numbering.map(|(team, _)| team),
+            team_task_id: numbering.map(|(_, number)| number),
         })
     }
 }
@@ -175,9 +183,31 @@ async fn set(
         .receipt::<EditAccessLevel>(&member.user, id)
         .await
         .map_err(access_error)?;
-    // Limit the installation to supported scalar task metadata. In particular,
-    // assignee and relation changes have additional delivery and sharing effects.
+    // Assignment grants direct edit access. Require the same owner authority
+    // as sharing, not merely the editor permission for scalar properties.
+    if property == SystemPropertyKey::ASSIGNEES_UUID {
+        app.receipt::<OwnerAccessLevel>(&member.user, id)
+            .await
+            .map_err(access_error)?;
+        match &body.value {
+            Some(SetPropertyValue::MultiEntityReference { references })
+                if references.len() <= 16 =>
+            {
+                for reference in references {
+                    if reference.entity_type != models_properties::shared::EntityType::User {
+                        return Err(StatusCode::BAD_REQUEST);
+                    }
+                    let user = crate::service::User::try_from(reference.entity_id.clone())
+                        .map_err(|_| StatusCode::BAD_REQUEST)?;
+                    app.require_recipient(&user).await?;
+                }
+            }
+            None => {}
+            _ => return Err(StatusCode::BAD_REQUEST),
+        }
+    }
     if ![
+        SystemPropertyKey::ASSIGNEES_UUID,
         SystemPropertyKey::STATUS_UUID,
         SystemPropertyKey::PRIORITY_UUID,
         SystemPropertyKey::DUE_DATE_UUID,

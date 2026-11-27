@@ -1,0 +1,34 @@
+apiVersion: batch/v1
+kind: Job
+metadata: {name: workspace-office-convert}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 180
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata: {labels: {app: workspace-office-convert}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: convert
+          image: workspace-office-convert:local
+          args: ["--convert-file", "/input/source.docx", "/output/preview.pdf"]
+          env:
+            - {name: LOK_PATH, value: /usr/lib/libreoffice/program}
+            - {name: HOME, value: /tmp}
+            - {name: TMPDIR, value: /tmp}
+          resources:
+            requests: {memory: 512Mi, cpu: "1", ephemeral-storage: 256Mi}
+            limits: {memory: 2Gi, cpu: "2", ephemeral-storage: 1Gi}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: input, mountPath: /input, readOnly: true}
+            - {name: output, mountPath: /output}
+            - {name: scratch, mountPath: /tmp}
+      volumes:
+        - {name: input, persistentVolumeClaim: {claimName: workspace-conversion-input, readOnly: true}}
+        - {name: output, persistentVolumeClaim: {claimName: workspace-conversion-output}}
+        - {name: scratch, emptyDir: {sizeLimit: 1Gi}}

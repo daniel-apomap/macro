@@ -244,7 +244,8 @@ export function messageTimelineQueryOptions(
       // row changed. Re-read existing roots to pick up edits and resolutions.
       if (
         parent.type === 'initiative' ||
-        (parent.type === 'document' && import.meta.env.MODE === 'selfhost')
+        (import.meta.env.MODE === 'selfhost' &&
+          (parent.type === 'document' || parent.type === 'channel'))
       ) {
         return fetchMessageTimelinePage(parent, null, null);
       }

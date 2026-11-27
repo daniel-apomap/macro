@@ -62,6 +62,8 @@ pub struct Page {
     cursor: Option<Uuid>,
     /// Set only on the private browse endpoint; search uses document_filters.
     project_id: Option<Uuid>,
+    #[serde(default)]
+    tasks: bool,
 }
 
 // Return a bounded excerpt around the actual match without splitting UTF-8.
@@ -127,6 +129,9 @@ pub async fn browse(
             .document_filters
             .project_ids
             .push(project.to_string());
+    }
+    if page.tasks {
+        req.filters.document_filters.sub_types.push("task".into());
     }
     page_results(app, member, page, req).await
 }
@@ -200,7 +205,7 @@ async fn page_results(
     // The search table is a projection. Fetch live receipts once for the
     // bounded page rather than making one authorization query per match.
     let matches: Vec<String> = rows.iter().map(|row| row.document_id.clone()).collect();
-    let receipts = app
+    let mut receipts = app
         .access
         .generate_document_view_access_receipts(&member.user, &matches)
         .await
@@ -283,6 +288,42 @@ async fn page_results(
     }
     if response.next_cursor.is_none() && candidates.len() > WINDOW {
         response.next_cursor = window.last().cloned();
+    }
+    // Only the task board requests properties. Resolve one page in bulk and
+    // pass the live receipts for exactly the rows returned, never arbitrary IDs.
+    if docs.sub_types.as_slice() == ["task"] && !response.results.is_empty() {
+        use properties::{PropertiesService, PropertyTargetKey};
+        let access = response
+            .results
+            .iter()
+            .filter_map(|item| match item {
+                UnifiedSearchResponseItem::Document(doc) => {
+                    receipts.remove(&doc.extra.id.to_string())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let mut statuses = app
+            .properties
+            .get_bulk_entity_properties(
+                &access,
+                vec![system_properties::SystemPropertyKey::STATUS_UUID],
+            )
+            .await
+            .map_err(|err| {
+                tracing::error!(error=%err,"task board lookup failed");
+                StatusCode::SERVICE_UNAVAILABLE
+            })?;
+        for item in &mut response.results {
+            if let UnifiedSearchResponseItem::Document(doc) = item {
+                doc.properties = statuses
+                    .remove(&PropertyTargetKey {
+                        entity_id: doc.extra.id.to_string(),
+                        entity_type: entity_access::domain::models::EntityType::Document,
+                    })
+                    .map(|props| props.into_iter().map(Into::into).collect());
+            }
+        }
     }
     Ok(Json(response))
 }

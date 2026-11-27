@@ -11,8 +11,9 @@ not a second way to authenticate.
   URL to override certificate verification or fall back to plaintext.
 - `profile.sql` binds an operator-enrolled UUID and the current verified primary
   address to an existing human MacroDB profile. Email alone is not a binding.
-- `main.mjs` is the Kubernetes entrypoint, migration and enrollment CLI. The
-  auth database is separate from MacroDB. The service only reads MacroDB.
+- `main.mjs` is the Kubernetes entrypoint and the operator CLI. Offboarding
+  commits the MacroDB block before deleting the login and sessions. Never
+  supply the operator connection to the serving pods; they only read MacroDB.
 - Run `npm ci` in this directory with Node 24. Run `npm test` with
   `TEST_DATABASE_URL` set to a disposable local PostgreSQL database in which
   the test role can create schemas.

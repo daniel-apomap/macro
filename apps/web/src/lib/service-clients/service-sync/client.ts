@@ -256,13 +256,12 @@ export const syncServiceClient = {
     return ok(array);
   },
   async getRaw(args: { documentId: string }): Promise<SerializedEditorState> {
-    const token = await getPermissionToken('document', args.documentId);
     const response = await platformFetch(
       `${SYNC_SERVICE_WORKER_URL}/document/${args.documentId}/raw`,
       {
         headers: {
+          ...(await historyHeaders(args.documentId)),
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
           ...(isTauri() && { Origin: SYNC_ORIGIN }),
         },
         method: 'GET',

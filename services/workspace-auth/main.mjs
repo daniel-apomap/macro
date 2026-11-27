@@ -4,7 +4,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import { workspaceRelay } from './smtp.mjs';
 import pg from 'pg';
 import { authOptions, workspaceAuth } from './auth.mjs';
-import { enroll } from './profile.mjs';
+import { enroll, offboard } from './profile.mjs';
 
 function required(name) {
   const value = process.env[name];
@@ -20,8 +20,8 @@ function secret(name) {
 }
 
 const mode = process.argv[2];
-if (!['serve', 'migrate', 'enroll'].includes(mode))
-  throw new Error('Expected serve, migrate or enroll');
+if (!['serve', 'migrate', 'enroll', 'offboard'].includes(mode))
+  throw new Error('Expected serve, migrate, enroll or offboard');
 const origin = required('BETTER_AUTH_URL');
 if (new URL(origin).origin !== origin || !origin.startsWith('https://')) {
   throw new Error('BETTER_AUTH_URL must be the canonical HTTPS origin');
@@ -40,16 +40,25 @@ try {
     await (await getMigrations(authOptions(config))).runMigrations();
   } else {
     macroDb = new pg.Pool({
-      connectionString: required('MACRO_PROFILE_DATABASE_URL'),
+      connectionString: required(
+        mode === 'offboard'
+          ? 'MACRO_OPERATOR_DATABASE_URL'
+          : 'MACRO_PROFILE_DATABASE_URL',
+      ),
       max: 8,
       statement_timeout: 5000,
     });
-    if (mode === 'enroll') {
+    if (mode === 'enroll' || mode === 'offboard') {
       const [, , , subject, email] = process.argv;
       if (!subject || !email)
-        throw new Error('Usage: enroll <Macro root UUID> <primary email>');
-      await enroll(authDb, macroDb, subject, email.trim().toLowerCase());
-      console.log('Workspace sign-in enrolled');
+        throw new Error(`Usage: ${mode} <Macro root UUID> <primary email>`);
+      const action = mode === 'offboard' ? offboard : enroll;
+      await action(authDb, macroDb, subject, email.trim().toLowerCase());
+      console.log(
+        mode === 'offboard'
+          ? 'Workspace sign-in removed'
+          : 'Workspace sign-in enrolled',
+      );
     } else {
       const relay = workspaceRelay(required('WORKSPACE_SMTP_URL'));
       const from = required('WORKSPACE_SMTP_FROM');

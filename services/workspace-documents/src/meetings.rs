@@ -101,7 +101,7 @@ pub fn routes() -> Router<App> {
         .route("/dss/call/join/{token}/leave", post(leave))
 }
 async fn capabilities(State(app): State<App>, _: Member) -> Json<serde_json::Value> {
-    Json(serde_json::json!({"meetings":app.calls.is_some()}))
+    Json(serde_json::json!({"meetings":app.calls.is_some(),"inference":app.inference.is_some()}))
 }
 async fn create(
     State(app): State<App>,

@@ -28,12 +28,21 @@ function taskStatusOptions(scope: QueryAccount | undefined, id: string) {
       const status = data.properties.find(
         (p) => p.definition.id === SYSTEM_PROPERTY_IDS.STATUS
       )?.value;
-      return status?.type === 'SelectOption' ? (status.value[0] ?? '') : '';
+      const assignees = data.properties.find(
+        (p) => p.definition.id === SYSTEM_PROPERTY_IDS.ASSIGNEES
+      )?.value;
+      return {
+        status: status?.type === 'SelectOption' ? (status.value[0] ?? '') : '',
+        assignees:
+          assignees?.type === 'EntityReference'
+            ? assignees.value.map((v) => v.entity_id.replace(/^macro\|/, ''))
+            : [],
+      };
     },
   };
 }
 
-export function WorkspaceTaskStatus(props: { id: string }) {
+export function WorkspaceTaskStatus(props: { id: string; owner: boolean }) {
   const [open, setOpen] = createSignal(false);
   return (
     <div>
@@ -46,30 +55,53 @@ export function WorkspaceTaskStatus(props: { id: string }) {
         Task status
       </button>
       <Show when={open()}>
-        <TaskStatusEditor id={props.id} />
+        <TaskStatusEditor id={props.id} owner={props.owner} />
       </Show>
     </div>
   );
 }
-function TaskStatusEditor(props: { id: string }) {
+function TaskStatusEditor(props: { id: string; owner: boolean }) {
   const account = useQueryAccount(),
     client = useQueryClient();
   const query = useQuery(() => taskStatusOptions(account(), props.id));
+  const [draft, setDraft] = createSignal<string>();
   usePending('workspace.task-status', () => query.isLoading);
   const set = useMutation(() => ({
     meta: { queryAccount: account() },
-    mutationFn: async (value: string, ctx) => {
+    mutationFn: async (
+      change: { status: string } | { assignees: string },
+      ctx
+    ) => {
       const scope = mutationQueryAccount(ctx),
         id = props.id;
       assertQueryAccount(scope);
+      const property =
+        'status' in change
+          ? SYSTEM_PROPERTY_IDS.STATUS
+          : SYSTEM_PROPERTY_IDS.ASSIGNEES;
+      const value =
+        'status' in change
+          ? { type: 'select_option', option_id: change.status }
+          : {
+              type: 'multi_entity_reference',
+              references: [
+                ...new Set(
+                  change.assignees
+                    .split(',')
+                    .map((e) => e.trim().toLowerCase())
+                    .filter(Boolean)
+                ),
+              ].map((email) => ({
+                entity_type: 'USER',
+                entity_id: `macro|${email}`,
+              })),
+            };
       await throwOnErr(() =>
         dssFetch(
-          `/properties/entities/DOCUMENT/${encodeURIComponent(id)}/${SYSTEM_PROPERTY_IDS.STATUS}`,
+          `/properties/entities/DOCUMENT/${encodeURIComponent(id)}/${property}`,
           {
             method: 'PUT',
-            body: JSON.stringify({
-              value: { type: 'select_option', option_id: value },
-            }),
+            body: JSON.stringify({ value }),
           }
         )
       );
@@ -77,6 +109,10 @@ function TaskStatusEditor(props: { id: string }) {
       await client.invalidateQueries({
         queryKey: taskStatusOptions(scope, id).queryKey,
       });
+      if ('status' in change)
+        await client.invalidateQueries({
+          queryKey: ['workspace-notes', scope.userId, scope.session, true],
+        });
     },
   }));
   return (
@@ -84,9 +120,9 @@ function TaskStatusEditor(props: { id: string }) {
       <Show when={query.isSuccess}>
         <select
           aria-label="Task workflow status"
-          value={query.data ?? ''}
+          value={query.data?.status ?? ''}
           disabled={set.isPending}
-          onChange={(e) => set.mutate(e.currentTarget.value)}
+          onChange={(e) => set.mutate({ status: e.currentTarget.value })}
         >
           <option value="" disabled>
             Choose status
@@ -95,6 +131,40 @@ function TaskStatusEditor(props: { id: string }) {
             {(o) => <option value={o.value}>{o.label}</option>}
           </For>
         </select>
+        <p>Assigned to: {query.data?.assignees.join(', ') || 'Nobody'}</p>
+        <Show when={props.owner}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const assignees = draft();
+              if (assignees !== undefined)
+                set.mutate(
+                  { assignees },
+                  { onSuccess: () => setDraft(undefined) }
+                );
+            }}
+          >
+            <label>
+              Task assignees
+              <input
+                type="email"
+                multiple
+                value={draft() ?? query.data?.assignees.join(', ') ?? ''}
+                onInput={(e) => setDraft(e.currentTarget.value)}
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={set.isPending || draft() === undefined}
+            >
+              Save assignees
+            </button>
+            <p class="text-xs text-ink-muted">
+              Assignment grants edit access. To revoke access after unassigning
+              someone, use Manage access.
+            </p>
+          </form>
+        </Show>
       </Show>
       <Show when={query.isError || set.isError}>
         <p role="alert">

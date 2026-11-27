@@ -6,7 +6,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import { jwtVerify } from 'jose';
 import pg from 'pg';
 import { authOptions, workspaceAuth } from '../auth.mjs';
-import { enroll } from '../profile.mjs';
+import { enroll, offboard } from '../profile.mjs';
 
 test('enrolled primary profile signs in, refreshes and signs out without hosted identity services', async () => {
   const url = process.env.TEST_DATABASE_URL;
@@ -179,6 +179,18 @@ test('enrolled primary profile signs in, refreshes and signs out without hosted 
     assert.equal(refused.status, 503);
     assert.equal(refused.headers.getSetCookie().length, 0);
     await db.query('DROP TRIGGER keep_session ON session');
+    // A second browser session survives sign-out in the first one, but not
+    // operator offboarding. Retrying a partial offboard must stay safe.
+    await request('/auth/login/passwordless', 'POST', { email });
+    const second = await request('/auth/login/verify-code', 'POST', {
+      email,
+      code: inbox.at(-1).code,
+    });
+    assert.equal(second.status, 200);
+    const secondCookie = second.headers
+      .getSetCookie()
+      .map((cookie) => cookie.split(';')[0])
+      .join('; ');
     assert.equal((await request('/auth/logout', 'POST')).status, 200);
     assert.equal(
       (
@@ -188,6 +200,15 @@ test('enrolled primary profile signs in, refreshes and signs out without hosted 
       ).status,
       401,
     );
+    const refreshSecond = () =>
+      request('/auth/jwt/refresh', 'POST', null, { cookie: secondCookie });
+    assert.equal((await refreshSecond()).status, 200);
+    await assert.rejects(() => offboard(db, db, randomUUID(), email));
+    assert.equal((await refreshSecond()).status, 200);
+    await offboard(db, db, subject, email);
+    await offboard(db, db, subject, email);
+    assert.equal((await refreshSecond()).status, 401);
+    await assert.rejects(() => enroll(db, db, subject, email));
   } finally {
     await db.query(`DROP SCHEMA ${scope} CASCADE`);
     await db.end();

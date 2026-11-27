@@ -291,16 +291,33 @@ Enrollment is an explicit operator action:
    issued access token can still validate until expiry plus the Rust validator's
    clock leeway. Use a dedicated origin, not one shared with unrelated apps.
 
+To offboard a member, run `node main.mjs offboard ROOT_UUID ADDRESS` in an
+operator job. Set `MACRO_OPERATOR_DATABASE_URL` there, **not** on the auth
+Deployment. Its role needs `SELECT` on `"User"` and `SELECT, INSERT` on
+`"BlockedEmail"`. Give the job access to the Better Auth database as for
+enrollment. The command verifies the UUID/address binding, blocks the address
+in MacroDB first, then deletes the Better Auth login and its sessions. Retry
+after a partial failure. It preserves notes and grants. Remove the block
+only after verifying the owner before a future enrollment.
+
+Apply the current `web/documents-grants.sql` **before** upgrading the API:
+membership checks now read the verified primary email and block list. They
+run on HTTP requests and during document sync. Offboarding cannot recall a
+download or end an established RTC session. Disconnect it in LiveKit.
+
+The optional [inference component](inference/README.md) adds private text
+completion without giving the model access to files or credentials.
+
 ## Gates before using company data
 
 | Area | What still needs to work without a vendor |
 | --- | --- |
 | Sign-in and UI | The browser OTP, session refresh, sign-out and identity reads use Better Auth. Migrate the rest of the upstream account/team APIs, native login and SDK flows. Keep FusionAuth out of the self-host deployment. |
-| Documents and tasks | Private Markdown creation, metadata, room persistence, peer attribution, WebSocket catch-up and direct sharing run locally. Port historical-version reads, tasks, and other surface types; test migration of existing hosted rooms. |
+| Documents and tasks | Private Markdown, history, assignments, numbered team tasks and sharing run locally. Port task boards, saved views and other document types; test migration of existing hosted rooms. |
 | Files and workers | Markdown editor media uses PostgreSQL metadata and private RustFS versions. Other file paths, conversion, scheduled workers, reclamation and imports still need ports. |
 | Search and sharing | New private notes have text search and direct sharing. Port global discovery, other entity types, ranking, notifications and event delivery; benchmark representative company queries. |
 | Mail, CRM and calendar | Replace Gmail/Graph-only provider paths with a real company mail/calendar adapter. SMTP login mail does not supply the application's inbox or booking calendar. |
-| Calls, AI and integrations | Live audio/video and reusable links run in the meetings profile. Recording, transcription, local model inference and isolated agent execution still need ports. Replace private/external connector and PDF services or exclude those features explicitly. Stock APNs/FCM push, live WhatsApp and hosted vendor integrations cannot operate disconnected. |
+| Calls, AI and integrations | Live audio/video and reusable links run in the meetings profile. Local text inference is optional; qualify it on the company's hardware. Recording, transcription and isolated agent execution still need ports. Stock APNs/FCM push, live WhatsApp and hosted vendor integrations cannot operate disconnected. |
 | Operations | Supply release images, migrations, internal entitlement/flag decisions, private keys/vault recovery, egress controls, monitoring and restore drills. Verify under denied egress in **both** clients and pods, then test node/database failure. |
 
 Do not expose the development Compose stack, use a model/mail emulator as a

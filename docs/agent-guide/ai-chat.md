@@ -1,5 +1,10 @@
 # AI Chat (Agents)
 
+In the private Kubernetes build, **Ask the local model** on Home appears only
+with the [inference component](../../infra/k8s/self-host/inference/README.md).
+Each question stands alone. The model receives no workspace files or previous
+answers and cannot use tools.
+
 ## Add existing items by dragging
 
 Drag an email thread, document, task, channel, Drive item, or project onto the

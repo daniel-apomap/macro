@@ -80,10 +80,12 @@ export const searchClient = {
   async workspaceDocuments(
     params: SearchParams,
     signal: AbortSignal,
-    folder?: string
+    folder?: string,
+    tasks = false
   ) {
     const query = new URLSearchParams(buildSearchQuery(params));
     if (folder) query.set('project_id', folder);
+    if (tasks) query.set('tasks', 'true');
     return searchServiceFetch<UnifiedSearchResponse>(
       `/workspace/documents?${query}`,
       { method: 'GET', signal }

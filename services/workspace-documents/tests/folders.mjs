@@ -1,6 +1,8 @@
 // Requires two distinct enrolled members, a disposable workspace and its SMTP inbox.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { unzipSync, strFromU8 } from 'fflate';
 import { chromium } from 'playwright';
 import { LoroDoc } from 'loro-crdt';
 import { request, required, signIn } from './browser.mjs';
@@ -72,7 +74,9 @@ try {
   });
   const note = await createdNote;
   assert.equal(note.status(), 200);
-  const doc = (await note.json()).documentId;
+  await a.waitForURL('**/app/md/*');
+  const doc = new URL(a.url()).pathname.split('/').at(-1);
+  assert.ok(doc);
   await a.getByRole('heading', { name: 'Imported heading' }).waitFor();
   assert.ok(
     [403, 404].includes((await request(b, `/dss/documents/${doc}`)).status),
@@ -180,6 +184,44 @@ try {
     (await request(b, `/dss/documents/${doc}`)).status,
     200,
     'New folder access applied',
+  );
+  const otherTitle = `Batch ${randomUUID()}`;
+  const other = await request(a, '/dss/documents/create_markdown', 'POST', {
+    documentName: otherTitle,
+    projectId: id,
+  });
+  assert.equal(other.status, 200);
+  await a.reload({ waitUntil: 'domcontentloaded' });
+  await a.getByLabel('Workspace folder').selectOption(id);
+  await a.getByRole('button', { name: 'File multiple documents' }).click();
+  await a.getByRole('checkbox', { name: noteTitle, exact: true }).check();
+  await a.getByRole('checkbox', { name: otherTitle, exact: true }).check();
+  const download = a.waitForEvent('download');
+  await a.getByRole('button', { name: 'Export selected Markdown' }).click();
+  const archive = unzipSync(await readFile(await (await download).path()));
+  assert.equal(Object.keys(archive).length, 2);
+  assert.match(
+    strFromU8(archive[`${noteTitle}-${doc}.md`]),
+    /# Imported heading/,
+  );
+  await a.getByRole('button', { name: 'Move selected documents' }).click();
+  await a.getByText('Moved 2 of 2 documents.').waitFor();
+  for (const movedId of [doc, other.data.documentId]) {
+    assert.ok(
+      [403, 404].includes(
+        (await request(b, `/sync/document/${movedId}/raw`)).status,
+      ),
+    );
+    assert.ok(
+      [403, 404].includes(
+        (await request(b, `/dss/documents/${movedId}`)).status,
+      ),
+    );
+  }
+  assert.equal(
+    (await request(a, `/dss/documents/${doc}`, 'PATCH', { projectId: id }))
+      .status,
+    200,
   );
   await a.getByRole('button', { name: 'Trash folder', exact: true }).click();
   const trashed = a.waitForResponse(

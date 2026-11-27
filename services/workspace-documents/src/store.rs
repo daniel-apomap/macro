@@ -50,6 +50,13 @@ pub struct Replica {
 }
 
 impl Replica {
+    pub(crate) fn editor_state(&self) -> anyhow::Result<serde_json::Value> {
+        let mut value: serde_json::Value =
+            serde_json::from_str(&self.doc.get_deep_value().to_json())?;
+        Ok(
+            serde_json::json!({"root":value.get_mut("root").context("missing Lexical root")?.take()}),
+        )
+    }
     pub fn seed_key(&self, id: uuid::Uuid) -> Option<String> {
         self.seq.map(|seq| format!("private:{id}:{seq}"))
     }
@@ -269,9 +276,5 @@ pub async fn indexing_state(pool: &PgPool, id: &str) -> anyhow::Result<(i64, ser
     let mut tx = pool.begin().await?;
     let (seq, _) = catch_up(&mut tx, id, &mut local).await?;
     tx.commit().await?;
-    let mut value: serde_json::Value = serde_json::from_str(&local.doc.get_deep_value().to_json())?;
-    Ok((
-        seq,
-        serde_json::json!({"root":value.get_mut("root").context("missing Lexical root")?.take()}),
-    ))
+    Ok((seq, local.editor_state()?))
 }
