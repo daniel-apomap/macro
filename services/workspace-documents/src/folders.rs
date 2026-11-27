@@ -172,7 +172,7 @@ async fn list(
 }
 
 impl Workspace {
-    async fn folder_page(
+    pub(crate) async fn folder_page(
         &self,
         user: &User,
         after: Uuid,

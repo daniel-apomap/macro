@@ -19,6 +19,7 @@ import {
   useMutation,
   useQueryClient,
 } from '@tanstack/solid-query';
+import { NIL as NIL_UUID } from 'uuid';
 import { readWorkspaceMarkdown } from '../core/read-workspace-markdown';
 
 export const workspaceNoteUrl = (id: string) =>
@@ -43,7 +44,16 @@ function workspaceNotesOptions(
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: UnifiedSearchResponse) =>
       page.next_cursor ?? undefined,
-    queryFn: ({
+    // Search includes private names and excerpts. Do not reuse an old search
+    // when returning to a term, and recheck it when returning to the app.
+    ...(query && {
+      gcTime: 0,
+      staleTime: 0,
+      refetchOnWindowFocus: 'always' as const,
+      refetchOnReconnect: 'always' as const,
+      retry: false,
+    }),
+    queryFn: async ({
       pageParam,
       signal,
     }: {
@@ -51,27 +61,40 @@ function workspaceNotesOptions(
       signal: AbortSignal;
     }) => {
       const params = { cursor: pageParam, page_size: 40 };
-      return throwOnErr(() =>
-        query
-          ? searchClient.search(
-              {
-                params,
-                request: {
-                  query,
-                  match_type: 'partial',
-                  search_on: 'name_content',
-                  filters: {
-                    document_filters: {
-                      ...(folder && { project_ids: [folder] }),
-                      ...(board && { sub_types: ['task'] }),
-                    },
-                  },
+      assertQueryAccount(scope);
+      if (!query) {
+        const result = await throwOnErr(() =>
+          searchClient.workspaceDocuments(params, signal, folder, board)
+        );
+        assertQueryAccount(scope);
+        return result;
+      }
+
+      const result = await throwOnErr(() =>
+        searchClient.search(
+          {
+            params,
+            request: {
+              query,
+              match_type: 'partial',
+              search_on: 'name_content',
+              filters: {
+                document_filters: {
+                  ...(folder && { project_ids: [folder] }),
+                  ...(board && { sub_types: ['task'] }),
                 },
+                ...((folder || board) && {
+                  project_filters: { project_ids: [NIL_UUID] },
+                  channel_filters: { channel_ids: [NIL_UUID] },
+                }),
               },
-              { signal }
-            )
-          : searchClient.workspaceDocuments(params, signal, folder, board)
+            },
+          },
+          { signal, cache: 'no-store' }
+        )
       );
+      assertQueryAccount(scope);
+      return result;
     },
   };
 }
