@@ -1,11 +1,11 @@
--- Only the MacroDB columns used by the identity bridge. Better Auth's own
+-- Only the MacroDB columns used by the identity bridge and settings routes. Better Auth's own
 -- tables are created by its real PostgreSQL migrator, not by this fixture.
 CREATE TABLE "User" (
   id text PRIMARY KEY, email text NOT NULL, macro_user_id uuid NOT NULL,
   name text, "group" text, "tutorialComplete" boolean DEFAULT false,
   "hasChromeExt" boolean DEFAULT false, "aiDataConsent" boolean DEFAULT false,
   "createdAt" timestamptz DEFAULT now(), "organizationId" integer,
-  "isAgent" boolean NOT NULL DEFAULT false
+  "isAgent" boolean NOT NULL DEFAULT false, language text
 );
 CREATE TABLE macro_user (id uuid PRIMARY KEY, email text NOT NULL, has_trialed boolean DEFAULT false);
 CREATE TABLE macro_user_email_verification (
@@ -14,3 +14,25 @@ CREATE TABLE macro_user_email_verification (
 CREATE TABLE "RolesOnUsers" ("userId" text, "roleId" text, PRIMARY KEY("userId", "roleId"));
 CREATE TABLE "RolesOnPermissions" ("roleId" text, "permissionId" text, PRIMARY KEY("permissionId", "roleId"));
 CREATE TABLE "BlockedEmail" (email text PRIMARY KEY);
+CREATE TABLE "Permission" (id text PRIMARY KEY, description text NOT NULL);
+CREATE TABLE macro_user_info (
+  macro_user_id uuid PRIMARY KEY REFERENCES macro_user(id),
+  first_name text, last_name text, profile_picture text, profile_picture_hash varchar(40)
+);
+
+CREATE TYPE team_role AS ENUM ('member', 'admin', 'owner');
+CREATE TYPE seat_plan AS ENUM ('premium', 'business', 'max');
+CREATE TABLE team (
+  id uuid PRIMARY KEY, owner_id text UNIQUE NOT NULL REFERENCES "User"(id),
+  name text NOT NULL, slug varchar(20) NOT NULL CHECK (slug ~ '^[A-Z]+(_[A-Z]+)*$'),
+  enterprise boolean NOT NULL DEFAULT false, paying boolean NOT NULL DEFAULT false,
+  subscription_id text, seat_count integer NOT NULL DEFAULT 0,
+  default_link_share text DEFAULT 'TEAM' CHECK (default_link_share IN ('PUBLIC', 'TEAM')),
+  language text
+);
+CREATE TABLE team_user (
+  user_id text UNIQUE NOT NULL REFERENCES "User"(id), team_id uuid NOT NULL REFERENCES team(id),
+  team_role team_role NOT NULL, plan seat_plan NOT NULL DEFAULT 'premium',
+  crm_access boolean NOT NULL DEFAULT true, PRIMARY KEY (user_id, team_id)
+);
+CREATE INDEX team_user_team_id_idx ON team_user (team_id);

@@ -1,8 +1,4 @@
 *
 !package.json
 !package-lock.json
-!main.mjs
-!auth.mjs
-!profile.mjs
-!profile.sql
-!smtp.mjs
+!/*.mjs

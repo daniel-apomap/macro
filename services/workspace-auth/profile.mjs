@@ -1,18 +1,42 @@
-import { readFileSync } from 'node:fs';
+// A linked address is not a primary profile. Keep this predicate shared by
+// sign-in, account writes and the team directory.
+export const primaryProfile = `
+  FROM "User" u
+  JOIN macro_user m ON m.id = u.macro_user_id AND m.email = u.email
+  JOIN macro_user_email_verification v
+    ON v.macro_user_id = m.id AND v.email = u.email
+  WHERE u.id = 'macro|' || u.email AND v.is_verified AND NOT u."isAgent"
+    AND NOT EXISTS (
+      SELECT 1 FROM "BlockedEmail" b
+      WHERE b.email IN (u.email, regexp_replace(u.email, '[+][^@]*@', '@'))
+    )`;
 
-const profileQuery = readFileSync(
-  new URL('./profile.sql', import.meta.url),
-  'utf8',
-);
+// Better Auth's subject and address must both still match MacroDB.
+export const boundProfile = `
+  ${primaryProfile} AND u.id = $1 AND m.id = $2::uuid AND u.email = $3`;
+
+export function profileKey({ id, subject, email }) {
+  return [id, subject, email];
+}
+
+const profileQuery = `
+  SELECT u.id, u.email, u.name, u."group", u."tutorialComplete", u."hasChromeExt",
+         u."aiDataConsent", u."createdAt", u."organizationId",
+         m.id AS subject, m.has_trialed AS "hasTrialed",
+         ARRAY(
+           SELECT DISTINCT rp."permissionId"
+           FROM "RolesOnUsers" ru
+           JOIN "RolesOnPermissions" rp ON rp."roleId" = ru."roleId"
+           WHERE ru."userId" = u.id
+           ORDER BY rp."permissionId"
+         ) AS permissions
+  ${boundProfile}`;
 
 export async function workspaceProfile(pool, subject, email) {
-  // Macro blocks both the supplied address and its unaliased mailbox.
-  const unaliased = email.replace(/\+[^@]*@/, '@');
   const { rows } = await pool.query(profileQuery, [
     `macro|${email}`,
     subject,
     email,
-    unaliased,
   ]);
   return rows[0];
 }

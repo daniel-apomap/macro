@@ -2,7 +2,10 @@ import { betterAuth } from 'better-auth';
 import { emailOTP } from 'better-auth/plugins/email-otp';
 import { SignJWT } from 'jose';
 import { constants, createTranslator } from 'short-uuid';
+import { reply, RequestError } from './http.mjs';
 import { workspaceProfile } from './profile.mjs';
+import { settingsRoute } from './settings.mjs';
+import { phase, routeSpan } from './telemetry.mjs';
 
 const accessCookie = 'macro-access-token';
 const shortId = createTranslator(constants.flickrBase58, {
@@ -17,6 +20,8 @@ export function authOptions({ origin, sessionSecret, authDb, deliver }) {
     secret: sessionSecret,
     database: authDb,
     telemetry: { enabled: false },
+    // Provider errors can include an address, code, session or SQL details.
+    logger: { disabled: true },
     trustedOrigins: [origin],
     advanced: {
       useSecureCookies: true,
@@ -45,15 +50,6 @@ export function authOptions({ origin, sessionSecret, authDb, deliver }) {
       }),
     ],
   };
-}
-
-function reply(status, body, cookies = []) {
-  const res = Response.json(body, {
-    status,
-    headers: { 'cache-control': 'no-store' },
-  });
-  for (const cookie of cookies) res.headers.append('set-cookie', cookie);
-  return res;
 }
 
 function accessHeader(value, age) {
@@ -111,11 +107,23 @@ export function workspaceAuth(config) {
     ]);
   }
 
+  async function currentSession(req, disableRefresh) {
+    return auth.api.getSession({
+      headers: new Headers({ cookie: req.headers.get('cookie') ?? '' }),
+      query: { disableCookieCache: true, disableRefresh },
+      asResponse: true,
+    });
+  }
+
   return async function handle(req, peer) {
-    const { pathname } = new URL(req.url);
+    const url = new URL(req.url);
+    const { pathname } = url;
     if (pathname === '/health' && req.method === 'GET')
       return reply(200, { ok: true });
-    if (req.method === 'POST' && req.headers.get('origin') !== config.origin) {
+    if (
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
+      req.headers.get('origin') !== config.origin
+    ) {
       return reply(403, { error: 'Invalid origin' });
     }
     // Never pass arbitrary paths or user-supplied identity fields to Better Auth.
@@ -182,13 +190,63 @@ export function workspaceAuth(config) {
       // Confirm with the *original* cookie before telling the browser to
       // discard it. A transient failure must leave a way to retry revocation.
       if (!res.ok) return reply(res.status, { signedOut: false });
-      const remaining = await auth.api.getSession({ headers: req.headers });
-      if (remaining) return reply(503, { signedOut: false });
+      const remaining = await currentSession(req, true);
+      if (!remaining.ok || (await remaining.json()))
+        return reply(503, { signedOut: false });
       return reply(res.status, { signedOut: res.ok }, [
         ...res.headers.getSetCookie(),
         accessHeader('', 0),
       ]);
     }
+    const route = settingsRoute(req.method, pathname);
+    if (route) {
+      return routeSpan(req, route.pattern, async (span) => {
+        try {
+          if (
+            req.headers.has('x-macro-code-execution') ||
+            req.headers.has('authorization')
+          ) {
+            throw new RequestError(403, 'Browser session only');
+          }
+          const res = await phase('workspace.session', () =>
+            currentSession(req, true),
+          );
+          if (!res.ok) {
+            const status = res.status >= 500 ? 503 : res.status;
+            return reply(status, { message: 'Session unavailable' });
+          }
+          const session = await res.json();
+          const profile = await phase('workspace.identity', () =>
+            identity(session?.user),
+          );
+          if (!profile) {
+            return reply(401, { message: 'No workspace session' }, [
+              ...res.headers.getSetCookie(),
+              accessHeader('', 0),
+            ]);
+          }
+          span.setAttribute('workspace.subject', profile.subject);
+
+          const [status, body] = await phase('workspace.settings', () =>
+            route.run({
+              req,
+              url,
+              profile,
+              origin: config.origin,
+              reader: config.macroDb,
+              writer: config.settingsDb,
+            }),
+          );
+          return reply(status, body, res.headers.getSetCookie());
+        } catch (error) {
+          if (error instanceof RequestError)
+            return reply(error.status, { message: error.message });
+          console.error('Workspace settings request failed', route.pattern);
+          return reply(503, { message: 'Workspace settings unavailable' });
+        }
+      });
+    }
+
     const refresh = pathname === '/auth/jwt/refresh' && req.method === 'POST';
     if (
       !refresh &&
@@ -201,7 +259,7 @@ export function workspaceAuth(config) {
     ) {
       return reply(404, { error: 'Not found' });
     }
-    const res = await provider('get-session', req, peer);
+    const res = await currentSession(req, false);
     if (!res.ok) return reply(res.status, { error: 'Session unavailable' });
     const session = await res.json();
     const profile = await identity(session?.user);

@@ -1,0 +1,276 @@
+import {
+  jsonObject,
+  languageChoice,
+  onlyFields,
+  RequestError,
+} from './http.mjs';
+import {
+  assertPrimary,
+  preferIndexScans,
+  requireWriter,
+  transaction,
+} from './macrodb.mjs';
+import { primaryProfile } from './profile.mjs';
+import { tagTeam } from './telemetry.mjs';
+
+const isAdmin = (role) => role === 'admin' || role === 'owner';
+
+export async function currentTeam(db, userId) {
+  // The owner and member tables each enforce one team, but not across both
+  // tables. Require them to agree about ownership before using either.
+  const { rows } = await db.query(
+    `WITH teams AS (
+       SELECT team_id FROM team_user WHERE user_id = $1
+       UNION
+       SELECT id FROM team WHERE owner_id = $1
+     )
+     SELECT t.id, t.name, t.slug, t.owner_id, t.enterprise,
+            t.default_link_share, t.language,
+            TRUE AS crm_enabled, member.team_role AS viewer_role
+     FROM teams
+     JOIN team t ON t.id = teams.team_id
+     LEFT JOIN team_user member ON member.team_id = t.id AND member.user_id = $1`,
+    [userId],
+  );
+  if (rows.length === 0) return null;
+
+  const [{ viewer_role: role, ...team }] = rows;
+  if (
+    rows.length !== 1 ||
+    !role ||
+    (role === 'owner') !== (team.owner_id === userId)
+  ) {
+    throw new RequestError(409, 'Inconsistent team membership');
+  }
+  tagTeam(team.id);
+  // These fields describe effective admission policy. Self-host never admits
+  // by domain and always requires an admin to invite, regardless of old flags.
+  return {
+    team: { ...team, auto_join_domain: null, allow_non_admin_invites: false },
+    role,
+  };
+}
+
+export async function getUserTeams({ reader, profile }) {
+  return transaction(
+    reader,
+    async (db) => {
+      await assertPrimary(db, profile);
+      const current = await currentTeam(db, profile.id);
+      return [200, current ? [current.team] : []];
+    },
+    { readOnly: true },
+  );
+}
+
+export async function getTeam({ reader, profile }) {
+  return transaction(
+    reader,
+    async (db) => {
+      await assertPrimary(db, profile);
+      const current = await currentTeam(db, profile.id);
+      if (!current) return [204];
+
+      const { team } = current;
+      await preferIndexScans(db);
+      const { rows } = await db.query(
+        `SELECT user_id, team_id, team_role AS role, plan, (crm_access OR team_role <> 'member') AS crm_access
+       FROM team_user WHERE team_id = $1 LIMIT 501`,
+        [team.id],
+      );
+      if (rows.length > 500)
+        throw new RequestError(422, 'Team roster exceeds the supported size');
+
+      const members = [];
+      const access = [];
+      for (const { crm_access, ...member } of rows) {
+        access.push([member.user_id, crm_access]);
+        members.push(member);
+      }
+      return [
+        200,
+        { team, members, crm_member_access: Object.fromEntries(access) },
+      ];
+    },
+    { readOnly: true },
+  );
+}
+
+export function assertTeamAdmin(current, expectedId) {
+  if (!isAdmin(current?.role))
+    throw new RequestError(403, 'Team administrator required');
+  if (expectedId && expectedId !== current.team.id) {
+    throw new RequestError(409, 'The requested team is not the current team');
+  }
+}
+
+export async function lockTeam(db, id) {
+  const {
+    rows: [team],
+  } = await db.query(
+    `SELECT id, owner_id
+     FROM team WHERE id = $1 FOR UPDATE`,
+    [id],
+  );
+  if (!team) throw new RequestError(404, 'Team not found');
+  tagTeam(team.id);
+  return team;
+}
+
+export async function lockAdminTeam(db, profile, expectedId) {
+  const current = await currentTeam(db, profile.id);
+  assertTeamAdmin(current, expectedId);
+  const team = await lockTeam(db, current.team.id);
+
+  // The team lock serializes our mutations. Recheck after waiting and lock
+  // the actor's membership against direct role changes and deletions too.
+  await assertPrimary(db, profile);
+  const {
+    rows: [membership],
+  } = await db.query(
+    `SELECT team_role AS role FROM team_user
+     WHERE user_id = $1 AND team_id = $2 FOR SHARE`,
+    [profile.id, team.id],
+  );
+  const role = membership?.role;
+  assertTeamAdmin({ team, role }, expectedId);
+  if ((role === 'owner') !== (team.owner_id === profile.id)) {
+    throw new RequestError(409, 'Inconsistent team ownership');
+  }
+  return { team, role };
+}
+
+export async function patchTeam({ req, writer, profile }) {
+  const patch = await jsonObject(req, [
+    'name',
+    'slug',
+    'language',
+    'default_link_share',
+    'user_role_updates',
+    'member_crm_access',
+  ]);
+  if (!Object.keys(patch).length)
+    throw new RequestError(400, 'Expected a team setting');
+  if ('member_crm_access' in patch || patch.default_link_share === 'PUBLIC') {
+    throw new RequestError(422, 'This team setting is not supported');
+  }
+
+  let name;
+  if ('name' in patch) {
+    if (typeof patch.name !== 'string')
+      throw new RequestError(400, 'Invalid team name');
+    name = patch.name.trim();
+    if (!name || name.length > 50 || /\p{Cc}/u.test(name)) {
+      throw new RequestError(400, 'Invalid team name');
+    }
+  }
+
+  let slug;
+  if ('slug' in patch) {
+    // Match teams::normalize_team_slug without accepting non-ASCII letters.
+    if (
+      typeof patch.slug !== 'string' ||
+      !/^[a-z_\t\n\f\r -]+$/i.test(patch.slug)
+    ) {
+      throw new RequestError(400, 'Invalid team slug');
+    }
+    slug = patch.slug
+      .toUpperCase()
+      .replace(/[_\s-]+/g, '_')
+      .replace(/^_|_$/g, '');
+    if (!slug || slug.length > 20)
+      throw new RequestError(400, 'Invalid team slug');
+  }
+
+  const hasLanguage = 'language' in patch;
+  const language = hasLanguage ? languageChoice(patch.language) : null;
+  const hasLinkShare = 'default_link_share' in patch;
+  const linkShare = patch.default_link_share ?? null;
+  if (linkShare !== null && linkShare !== 'TEAM') {
+    throw new RequestError(400, 'Invalid link sharing default');
+  }
+
+  const roles = new Map();
+  if ('user_role_updates' in patch) {
+    const updates = patch.user_role_updates;
+    if (
+      !Array.isArray(updates) ||
+      updates.length === 0 ||
+      updates.length > 20
+    ) {
+      throw new RequestError(400, 'Expected up to 20 role updates');
+    }
+    for (const update of updates) {
+      const { team_user_id: id, role } = onlyFields(update, [
+        'team_user_id',
+        'role',
+      ]);
+      if (
+        typeof id !== 'string' ||
+        id.length > 320 ||
+        !id.startsWith('macro|') ||
+        roles.has(id) ||
+        (role !== 'member' && role !== 'admin')
+      ) {
+        throw new RequestError(400, 'Invalid team role update');
+      }
+      roles.set(id, role);
+    }
+  }
+
+  return transaction(requireWriter(writer), async (db) => {
+    const { team, role } = await lockAdminTeam(db, profile);
+    if (
+      (name !== undefined || slug !== undefined || roles.size) &&
+      role !== 'owner'
+    ) {
+      throw new RequestError(
+        403,
+        'Team owner required for name, slug or role changes',
+      );
+    }
+    if (roles.size) {
+      const result = await db.query(
+        `UPDATE team_user member
+         SET team_role = change.role
+         FROM unnest($2::text[], $3::team_role[]) AS change(id, role)
+         WHERE member.team_id = $1 AND member.user_id = change.id
+           AND member.team_role IN ('member', 'admin')
+           AND NOT EXISTS (SELECT 1 FROM team WHERE owner_id = change.id OFFSET 0)
+           AND EXISTS (SELECT 1 ${primaryProfile} AND u.id = change.id)`,
+        [team.id, [...roles.keys()], [...roles.values()]],
+      );
+      if (result.rowCount !== roles.size) {
+        throw new RequestError(
+          409,
+          'A role target is not an eligible member of this team',
+        );
+      }
+    }
+    if (
+      name !== undefined ||
+      slug !== undefined ||
+      hasLanguage ||
+      hasLinkShare
+    ) {
+      const { rowCount } = await db.query(
+        `UPDATE team SET name = COALESCE($2, name), slug = COALESCE($3, slug),
+           language = CASE WHEN $4 THEN $5 ELSE language END,
+           default_link_share = CASE WHEN $6 THEN $7 ELSE default_link_share END
+         WHERE id = $1`,
+        [
+          team.id,
+          name ?? null,
+          slug ?? null,
+          hasLanguage,
+          language,
+          hasLinkShare,
+          linkShare,
+        ],
+      );
+      if (rowCount !== 1)
+        throw new RequestError(409, 'Team settings were not saved');
+    }
+    return [204];
+  });
+}
