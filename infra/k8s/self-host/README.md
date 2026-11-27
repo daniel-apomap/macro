@@ -168,6 +168,12 @@ This mode concerns the browser, not the distributed native apps or backend origi
 
 ### Collaborative documents
 
+The setup below describes the `workspace-documents` backend. The current
+self-host browser renders the upstream Home, Drive and New folder screens.
+Those screens need the upstream storage service; changing the web image
+alone does not connect them to these legacy REST endpoints. Keep the web
+and gateway versions paired during the [pilot cutover](../upcloud-workspace/pilot/HANDOFF.md).
+
 Run the normal MacroDB migrations, including `workspace_document_rooms`,
 `workspace_document_media` and `workspace_document_search`.
 Do not point this server at a hosted workspace and assume an old document
@@ -244,7 +250,7 @@ an OpenSearch cursor. A page can be empty and still have a continuation when
 its set of accessible IDs had no matches. This is not hosted query-language,
 ranking, filter or cross-product search parity.
 
-For a disposable end-to-end test, provide `WORKSPACE_E2E_ORIGIN`,
+For a disposable end-to-end test **with the pre-cutover web image**, provide `WORKSPACE_E2E_ORIGIN`,
 `WORKSPACE_E2E_MAILPIT` (a **test-only** SMTP capture API), and two enrolled
 mailboxes as `WORKSPACE_E2E_OWNER_EMAIL` and `WORKSPACE_E2E_EDITOR_EMAIL`.
 Run `node services/workspace-documents/tests/browser.mjs` with Playwright's
@@ -254,14 +260,10 @@ With the same environment, `node services/workspace-documents/tests/saved-views.
 checks saved filters across reloads and confirms that another employee cannot
 read or change them.
 
-In the self-host build, `/app/home` lists private workspace notes. Create a
-note there, search by title or text, or use **Manage access** to grant an
-enrolled coworker view/edit permission or remove it.
-The built editor opens these notes at `/app/md/<id>`. This does not implement
-the rest of DSS: the unified Home/Drive query, discussion messages, hosted
-history/blame APIs, task properties and non-document collaborative surfaces
-require their own adapters. A missing capability returns an error, not an empty
-successful result. The legacy hosted sync storage is not read or changed.
+Those tests exercise the retired private Home UI, not the upstream lists.
+See [private feature test evidence](../../../docs/agent-guide/self-hosted.md#private-feature-test-evidence).
+The existing editor opens private notes at `/app/md/<id>`. The legacy hosted
+sync storage is not read or changed.
 
 ### Better Auth
 

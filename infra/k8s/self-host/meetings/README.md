@@ -70,11 +70,11 @@ enable CNI transport encryption or authenticated internal transport.
 
 ## Run a meeting
 
-On `/app/home`, choose **Start a video meeting**. Check the microphone and
+In the shared web app, choose **Create > Call** or open `/app/meet/new`. Check the microphone and
 enable the camera in the preview, then choose **Start call**. Use **Copy
 Meeting Url** and send it through your company messenger. Coworkers open
-the link, sign in if needed and choose **Join call**. From Home, **Manage
-meeting links** lists the organizer's reusable links and lets them revoke
+the link, sign in if needed and choose **Join call**. **Calls > New call >
+Manage call links** lists the organizer's reusable links and lets them revoke
 one. The same screen also lets the organizer rejoin.
 
 An invitation admits **any enrolled member of this workspace who has that
@@ -99,7 +99,9 @@ without configuring LiveKit's shared routing and a multi-node media topology.
 
 ## Acceptance check
 
-On a disposable workspace with a private Mailpit relay, set `WORKSPACE_E2E_ORIGIN`,
+The browser fixture below uses controls in the pre-cutover Home image.
+It does not qualify the new shared UI. On a disposable workspace with that
+image and a private Mailpit relay, set `WORKSPACE_E2E_ORIGIN`,
 `WORKSPACE_E2E_MAILPIT`, `WORKSPACE_E2E_OWNER_EMAIL`, `WORKSPACE_E2E_EDITOR_EMAIL`,
 `WORKSPACE_E2E_THIRD_EMAIL`, `WORKSPACE_E2E_TURN_DOMAIN` and `WORKSPACE_E2E_SFU_IP`
 (the current LiveKit pod IP). Run:

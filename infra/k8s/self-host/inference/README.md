@@ -1,7 +1,8 @@
 # Workspace text inference
 
-The private Home shows **Ask a model** to signed-in employees when at least
-one route is configured. Both routes are off in the base installation. Add
+`workspace-documents` exposes an optional text inference API for signed-in
+employees. The upstream Home and Agents screens do not use it. Both inference
+routes are off in the base installation. Add
 `../inference` for an in-cluster model and, separately, `../inference/external`
 for an operator-chosen external API. Both components can be used together.
 

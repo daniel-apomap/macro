@@ -4,6 +4,15 @@ This is a deployment inventory, not a claim that every upstream route has a
 private implementation. The `web/` overlay runs the private browser profile.
 The upstream Pulumi stacks and local emulators are not its production dependencies.
 
+The table describes backend capabilities, including the earlier private
+Home client. It is not a list of working features in the current web build.
+Upstream Home, Drive and New folder use DSS GraphQL and domain APIs, not the
+legacy Home routes. Treat file transfer, private search, saved filters,
+direct-share notifications, conversations and inference as backend evidence
+until a corresponding shared screen actually completes the workflow. See
+the [cutover gates](../upcloud-workspace/pilot/HANDOFF.md) and
+[UI evidence](../../../docs/agent-guide/self-hosted.md).
+
 | Capability | What the private overlay runs today | What a full installation still needs |
 | --- | --- | --- |
 | Web and identity | Same-origin Nginx, the built Macro browser, Better Auth, company SMTP, MacroDB users and grants. Operators can enroll or offboard an employee. Auth refresh and document API membership checks reject blocked profiles. | Team administration and directory sync, native/SDK credentials and recovery. Disconnect active RTC participants through the meeting server when offboarding. |
