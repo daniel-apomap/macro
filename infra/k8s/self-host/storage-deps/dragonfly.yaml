@@ -58,4 +58,3 @@ spec:
   ingress:
     - from: [{podSelector: {matchLabels: {app: workspace-storage}}}]
       ports: [{protocol: TCP, port: 6379}]
-  egress: []
