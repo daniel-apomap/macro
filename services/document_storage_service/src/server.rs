@@ -448,9 +448,13 @@ async fn run_server() -> anyhow::Result<()> {
     )
     .context("unable to create opensearch client")?;
 
+    // Only the search routes use this client. A local or private installation
+    // may run without a search cluster; its search requests then fail alone.
     if let Err(e) = opensearch_client.health().await {
         tracing::error!(error=?e, "error connecting to opensearch");
-        return Err(e);
+        if !matches!(config.environment, Environment::Local) {
+            return Err(e);
+        }
     }
     tracing::trace!("initialized opensearch client");
 
