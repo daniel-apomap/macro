@@ -87,9 +87,12 @@ Verify each item before relying on it; it may have changed.
   repository root. A first stage generates the code-mode assets with Bun
   (the Rust build script otherwise needs Bun and the JavaScript workspace);
   the ignore file keeps `crates/ai_engine/src/build/`, which the root
-  `.dockerignore` would drop. **This build had not completed successfully
-  when this was written**: confirm it produces an image before anything else,
-  and fix the Dockerfile if not.
+  `.dockerignore` would drop. **This build never completed.** The assets
+  stage succeeds (about three minutes). The Rust stage was never observed
+  to finish: one attempt failed before the ignore file was fixed, and later
+  attempts waited on the locked `target` cache mount held by an abandoned
+  build. Run one build at a time, confirm it produces an image before
+  anything else, and fix the Dockerfile if not.
 - `services/document_storage_service/src/server.rs`: the OpenSearch health
   check no longer aborts startup when `ENVIRONMENT=local`. Compiled only as
   part of the unfinished image build.
