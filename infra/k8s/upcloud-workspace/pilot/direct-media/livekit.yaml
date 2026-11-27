@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-livekit}
+spec:
+  template:
+    spec:
+      securityContext:
+        # The server advertises the ports it binds, so it binds the relay's
+        # public ports. This lets the non-root process bind TCP 443.
+        sysctls: [{name: net.ipv4.ip_unprivileged_port_start, value: "0"}]
+      containers:
+        - name: livekit
+          env:
+            - name: MEDIA_ADDRESS
+              valueFrom: {configMapKeyRef: {name: workspace-meeting-network, key: media-address}}
+            - name: LIVEKIT_CONFIG
+              value: |
+                port: 7880
+                rtc:
+                  node_ip: "$(MEDIA_ADDRESS)"
+                  use_external_ip: false
+                  use_ice_lite: true
+                  udp_port: 3478
+                  tcp_port: 443
+                  stun_servers: []
+                turn:
+                  enabled: false
+                room:
+                  auto_create: false
+                  max_participants: 32
+          volumeMounts:
+            - {$patch: delete, mountPath: /tls}
+      volumes:
+        - {$patch: delete, name: turn-tls}

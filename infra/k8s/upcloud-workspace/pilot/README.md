@@ -168,6 +168,25 @@ the relay address or update TURN DNS, and do not bypass `prevent_destroy`.
   with the PostgreSQL rows and exact file versions, and check that a revoked
   user cannot download a restored file.
 
+### Meeting media without a relay certificate
+
+Use this when DNS for the relay hostname cannot be automated. Add
+[`direct-media/`](direct-media/) to `components` in the installation overlay
+and set `media-address` in `workspace-meeting-network` to the relay's public
+IPv4 address. The meeting server then binds UDP 3478 and TCP 443, which the
+relay already forwards, and advertises that address for media. Media stays
+DTLS-SRTP encrypted end to end with the server; signaling keeps using the
+workspace HTTPS origin. Embedded TURN is off, so no `workspace-turn-tls`
+Secret, certificate or renewal is needed. Remove the zero-replica and
+connection-setting overrides in the same change.
+
+A network that only permits TLS on port 443 (a TLS-inspecting proxy) cannot
+use the TCP fallback, which is ICE over plain TCP; such a site needs the
+certificate path below instead. When the relay address changes, update
+`media-address` and restart the meeting server. Run the three-party check
+from the meetings guide, once over UDP and once with UDP blocked, before
+relying on calls.
+
 ### Issue a TURN certificate without an existing key
 
 Leave the relay's address record in place. The relay already uses TCP 443 for

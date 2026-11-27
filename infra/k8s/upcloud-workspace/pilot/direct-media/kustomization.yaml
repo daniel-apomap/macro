@@ -1,0 +1,30 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+# Media through the relay's two forwarded ports, without TURN or a
+# certificate for the relay hostname. See ../README.md, "Meeting media
+# without a relay certificate".
+patches:
+  - path: livekit.yaml
+  - target: {kind: Deployment, name: workspace-livekit}
+    patch: |
+      - op: replace
+        path: /spec/template/spec/containers/0/ports
+        value:
+          - {name: signal, containerPort: 7880}
+          - {name: ice-tcp, containerPort: 443}
+          - {name: ice-udp, containerPort: 3478, protocol: UDP}
+  - target: {kind: Service, name: workspace-turn}
+    patch: |
+      - op: replace
+        path: /spec/ports/0/targetPort
+        value: ice-tcp
+      - op: replace
+        path: /spec/ports/1/targetPort
+        value: ice-udp
+  - target: {kind: NetworkPolicy, name: workspace-livekit}
+    patch: |
+      - op: replace
+        path: /spec/ingress/1/ports
+        value:
+          - {protocol: TCP, port: 443}
+          - {protocol: UDP, port: 3478}
