@@ -42,3 +42,19 @@ export function workspaceRelay(value) {
   }
   return nodemailer.createTransport(options);
 }
+
+export async function deliverWorkspaceInvite(relay, from, to, link) {
+  const result = await relay.sendMail({
+    from,
+    to: { address: to, name: '' },
+    subject: 'Workspace team invitation',
+    text: `Sign in with this email address to accept or decline your team invitation:\n\n${link}\n\nIf you do not have access yet, contact your workspace operator. This invitation does not enable sign-in.`,
+  });
+  if (
+    result.accepted.length !== 1 ||
+    result.accepted[0] !== to ||
+    result.rejected.length
+  ) {
+    throw new Error('Invitation not accepted by SMTP relay');
+  }
+}

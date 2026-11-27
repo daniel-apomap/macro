@@ -36,3 +36,22 @@ CREATE TABLE team_user (
   crm_access boolean NOT NULL DEFAULT true, PRIMARY KEY (user_id, team_id)
 );
 CREATE INDEX team_user_team_id_idx ON team_user (team_id);
+CREATE TABLE team_invite (
+  id uuid PRIMARY KEY, email text NOT NULL, team_id uuid NOT NULL REFERENCES team(id),
+  team_role team_role NOT NULL DEFAULT 'member', invited_by text NOT NULL REFERENCES "User"(id),
+  created_at timestamp(3) NOT NULL DEFAULT now(), last_sent_at timestamp(3) NOT NULL DEFAULT now(),
+  is_agent boolean NOT NULL DEFAULT false, UNIQUE (email, team_id)
+);
+CREATE INDEX team_invite_email_idx ON team_invite (email);
+CREATE INDEX team_invite_team_id_idx ON team_invite (team_id);
+
+CREATE TYPE comms_participant_role AS ENUM ('owner', 'admin', 'member');
+CREATE TABLE comms_channels (
+  id uuid PRIMARY KEY, team_id uuid REFERENCES team(id), auto_join_team boolean NOT NULL DEFAULT false
+);
+CREATE INDEX idx_comms_channels_team_id ON comms_channels (team_id) WHERE team_id IS NOT NULL;
+CREATE TABLE comms_channel_participants (
+  channel_id uuid REFERENCES comms_channels(id), user_id text NOT NULL,
+  role comms_participant_role NOT NULL, joined_at timestamptz NOT NULL DEFAULT now(),
+  left_at timestamptz, PRIMARY KEY (channel_id, user_id)
+);

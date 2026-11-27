@@ -19,11 +19,39 @@ not a database shared with the hosted auth service.
 | `GET /auth/permissions`, `GET /auth/permissions/me` | Read the permission catalog and the caller's assigned permissions, respectively. |
 | `GET /auth/team`, `GET /auth/team/user` | Return the caller's current team and roster, or their team list. No team returns 204 or `[]`, respectively. The team roster contains the existing membership IDs, roles, seat plans and effective CRM access. It does not read billing schedules. |
 | `PATCH /auth/team` | Owners change name, slug and roles (`member` or `admin` only). Owners and admins change team language and the link default (`TEAM` or `null`). Role batches are atomic, can only target current eligible human teammates and cannot change ownership. |
+| `POST /auth/team/invite`, `GET /auth/team/invites`, `DELETE /auth/team/invite/{id}` | Owners and admins send, list or cancel an invitation for their current team. Send and list accept an optional `team_id` to reject a stale team selection. |
+| `GET /auth/team/user/invites`, `GET` / `DELETE /auth/team/join/{id}` | The signed-in invited primary address lists, accepts or declines its own invitations. Accept adds `member` to the team and its auto-join channels, increments the seat count and consumes the invite in one transaction. |
 
 These routes reject browser writes without the configured `Origin`. Team
 authorization comes from current `team_user` and `team.owner_id` rows, not
 from permission IDs or client claims. Contradictory membership is rejected.
 Directory batches are limited to 200 IDs and roster reads to 500 members.
+
+## Invitation behavior
+
+- Invitation sends and acceptance work only on existing unbilled teams. The
+  service does not grant login, buy a seat or create an account. An operator
+  must provision, verify and enroll a new address before it can sign in.
+  Invitation links open the existing `/app/team-invite` page. The ID is not
+  a credential. The recipient's current, matching primary mailbox is required.
+- The web client accepts with `GET`. Forward `Sec-Fetch-Site`, `Sec-Fetch-Mode`
+  and `Sec-Fetch-Dest` through the gateway. Accept requires a same-origin fetch
+  (not a navigation, embed, cross-site request or a client without those
+  headers). Writes using `POST`, `PUT`, `PATCH` or `DELETE` require exact
+  `Origin` as before.
+- Delivery uses the configured verified-TLS SMTP relay. The API reserves a
+  pending invitation before calling SMTP so an accepted email has a durable
+  invite behind it. A 200 means the relay confirmed every message, not that an
+  inbox received it. On failure or possible partial delivery the API returns
+  502 and keeps the pending invitations. The MacroDB `last_sent_at` field
+  records the attempt, not an inbox receipt. A resend keeps the same ID and
+  requires a five-minute cooldown. A later admin can resend an invitation
+  issued by a demoted or offboarded admin; until then it cannot be accepted.
+- Each request can send up to 10 invitations. Each team can hold up to 100
+  pending invitations (including expired invites); cancel old ones or resend
+  as needed. Recipients can accept for seven days after the last attempt.
+  Enforce outbound mail quotas at the relay as well: the pending cap is not
+  a rate limit on new addresses after cancellations.
 
 ## Database access
 
@@ -53,5 +81,7 @@ credentials or message bodies to traces.
 
 Profile picture upload or writes, public link defaults, CRM preference writes,
 hosted status and OAuth, native/SDK authentication and billing are not
-implemented. Team creation, member removal, team deletion, invitations,
-domain auto-join and billing workflows are not supported.
+implemented. Team creation, member removal, team deletion, agent invitations,
+domain auto-join, member invites, reusable invite links and automatic invite
+reminders are not supported. The service does not emit hosted team events or
+run hosted billing, email, CRM or directory jobs.

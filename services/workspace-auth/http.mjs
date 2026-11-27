@@ -39,6 +39,9 @@ export async function jsonObject(req, fields) {
   return onlyFields(value, fields);
 }
 
+export const uuidPattern =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+
 export function queryFields(url, fields) {
   const values = Object.create(null);
   for (const [key, value] of url.searchParams) {

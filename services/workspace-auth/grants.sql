@@ -36,8 +36,21 @@ GRANT UPDATE (language, "tutorialComplete", "aiDataConsent")
 GRANT SELECT (macro_user_id, first_name, last_name),
       INSERT (macro_user_id, first_name, last_name), UPDATE (first_name, last_name)
   ON public.macro_user_info TO :"settings_role";
-GRANT UPDATE (name, slug, language, default_link_share)
+GRANT SELECT (paying, subscription_id, seat_count),
+      UPDATE (name, slug, language, default_link_share, seat_count)
   ON public.team TO :"settings_role";
-GRANT UPDATE (team_role) ON public.team_user TO :"settings_role";
+GRANT INSERT (user_id, team_id, team_role), UPDATE (team_role)
+  ON public.team_user TO :"settings_role";
+
+GRANT SELECT (id, team_id, email, team_role, invited_by, created_at, last_sent_at, is_agent)
+  ON public.team_invite TO :"profile_role", :"settings_role";
+GRANT INSERT (id, team_id, email, invited_by, created_at, last_sent_at),
+      UPDATE (last_sent_at, invited_by), DELETE
+  ON public.team_invite TO :"settings_role";
+
+GRANT SELECT (id, team_id, auto_join_team) ON public.comms_channels TO :"settings_role";
+GRANT SELECT (channel_id, user_id, role, left_at),
+      INSERT (channel_id, user_id, role), UPDATE (role, joined_at, left_at)
+  ON public.comms_channel_participants TO :"settings_role";
 
 COMMIT;

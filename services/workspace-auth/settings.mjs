@@ -8,7 +8,15 @@ import {
   putLanguage,
   putName,
 } from './account.mjs';
-import { RequestError } from './http.mjs';
+import { RequestError, uuidPattern } from './http.mjs';
+import {
+  acceptInvite,
+  cancelInvite,
+  declineInvite,
+  getTeamInvites,
+  getUserInvites,
+  inviteToTeam,
+} from './invitations.mjs';
 import { getTeam, getUserTeams, patchTeam } from './team.mjs';
 
 async function getPermissionCatalog({ reader }) {
@@ -38,9 +46,31 @@ const routes = new Map([
   ['GET /auth/team', getTeam],
   ['GET /auth/team/user', getUserTeams],
   ['PATCH /auth/team', patchTeam],
+  ['GET /auth/team/user/invites', getUserInvites],
+  ['GET /auth/team/invites', getTeamInvites],
+  ['POST /auth/team/invite', inviteToTeam],
+]);
+const inviteRoutes = new Map([
+  ['DELETE invite', cancelInvite],
+  ['GET join', acceptInvite],
+  ['DELETE join', declineInvite],
 ]);
 
 export function settingsRoute(method, pathname) {
   const run = routes.get(`${method} ${pathname}`);
   if (run) return { pattern: pathname, run };
+
+  const match = /^\/auth\/team\/(invite|join)\/([^/]+)$/.exec(pathname);
+  if (!match) return;
+  const [, action, id] = match;
+  const invitation = inviteRoutes.get(`${method} ${action}`);
+  if (!invitation) return;
+  return {
+    pattern: `/auth/team/${action}/{invite_id}`,
+    run: (ctx) => {
+      if (!uuidPattern.test(id))
+        throw new RequestError(400, 'Invalid invitation id');
+      return invitation({ ...ctx, inviteId: id });
+    },
+  };
 }

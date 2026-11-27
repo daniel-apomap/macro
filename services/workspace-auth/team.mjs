@@ -108,7 +108,7 @@ export async function lockTeam(db, id) {
   const {
     rows: [team],
   } = await db.query(
-    `SELECT id, owner_id
+    `SELECT id, owner_id, enterprise, paying, subscription_id
      FROM team WHERE id = $1 FOR UPDATE`,
     [id],
   );

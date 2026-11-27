@@ -559,3 +559,430 @@ test('missing writer configuration leaves reads and sign-in available and writes
     503,
   );
 });
+
+test('only the current admin can send, list and cancel team invitations', async (t) => {
+  const delivered = [];
+  const { addTeam, addUser, db } = await workspace(t, {
+    deliverInvite: async (to, link) => {
+      delivered.push({ to, link });
+    },
+  });
+  const owner = await addUser('inviting-owner@example.test');
+  const admin = await addUser('inviting-admin@example.test');
+  const member = await addUser('inviting-member@example.test');
+  const outsider = await addUser('inviting-outside@example.test');
+  const teamId = await addTeam(owner, [
+    [admin, 'admin'],
+    [member, 'member'],
+  ]);
+  const otherId = await addTeam(outsider);
+  const email = 'recipient@example.test';
+  const body = { invites: [{ email }] };
+  assert.equal(
+    (await member.request('/auth/team/invite', 'POST', body)).status,
+    403,
+  );
+  assert.equal(
+    (
+      await admin.request('/auth/team/invite', 'POST', {
+        ...body,
+        team_id: otherId,
+      })
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await admin.request('/auth/team/invite', 'POST', {
+        ...body,
+        is_agent: true,
+      })
+    ).status,
+    422,
+  );
+  assert.equal(
+    (
+      await admin.request('/auth/team/invite', 'POST', {
+        invites: [{ email: `${email}, other@example.test` }],
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await admin.request('/auth/team/invite', 'POST', {
+        invites: [{ email: member.email }],
+      })
+    ).status,
+    409,
+  );
+  assert.equal(delivered.length, 0);
+
+  const send = await admin.request('/auth/team/invite', 'POST', {
+    team_id: teamId,
+    invites: [{ email: email.toUpperCase() }, { email }],
+  });
+  assert.equal(send.status, 200);
+  assert.equal(delivered.length, 1);
+  const list = await (
+    await owner.request(`/auth/team/invites?team_id=${teamId}`)
+  ).json();
+  assert.equal(list.invites.length, 1);
+  const { id } = list.invites[0];
+  assert.deepEqual(delivered, [
+    { to: email, link: `${origin}/app/team-invite?id=${id}` },
+  ]);
+  assert.equal(list.invites[0].email, email);
+  assert.equal(list.invites[0].team_role, 'member');
+  assert.equal(list.invites[0].invited_by, admin.id);
+  assert.equal(list.invites[0].is_agent, false);
+  assert.ok(Date.parse(list.invites[0].last_sent_at));
+  assert.equal(
+    (await admin.request('/auth/team/invite', 'POST', body)).status,
+    409,
+  );
+  assert.equal(delivered.length, 1);
+  assert.equal((await member.request('/auth/team/invites')).status, 403);
+  assert.equal(
+    (await owner.request(`/auth/team/invites?team_id=${otherId}`)).status,
+    409,
+  );
+  assert.deepEqual(
+    await (await outsider.request('/auth/team/invites')).json(),
+    { invites: [] },
+  );
+  const cancel = `/auth/team/invite/${id}`;
+  assert.equal((await outsider.request(cancel, 'DELETE')).status, 404);
+  assert.equal((await member.request(cancel, 'DELETE')).status, 403);
+  assert.equal(
+    (await admin.request(cancel, 'DELETE', undefined, { origin: undefined }))
+      .status,
+    403,
+  );
+  await db.query(`UPDATE team_user SET team_role='member' WHERE user_id=$1`, [
+    admin.id,
+  ]);
+  assert.equal((await admin.request(cancel, 'DELETE')).status, 403);
+  assert.equal((await owner.request(cancel, 'DELETE')).status, 204);
+  assert.equal(
+    (await db.query('SELECT 1 FROM team_invite WHERE id=$1', [id])).rowCount,
+    0,
+  );
+});
+
+test('invite delivery failure is not success and explicit resend preserves the pending invite', async (t) => {
+  const failed = 'failure@example.test';
+  const delivered = [];
+  let unavailable = true;
+  const { addTeam, addUser, db } = await workspace(t, {
+    deliverInvite: async (address) => {
+      if (unavailable && address === failed)
+        throw new Error('SMTP test rejection');
+      delivered.push(address);
+    },
+  });
+  const owner = await addUser('sender@example.test');
+  await addTeam(owner);
+  const good = 'delivered@example.test';
+  const invites = [{ email: good }, { email: failed }];
+  const send = (entries) =>
+    owner.request('/auth/team/invite', 'POST', { invites: entries });
+  assert.equal((await send(invites)).status, 502);
+  assert.deepEqual(delivered, [good]);
+  const list = await (await owner.request('/auth/team/invites')).json();
+  assert.equal(list.invites.length, 2);
+  const failureId = list.invites.find((invite) => invite.email === failed).id;
+  assert.equal((await send(invites)).status, 409);
+  assert.deepEqual(delivered, [good]);
+  await db.query(
+    "UPDATE team_invite SET last_sent_at = now() - INTERVAL '10 minutes' WHERE id=$1",
+    [failureId],
+  );
+  unavailable = false;
+  assert.equal((await send([{ email: failed }])).status, 200);
+  assert.deepEqual(delivered, [good, failed]);
+  assert.equal(
+    (await db.query('SELECT id FROM team_invite WHERE email=$1', [failed]))
+      .rows[0].id,
+    failureId,
+  );
+});
+
+test('accept requires a live matching mailbox and a same-origin fetch, then joins the roster and auto-join channels', async (t) => {
+  const { addTeam, addUser, browser, db, inbox } = await workspace(t, {
+    deliverInvite: async () => {},
+  });
+  const owner = await addUser('join-owner@example.test');
+  const recipient = await addUser('join-recipient@example.test');
+  const outsider = await addUser('join-outsider@example.test');
+  const notEnrolled = await addUser('unprovisioned@example.test', {
+    session: false,
+  });
+  const teamId = await addTeam(owner);
+  const autoJoin = randomUUID();
+  const optIn = randomUUID();
+  await db.query(
+    `INSERT INTO comms_channels (id, team_id, auto_join_team)
+    VALUES ($1, $3, true), ($2, $3, false)`,
+    [autoJoin, optIn, teamId],
+  );
+  assert.equal(
+    (
+      await owner.request('/auth/team/invite', 'POST', {
+        invites: [{ email: recipient.email }, { email: notEnrolled.email }],
+      })
+    ).status,
+    200,
+  );
+  const list = await (
+    await recipient.request('/auth/team/user/invites')
+  ).json();
+  assert.equal(list.invites.length, 1);
+  const path = `/auth/team/join/${list.invites[0].id}`;
+  assert.deepEqual(
+    await (await outsider.request('/auth/team/user/invites')).json(),
+    { invites: [] },
+  );
+  assert.equal((await outsider.request(path)).status, 404);
+  assert.equal((await outsider.request(path, 'DELETE')).status, 404);
+  assert.equal((await browser().request(path)).status, 401);
+  assert.equal(
+    (
+      await recipient.request(path, 'GET', undefined, {
+        origin: undefined,
+        'sec-fetch-site': 'cross-site',
+        'sec-fetch-mode': 'navigate',
+        'sec-fetch-dest': 'document',
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await recipient.request(path, 'GET', undefined, {
+        origin: undefined,
+        'sec-fetch-site': undefined,
+        'sec-fetch-mode': undefined,
+        'sec-fetch-dest': undefined,
+      })
+    ).status,
+    403,
+  );
+  assert.equal((await recipient.request('/auth/team')).status, 204);
+  assert.equal(
+    (
+      await notEnrolled.request('/auth/login/passwordless', 'POST', {
+        email: notEnrolled.email,
+      })
+    ).status,
+    200,
+  );
+  assert.equal(inbox.has(notEnrolled.email), false);
+
+  assert.equal(
+    (await recipient.request(path, 'GET', undefined, { origin: undefined }))
+      .status,
+    204,
+  );
+  assert.equal((await recipient.request(path)).status, 404);
+  assert.deepEqual(
+    await (await recipient.request('/auth/team/user/invites')).json(),
+    { invites: [] },
+  );
+  const team = await (await recipient.request('/auth/team')).json();
+  assert.equal(team.team.id, teamId);
+  assert.deepEqual(
+    team.members.find((user) => user.user_id === recipient.id),
+    {
+      user_id: recipient.id,
+      team_id: teamId,
+      role: 'member',
+      plan: 'premium',
+    },
+  );
+  assert.equal(
+    (await db.query('SELECT seat_count FROM team WHERE id=$1', [teamId]))
+      .rows[0].seat_count,
+    2,
+  );
+  assert.deepEqual(
+    (
+      await db.query(
+        'SELECT channel_id, role FROM comms_channel_participants WHERE user_id=$1',
+        [recipient.id],
+      )
+    ).rows,
+    [{ channel_id: autoJoin, role: 'member' }],
+  );
+});
+
+test('cancelled, expired and declined invitations cannot change membership', async (t) => {
+  const { addTeam, addUser, db } = await workspace(t, {
+    deliverInvite: async () => {},
+  });
+  const owner = await addUser('decline-owner@example.test');
+  const revoked = await addUser('revoked-invite@example.test');
+  const expired = await addUser('expired-invite@example.test');
+  const decline = await addUser('declined-invite@example.test');
+  await addTeam(owner);
+  assert.equal(
+    (
+      await owner.request('/auth/team/invite', 'POST', {
+        invites: [revoked, expired, decline].map(({ email }) => ({ email })),
+      })
+    ).status,
+    200,
+  );
+  const invites = (await (await owner.request('/auth/team/invites')).json())
+    .invites;
+  const idFor = (user) => invites.find(({ email }) => email === user.email).id;
+  assert.equal(
+    (await owner.request(`/auth/team/invite/${idFor(revoked)}`, 'DELETE'))
+      .status,
+    204,
+  );
+  assert.equal(
+    (await revoked.request(`/auth/team/join/${idFor(revoked)}`)).status,
+    404,
+  );
+  await db.query(
+    `UPDATE team_invite SET last_sent_at = now() - INTERVAL '8 days' WHERE id=$1`,
+    [idFor(expired)],
+  );
+  assert.deepEqual(
+    await (await expired.request('/auth/team/user/invites')).json(),
+    { invites: [] },
+  );
+  assert.equal(
+    (await expired.request(`/auth/team/join/${idFor(expired)}`)).status,
+    404,
+  );
+  const route = `/auth/team/join/${idFor(decline)}`;
+  assert.equal((await decline.request(route, 'DELETE')).status, 204);
+  assert.equal((await decline.request(route)).status, 404);
+  assert.equal((await db.query('SELECT 1 FROM team_user')).rowCount, 1);
+});
+
+test('joining refuses a demoted inviter, paid team and already assigned user without consuming the invite', async (t) => {
+  const { addTeam, addUser, db } = await workspace(t, {
+    deliverInvite: async () => {},
+  });
+  const owner = await addUser('blocked-invite-owner@example.test');
+  const admin = await addUser('blocked-invite-admin@example.test');
+  const recipient = await addUser('blocked-invite-recipient@example.test');
+  const teamId = await addTeam(owner, [[admin, 'admin']]);
+  const body = { invites: [{ email: recipient.email }] };
+  assert.equal(
+    (await admin.request('/auth/team/invite', 'POST', body)).status,
+    200,
+  );
+  const {
+    invites: [{ id }],
+  } = await (await recipient.request('/auth/team/user/invites')).json();
+  const path = `/auth/team/join/${id}`;
+  await db.query(`UPDATE team_user SET team_role='member' WHERE user_id=$1`, [
+    admin.id,
+  ]);
+  assert.equal((await recipient.request(path)).status, 409);
+  await db.query(
+    `UPDATE team SET subscription_id='test-subscription' WHERE id=$1`,
+    [teamId],
+  );
+  assert.equal(
+    (await owner.request('/auth/team/invite', 'POST', body)).status,
+    422,
+  );
+  assert.equal((await recipient.request(path)).status, 422);
+  await db.query('UPDATE team SET subscription_id=NULL WHERE id=$1', [teamId]);
+  await addTeam(recipient);
+  assert.equal((await recipient.request(path)).status, 409);
+  assert.equal(
+    (await db.query('SELECT 1 FROM team_invite WHERE id=$1', [id])).rowCount,
+    1,
+  );
+  assert.equal(
+    (await db.query('SELECT seat_count FROM team WHERE id=$1', [teamId]))
+      .rows[0].seat_count,
+    2,
+  );
+});
+
+test('a failed channel join rolls back the membership, seat count and invite consumption', async (t) => {
+  const { addTeam, addUser, db } = await workspace(t, {
+    deliverInvite: async () => {},
+  });
+  const owner = await addUser('rollback-inviter@example.test');
+  const recipient = await addUser('rollback-recipient@example.test');
+  const teamId = await addTeam(owner);
+  await db.query(
+    'INSERT INTO comms_channels (id, team_id, auto_join_team) VALUES ($1,$2,true)',
+    [randomUUID(), teamId],
+  );
+  await db.query(`CREATE FUNCTION reject_participation() RETURNS trigger LANGUAGE plpgsql AS
+    'BEGIN RAISE EXCEPTION ''test rollback''; END';
+    CREATE TRIGGER reject_participation BEFORE INSERT ON comms_channel_participants
+    FOR EACH ROW EXECUTE FUNCTION reject_participation()`);
+  assert.equal(
+    (
+      await owner.request('/auth/team/invite', 'POST', {
+        invites: [{ email: recipient.email }],
+      })
+    ).status,
+    200,
+  );
+  const {
+    invites: [{ id }],
+  } = await (await recipient.request('/auth/team/user/invites')).json();
+  assert.equal((await recipient.request(`/auth/team/join/${id}`)).status, 503);
+  assert.equal((await recipient.request('/auth/team')).status, 204);
+  assert.equal(
+    (await db.query('SELECT seat_count FROM team WHERE id=$1', [teamId]))
+      .rows[0].seat_count,
+    1,
+  );
+  assert.equal(
+    (await db.query('SELECT 1 FROM team_invite WHERE id=$1', [id])).rowCount,
+    1,
+  );
+});
+
+test('concurrent acceptance cannot add the same account to two teams', async (t) => {
+  const { addTeam, addUser, db } = await workspace(t, {
+    deliverInvite: async () => {},
+  });
+  const first = await addUser('race-first@example.test');
+  const second = await addUser('race-second@example.test');
+  const recipient = await addUser('race-recipient@example.test');
+  await addTeam(first);
+  await addTeam(second);
+  const body = { invites: [{ email: recipient.email }] };
+  assert.equal(
+    (await first.request('/auth/team/invite', 'POST', body)).status,
+    200,
+  );
+  assert.equal(
+    (await second.request('/auth/team/invite', 'POST', body)).status,
+    200,
+  );
+  const { invites } = await (
+    await recipient.request('/auth/team/user/invites')
+  ).json();
+  assert.equal(invites.length, 2);
+  const responses = await Promise.all(
+    invites.map(({ id }) => recipient.request(`/auth/team/join/${id}`)),
+  );
+  assert.deepEqual(responses.map(({ status }) => status).sort(), [204, 409]);
+  assert.equal(
+    (await db.query('SELECT 1 FROM team_user WHERE user_id=$1', [recipient.id]))
+      .rowCount,
+    1,
+  );
+  assert.equal(
+    (
+      await db.query('SELECT 1 FROM team_invite WHERE email=$1', [
+        recipient.email,
+      ])
+    ).rowCount,
+    1,
+  );
+});

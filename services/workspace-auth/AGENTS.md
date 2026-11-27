@@ -15,6 +15,10 @@ not a second way to authenticate.
   Better Auth session and MacroDB binding, not the Macro access token.
   `account.mjs` scopes directory fields to the caller and current teammates.
   `team.mjs` resolves team authority from live membership and owner rows.
+- `invitations.mjs` uses existing MacroDB team invites and the verified TLS
+  relay. Keep enrollment separate and don't add a membership unless the
+  current verified recipient accepts. The web client's legacy GET accept
+  route requires same-origin Fetch Metadata, not navigations or embeds.
 - `main.mjs` is the Kubernetes entrypoint and the operator CLI. Offboarding
   commits the MacroDB block before deleting the login and sessions. Never
   supply the operator connection to the serving pods. Follow [README.md](README.md)

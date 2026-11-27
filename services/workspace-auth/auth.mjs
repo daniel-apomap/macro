@@ -235,6 +235,7 @@ export function workspaceAuth(config) {
               origin: config.origin,
               reader: config.macroDb,
               writer: config.settingsDb,
+              deliverInvite: config.deliverInvite,
             }),
           );
           return reply(status, body, res.headers.getSetCookie());

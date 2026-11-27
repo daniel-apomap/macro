@@ -4,7 +4,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import pg from 'pg';
 import { authOptions, workspaceAuth } from './auth.mjs';
 import { enroll, offboard } from './profile.mjs';
-import { workspaceRelay } from './smtp.mjs';
+import { deliverWorkspaceInvite, workspaceRelay } from './smtp.mjs';
 import { startTelemetry } from './telemetry.mjs';
 
 function required(name) {
@@ -92,6 +92,8 @@ try {
             subject: 'Workspace sign-in code',
             text: `Your sign-in code is ${otp}. It expires in five minutes.`,
           }),
+        deliverInvite: (to, link) =>
+          deliverWorkspaceInvite(relay, from, to, link),
       });
       server = http.createServer(
         { requestTimeout: 10000, maxHeaderSize: 16384 },
@@ -114,6 +116,9 @@ try {
               'content-type',
               'authorization',
               'x-macro-code-execution',
+              'sec-fetch-site',
+              'sec-fetch-mode',
+              'sec-fetch-dest',
               'traceparent',
               'tracestate',
             ]) {
