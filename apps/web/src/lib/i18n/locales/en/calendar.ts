@@ -3,6 +3,30 @@ export default {
   openDayView: 'Open day view',
   createOnDay: 'Create event on selected day',
   monthCalendar: 'Month calendar',
+  fileTitle: 'Calendar files',
+  fileIntro:
+    'Open an iCalendar (.ics) export from Tuta, Proton Calendar, or another calendar app. This is a read-only preview in this tab, not a connection or sync. Macro does not upload the file or save it to your account.',
+  fileLimits:
+    "Choose one file up to {{size}} MiB and {{max}} events. The preview shows standalone events in your device's time zone.",
+  fileChoose: 'Open .ics file',
+  fileDownload: 'Download snapshot (.ics)',
+  fileClear: 'Clear preview',
+  fileReading: 'Reading calendar file…',
+  fileEventCount: {
+    one: '{{count}} event in the preview',
+    other: '{{count}} events in the preview',
+  },
+  fileSkipped: {
+    one: 'Skipped {{count}} item that was recurring, invalid, or not supported.',
+    other: 'Skipped {{count}} items that were recurring, invalid, or not supported.',
+  },
+  fileDownloadPrivacy:
+    'The download contains the previewed dates and titles only. The file is not encrypted. Review it before you share or import it elsewhere.',
+  fileTooLarge: 'This calendar file exceeds the preview limits. Export a smaller calendar or date range.',
+  fileInvalid: 'This is not a readable iCalendar file. Export a new .ics file and try again.',
+  fileUnsupported:
+    'Choose an iCalendar 2.0 export, not an invitation, reply, or cancellation.',
+  fileReadFailed: 'Could not read the file. Choose it again.',
   periods: 'Calendar periods',
   tools: 'Calendar tools',
   when: 'When',

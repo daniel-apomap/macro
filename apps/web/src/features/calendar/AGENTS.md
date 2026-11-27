@@ -21,6 +21,7 @@ Shared calendar rendering, event editing, preferences, and occurrence presentati
 | `primitives/create-calendar-panel-state.ts` | Exclusive sidebar card/editor occupancy. |
 | `primitives/create-calendar-panel-placement.ts` | Floating/pinned geometry and drag telemetry. |
 | `primitives/create-agenda-paging.ts` | Bounded Agenda windows and scroll anchors. |
+| `core/calendar-file.ts` | Bounded iCalendar file projection and snapshot export for the self-hosted route. |
 | `../calendar-view/views/mobile/month-bars.tsx` | Phone Month rendering and day-sheet focus. |
 | `components/composer/create-calendar-event-form-controller.ts` | Draft validation and field updates. |
 | `hooks/use-event-editor.ts` | Save and conference-replacement transport. |
@@ -29,6 +30,7 @@ Shared calendar rendering, event editing, preferences, and occurrence presentati
 
 - Keep pure logic in `core/`, reactive behavior in `primitives/`, presentation in `components/`, and host composition in `views/`.
 - Reuse `../../lib/queries/calendar/`; never add a parallel event cache.
+- Keep `selfhost` Calendar Files pane-local and read-only. Reuse Agenda rows without provider queries, invitations, booking, persistence, or file-content telemetry.
 - Keep Agenda on the navigation contract, never a FullCalendar view.
 - Use semantic colors, shared type scales, and standard control props; group related content with container gap/padding.
 - Share date/time arithmetic and parsing through `../../components/date-time-range/`; pass clock preferences from hosts.

@@ -2,6 +2,8 @@
 
 `FirstRunSetup.ts` runs hosted onboarding and mailbox initialization; do not
 start either for an operator-enrolled `selfhost` browser session.
+In `selfhost`, Calendar opens a local file preview. Do not mount its provider
+meeting badge, or offer a Calendar event from the phone's New actions.
 
 ## Item dragging
 

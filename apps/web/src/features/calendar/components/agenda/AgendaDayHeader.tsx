@@ -3,7 +3,11 @@ import { cn, Layer } from '@ui';
 import { format, isSameDay } from 'date-fns';
 import { Show } from 'solid-js';
 
-export function AgendaDayHeader(props: { date: Date; end?: Date }) {
+export function AgendaDayHeader(props: {
+  date: Date;
+  end?: Date;
+  showYear?: boolean;
+}) {
   const today = () => isSameDay(props.date, new Date());
   const rangeEnd = () =>
     props.end && !isSameDay(props.date, props.end) ? props.end : undefined;
@@ -27,6 +31,7 @@ export function AgendaDayHeader(props: { date: Date; end?: Date }) {
                 {props.date.toLocaleDateString(formatLocale(), {
                   month: 'short',
                   day: 'numeric',
+                  year: props.showYear ? 'numeric' : undefined,
                 })}
               </time>
             </>

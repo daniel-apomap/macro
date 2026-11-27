@@ -1,5 +1,46 @@
 # Calendar
 
+## Calendar files in a self-hosted workspace
+
+In the `selfhost` web build, select **Calendar** in the rail or phone dock
+(or open `/app/calendar/agenda`). Choose **Open .ics file** to preview a
+calendar export. This is a one-time, read-only file exchange. It is not
+CalDAV, a subscription, or two-way sync. Macro does not ask for provider
+credentials or for a public sharing URL.
+
+- **Tuta.** Use the calendar's three-dot menu to export an `.ics` file.
+  The same menu imports a file into a calendar you choose.
+  See [Tuta's import and export instructions](https://tuta.com/blog/import-calendar).
+- **Proton Calendar.** In the web app, use **Settings → All settings →
+  Import/export**, select a calendar and choose **Download ICS**.
+  To bring a file back, use [Import from ICS](https://proton.me/support/how-to-import-calendar-to-proton-calendar).
+  See [Proton's export instructions](https://proton.me/support/protoncalendar-calendars).
+
+The preview accepts one UTF-8 iCalendar 2.0 file up to 1 MiB and 1,000
+`VEVENT` components. It shows standalone timed and all-day events in the
+device's time zone. All-day end dates are exclusive. Floating times stay
+floating; known IANA zones use the browser's time zone rules. Macro does
+not evaluate embedded `VTIMEZONE` rules. It reports skipped items, including
+recurring series and overrides, cancellations, duplicate IDs, `DURATION`
+events, and malformed or unsupported times. It rejects invitation, reply,
+and cancellation files rather than applying them.
+
+**Download snapshot (.ics)** writes the previewed dates and titles with new
+event IDs. The download omits the original IDs, attendees, organizer,
+descriptions, locations, URLs, attachments, and alarms. It is a new copy,
+not a backup or an update to the source calendar. Use a separate destination
+calendar if you do not want duplicate entries. Both the source export and
+the download are unencrypted files. Keep them on an approved device and
+review titles and dates before sharing.
+
+Macro does not upload or persist imported events. A successful open replaces
+the preview; a rejected file leaves the previous preview intact. **Clear
+preview**, closing the pane, reloading, or switching accounts removes it
+from the view. The preview does not affect team calendars, scheduling,
+reminders, or availability. Later provider changes require another export
+and open. The rest of this guide describes the connected Calendar view in the
+hosted app.
+
 ## Calendar — `/app/calendar/<month-or-week-or-day-or-3days-or-agenda>`
 
 The top of the Calendar sidebar holds the Calendar `TutorialSidebarItem` (from `features/video-tutorials`) once that video is in its catalog; touch devices show no tutorials.
