@@ -91,6 +91,80 @@ async fn names(service: &Service, viewer: &str) -> Vec<String> {
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../../fixtures", scripts("users"))
 )]
+async fn scoped_definitions_hide_other_kinds_even_by_id(pool: PgPool) {
+    let all = service(pool.clone());
+    let scoped = service(pool).with_kind_scope("workspace-home");
+    let personal = all
+        .create(
+            OWNER,
+            uuid!("00000000-0000-7000-8000-000000000001"),
+            "Private filter".to_owned(),
+            json!({"kind": "workspace-home", "version": 1}),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    let legacy = all
+        .legacy_create(OWNER, "Legacy".to_owned(), json!({}))
+        .await
+        .unwrap();
+    let other = all
+        .create(
+            OWNER,
+            uuid!("00000000-0000-7000-8000-000000000002"),
+            "Email filter".to_owned(),
+            json!({"kind": "email", "version": 1}),
+            Some(TEAM),
+            None,
+        )
+        .await
+        .unwrap();
+
+    let page = scoped.list(OWNER, None, None, 25).await.unwrap();
+    assert_eq!(page.views.len(), 1);
+    assert_eq!(page.views[0].id, personal.id);
+    assert!(matches!(
+        scoped.get(VIEWER, personal.id).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        scoped.list(OWNER, Some("email"), None, 25).await,
+        Err(Error::Invalid)
+    ));
+
+    for outside in [legacy, other] {
+        assert!(matches!(
+            scoped.get(OWNER, outside.id).await,
+            Err(Error::NotFound)
+        ));
+        assert!(matches!(
+            scoped
+                .update(
+                    OWNER,
+                    outside.id,
+                    outside.revision,
+                    Update {
+                        name: Some("Rename attempt".to_owned()),
+                        config: None,
+                        share: ShareChange::Unchanged,
+                    },
+                )
+                .await,
+            Err(Error::NotFound)
+        ));
+        assert!(matches!(
+            scoped.delete(OWNER, outside.id, outside.revision).await,
+            Err(Error::NotFound)
+        ));
+        assert_eq!(all.get(OWNER, outside.id).await.unwrap().name, outside.name);
+    }
+}
+
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(path = "../../fixtures", scripts("users"))
+)]
 async fn reorder_sets_list_order_and_leaves_others_after(pool: PgPool) {
     let service = service(pool);
     let first = uuid!("00000000-0000-7000-8000-000000000001");

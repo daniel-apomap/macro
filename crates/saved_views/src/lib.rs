@@ -1,6 +1,7 @@
 pub mod domain;
 pub mod merge;
 mod pgsql;
+pub mod rest;
 mod storage;
 use chrono::{DateTime, Utc};
 use macro_uuid::generate_uuid_v7;

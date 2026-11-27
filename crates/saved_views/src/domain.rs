@@ -224,6 +224,7 @@ pub struct SavedViewService<R, M, N> {
     repo: R,
     membership: M,
     notifier: N,
+    kind_scope: Option<&'static str>,
 }
 
 impl<R: ViewRepository, M: MembershipPort, N: ChangeNotifier> SavedViewService<R, M, N> {
@@ -233,7 +234,22 @@ impl<R: ViewRepository, M: MembershipPort, N: ChangeNotifier> SavedViewService<R
             repo,
             membership,
             notifier,
+            kind_scope: None,
         }
+    }
+
+    /// Scope reads and revision-guarded writes to one consumer kind.
+    ///
+    /// Scoped hosts should mount versioned CRUD only. Legacy and appearance
+    /// writers do not guard against a concurrent change of kind.
+    pub fn with_kind_scope(mut self, kind: &'static str) -> Self {
+        self.kind_scope = Some(kind);
+        self
+    }
+
+    fn accepts_configuration(&self, config: &Value) -> bool {
+        self.kind_scope
+            .is_none_or(|kind| config.get("kind").and_then(Value::as_str) == Some(kind))
     }
 
     fn validate(name: &str, config: &Value) -> Result<(), Error> {
@@ -253,8 +269,9 @@ impl<R: ViewRepository, M: MembershipPort, N: ChangeNotifier> SavedViewService<R
     async fn visible_configurations(
         &self,
         viewer: &str,
-        views: Vec<View>,
+        mut views: Vec<View>,
     ) -> Result<Vec<View>, Error> {
+        views.retain(|view| self.accepts_configuration(&view.config));
         let kinds = views
             .iter()
             .filter_map(|view| kind_of(&view.config))
@@ -271,6 +288,9 @@ impl<R: ViewRepository, M: MembershipPort, N: ChangeNotifier> SavedViewService<R
     }
 
     async fn require_configuration(&self, viewer: &str, config: &Value) -> Result<(), Error> {
+        if !self.accepts_configuration(config) {
+            return Err(Error::NotFound);
+        }
         let kinds = kind_of(config).into_iter().collect();
         let denied = self
             .membership
@@ -351,6 +371,12 @@ impl<R: ViewRepository, M: MembershipPort, N: ChangeNotifier> SavedViewService<R
         after: Option<Cursor>,
         limit: u32,
     ) -> Result<Page, Error> {
+        if let (Some(scope), Some(kind)) = (self.kind_scope, kind)
+            && scope != kind
+        {
+            return Err(Error::Invalid);
+        }
+        let kind = self.kind_scope.or(kind);
         if !(1..=50).contains(&limit) || kind.is_some_and(|s| s.is_empty() || s.len() > 64) {
             return Err(Error::Invalid);
         }
@@ -637,14 +663,22 @@ impl<R: ViewRepository, M: MembershipPort, N: ChangeNotifier> SavedViewService<R
     /// Delete an owned definition, harmless on a repeated deletion.
     #[tracing::instrument(name = "saved_view.delete", skip_all, fields(view_id = %id, revision), err)]
     pub async fn delete(&self, viewer: &str, id: Uuid, revision: i64) -> Result<Uuid, Error> {
-        // Read first: the change signal names the deleted view's kind and team.
-        let deleting = self
+        // Authorize the same revision the repository will delete. This also
+        // prevents a delete of an absent ID from racing a first creation.
+        let Some(deleting) = self
             .repo
             .get(id)
             .await
-            .map_err(|e| Error::Internal(rootcause::Report::new(e).into_dynamic()))?;
-        if let Some(view) = &deleting {
-            self.require_configuration(viewer, &view.config).await?;
+            .map_err(|e| Error::Internal(rootcause::Report::new(e).into_dynamic()))?
+        else {
+            return Ok(id);
+        };
+        if deleting.user_id != viewer {
+            return Err(Error::NotFound);
+        }
+        self.require_configuration(viewer, &deleting.config).await?;
+        if deleting.revision != revision {
+            return Err(Error::Conflict);
         }
         if self
             .repo
@@ -652,15 +686,13 @@ impl<R: ViewRepository, M: MembershipPort, N: ChangeNotifier> SavedViewService<R
             .await
             .map_err(|e| Error::Internal(rootcause::Report::new(e).into_dynamic()))?
         {
-            if let Some(view) = deleting {
-                self.notifier
-                    .views_changed(ViewsChanged {
-                        kind: kind_of(&view.config),
-                        user: viewer.to_owned(),
-                        teams: view.shared_team_id.into_iter().collect(),
-                    })
-                    .await;
-            }
+            self.notifier
+                .views_changed(ViewsChanged {
+                    kind: kind_of(&deleting.config),
+                    user: viewer.to_owned(),
+                    teams: deleting.shared_team_id.into_iter().collect(),
+                })
+                .await;
         } else {
             let current = self
                 .repo
