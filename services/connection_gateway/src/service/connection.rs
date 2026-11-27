@@ -18,6 +18,22 @@ mod test;
 
 #[async_trait]
 pub trait ConnectionRepo: Send + Sync {
+    /// Registers the user connection before it can track other entities.
+    /// Persistent stores write this the same way as a tracked entity.
+    async fn register_connection(
+        &self,
+        connection: UserEntityConnection<'_>,
+    ) -> anyhow::Result<()> {
+        self.insert_connection_entry(connection).await?;
+        Ok(())
+    }
+
+    /// Keeps a live connection's entries in the registry, without marking
+    /// any of them active for presence. Persistent stores need no renewal.
+    async fn renew_connection_lease(&self, _connection_id: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+
     /// Inserts a new [StoredConnectionEntity] into storage
     async fn insert_connection_entry(
         &self,
@@ -133,9 +149,18 @@ impl ConnectionManager {
         self.connection_count
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 
-        self.persistence.insert_connection_entry(connection).await?;
+        let connection_id = connection.extra.connection_id.clone();
+        if let Err(error) = self.persistence.register_connection(connection).await {
+            self.remove_local_connection(&connection_id);
+            return Err(error);
+        }
 
         Ok(())
+    }
+
+    /// Keep idle sockets routable by stores that expire disconnected entries.
+    pub async fn renew_connection_lease(&self, connection_id: &str) -> Result<()> {
+        self.persistence.renew_connection_lease(connection_id).await
     }
 
     /// Adds a new connection entity associated with a user connection
@@ -156,6 +181,18 @@ impl ConnectionManager {
     /// IMPORTANT: this removes all entities associated with the connection_id
     /// and not just a specific entity like document, chat, channel activity.
     pub async fn remove_connection(&self, connection_id: &str) -> Result<()> {
+        self.remove_local_connection(connection_id);
+
+        // Unconditional: a connection this instance never held still has rows
+        // to clear, and the delete is idempotent.
+        self.persistence
+            .remove_all_entries_for_by_connection_id(connection_id)
+            .await?;
+
+        Ok(())
+    }
+
+    fn remove_local_connection(&self, connection_id: &str) {
         // Removing twice is the normal case, not an edge one: a refused send
         // removes the connection and aborts its forwarder, and the socket
         // handler removes it again when it sees that task end. Taking the
@@ -170,14 +207,6 @@ impl ConnectionManager {
                 connection.abort_handle.abort();
             }
         }
-
-        // Unconditional: a connection this instance never held still has rows
-        // to clear, and the delete is idempotent.
-        self.persistence
-            .remove_all_entries_for_by_connection_id(connection_id)
-            .await?;
-
-        Ok(())
     }
 
     /// Removes an individual entity associated with a connection_id and entity

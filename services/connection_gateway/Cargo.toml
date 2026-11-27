@@ -70,9 +70,11 @@ models_bulk_upload = { path = "../../crates/models_bulk_upload" }
 opentelemetry = { workspace = true, features = ["trace"] }
 redis = { workspace = true, features = [
   "aio",
+  "connection-manager",
   "tokio-comp",
   "tokio-rustls-comp",
 ] }
+rustls = { workspace = true }
 secretsmanager_client = { path = "../../crates/secretsmanager_client" }
 serde = { workspace = true }
 serde_dynamo = { workspace = true }

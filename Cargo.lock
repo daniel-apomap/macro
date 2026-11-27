@@ -5342,6 +5342,7 @@ dependencies = [
  "opentelemetry",
  "postcard",
  "redis",
+ "rustls",
  "secretsmanager_client",
  "serde",
  "serde_dynamo",

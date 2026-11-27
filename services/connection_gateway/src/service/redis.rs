@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use futures::StreamExt;
-use redis::{AsyncCommands, FromRedisValue, ParsingError, Value, aio::MultiplexedConnection};
+use redis::{AsyncCommands, FromRedisValue, ParsingError, Value, aio::ConnectionManager};
 use tracing::Instrument as _;
 use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 
@@ -27,7 +27,7 @@ pub struct MessageWithConnection {
 /// The instance of the connection gateway that holds a handle to the connection
 /// will handle sending the message to the client correctly.
 pub async fn post_message(
-    mut connection: MultiplexedConnection,
+    mut connection: ConnectionManager,
     mut message: MessageWithConnection,
 ) -> Result<()> {
     let span = tracing::info_span!(
@@ -58,7 +58,7 @@ pub async fn post_message(
 /// Publishes a message for every connection on every instance of the
 /// connection gateway, including this one: each instance forwards it to the
 /// connections it holds.
-pub async fn post_broadcast(mut connection: MultiplexedConnection, message: Message) -> Result<()> {
+pub async fn post_broadcast(mut connection: ConnectionManager, message: Message) -> Result<()> {
     let span = tracing::info_span!(
         "connection_gateway.redis_broadcast_publish",
         otel.kind = "producer",

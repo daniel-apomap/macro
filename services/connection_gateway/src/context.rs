@@ -10,7 +10,7 @@ use last_online_tracker::inbound::LastOnlineWorker;
 use macro_authorization::{
     MacroAuthJwtValidator, MacroAuthorizationServiceImpl, MacroAuthorizationState,
 };
-use redis::{RedisError, aio::MultiplexedConnection};
+use redis::aio::ConnectionManager as RedisConnectionManager;
 use std::sync::Arc;
 use stream::domain::StreamManager;
 
@@ -28,18 +28,12 @@ pub struct ApiContext {
     pub fanout_gateway_id: Arc<str>,
     pub frecency_ingestor_service: EventIngestorImpl<FrecencyPgStorage>,
     pub redis_client: Arc<redis::Client>,
-    pub redis_connection: MultiplexedConnection,
+    pub redis_connection: RedisConnectionManager,
     pub stream_manager: Arc<dyn StreamManager + Send + Sync>,
     pub last_online_worker: Arc<LastOnlineWorker>,
     /// Records that people with a signed-in client connected are around,
     /// for the activity check.
     pub seen_recorder: crate::service::seen::SeenRecorder,
-}
-
-impl ApiContext {
-    pub fn get_multiplexed_async_connection(&self) -> Result<MultiplexedConnection, RedisError> {
-        Ok(self.redis_connection.clone())
-    }
 }
 
 #[derive(Clone, FromRef)]

@@ -9,7 +9,7 @@ impl ConnectionRepo for UnusedRepo {
         &self,
         _connection: UserEntityConnection<'_>,
     ) -> anyhow::Result<StoredConnectionEntity> {
-        unimplemented!()
+        anyhow::bail!("registry unavailable")
     }
 
     async fn get_entries_by_entity(
@@ -64,6 +64,34 @@ impl ConnectionRepo for UnusedRepo {
     ) -> anyhow::Result<()> {
         unimplemented!()
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_registration_drops_the_local_socket() {
+    let manager = ConnectionManager::new(UnusedRepo);
+    let (sender, _receiver) = tokio::sync::mpsc::channel(1);
+    let forwarder = tokio::spawn(std::future::pending::<()>());
+
+    let result = manager
+        .add_connection(
+            model_entity::EntityType::User
+                .with_entity_str("macro|viewer@example.com")
+                .with_connection_str("connection")
+                .with_user_str("macro|viewer@example.com"),
+            sender,
+            forwarder.abort_handle(),
+        )
+        .await;
+
+    assert!(result.is_err());
+    assert!(!manager.has_connection("connection"));
+    assert_eq!(
+        manager
+            .connection_count
+            .load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    assert!(forwarder.await.unwrap_err().is_cancelled());
 }
 
 #[tokio::test(start_paused = true)]

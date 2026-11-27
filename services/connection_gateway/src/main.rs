@@ -16,7 +16,7 @@ use axum::http::{
     Method,
     header::{AUTHORIZATION, CONTENT_TYPE},
 };
-use config::Config;
+use config::{Config, ConnectionRegistry};
 use constants::ORIGINS;
 use entity_access::{domain::service::EntityAccessServiceImpl, outbound::PgAccessRepository};
 use frecency::{
@@ -38,10 +38,11 @@ use macro_authorization::{
     PgUserApiKeyAuthorizationRepo, PgUserApiKeyAuthorizer,
 };
 use macro_entrypoint::MacroEntrypoint;
-use macro_env::Environment;
 use macro_tower_layers::MacroRequestIdAndTracingLayer;
-use service::dynamodb::create_dynamo_db_connection_manager;
-use service::redis::poll_messages;
+use service::{
+    connection::ConnectionManager, dynamodb::create_dynamo_db_connection_manager,
+    redis::poll_messages, redis_registry::RedisConnectionRepo,
+};
 use sqlx::postgres::PgPoolOptions;
 use stream::outbound::redis_pg::{RedisPostgresStreamManager, RedisPostgresStreamRepo};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
@@ -50,6 +51,9 @@ use tower_http::cors::CorsLayer;
 #[tokio::main]
 #[tracing::instrument(ret, err)]
 async fn main() -> Result<()> {
+    // Redis builds a rustls client directly for rediss:// URLs. The
+    // workspace enables both crypto providers, so select one at startup.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     MacroEntrypoint::default().init();
 
     let aws_config = macro_aws_config::get_macro_aws_config().await;
@@ -59,8 +63,10 @@ async fn main() -> Result<()> {
     );
 
     // Parse our configuration from the environment.
-    let config = Config::from_env()?
-        .resolve_remote_secrets(Environment::new_or_prod(), &secretsmanager_client)
+    let config = Config::from_env()?;
+    let environment = config.environment;
+    let config = config
+        .resolve_remote_secrets(environment, &secretsmanager_client)
         .await?;
 
     let jwt_args =
@@ -81,31 +87,28 @@ async fn main() -> Result<()> {
         ])
         .allow_origin(ORIGINS);
 
-    let dynamodb_client = aws_sdk_dynamodb::Client::new(&aws_config);
-
-    let redis_client = Arc::new(
-        redis::Client::open(config.redis_host.as_ref())
-            .inspect(|client| {
-                client
-                    .get_connection()
-                    .map(|_| tracing::trace!("initialized redis connection"))
-                    .inspect_err(|e| {
-                        tracing::error!(error=?e, "failed to connect to redis");
-                    })
-                    .ok();
-            })
-            .context("failed to connect to redis")?,
-    );
-
-    let connection_manager = create_dynamo_db_connection_manager(dynamodb_client.clone()).await?;
-
+    let redis_client =
+        Arc::new(redis::Client::open(config.redis_host.as_ref()).context("invalid Redis config")?);
     let redis_connection = redis_client
+        .get_connection_manager()
+        .await
+        .context("failed to connect to Redis for the message relay")?;
+    let connection_manager = match config.connection_registry {
+        ConnectionRegistry::DynamoDb => {
+            create_dynamo_db_connection_manager(aws_sdk_dynamodb::Client::new(&aws_config)).await?
+        }
+        ConnectionRegistry::Redis => {
+            ConnectionManager::new(RedisConnectionRepo::new(redis_connection.clone()))
+        }
+    };
+
+    let last_online_connection = redis_client
         .get_multiplexed_async_connection()
         .await
-        .context("failed to create shared redis connection")?;
+        .context("failed to connect to Redis for last-online tracking")?;
     let last_online_worker = Arc::new(LastOnlineWorker::new(LastOnlineService::new(
         LastOnlineDefaultTime,
-        RedisLastOnlineRepo::new(redis_connection.clone()),
+        RedisLastOnlineRepo::new(last_online_connection),
     )));
     let pgpool = PgPoolOptions::new()
         .min_connections(3)

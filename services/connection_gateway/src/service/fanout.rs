@@ -18,11 +18,11 @@ use connection_gateway_models::fanout::{
 };
 use futures::StreamExt;
 use macro_user_id::user_id::MacroUserIdStr;
-use redis::AsyncCommands;
+use redis::{AsyncCommands, aio::ConnectionManager};
 
 async fn publish(ctx: &ConnectionContext<'_>, message: &FromGateway) -> Result<()> {
     let payload = postcard::to_stdvec(message).context("failed to encode fanout message")?;
-    let mut connection = ctx.api_context.get_multiplexed_async_connection()?;
+    let mut connection = ctx.api_context.redis_connection.clone();
     connection
         .publish::<&str, &[u8], ()>(INBOUND_CHANNEL, &payload)
         .await
@@ -79,10 +79,7 @@ pub async fn disconnected(ctx: &ConnectionContext<'_>) {
 
 /// Liveness beacon so consumers can drop state for dead gateway instances.
 /// Spawned once at boot.
-pub async fn heartbeat_loop(
-    redis_connection: redis::aio::MultiplexedConnection,
-    gateway_id: std::sync::Arc<str>,
-) {
+pub async fn heartbeat_loop(redis_connection: ConnectionManager, gateway_id: std::sync::Arc<str>) {
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(HEARTBEAT_INTERVAL_SECS));
     loop {
         tick.tick().await;

@@ -60,6 +60,11 @@ pub async fn handle_websocket_stream(
                 None => break,
             },
             _ = revalidation.tick() => {
+                // An expired registry lease cannot receive pushes. End this
+                // socket so the client can reconnect and replay its opens.
+                connection_context.api_context.connection_manager
+                    .renew_connection_lease(connection_context.connection_id)
+                    .await?;
                 revoke_lost_grants(connection_context, &sender, &mut grants).await;
             }
         }

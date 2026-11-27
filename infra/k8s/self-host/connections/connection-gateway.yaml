@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-connection-gateway}
+spec:
+  replicas: 0
+  selector: {matchLabels: {app: workspace-connection-gateway}}
+  template:
+    metadata: {labels: {app: workspace-connection-gateway}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: connection-gateway
+          image: registry.invalid/workspace/connection-gateway:build-required
+          env:
+            - {name: PORT, value: "8080"}
+            - {name: ENVIRONMENT, value: prod}
+            - {name: CONNECTION_REGISTRY, value: redis}
+            - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
+            - {name: MACRO_SECRETS_DIRECTORY, value: /run/macro-secrets}
+            - {name: SSL_CERT_FILE, value: /trust/ca.crt}
+            - {name: MACRO_DB_URL, value: macro-db-url}
+            - {name: JWT_SECRET_KEY, value: jwt-secret-key}
+            - {name: MACRO_API_TOKEN_PUBLIC_KEY, value: macro-api-token-public-key}
+            - name: REDIS_HOST
+              valueFrom: {secretKeyRef: {name: workspace-connection-gateway-config, key: REDIS_HOST}}
+            - name: INTERNAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-connection-gateway-config, key: INTERNAL_API_KEY}}
+            - name: MACRO_API_TOKEN_ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-connection-gateway-config, key: MACRO_API_TOKEN_ISSUER}}
+            - name: AUDIENCE
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: WORKSPACE_JWT_AUDIENCE}}
+            - name: ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /health, port: http}}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 384Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: secrets, mountPath: /run/macro-secrets, readOnly: true}
+            - {name: ca, mountPath: /trust, readOnly: true}
+      volumes:
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: workspace-connection-gateway-config
+                  items:
+                    - {key: MACRO_DB_URL, path: macro-db-url}
+                    - {key: MACRO_API_TOKEN_PUBLIC_KEY, path: macro-api-token-public-key}
+              - secret:
+                  name: workspace-auth-config
+                  items:
+                    - {key: WORKSPACE_JWT_SECRET, path: jwt-secret-key}
+        - {name: ca, configMap: {name: workspace-ca}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: workspace-connection-gateway}
+spec:
+  type: ClusterIP
+  selector: {app: workspace-connection-gateway}
+  ports: [{name: http, port: 8080, targetPort: http}]

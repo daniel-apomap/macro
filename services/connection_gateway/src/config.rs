@@ -9,6 +9,14 @@ env_vars! {
     pub struct RedisHost;
 }
 
+/// The backend for connection registrations. Both backends use the same relay.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConnectionRegistry {
+    DynamoDb,
+    Redis,
+}
+
 /// The configuration parameters for the application.
 ///
 /// These can either be passed on the command line, or pulled from environment variables.
@@ -26,6 +34,9 @@ pub struct Config {
     #[macro_config_default(Environment::new_or_prod())]
     pub environment: Environment,
     pub redis_host: RedisHost,
+    /// Registry selection. Hosted deployments keep using DynamoDB unless opted in.
+    #[macro_config_default(ConnectionRegistry::DynamoDb)]
+    pub connection_registry: ConnectionRegistry,
     pub macro_db_url: LocalOrRemoteSecret<MacroDbUrl>,
     /// The internal api key
     pub internal_api_key: InternalApiKey,
