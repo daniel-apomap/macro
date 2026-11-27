@@ -1,11 +1,8 @@
 # Files
 
-In the self-hosted browser, `/app/drive` lists **Workspace documents** instead
-of querying the hosted file index. Enter a **Folder name**, choose **New
-folder**, and select it under **Folder**. New folders and notes go inside the
-selected folder. On Drive the selected folder is in the URL, so reloading or
-opening the link in another tab preserves the selection. Access still depends
-on the signed-in member's grants.
+The `selfhost` build opens the standard Drive at `/app/drive` and uses the
+same folder composer under **New**. Listing files, creating folders and
+uploading files depend on the [self-hosted gateway](self-hosted.md).
 
 ## Files — `/app/component/documents`
 
@@ -410,17 +407,6 @@ extension with the original. Repeat at 390px with touch enabled and at tablet
 width. Exercise a failed request, retry, cancellation, and changing selection.
 Native save/share dialogs require physical iOS/Android verification in addition
 to browser emulation.
-
-### Folder files in self-hosted workspaces
-
-In private Home, select or create a workspace folder. In **Folder files**,
-choose a file and click **Upload file**. Folder editors can upload up to 25 MiB
-per file. Anyone who can view the folder can click **Download**. A revoked
-folder grant also removes file access, even if the person uploaded the file.
-
-These are ordinary downloads, not editor attachments. Macro doesn't preview,
-convert or scan them. **Import Markdown** and media pasted into a note still
-use their existing flows.
 
 ## Uploading folders
 

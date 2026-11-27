@@ -1,5 +1,8 @@
 # Home
 
+The `selfhost` build uses the same Home and mobile Notifications views. Feed
+data depends on the APIs behind the [self-hosted gateway](self-hosted.md).
+
 ## Home (desktop) / Notifications (mobile) — `/app/home`
 
 Touch devices render the Inbox as **Notifications**: a floating Signal/Noise

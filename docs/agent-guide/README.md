@@ -1,13 +1,16 @@
 # Agent Guide to the Macro App
 
 How an automated agent (driving a real browser via the chrome-devtools MCP server, or
-observing via the Grafana MCP server) should operate the Macro web app. Everything here was
-verified live against a local stack (`just run_local`, which needs no terminal: see
+observing via the Grafana MCP server) should operate the Macro web app. These
+walkthroughs use a local stack (`just run_local`, which needs no terminal: see
 [Run without a terminal](../development/running-locally.md#run-without-a-terminal)).
+For the separate `selfhost` build and limits on test coverage, see
+[self-hosted web](self-hosted.md).
 
 | File | Contents |
 | --- | --- |
 | [login.md](login.md) | Passwordless login end to end, Mailpit, known crash + recovery |
+| [self-hosted.md](self-hosted.md) | Self-hosted routes, backend dependencies, and private feature test evidence |
 | [navigation.md](navigation.md) | Routes, sidebar, command menu, keyboard model, splits |
 | [documents.md](documents.md) | Creating docs, typing in the editor, AI edit, comments, Word (DOCX) editor, PowerPoint presentations, Figma designs, Photoshop and Illustrator editors, Photoshop and Illustrator documents (AI tools, search), side panel |
 | [databases.md](databases.md) | Properties, records, kanban boards, saved views, AI questions, live answers |

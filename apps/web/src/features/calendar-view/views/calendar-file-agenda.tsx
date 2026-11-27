@@ -2,9 +2,16 @@ import { AgendaDayHeader } from '@app/features/calendar/components/agenda/Agenda
 import { AgendaEventRow } from '@app/features/calendar/components/agenda/AgendaEventRow';
 import {
   type CalendarFileError,
+  type CalendarFileEvent,
   MAX_CALENDAR_FILE_BYTES,
   MAX_CALENDAR_FILE_EVENTS,
 } from '@app/features/calendar/core/calendar-file';
+import type { CalendarTimeFormat } from '@app/features/calendar/types';
+import { isSameLocalDate } from '@app/features/calendar/utils/calendar-date';
+import {
+  formatEventSchedule,
+  parseCalendarDate,
+} from '@app/features/calendar/utils/event-schedule';
 import { useCalendarPreferences } from '@app/features/calendar/utils/preferences';
 import { type TranslationKey, t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
@@ -18,6 +25,18 @@ const ERRORS: Record<CalendarFileError['kind'], TranslationKey> = {
   unsupported_calendar: 'calendar.fileUnsupported',
   read_failed: 'calendar.fileReadFailed',
 };
+
+function fileScheduleLabel(
+  event: CalendarFileEvent,
+  timeFormat: CalendarTimeFormat
+) {
+  if (event.allDay) return;
+  const start = parseCalendarDate(event.start);
+  const end = parseCalendarDate(event.end);
+  // The preview groups a file event only under its start day.
+  if (!isSameLocalDate(start, end))
+    return formatEventSchedule(event, timeFormat);
+}
 
 export function CalendarFileAgenda() {
   const preview = createCalendarFilePreview();
@@ -119,6 +138,10 @@ export function CalendarFileAgenda() {
                 <AgendaEventRow
                   event={event}
                   timeFormat={preferences.timeFormat}
+                  scheduleLabel={fileScheduleLabel(
+                    event,
+                    preferences.timeFormat
+                  )}
                 />
               )}
             </For>

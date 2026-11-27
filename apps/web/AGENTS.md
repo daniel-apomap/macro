@@ -3,16 +3,16 @@
 - The web-only `selfhost` Vite mode sends the API and sync transports to the
   serving origin. Keep it independent of the `development` proxy and local
   cookie/test-auth behavior. Its login uses Better Auth email OTP and secure
-  cookies, never hosted SSO or browser-stored refresh tokens. See
-  `infra/k8s/self-host/README.md`.
+  cookies, never hosted SSO or browser-stored refresh tokens. Keep hosted
+  analytics and gateway preconnect off in this mode.
+- Use the shared Home, Drive and folder composer in `selfhost`. Do not hide
+  destinations whose backend is missing or fall back to a hosted service.
+  Keep the enrolled-member meeting route at `/app/meet/new` and the local
+  Calendar Files preview. See the
+  [self-hosted web guide](../../docs/agent-guide/self-hosted.md).
 - Use `bun` as the package manager and script runner (`bun run build`, `bunx tsc`).
-- Keep private Home's folder and Markdown import flows on the same DSS project,
-  document creation and direct-grant contracts as the upstream app. Scope page
-  queries to the signed-in account and selected folder.
 - Keep private Markdown history on the existing desktop timeline and full
   snapshot contract. A shallow editor seed cannot substitute for the edit log.
-- Keep private Home's employee messages on the shared conversation component
-  and its bulk filing on the same owner-authorized move as single-note filing.
 - `bun run test`: run tests 
 - `bun run test` keeps a module cache in `.cache/vitest-modules` that keeps resolved import paths across a rename: delete that directory when tests fail with `Cannot find module` naming a file's old path.
 - `bun run check`: check generated entity catalogs, cache contracts, TypeScript, and Biome; `bun run check-entity-icons` runs the catalog guard and generator regression tests.
@@ -2375,25 +2375,3 @@ legacy header does not reserve an empty band. The responsive vault fixture is ex
 per-file worker (`lib/core/password-import`); the parsed export lives only in
 the import primitive's closure while the dialog is open, and sessionStorage
 holds only the import id. See the [Passwords walkthrough](../../docs/agent-guide/passwords.md).
-## Private workspace Home
-
-`MODE=selfhost` mounts `features/home/components/WorkspaceNotes.tsx` on Home.
-It uses private document browse/search and grants, not the hosted activity
-feed. Its Notifications panel reads direct document shares for the current
-account and session. Do not persist titles or render them during a refetch.
-Show meeting links only when the private API reports meetings enabled.
-Use the shared meeting router, media preview and call controller, not a second
-RTC implementation. The private profile has no guest joins or calendar dependency.
-Keep private Home's saved filters on the canonical `workspace-home` definition
-contract. Restore the applied search and folder ID as one change to the existing
-document query. Do not clear a saved folder filter when it is absent from a
-folder page or display it as All accessible notes.
-Keep note creation and the editor on the existing Markdown path. Test
-with two enrolled employees using `services/workspace-documents/tests/browser.mjs`.
-Mount the inference form for a signed-in account only when the private
-capabilities report a local model or an external hostname. Only an explicit
-external action sends a question outside the workspace; name the recipient
-and never include workspace items, past questions or an automatic retry.
-
-Folder files use a separate download-only panel on private Home. Keep its
-queries and selected uploads scoped to the current folder and sign-in session.

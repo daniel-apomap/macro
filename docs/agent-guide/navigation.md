@@ -1,5 +1,10 @@
 # Navigation and App Structure
 
+In the `selfhost` web build, use the standard Home, Drive, Tasks and Projects
+destinations. A visible destination does not mean its service is installed.
+[Self-hosted web](self-hosted.md) covers the routes that still differ from the
+hosted app.
+
 The native macOS app reserves 40 px above the app layout for the inset overlay
 title bar's traffic-light controls. Drag this top strip to move the window, or
 double-click it to toggle zoom. The loading shell uses the same inset; browser,

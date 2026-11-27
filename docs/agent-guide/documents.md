@@ -1,67 +1,9 @@
 # Documents
 
-In the Kubernetes `selfhost` build, use `/app/home` to browse and search
-workspace notes. Use **New note** to open the editor and **Manage access**
-on an owned note to grant or revoke a coworker's access. Notes open at
-`/app/md/<id>` after employee sign-in. Direct grants control both the document and its
-embedded media. Pasting a supported image uploads it to the private RustFS
-bucket; it is not a public CDN link. Revocation prevents a fresh open, search
-hit or media download; it cannot retract content already downloaded.
-
-On private Home, select a **Workspace folder** before using **New note**,
-**Import Markdown** or **New folder** to file the new item there. With **All
-accessible notes** selected, creation goes to the root. The picker shows
-accessible folders; document search within a selected folder covers its direct
-notes. **Manage folder access** grants or removes inherited access to existing
-and future children. Removing a folder grant does not remove someone's own
-document or their independent direct grant. Import accepts one UTF-8 `.md` or
-`.markdown` file up to 128 KiB. The open editor's **Download** action saves
-Markdown text, not an archive of attachments, comments or history.
-
-After choosing a folder or submitting a search, use **Save filters** on private
-Home and give the view a name. To restore the saved folder and search, click the
-view's name under **Saved views**. Results reflect current documents and access.
-If a folder is no longer listed, Home keeps the filter until you choose another
-folder or **All accessible notes**. Only you can see, rename or delete your
-saved views. Deleting a view leaves the documents alone.
-
-Use **Move note** on an owned note to change its folder. Moving to **Workspace
-root** removes the old folder's inherited access, not direct shares. The
-destination requires Edit access. **File multiple documents** moves up to
-40 owned notes or tasks. Each move commits separately. A partial failure
-leaves the unsuccessful documents selected so they can be retried.
-**Export selected Markdown** downloads the same selection as a ZIP of up to
-16 MiB of Markdown. It rechecks access to each document and does not save a
-partial archive. Attachments, comments and history are not included.
-**Trash folder** asks for confirmation and
-trashes notes and subfolders recursively. The owner's **Folder trash** lists
-restorable folders. Restore the parent first. Macro restores the subtree,
-including already trashed descendants; it does not permanently delete room
-history, and it does not refile databases or forms returned to the root.
-
-In the private desktop editor, open **File actions**, then **History** to see
-the editing sessions and inspect a past version. **Fork** creates a new note
-owned by the caller at the workspace root. The source note, later edits and
-source ACL do not become part of the fork. Referenced media still checks access
-to the original note; a fork is not a standalone attachment export.
-
-Private Home also creates **New task** in the selected folder. **Task status**
-reads and updates Macro's ordinary status property, including Completed and
-In Review. A viewer can read it but needs Edit access to change it. This
-profile keeps **New task** personal. **New task shared with my team** assigns
-the next team task number and grants the creator's current team edit access.
-In **Task status**, only the owner can change assignees. Assigning an employee
-grants edit access. Unassigning does not revoke a grant; use **Manage access**
-to revoke it. There are no assignment notifications in this profile.
-
-**Task board** groups accessible tasks by their saved status. The current
-folder and text search apply to the board. **More documents** loads another
-page; column counts describe loaded tasks, not totals for the company.
-
-Signed-in coworkers can read a private note's **Discussion**. Comment or Edit
-access is required to post or reply. Open copies of the document refetch
-comments and edits without reloading the page. Each fetch checks current
-access. This does not send email or grant access to mentioned users.
+In the `selfhost` build, use [Drive](files.md) and the shared Markdown editor.
+Document creation, access and collaboration require the matching routes on the
+[self-hosted gateway](self-hosted.md). Revoking access stops new reads where
+the service checks current grants. It cannot retract content already downloaded.
 
 For DSS sync rollout checks, use PostHog flag `sync-via-gateway` (dev and
 production) and recreate document sessions after the client receives the updated

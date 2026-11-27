@@ -1,11 +1,13 @@
 # Calls
 
-In the private Kubernetes meetings profile use **Start a video meeting** on
-`/app/home`, preview the devices, start the call and copy its link to other
-enrolled employees. Use **Manage meeting links** on Home to revoke future
-joins. Guest join, cloud calendar, ringing and recording are not part of
-this profile. Test normal ICE and forced TURN/TLS with the
-[meetings acceptance check](../../infra/k8s/self-host/meetings/README.md#acceptance-check).
+## Self-hosted meetings
+
+With the private meeting API and media server configured, choose **Call** in
+the **Create** menu or open `/app/meet/new`. Preview your devices, choose
+**Start call**, then copy the link. Recipients must sign in as enrolled
+members. Use **New call** in Calls, then **Manage call links**, to revoke
+future joins. This profile does not offer guest join, calendar scheduling,
+ringing or recording.
 
 ## Calls — `/app/calls`
 

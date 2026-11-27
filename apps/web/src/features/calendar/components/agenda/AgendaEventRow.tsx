@@ -2,7 +2,6 @@ import { t } from '@app/lib/i18n';
 import { Button, cn } from '@ui';
 import { type ParentProps, Show } from 'solid-js';
 import type { CalendarEvent, CalendarTimeFormat } from '../../types';
-import { isSameLocalDate } from '../../utils/calendar-date';
 import { formatEventSchedule } from '../../utils/event-schedule';
 import {
   formatCompactCalendarTime,
@@ -14,6 +13,7 @@ export type AgendaEventRowProps = ParentProps<{
   event: Pick<CalendarEvent, 'title' | 'start' | 'end' | 'allDay'> &
     Partial<Pick<CalendarEvent, 'calendar' | 'attendees'>>;
   timeFormat: CalendarTimeFormat;
+  scheduleLabel?: string;
   selected?: boolean;
   onSelect?: (element: HTMLElement) => void;
 }>;
@@ -29,7 +29,7 @@ export function AgendaEventRow(props: AgendaEventRowProps) {
       ? t('calendar.allDay')
       : formatCompactCalendarTime(start(), props.timeFormat);
   const rangeLabel = () => {
-    if (props.event.allDay || !isSameLocalDate(start(), end()))
+    if (props.event.allDay)
       return formatEventSchedule(props.event, props.timeFormat);
     if (start().getTime() === end().getTime()) return startLabel();
     return formatCompactCalendarTimeRange(start(), end(), props.timeFormat);
@@ -37,7 +37,7 @@ export function AgendaEventRow(props: AgendaEventRowProps) {
   const label = (
     <span class="flex min-w-0 flex-1 flex-col items-start py-1 text-left">
       <span
-        dir="auto"
+        dir={props.onSelect ? undefined : 'auto'}
         class={cn(
           'w-full text-sm font-semibold',
           props.onSelect ? 'truncate' : 'wrap-anywhere',
@@ -47,7 +47,7 @@ export function AgendaEventRow(props: AgendaEventRowProps) {
         {props.event.title || t('calendar.agendaUntitled')}
       </span>
       <span class="text-xs font-normal opacity-85 tabular-nums">
-        {rangeLabel()}
+        {props.scheduleLabel ?? rangeLabel()}
       </span>
     </span>
   );

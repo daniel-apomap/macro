@@ -44,23 +44,9 @@ export type MeetingParticipants = {
   participants: { displayName: string; avatarUrl: string | null }[];
 };
 
-export type WorkspaceCapabilities = {
-  meetings: boolean;
-  /** Availability of the in-workspace model, never the external model. */
-  inference?: boolean;
-  /** The recipient to disclose before sending text outside the workspace. */
-  externalInferenceHost?: string | null;
-};
-
 const host: string = SERVER_HOSTS['document-storage-service'];
 
 export const callServiceClient = {
-  workspaceCapabilities(signal: AbortSignal) {
-    return fetchWithToken<WorkspaceCapabilities>(
-      `${host}/workspace/capabilities`,
-      { signal }
-    );
-  },
   getGuestChatThread(callId: string, token: string) {
     return safeFetch<GuestChatThread>(
       `${host}/call/guest-chat/${encodeURIComponent(callId)}/thread`,

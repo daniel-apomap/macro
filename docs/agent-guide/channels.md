@@ -1,13 +1,5 @@
 # Channels and Messaging
 
-In the private Kubernetes build, open **Employee messages** on Home. Enter
-one coworker's primary email for a DM or several addresses for a private
-group. Reopening a DM uses the same conversation. Open conversations show
-new messages without reloading. Use **Refresh conversations** to discover a
-group another employee just created. Its owner can open **Manage private
-group** to rename it or add/remove a coworker. Removing a member cuts off
-fresh message reads. A DM cannot be converted or expanded this way.
-
 ## Deleting a channel
 
 The channel owner can permanently delete their channel. A team owner or admin

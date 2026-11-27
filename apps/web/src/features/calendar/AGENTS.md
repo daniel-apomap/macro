@@ -31,6 +31,7 @@ Shared calendar rendering, event editing, preferences, and occurrence presentati
 - Keep pure logic in `core/`, reactive behavior in `primitives/`, presentation in `components/`, and host composition in `views/`.
 - Reuse `../../lib/queries/calendar/`; never add a parallel event cache.
 - Keep `selfhost` Calendar Files pane-local and read-only. Reuse Agenda rows without provider queries, invitations, booking, persistence, or file-content telemetry.
+- Format Calendar Files' cross-day timed labels in the file preview; keep the shared Agenda row's default compact time range.
 - Keep Agenda on the navigation contract, never a FullCalendar view.
 - Use semantic colors, shared type scales, and standard control props; group related content with container gap/padding.
 - Share date/time arithmetic and parsing through `../../components/date-time-range/`; pass clock preferences from hosts.

@@ -1,8 +1,4 @@
 import { thrownResultErrorHasCode, throwOnErr } from '@core/util/result';
-import {
-  assertQueryAccount,
-  type QueryAccount,
-} from '@queries/auth/account-scope';
 import { useQueryAccount } from '@queries/auth/use-query-account';
 import { queryClient } from '@queries/client';
 import {
@@ -13,28 +9,6 @@ import {
 import { queryOptions, useMutation, useQuery } from '@tanstack/solid-query';
 import type { Accessor } from 'solid-js';
 import { callKeys } from './keys';
-
-function privateCapabilitiesOptions(account: QueryAccount | undefined) {
-  return queryOptions({
-    queryKey: ['workspace-capabilities', account?.userId, account?.session],
-    enabled: Boolean(account),
-    queryFn: async ({ signal }) => {
-      assertQueryAccount(account);
-      const capabilities = await throwOnErr(() =>
-        callServiceClient.workspaceCapabilities(signal)
-      );
-      assertQueryAccount(account);
-      return capabilities;
-    },
-    staleTime: 60_000,
-    gcTime: 0,
-  });
-}
-
-export function useWorkspaceCapabilities() {
-  const account = useQueryAccount();
-  return useQuery(() => privateCapabilitiesOptions(account()));
-}
 
 function meetingQueryOptions(shareToken: string) {
   return queryOptions({

@@ -1,10 +1,5 @@
 # Search
 
-The Kubernetes private profile has a notes search on `/app/home`.
-Submit a title or a phrase with Enter. Results include only private notes
-the signed-in employee may open. This search does not implement the hosted
-operators, mailbox search or cross-entity results described below.
-
 ## Search
 
 Sidebar `Search` button → `/app/search` with a focused query box. Until you type,

@@ -1,5 +1,4 @@
 import { listOwnedSlotName } from '@app/components/list';
-import { WorkspaceNotes } from '@app/features/home/components/WorkspaceNotes';
 import { openEntityInSplitFromUnifiedList } from '@app/features/next-soup/utils';
 import {
   type FacetSelection,
@@ -7,14 +6,12 @@ import {
 } from '@app/features/soup';
 import { ViewTour } from '@app/features/tours/ViewTour';
 import type { TutorialId } from '@app/features/video-tutorials';
-import { useNavigate, useParams } from '@app/lib/split-router';
 import { usePending } from '@app/observability/flow';
 import { useGlobalNotificationSource } from '@components/app/GlobalAppState';
 import {
   useSplitPanelOrThrow,
   withSplitPanelOwner,
 } from '@components/app/split-layout/layoutUtils';
-import { SplitPanel } from '@components/app/split-panel';
 import { toast } from '@core/component/Toast/Toast';
 import { useUserId } from '@core/context/user';
 import { createOpenTracker } from '@core/internal/open-tracker';
@@ -32,7 +29,6 @@ import {
   on,
   onCleanup,
   onMount,
-  Show,
   Suspense,
 } from 'solid-js';
 import { DriveProvider } from './context/drive-context';
@@ -42,12 +38,10 @@ import {
   useDriveDetailNavigation,
 } from './drive-detail-navigation';
 import { createDriveHostActions } from './drive-host-actions';
-import { driveDestination } from './drive-route-navigation';
 import {
   createDriveList,
   parseDriveListSnapshot,
 } from './primitives/drive-list';
-import type { DriveRouteParams } from './primitives/drive-route';
 import {
   createDriveRouteState,
   createDriveViewState,
@@ -239,41 +233,6 @@ export function SignedOutDriveView() {
 }
 
 export function DriveView(props: DriveViewProps) {
-  if (import.meta.env.MODE === 'selfhost') {
-    const params = useParams<DriveRouteParams & { callId?: string }>();
-    const navigate = useNavigate();
-    return (
-      <Show
-        when={!params.documentId && !params.callId}
-        fallback={<HostedDriveView {...props} />}
-      >
-        <SplitPanel.Root>
-          <SplitPanel.Body>
-            <WorkspaceNotes
-              folderNavigation={{
-                current: () => params.folderId,
-                open: (id) =>
-                  fireAndForget(
-                    navigate(
-                      driveDestination(
-                        id
-                          ? { kind: 'folder', id }
-                          : { kind: 'tab', tab: 'owned' }
-                      )
-                    ),
-                    'private-drive-folder'
-                  ),
-              }}
-            />
-          </SplitPanel.Body>
-        </SplitPanel.Root>
-      </Show>
-    );
-  }
-  return <HostedDriveView {...props} />;
-}
-
-function HostedDriveView(props: DriveViewProps) {
   const route = createDriveRouteState(() => props.initialFacets);
   return (
     <DriveDetailNavigationProvider location={route.location}>
