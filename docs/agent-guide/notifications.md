@@ -1,5 +1,14 @@
 # Notifications
 
+## Private workspace Home
+
+In the self-hosted browser, open **Notifications** on Home to see documents
+shared directly with you after the private outbox projection was enabled.
+Open a document from its title or select **Dismiss** to remove the notice
+across sessions. Refresh the list to check for new shares or lost access.
+Repeated grants don't bring back a dismissed notice; a new grant after
+revocation does. This list does not send email or push notifications.
+
 ## Notifications view — `/app/notifications`
 
 Behind `enable-unified-notifications`, the bell below Home
