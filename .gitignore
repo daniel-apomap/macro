@@ -73,3 +73,6 @@ gha-creds-*.json
 # Python bytecode from tooling/pii and other scripts.
 **/__pycache__/
 **/*.pyc
+
+# Local self-host build scratch
+/.selfhost-build
