@@ -1,66 +1,116 @@
-import { throwOnErr } from '@core/util/result';
-import {
-  assertQueryAccount,
-  mutationQueryAccount,
-} from '@queries/auth/account-scope';
+import { thrownResultErrorHasCode } from '@core/util/result';
+import type { QueryAccount } from '@queries/auth/account-scope';
 import { useQueryAccount } from '@queries/auth/use-query-account';
-import { dssFetch } from '@service-storage/client';
-import { useMutation } from '@tanstack/solid-query';
-import { createSignal, Show } from 'solid-js';
+import { Button, TextField } from '@ui';
+import { createSignal, createUniqueId, Show } from 'solid-js';
+import {
+  useWorkspaceInference,
+  type WorkspaceInferenceDestination,
+} from '../queries/workspace-inference';
 
-export function WorkspaceInference() {
+type WorkspaceInferenceProps = {
+  local: boolean;
+  externalHost?: string | null;
+};
+
+export function WorkspaceInference(props: WorkspaceInferenceProps) {
   const account = useQueryAccount();
+  return (
+    <Show when={account()} keyed>
+      {(scope) => <InferenceForm {...props} account={scope} />}
+    </Show>
+  );
+}
+
+function InferenceForm(
+  props: WorkspaceInferenceProps & { account: QueryAccount }
+) {
   const [prompt, setPrompt] = createSignal('');
-  const ask = useMutation(() => ({
-    meta: { queryAccount: account() },
-    gcTime: 0,
-    mutationFn: async (input: string, ctx) => {
-      const scope = mutationQueryAccount(ctx);
-      assertQueryAccount(scope);
-      const answer = await throwOnErr(() =>
-        dssFetch<{ content: string }>('/workspace/inference', {
-          method: 'POST',
-          body: JSON.stringify({ prompt: input }),
-        })
-      );
-      assertQueryAccount(scope);
-      return answer.content;
-    },
-  }));
+  const ask = useWorkspaceInference(props.account);
+  const disclosureId = createUniqueId();
+  const canSubmit = () => !ask.isPending && Boolean(prompt().trim());
+  const recipient = () => {
+    const destination = ask.variables?.destination;
+    return destination?.kind === 'external'
+      ? destination.host
+      : 'the local model';
+  };
+
+  function submit(destination: WorkspaceInferenceDestination) {
+    if (!canSubmit()) return;
+    ask.mutate({ prompt: prompt(), destination });
+  }
+
   return (
     <details>
-      <summary>Ask the local model</summary>
+      <summary>Ask a model</summary>
       <form
-        class="flex flex-col items-start gap-2"
+        class="mt-2 flex flex-col items-start gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          ask.mutate(prompt());
+          if (props.local) submit({ kind: 'local' });
         }}
       >
-        <label>
-          Question
-          <textarea
-            class="block rounded border border-edge bg-panel p-2"
-            required
-            maxLength={8192}
-            value={prompt()}
-            onInput={(e) => setPrompt(e.currentTarget.value)}
-          />
-        </label>
-        <button type="submit" disabled={ask.isPending || !prompt().trim()}>
-          Ask
-        </button>
+        <TextField
+          value={prompt()}
+          onChange={setPrompt}
+          disabled={ask.isPending}
+          required
+        >
+          <TextField.Label>Question</TextField.Label>
+          <TextField.TextArea maxLength={8192} />
+        </TextField>
+        <Show when={props.local}>
+          <Button type="submit" size="sm" disabled={!canSubmit()}>
+            Ask the local model
+          </Button>
+        </Show>
+        <Show when={props.externalHost} keyed>
+          {(host) => (
+            <>
+              <p id={disclosureId} class="text-sm text-ink-muted">
+                Sending externally shares only this question with{' '}
+                <strong class="break-all">{host}</strong> outside your
+                workspace. The provider may retain it and charge your
+                organization. Leave out sensitive information.
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={!canSubmit()}
+                aria-describedby={disclosureId}
+                onClick={() => submit({ kind: 'external', host })}
+              >
+                Send externally
+              </Button>
+            </>
+          )}
+        </Show>
       </form>
       <Show when={ask.isPending}>
-        <p role="status">Waiting for the local model…</p>
-      </Show>
-      <Show when={ask.isError}>
-        <p role="alert">
-          No answer. The model may be busy or the question too long.
+        <p class="break-words" role="status">
+          Waiting for {recipient()}…
         </p>
       </Show>
-      <Show when={ask.data}>
-        <p class="whitespace-pre-wrap">{ask.data}</p>
+      <Show when={ask.isError}>
+        <p class="break-words" role="alert">
+          <Show
+            when={thrownResultErrorHasCode(ask.error, 'CONFLICT')}
+            fallback={
+              <>No answer from {recipient()}. No other model was tried.</>
+            }
+          >
+            The external destination changed. Your question was not sent. Reload
+            Home to see the current destination.
+          </Show>
+        </p>
+      </Show>
+      <Show when={ask.isSuccess}>
+        <p class="break-words text-sm text-ink-muted">
+          Answer from {recipient()}
+        </p>
+        <p class="whitespace-pre-wrap break-words">{ask.data}</p>
       </Show>
     </details>
   );

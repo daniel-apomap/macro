@@ -89,6 +89,9 @@ the entity-access domain service.
   for one user share one query through `single_flight`. A failure then arrives
   as `Arc<sqlx::Error>`; `anyhow_access_error` classifies both forms, so route
   new callers' errors through it.
+- Use `PgAccessRepository::with_fresh_memberships()` for receipts that must
+  reflect a committed membership revocation immediately, including private
+  workspace file reads. This bypasses both the TTL and in-flight sharing.
 - `ExternalChat` resolves ordinary entity-access/link/team grants through `external_chat_access_level`; its extractor reads `chat_id`.
 
 ## Related

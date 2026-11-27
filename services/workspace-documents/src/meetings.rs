@@ -70,7 +70,9 @@ pub fn configured(pool: &PgPool, origin: &str) -> anyhow::Result<Option<Arc<Call
         PgCallRepo::new(pool.clone()),
         LivekitRtcClient::new(&url, key, secret, None),
         NoDelivery,
-        EntityAccessServiceImpl::new(PgAccessRepository::new(pool.clone())),
+        EntityAccessServiceImpl::new(
+            PgAccessRepository::new(pool.clone()).with_fresh_memberships(),
+        ),
         NoDelivery,
         None,
         format!("wss://{browser_host}"),
@@ -101,7 +103,12 @@ pub fn routes() -> Router<App> {
         .route("/dss/call/join/{token}/leave", post(leave))
 }
 async fn capabilities(State(app): State<App>, _: Member) -> Json<serde_json::Value> {
-    Json(serde_json::json!({"meetings":app.calls.is_some(),"inference":app.inference.is_some()}))
+    let inference = app.inference.as_ref();
+    Json(serde_json::json!({
+        "meetings": app.calls.is_some(),
+        "inference": inference.is_some_and(|model| model.local_enabled()),
+        "externalInferenceHost": inference.and_then(|model| model.external_host())
+    }))
 }
 async fn create(
     State(app): State<App>,

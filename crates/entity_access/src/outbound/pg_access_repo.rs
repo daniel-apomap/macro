@@ -37,12 +37,41 @@ const DOCUMENTS_PER_ACCESS_STATEMENT: usize = 1_000;
 #[derive(Clone)]
 pub struct PgAccessRepository {
     pool: PgPool,
+    fresh_memberships: bool,
 }
 
 impl PgAccessRepository {
     /// Create a new PostgreSQL access repository.
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            fresh_memberships: false,
+        }
+    }
+
+    /// Use current group and team membership for every user access check.
+    /// A new request after revocation must not join a pre-revocation lookup.
+    pub fn with_fresh_memberships(mut self) -> Self {
+        self.fresh_memberships = true;
+        self
+    }
+
+    async fn user_source_ids(
+        &self,
+        user_id: Option<&MacroUserId<Lowercase<'_>>>,
+    ) -> Result<SourceIds, AccessError> {
+        let ids = if self.fresh_memberships {
+            match user_id {
+                Some(user) => queries::query_user_source_ids(&self.pool, user.as_ref()).await?,
+                None => SourceIds(Vec::new()),
+            }
+        } else {
+            queries::get_user_source_ids(&self.pool, user_id)
+                .await
+                .map_err(anyhow_access_error)?
+        };
+        record_source_ids(ids.0.len());
+        Ok(ids)
     }
 }
 
@@ -71,21 +100,7 @@ fn team_foreign_entity_source_pairs(
     )
 }
 
-/// The viewer's source ids, counted on the calling check's span: every
-/// statement that follows binds the whole list, so its length predicts the
-/// check's cost.
-async fn user_source_ids(
-    pool: &PgPool,
-    user_id: Option<&MacroUserId<Lowercase<'_>>>,
-) -> Result<SourceIds, AccessError> {
-    let source_ids = queries::get_user_source_ids(pool, user_id)
-        .await
-        .map_err(anyhow_access_error)?;
-    record_source_ids(source_ids.0.len());
-    Ok(source_ids)
-}
-
-/// A team-scoped bot's source ids, counted like [`user_source_ids`].
+/// A team-scoped bot's source ids, counted like user source IDs.
 async fn team_scope_source_ids(
     pool: &PgPool,
     bot_principal: &BotIdStr<'_>,
@@ -105,7 +120,7 @@ impl AccessRepository for PgAccessRepository {
         document_id: &str,
         user_id: Option<&MacroUserId<Lowercase<'_>>>,
     ) -> Result<Option<AccessLevel>, AccessError> {
-        let source_ids = user_source_ids(&self.pool, user_id).await?;
+        let source_ids = self.user_source_ids(user_id).await?;
         let Ok(document_uuid) = document_id.parse::<Uuid>() else {
             return Ok(queries::document_access::get_legacy_document_access(
                 &self.pool,
@@ -138,7 +153,7 @@ impl AccessRepository for PgAccessRepository {
         if document_ids.is_empty() {
             return Ok(levels);
         }
-        let source_ids = user_source_ids(&self.pool, Some(user_id)).await?;
+        let source_ids = self.user_source_ids(Some(user_id)).await?;
         // The ids `get_document_access` would parse as UUIDs share one
         // statement per batch; the rest take its legacy path, one at a time.
         let mut by_uuid: HashMap<Uuid, Vec<&String>> = HashMap::new();
@@ -189,7 +204,7 @@ impl AccessRepository for PgAccessRepository {
         let chat_uuid = chat_id
             .parse::<Uuid>()
             .map_err(|_| AccessError::BadRequest("Invalid chat ID format"))?;
-        let source_ids = user_source_ids(&self.pool, user_id).await?;
+        let source_ids = self.user_source_ids(user_id).await?;
         Ok(queries::chat_access::get_chat_access(&self.pool, &chat_uuid, &source_ids).await?)
     }
 
@@ -202,7 +217,7 @@ impl AccessRepository for PgAccessRepository {
         let project_uuid = project_id
             .parse::<Uuid>()
             .map_err(|_| AccessError::BadRequest("Invalid project ID format"))?;
-        let source_ids = user_source_ids(&self.pool, user_id).await?;
+        let source_ids = self.user_source_ids(user_id).await?;
         Ok(
             queries::project_access::get_project_access(&self.pool, &project_uuid, &source_ids)
                 .await?,
@@ -218,7 +233,7 @@ impl AccessRepository for PgAccessRepository {
         let thread_uuid = thread_id
             .parse::<Uuid>()
             .map_err(|_| AccessError::BadRequest("Invalid thread ID format"))?;
-        let source_ids = user_source_ids(&self.pool, user_id).await?;
+        let source_ids = self.user_source_ids(user_id).await?;
         Ok(queries::thread_access::get_thread_access(
             &self.pool,
             &thread_uuid,
@@ -314,7 +329,7 @@ impl AccessRepository for PgAccessRepository {
         let call_uuid = call_id
             .parse::<Uuid>()
             .map_err(|_| AccessError::BadRequest("Invalid call ID format"))?;
-        let source_ids = user_source_ids(&self.pool, user_id).await?;
+        let source_ids = self.user_source_ids(user_id).await?;
         Ok(queries::call_access::get_call_access(&self.pool, &call_uuid, &source_ids).await?)
     }
 
@@ -372,7 +387,7 @@ impl AccessRepository for PgAccessRepository {
         let agent_session_uuid = agent_session_id
             .parse::<Uuid>()
             .map_err(|_| AccessError::BadRequest("Invalid agent session ID format"))?;
-        let source_ids = user_source_ids(&self.pool, user_id).await?;
+        let source_ids = self.user_source_ids(user_id).await?;
         Ok(queries::agent_session_access::get_agent_session_access(
             &self.pool,
             &agent_session_uuid,
@@ -390,7 +405,7 @@ impl AccessRepository for PgAccessRepository {
         let initiative_uuid = initiative_id
             .parse::<Uuid>()
             .map_err(|_| AccessError::BadRequest("Invalid initiative ID format"))?;
-        let source_ids = user_source_ids(&self.pool, user_id).await?;
+        let source_ids = self.user_source_ids(user_id).await?;
         Ok(queries::initiative_access::get_initiative_access(
             &self.pool,
             &initiative_uuid,
@@ -450,7 +465,7 @@ impl AccessRepository for PgAccessRepository {
         let database_uuid = database_id
             .parse::<Uuid>()
             .map_err(|_| AccessError::BadRequest("Invalid database ID format"))?;
-        let source_ids = user_source_ids(&self.pool, user_id).await?;
+        let source_ids = self.user_source_ids(user_id).await?;
         Ok(
             queries::database_access::get_database_access(&self.pool, &database_uuid, &source_ids)
                 .await?,
@@ -462,7 +477,7 @@ impl AccessRepository for PgAccessRepository {
         &self,
         user_id: &MacroUserId<Lowercase<'_>>,
     ) -> Result<Vec<(Uuid, AccessLevel)>, AccessError> {
-        let source_ids = user_source_ids(&self.pool, Some(user_id)).await?;
+        let source_ids = self.user_source_ids(Some(user_id)).await?;
         Ok(queries::database_access::list_database_access(&self.pool, &source_ids).await?)
     }
 
@@ -471,7 +486,7 @@ impl AccessRepository for PgAccessRepository {
         &self,
         user_id: &MacroUserId<Lowercase<'_>>,
     ) -> Result<Vec<(Uuid, AccessLevel)>, AccessError> {
-        let source_ids = user_source_ids(&self.pool, Some(user_id)).await?;
+        let source_ids = self.user_source_ids(Some(user_id)).await?;
         Ok(queries::form_access::list_form_access(&self.pool, &source_ids).await?)
     }
 
@@ -484,7 +499,7 @@ impl AccessRepository for PgAccessRepository {
         let form_uuid = form_id
             .parse::<Uuid>()
             .map_err(|_| AccessError::BadRequest("Invalid form ID format"))?;
-        let source_ids = user_source_ids(&self.pool, user_id).await?;
+        let source_ids = self.user_source_ids(user_id).await?;
         Ok(queries::form_access::get_form_access(&self.pool, &form_uuid, &source_ids).await?)
     }
 
@@ -518,7 +533,7 @@ impl AccessRepository for PgAccessRepository {
         let group_uuid = group_id
             .parse::<Uuid>()
             .map_err(|_| AccessError::BadRequest("Invalid external chat ID format"))?;
-        let source_ids = user_source_ids(&self.pool, user_id).await?;
+        let source_ids = self.user_source_ids(user_id).await?;
         Ok(queries::external_chat_access::get_external_chat_access(
             &self.pool,
             &group_uuid,
@@ -536,7 +551,7 @@ impl AccessRepository for PgAccessRepository {
         let row_uuid = row_id
             .parse::<Uuid>()
             .map_err(|_| AccessError::BadRequest("Invalid database row ID format"))?;
-        let source_ids = user_source_ids(&self.pool, user_id).await?;
+        let source_ids = self.user_source_ids(user_id).await?;
         Ok(queries::database_row_access::get_database_row_access(
             &self.pool,
             &row_uuid,
@@ -554,7 +569,7 @@ impl AccessRepository for PgAccessRepository {
         if row_ids.is_empty() {
             return Ok(std::collections::HashMap::new());
         }
-        let source_ids = user_source_ids(&self.pool, Some(user_id)).await?;
+        let source_ids = self.user_source_ids(Some(user_id)).await?;
         Ok(
             queries::database_row_access::get_database_rows_access(
                 &self.pool,
@@ -574,7 +589,7 @@ impl AccessRepository for PgAccessRepository {
         let Ok(scheduled_action_uuid) = scheduled_action_id.parse::<Uuid>() else {
             return Ok(None);
         };
-        let source_ids = user_source_ids(&self.pool, user_id).await?;
+        let source_ids = self.user_source_ids(user_id).await?;
         Ok(
             queries::scheduled_action_access::get_scheduled_action_access(
                 &self.pool,
@@ -590,7 +605,7 @@ impl AccessRepository for PgAccessRepository {
         &self,
         user_id: &MacroUserId<Lowercase<'_>>,
     ) -> Result<Vec<Uuid>, AccessError> {
-        let source_ids = user_source_ids(&self.pool, Some(user_id)).await?;
+        let source_ids = self.user_source_ids(Some(user_id)).await?;
         Ok(
             queries::scheduled_action_access::accessible_scheduled_action_ids(
                 &self.pool,

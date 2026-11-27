@@ -1,0 +1,29 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-documents}
+spec:
+  template:
+    metadata:
+      labels: {macro-external-inference: "true"}
+    spec:
+      containers:
+        - name: api
+          env:
+            - {name: WORKSPACE_EXTERNAL_INFERENCE, value: "true"}
+            - name: WORKSPACE_EXTERNAL_INFERENCE_URL
+              valueFrom:
+                configMapKeyRef: {name: workspace-external-inference, key: WORKSPACE_EXTERNAL_INFERENCE_URL}
+            - name: WORKSPACE_EXTERNAL_INFERENCE_CIDR
+              valueFrom:
+                configMapKeyRef: {name: workspace-external-inference, key: WORKSPACE_EXTERNAL_INFERENCE_CIDR}
+            - name: WORKSPACE_EXTERNAL_INFERENCE_MODEL
+              valueFrom:
+                configMapKeyRef: {name: workspace-external-inference, key: WORKSPACE_EXTERNAL_INFERENCE_MODEL}
+            - name: WORKSPACE_EXTERNAL_INFERENCE_API_KEY
+              valueFrom:
+                secretKeyRef: {name: workspace-external-inference, key: api-key}
+          volumeMounts:
+            - {name: external-inference-trust, mountPath: /external-inference-trust, readOnly: true}
+      volumes:
+        - name: external-inference-trust
+          configMap: {name: workspace-external-inference-ca}

@@ -1,9 +1,12 @@
 # AI Chat (Agents)
 
-In the private Kubernetes build, **Ask the local model** on Home appears only
-with the [inference component](../../infra/k8s/self-host/inference/README.md).
-Each question stands alone. The model receives no workspace files or previous
-answers and cannot use tools.
+In the private Kubernetes build, **Ask a model** on Home appears only when the
+operator enables [workspace text inference](../../infra/k8s/self-host/inference/README.md).
+**Ask the local model** keeps the question in the workspace. **Send externally**
+names the external recipient and warns that it may retain the question and
+charge the organization. The form never sends externally by default or tries
+the other route on failure. Each question stands alone, with no files, prior
+answers, or tools.
 
 ## Add existing items by dragging
 
