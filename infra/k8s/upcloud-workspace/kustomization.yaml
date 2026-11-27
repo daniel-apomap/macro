@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../self-host
+  - ../self-host/web
+patches:
+  # Set this before provisioning. Changing a StatefulSet template is not a
+  # migration for an existing PVC.
+  - target: {group: apps, version: v1, kind: StatefulSet, name: "macro-(postgres|rustfs)"}
+    patch: |
+      - op: add
+        path: /spec/volumeClaimTemplates/0/spec/storageClassName
+        value: upcloud-block-storage-maxiops

@@ -11,7 +11,8 @@ None requires an AWS account, FusionAuth, LocalStack
 or Doppler. The rest of Macro is not yet a disconnected application installer.
 See the [capability inventory](capabilities.md) for what works in this profile,
 which upstream services still need ports, and which integrations inherently
-require a provider connection.
+require a provider connection. For UpCloud Managed Kubernetes see the
+[UKS storage and networking overlay](../upcloud-workspace/README.md).
 
 For ongoing updates from `macro-inc/macro`, use the [fork upgrade
 runbook](upgrade/README.md). It includes a non-mutating merge preflight and
