@@ -15,6 +15,12 @@ async fn retry_and_cold_replica_cross_checkpoint_without_another_edit(
 ) -> anyhow::Result<()> {
     let id = "d0000000-0000-0000-0000-000000000001";
     let mut tx = pool.begin().await?;
+    sqlx::query!(
+        r#"UPDATE "Document" SET "fileType" = 'md' WHERE id = $1"#,
+        id
+    )
+    .execute(&mut *tx)
+    .await?;
     initialize(&mut tx, id, SEED).await?;
     tx.commit().await?;
     let owner = User::try_from("macro|user@example.com".to_owned())?;
@@ -45,7 +51,10 @@ async fn retry_and_cold_replica_cross_checkpoint_without_another_edit(
     }
     let mut cold = Replica::new();
     refresh(&pool, &receipt, &mut cold).await?;
-    assert_eq!(cold.seq, Some(CHECKPOINT_INTERVAL + 1));
+    assert_eq!(
+        cold.head.map(|head| head.revision),
+        Some(CHECKPOINT_INTERVAL + 1)
+    );
     assert_eq!(cold.doc.oplog_vv(), peer.oplog_vv());
     assert_eq!(
         cold.doc.get_text("qualification").to_string(),
@@ -65,6 +74,9 @@ async fn retry_and_cold_replica_cross_checkpoint_without_another_edit(
             .is_err()
     );
     refresh(&pool, &receipt, &mut cold).await?;
-    assert_eq!(cold.seq, Some(CHECKPOINT_INTERVAL + 1));
+    assert_eq!(
+        cold.head.map(|head| head.revision),
+        Some(CHECKPOINT_INTERVAL + 1)
+    );
     Ok(())
 }

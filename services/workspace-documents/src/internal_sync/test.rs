@@ -23,6 +23,8 @@ use tokio_tungstenite::{
 use super::*;
 use crate::service::Lexical;
 
+mod typed;
+
 const KEY: HeaderValue = HeaderValue::from_static("sync-key-for-loopback-test-fixtures");
 const SIGNING_KEY: &str = "signing-key-for-loopback-test-fixtures";
 const SOURCE: &str = "018f0000-0000-7000-8000-000000000001";

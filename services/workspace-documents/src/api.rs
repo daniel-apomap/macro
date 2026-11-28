@@ -8,7 +8,7 @@ use axum::{
     extract::{DefaultBodyLimit, FromRequestParts, Path, Query, State, WebSocketUpgrade},
     http::{HeaderValue, Method, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{get, head, post, put},
 };
 use documents::domain::{
     content::{DocumentContent, DocumentContentLocation},
@@ -51,7 +51,7 @@ impl FromRequestParts<App> for Member {
             return Err(StatusCode::FORBIDDEN);
         }
         let origin = parts.headers.get(header::ORIGIN);
-        if (parts.method != Method::GET
+        if (!matches!(parts.method, Method::GET | Method::HEAD)
             || parts.headers.contains_key(header::UPGRADE)
             || origin.is_some())
             && origin.and_then(|v| v.to_str().ok()) != Some(app.origin.as_str())
@@ -114,6 +114,7 @@ pub fn router(app: App) -> Router {
             "/dss/entities/{kind}/{id}/access-requests",
             get(share_state),
         )
+        .route("/sync/document/{id}/exists", head(room_exists))
         .route("/sync/document/{id}/connect", get(connect))
         .layer(DefaultBodyLimit::max(1024 * 1024))
         .merge(crate::media::routes())
@@ -315,6 +316,17 @@ async fn remove_direct(
         Json(SetDirectAccess { access_level: None }),
     )
     .await
+}
+
+async fn room_exists(
+    State(app): State<App>,
+    member: Member,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, StatusCode> {
+    app.receipt::<ViewAccessLevel>(&member.user, id)
+        .await
+        .map_err(access_error)?;
+    Ok(StatusCode::OK)
 }
 
 #[derive(Deserialize)]

@@ -32,9 +32,10 @@ word docs, Illustrator/Photoshop files).
   Office formats, S3 locations).
 - `src/domain/docx_export.rs`: DOCX export readiness policy; empty parts mean
   extraction is pending. Its entry point requires a checked document receipt.
-- Native Canvas creation follows markdown: metadata → canonical shared snapshot →
-  ready SyncService content, with compensation on failure. `create_canvas` and
-  CreateDocument with empty Canvas content need no browser initialization.
+- Native Canvas creation marks metadata pending at SyncService before sending
+  the canonical snapshot, then marks it ready. Legacy Canvas uploads still use
+  object storage. `create_canvas` and CreateDocument with empty Canvas content
+  need no browser initialization.
 - `src/domain/canvas.rs`: permission-scoped Canvas read/render/edit workflows, native
   type checks, actor-bearing tokens, AI admission and per-model metering.
   `ReadCanvas`/`RenderCanvas` are view-scoped; `ApplyCanvasEdits` applies

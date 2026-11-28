@@ -5,11 +5,13 @@ use anyhow::{Context, ensure};
 use entity_access::domain::models::{
     CommentAccessLevel, EditAccessLevel, EntityAccessReceipt, ViewAccessLevel,
 };
+use kind::RoomKind;
 use loro::{ExportMode, LoroDoc, ToJson, VersionVector};
 use model::sync_service::DocumentMetadata;
 use sqlx::{PgPool, Postgres, Transaction};
 
 pub(crate) mod identity;
+pub(crate) mod kind;
 pub(crate) mod management;
 
 #[cfg(test)]
@@ -48,13 +50,26 @@ impl Writer {
     }
 }
 
+#[derive(Clone, Copy)]
+struct RoomHead {
+    revision: i64,
+    checkpoint: i64,
+    kind: RoomKind,
+}
+
 pub struct Replica {
     pub doc: LoroDoc,
-    seq: Option<i64>,
+    head: Option<RoomHead>,
 }
 
 impl Replica {
+    pub(crate) fn is_markdown(&self) -> bool {
+        self.head
+            .is_some_and(|head| head.kind == RoomKind::Markdown)
+    }
+
     pub(crate) fn editor_state(&self) -> anyhow::Result<serde_json::Value> {
+        ensure!(self.is_markdown(), "not a Markdown room");
         let mut value: serde_json::Value =
             serde_json::from_str(&self.doc.get_deep_value().to_json())?;
         Ok(
@@ -62,12 +77,13 @@ impl Replica {
         )
     }
     pub fn seed_key(&self, id: uuid::Uuid) -> Option<String> {
-        self.seq.map(|seq| format!("private:{id}:{seq}"))
+        self.head
+            .map(|head| format!("private:{id}:{}", head.revision))
     }
     pub fn new() -> Self {
         Self {
             doc: LoroDoc::new(),
-            seq: None,
+            head: None,
         }
     }
 }
@@ -79,7 +95,11 @@ pub async fn initialize(
 ) -> anyhow::Result<()> {
     let seed = LoroDoc::from_snapshot(bytes)?;
     ensure!(
-        insert_seed(tx, id, bytes, &seed, None).await?,
+        RoomKind::Markdown.is_valid(&seed),
+        "invalid Markdown snapshot"
+    );
+    ensure!(
+        insert_seed(tx, id, bytes, &seed, RoomKind::Markdown, None).await?,
         "snapshot already exists"
     );
     Ok(())
@@ -90,6 +110,7 @@ async fn insert_seed(
     id: &str,
     bytes: &[u8],
     seed: &LoroDoc,
+    kind: RoomKind,
     source_id: Option<&str>,
 ) -> anyhow::Result<bool> {
     let inserted = sqlx::query!(
@@ -105,7 +126,9 @@ async fn insert_seed(
         return Ok(false);
     }
 
-    crate::search::enqueue(tx, id, 0).await?;
+    if kind == RoomKind::Markdown {
+        crate::search::enqueue(tx, id, 0).await?;
+    }
     let peers: Vec<String> = seed.oplog_vv().keys().map(ToString::to_string).collect();
     // Copy only authors whose operations are in the copy. A historical
     // snapshot does not need to disclose participants from later revisions.
@@ -127,9 +150,16 @@ async fn insert_seed(
 }
 
 pub(crate) async fn room_exists(pool: &PgPool, id: &str) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar!(r#"SELECT EXISTS(SELECT 1 FROM workspace_sync.rooms r JOIN "Document" d ON d.id=r.document_id WHERE document_id=$1 AND d."deletedAt" IS NULL) AS "live!""#,id)
-        .fetch_one(pool)
-        .await
+    let file_type = sqlx::query_scalar!(
+        r#"SELECT d."fileType" FROM workspace_sync.rooms r
+           JOIN "Document" d ON d.id = r.document_id
+           WHERE r.document_id = $1 AND d."deletedAt" IS NULL"#,
+        id,
+    )
+    .fetch_optional(pool)
+    .await?
+    .flatten();
+    Ok(RoomKind::from_file_type(file_type.as_deref()).is_some())
 }
 
 pub(crate) async fn metadata(
@@ -146,17 +176,23 @@ async fn catch_up(
     tx: &mut Transaction<'_, Postgres>,
     id: &str,
     local: &mut Replica,
-) -> anyhow::Result<(i64, i64)> {
+) -> anyhow::Result<RoomHead> {
     let room = sqlx::query!(
-        r#"SELECT r.head,r.checkpoint_seq FROM workspace_sync.rooms r
+        r#"SELECT r.head,r.checkpoint_seq,d."fileType" AS file_type FROM workspace_sync.rooms r
         JOIN "Document" d ON d.id = r.document_id
         WHERE r.document_id=$1 AND d."deletedAt" IS NULL FOR UPDATE OF r FOR SHARE OF d"#,
         id
     )
     .fetch_one(&mut **tx)
     .await?;
-    let start = match local.seq {
-        Some(seq) if (room.checkpoint_seq..=room.head).contains(&seq) => seq,
+    let kind = RoomKind::from_file_type(room.file_type.as_deref())
+        .context("unsupported document room type")?;
+    ensure!(
+        local.head.is_none_or(|head| head.kind == kind),
+        "document room type changed"
+    );
+    let start = match local.head {
+        Some(head) if (room.checkpoint_seq..=room.head).contains(&head.revision) => head.revision,
         _ => {
             let bytes = sqlx::query_scalar!(
                 "SELECT checkpoint FROM workspace_sync.rooms WHERE document_id=$1",
@@ -185,8 +221,16 @@ async fn catch_up(
             "incomplete room log"
         );
     }
-    local.seq = Some(room.head);
-    Ok((room.head, room.checkpoint_seq))
+    if local.head.is_none_or(|head| head.revision != room.head) {
+        ensure!(kind.is_valid(&local.doc), "invalid document room format");
+    }
+    let head = RoomHead {
+        revision: room.head,
+        checkpoint: room.checkpoint_seq,
+        kind,
+    };
+    local.head = Some(head);
+    Ok(head)
 }
 
 pub async fn refresh(
@@ -220,9 +264,13 @@ pub async fn append(
         "invalid update batch"
     );
     let mut tx = pool.begin().await?;
-    let (seq, checkpoint) = catch_up(&mut tx, id, local).await?;
-    let before = local.doc.oplog_vv();
+    let head = catch_up(&mut tx, id, local).await?;
     let comment = matches!(access, Writer::Comment(_));
+    ensure!(
+        !comment || head.kind == RoomKind::Markdown,
+        "comment frames require a Markdown room"
+    );
+    let before = local.doc.oplog_vv();
     let before_json = if comment {
         Some(serde_json::from_str::<
             serde_json::Map<String, serde_json::Value>,
@@ -247,6 +295,10 @@ pub async fn append(
     }
     let after = local.doc.oplog_vv();
     if before != after {
+        ensure!(
+            head.kind.is_valid(&local.doc),
+            "invalid document room format"
+        );
         if let Some(mut original) = before_json {
             let mut changed: serde_json::Map<String, serde_json::Value> =
                 serde_json::from_str(&local.doc.get_deep_value().to_json())?;
@@ -270,8 +322,8 @@ pub async fn append(
             from: Cow::Borrowed(&before),
         })?;
         ensure!(delta.len() <= MAX_UPDATE, "delta exceeds limit");
-        let next = seq + 1;
-        if next - checkpoint >= CHECKPOINT_INTERVAL {
+        let next = head.revision + 1;
+        if next - head.checkpoint >= CHECKPOINT_INTERVAL {
             let bytes = local.doc.export(ExportMode::Snapshot)?;
             ensure!(bytes.len() <= MAX_SNAPSHOT, "checkpoint exceeds limit");
             sqlx::query!("UPDATE workspace_sync.rooms SET head=$2,checkpoint_seq=$2,checkpoint=$3 WHERE document_id=$1",id,next,&bytes)
@@ -299,9 +351,14 @@ pub async fn append(
             .execute(&mut *tx)
             .await?;
         }
-        crate::search::enqueue(&mut tx, id, next).await?;
+        if head.kind == RoomKind::Markdown {
+            crate::search::enqueue(&mut tx, id, next).await?;
+        }
         notify(&mut tx, id).await?;
-        local.seq = Some(next);
+        local.head = Some(RoomHead {
+            revision: next,
+            ..head
+        });
     }
     tx.commit().await?;
     Ok(())
@@ -325,7 +382,7 @@ pub fn delta(doc: &LoroDoc, since: &VersionVector) -> anyhow::Result<Vec<u8>> {
 pub async fn indexing_state(pool: &PgPool, id: &str) -> anyhow::Result<(i64, serde_json::Value)> {
     let mut local = Replica::new();
     let mut tx = pool.begin().await?;
-    let (seq, _) = catch_up(&mut tx, id, &mut local).await?;
+    let head = catch_up(&mut tx, id, &mut local).await?;
     tx.commit().await?;
-    Ok((seq, local.editor_state()?))
+    Ok((head.revision, local.editor_state()?))
 }

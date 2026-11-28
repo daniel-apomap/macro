@@ -110,9 +110,19 @@ async fn native_canvas_initialization_compensates_an_ambiguous_room_or_failed_re
     for initialized in [false, true] {
         let mut repo = make_mock_repo();
         let mut sync = crate::domain::ports::sync::MockDocumentSyncPort::new();
+        let mut order = mockall::Sequence::new();
+        repo.expect_set_document_content()
+            .withf(|id, content| {
+                id == "fresh-canvas"
+                    && content == &DocumentContent::pending_at(DocumentContentLocation::SyncService)
+            })
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_, _| Box::pin(std::future::ready(Ok(()))));
         sync.expect_initialize_canvas()
             .withf(|id| id == "fresh-canvas")
             .times(1)
+            .in_sequence(&mut order)
             .returning(move |_| {
                 Box::pin(std::future::ready(if initialized {
                     Ok(())

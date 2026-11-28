@@ -75,7 +75,9 @@ impl IntoResponse for RoomError {
                 (StatusCode::CONFLICT, self.to_string()).into_response()
             }
             Self::Retired => StatusCode::GONE.into_response(),
-            Self::InvalidSnapshot | Self::InvalidVersion => StatusCode::BAD_REQUEST.into_response(),
+            Self::InvalidSnapshot | Self::InvalidVersion | Self::InvalidTarget => {
+                StatusCode::BAD_REQUEST.into_response()
+            }
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE.into_response(),
             Self::Storage(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
         }

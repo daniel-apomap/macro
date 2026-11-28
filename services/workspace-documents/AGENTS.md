@@ -55,8 +55,16 @@ entity access checks, the Bebop protocol and the Loro document format.
   types and service validators; do not implement status as a private flag.
 - `store.rs` stores private rooms in MacroDB. It must commit before sending
   an acknowledgment. Database notifications are wakeups, not storage.
-- `store/management.rs` initializes and copies only registered live Markdown
-  documents. DSS must await initialization before reporting a body ready.
+- `store/management.rs` uses the live `Document.fileType` for native Markdown,
+  Spreadsheet and Canvas rooms. DSS must stage new workbooks and canvases as
+  pending SyncService and supply the matching canonical seed. Copy edited rooms
+  only into DSS's same-type branch of the source. Do not seed legacy Canvas
+  objects or add a browser initialize route. Only Markdown goes to Lexical or
+  the Markdown indexer. Preserve full snapshot history and peer mappings.
+- Canvas's direct editor uses the cookie and live View grant on
+  `HEAD /sync/document/{id}/exists`. It and Spreadsheet open with the existing
+  cookie-bound WebSocket. Do not enable these seeds until all room replicas
+  are upgraded, including the direct-socket replicas.
   DSS must purge the `Document` before calling the internal delete route.
   The foreign key erases the room; a tombstone prevents that ID from serving
   a different room to old sockets or cache readers. Do not grant room deletion

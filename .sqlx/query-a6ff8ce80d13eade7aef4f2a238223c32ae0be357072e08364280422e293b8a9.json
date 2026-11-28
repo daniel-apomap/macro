@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.head,r.checkpoint_seq,d.\"fileType\" AS file_type FROM workspace_sync.rooms r\n        JOIN \"Document\" d ON d.id = r.document_id\n        WHERE r.document_id=$1 AND d.\"deletedAt\" IS NULL FOR UPDATE OF r FOR SHARE OF d",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "head",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "checkpoint_seq",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "file_type",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "a6ff8ce80d13eade7aef4f2a238223c32ae0be357072e08364280422e293b8a9"
+}

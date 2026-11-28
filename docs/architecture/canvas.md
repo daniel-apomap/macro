@@ -129,9 +129,10 @@ Requested fonts remain readable by default: persistent grow fitting increases bo
 height at the wrapping width; deliberate fixed sizes opt into contain or error.
 Visual work receives an image before planning and a bounded final visual review.
 
-Native creation follows the markdown lifecycle: create metadata, initialize the
-canonical browser-generated `static_assets/canvas-golden.1.bin` snapshot, then mark
-content ready in SyncService before returning. Manual creation and the empty
+Native creation marks metadata pending at SyncService, initializes the canonical
+browser-generated `static_assets/canvas-golden.1.bin` snapshot, then marks content
+ready before returning. The pending location distinguishes native creation from
+an object-storage upload. Manual creation and the empty
 Canvas CreateDocument tool use this path; the tool rejects nonempty content before
 creation and directs population through EditCanvas. Failed initialization or ready-state
 updates compensate the possibly created room and metadata. The block selects

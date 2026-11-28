@@ -1,9 +1,10 @@
 //! Room operations for DSS. None of these operations creates a Document row.
+use documents::domain::content::{DocumentContent, DocumentContentLocation, DocumentContentState};
 use loro::{ExportMode, Frontiers, ID, LoroDoc, ToJson};
 use model::sync_service::{DocumentMetadata, PeerWithUserId, SyncServiceVersionID};
 use sqlx::{PgPool, Postgres, Transaction};
 
-use super::{MAX_SNAPSHOT, Replica, catch_up, insert_seed, notify};
+use super::{MAX_SNAPSHOT, Replica, RoomKind, catch_up, insert_seed, notify};
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum RoomError {
@@ -15,8 +16,10 @@ pub(crate) enum RoomError {
     NotPurged,
     #[error("document room ID was retired")]
     Retired,
-    #[error("invalid Loro snapshot")]
+    #[error("invalid Loro snapshot for document type")]
     InvalidSnapshot,
+    #[error("document was not staged for this native room operation")]
+    InvalidTarget,
     #[error("invalid document version")]
     InvalidVersion,
     #[error("document room exceeds the size limit")]
@@ -34,9 +37,12 @@ impl From<sqlx::Error> for RoomError {
     }
 }
 
-async fn load(tx: &mut Transaction<'_, Postgres>, id: &str) -> Result<LoroDoc, RoomError> {
+async fn load(
+    tx: &mut Transaction<'_, Postgres>,
+    id: &str,
+) -> Result<(LoroDoc, RoomKind), RoomError> {
     let mut replica = Replica::new();
-    catch_up(tx, id, &mut replica).await.map_err(|error| {
+    let head = catch_up(tx, id, &mut replica).await.map_err(|error| {
         if matches!(
             error.downcast_ref::<sqlx::Error>(),
             Some(sqlx::Error::RowNotFound)
@@ -46,7 +52,7 @@ async fn load(tx: &mut Transaction<'_, Postgres>, id: &str) -> Result<LoroDoc, R
             RoomError::Storage(error)
         }
     })?;
-    Ok(replica.doc)
+    Ok((replica.doc, head.kind))
 }
 
 fn decode_seed(bytes: &[u8]) -> Result<LoroDoc, RoomError> {
@@ -61,19 +67,55 @@ async fn save_seed(
     id: &str,
     bytes: &[u8],
     seed: &LoroDoc,
-    source_id: Option<&str>,
+    source: Option<(&str, RoomKind)>,
 ) -> Result<(), RoomError> {
-    // DSS must have committed the destination metadata. The lock orders
-    // this write with trash, and the room primary key is the retry fence.
-    sqlx::query_scalar!(
-        r#"SELECT id FROM "Document"
-           WHERE id = $1 AND "fileType" = 'md' AND "deletedAt" IS NULL FOR SHARE"#,
+    // DSS commits the destination metadata first. Lock it against trash and
+    // check the stored type; the request cannot select a different editor.
+    let target = sqlx::query!(
+        r#"SELECT "fileType" AS file_type, "contentState" AS content_state,
+                  "contentLocation" AS content_location, "branchedFromId" AS branched_from
+           FROM "Document" WHERE id = $1 AND "deletedAt" IS NULL FOR SHARE"#,
         id,
     )
     .fetch_one(&mut **tx)
     .await?;
+    let kind = RoomKind::from_file_type(target.file_type.as_deref()).ok_or(RoomError::NotFound)?;
+    if let Some((_, source_kind)) = source
+        && source_kind != kind
+    {
+        return Err(RoomError::InvalidTarget);
+    }
+    if kind != RoomKind::Markdown {
+        let content = DocumentContent::from_db_columns(
+            &target.content_state,
+            target.content_location.as_deref(),
+        )
+        .ok_or(RoomError::InvalidTarget)?;
+        let staged = match source {
+            None => content == DocumentContent::pending_at(DocumentContentLocation::SyncService),
+            Some((source_id, _)) => {
+                content.state == DocumentContentState::Pending
+                    && content.location.is_none()
+                    && target.branched_from.as_deref() == Some(source_id)
+            }
+        };
+        if !staged {
+            // A finalized seed still answers the existing initialize retry
+            // contract; never repair a ready/legacy row without a stored room.
+            if room_exists_in_transaction(tx, id).await? {
+                return Err(RoomError::Conflict);
+            }
+            return Err(RoomError::InvalidTarget);
+        }
+        if source.is_none() && kind.creation_seed() != Some(bytes) {
+            return Err(RoomError::InvalidSnapshot);
+        }
+    }
+    if !kind.is_valid(seed) {
+        return Err(RoomError::InvalidSnapshot);
+    }
 
-    match insert_seed(tx, id, bytes, seed, source_id).await {
+    match insert_seed(tx, id, bytes, seed, kind, source.map(|(id, _)| id)).await {
         Ok(true) => Ok(()),
         Ok(false) => Err(RoomError::Conflict),
         Err(error)
@@ -101,7 +143,7 @@ pub(crate) async fn initialize(pool: &PgPool, id: &str, bytes: &[u8]) -> Result<
 #[tracing::instrument(skip_all, fields(document.id = %id), err)]
 pub(crate) async fn raw(pool: &PgPool, id: &str) -> Result<String, RoomError> {
     let mut tx = pool.begin().await?;
-    let doc = load(&mut tx, id).await?;
+    let (doc, _) = load(&mut tx, id).await?;
     tx.commit().await?;
     Ok(doc.get_deep_value().to_json())
 }
@@ -109,7 +151,7 @@ pub(crate) async fn raw(pool: &PgPool, id: &str) -> Result<String, RoomError> {
 #[tracing::instrument(skip_all, fields(document.id = %id), err)]
 pub(crate) async fn metadata(pool: &PgPool, id: &str) -> Result<DocumentMetadata, RoomError> {
     let mut tx = pool.begin().await?;
-    let doc = load(&mut tx, id).await?;
+    let (doc, _) = load(&mut tx, id).await?;
     // Read the peer mappings at the same revision as the snapshot.
     let peers = sqlx::query_as!(
         PeerWithUserId,
@@ -144,7 +186,7 @@ pub(crate) async fn copy(
     version: Option<SyncServiceVersionID>,
 ) -> Result<(), RoomError> {
     let mut tx = pool.begin().await?;
-    let doc = load(&mut tx, id).await?;
+    let (doc, kind) = load(&mut tx, id).await?;
     let bytes = if let Some(version) = version {
         let peer = version
             .peer
@@ -163,7 +205,7 @@ pub(crate) async fn copy(
     }
     .map_err(anyhow::Error::from)?;
     let seed = decode_seed(&bytes)?;
-    save_seed(&mut tx, target, &bytes, &seed, Some(id)).await?;
+    save_seed(&mut tx, target, &bytes, &seed, Some((id, kind))).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -173,18 +215,24 @@ pub(crate) async fn delete(pool: &PgPool, id: &str) -> Result<(), RoomError> {
     let mut tx = pool.begin().await?;
     // DSS purges Document before calling sync. The FK erases the room in
     // that transaction. Never erase a room behind still-restorable metadata.
-    let exists = sqlx::query_scalar!(
-        r#"SELECT EXISTS(SELECT 1 FROM workspace_sync.rooms WHERE document_id=$1) AS "exists!""#,
-        id,
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if exists {
+    if room_exists_in_transaction(&mut tx, id).await? {
         return Err(RoomError::NotPurged);
     }
     notify(&mut tx, id).await?;
     tx.commit().await?;
     Ok(())
+}
+
+async fn room_exists_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    id: &str,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS(SELECT 1 FROM workspace_sync.rooms WHERE document_id=$1) AS "exists!""#,
+        id,
+    )
+    .fetch_one(&mut **tx)
+    .await
 }
 
 #[tracing::instrument(skip_all, fields(document.id = %id), err)]

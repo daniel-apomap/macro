@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.\"fileType\" FROM workspace_sync.rooms r\n           JOIN \"Document\" d ON d.id = r.document_id\n           WHERE r.document_id = $1 AND d.\"deletedAt\" IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "fileType",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "622361943f9e26824283ce2d2e0b6151e129327b9fa2ba23235c49adbd8c5987"
+}

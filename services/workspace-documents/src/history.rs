@@ -62,7 +62,11 @@ impl Workspace {
         view: EntityAccessReceipt<ViewAccessLevel>,
         req: CopyDocumentRequest,
     ) -> Result<CopyDocumentResponse, StatusCode> {
-        let doc = self.history_replica(&view).await?.doc;
+        let replica = self.history_replica(&view).await?;
+        if !replica.is_markdown() {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        let doc = replica.doc;
         let frontiers = if let Some(v) = req.version_id {
             let op = ID::new(
                 v.peer.parse().map_err(|_| StatusCode::BAD_REQUEST)?,

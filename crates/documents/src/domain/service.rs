@@ -1003,6 +1003,14 @@ impl<
 
     #[tracing::instrument(skip(self), err)]
     async fn initialize_canvas(&self, document_id: &str) -> Result<(), DocumentError> {
+        // Unlike legacy uploads, this Canvas is initialized directly in sync.
+        self.repo
+            .set_document_content(
+                document_id,
+                DocumentContent::pending_at(DocumentContentLocation::SyncService),
+            )
+            .await
+            .map_err(|error| DocumentError::Internal(error.into()))?;
         let result = async {
             self.sync_service_client
                 .initialize_canvas(document_id)

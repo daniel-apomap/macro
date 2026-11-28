@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT \"fileType\" AS file_type, \"contentState\" AS content_state,\n                  \"contentLocation\" AS content_location, \"branchedFromId\" AS branched_from\n           FROM \"Document\" WHERE id = $1 AND \"deletedAt\" IS NULL FOR SHARE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "file_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "content_state",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "content_location",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "branched_from",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "4b707eaa8ede58c3afeda63d56da8d9c295009ca37cfc6f708e60e17c1001379"
+}
