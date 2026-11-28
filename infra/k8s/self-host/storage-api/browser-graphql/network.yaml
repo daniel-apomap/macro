@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-gateway-storage-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-gateway}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-storage}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-storage-gateway-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-storage}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-gateway}}}]
+      ports: [{protocol: TCP, port: 8080}]

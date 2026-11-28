@@ -85,7 +85,6 @@ the overlay; it takes precedence over individual environment settings.
 | `workspace-storage-config` key | Value |
 | --- | --- |
 | `DATABASE_URL`, `DATABASE_URL_READONLY` | Verified TLS DSNs for **MacroDB**, not the Better Auth session database. Both can use the same private server and read-only candidate role. |
-| `ISSUER`, `AUDIENCE` | Match `workspace-auth`'s `BETTER_AUTH_URL` (canonical HTTPS origin) and `WORKSPACE_JWT_AUDIENCE`. |
 | `MACRO_API_TOKEN_ISSUER` | Installation-specific unused issuer, not a hosted issuer. No service should mint RSA tokens for the candidate. |
 | `DOCUMENT_PERMISSION_JWT`, `INTERNAL_API_KEY`, `DOCUMENT_STORAGE_SERVICE_AUTH_KEY` | Separate random keys, at least 32 bytes each. The first signs document-scoped tokens, the second is the outbound service credential (including Lexical), and the last is the DSS inbound service key. See sync requirements below before sharing either of the first two. |
 | `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | For the read check, use the closed loopback origin and unused candidate-only values. To qualify object access, use the verified private S3 HTTPS origin and a separate credential scoped to approved buckets and operations. No AWS IAM, storage admin or infrastructure state keys. |
@@ -99,9 +98,13 @@ mode `LocalOrRemoteSecret` reads filenames through `MACRO_SECRETS_DIRECTORY`.
 The manifest sets the references. A missing file fails startup; it never
 falls back to AWS Secrets Manager.
 
+`ISSUER` and `AUDIENCE` come directly from `workspace-auth-config`. The pod
+projects only its `WORKSPACE_JWT_SECRET` key as `JWT_SECRET_KEY`; do not copy
+the Better Auth database, session or SMTP credentials into storage. Restart
+both services when rotating the JWT key.
+
 | `workspace-storage-secrets` filename | File content |
 | --- | --- |
-| `JWT_SECRET_KEY` | Exact bytes of `WORKSPACE_JWT_SECRET` from `workspace-auth`. Do not add a trailing newline. |
 | `MACRO_API_TOKEN_PUBLIC_KEY` | Installation-generated RSA public PEM. Do not retain or distribute a signing key for this unused issuer. |
 | `SYNC_SERVICE_AUTH_KEY` | Separate, random header-safe key. Use the same value on the private sync listener when enabled. |
 | `AUTHENTICATION_SERVICE_SECRET_KEY`, `GITHUB_WEBHOOK_SECRET_KEY`, `CAL_WEBHOOK_SECRET_KEY` | Separate candidate-only random keys. The first is for an upstream mail-grant RPC, not Better Auth's login or JWT secret. |
@@ -160,6 +163,25 @@ that accepts that region and whose HTTPS certificate the image trusts.
   or logs. Before any public route change, also qualify cross-user grants
   and offboarding. A locally verified session is not a fresh membership
   check like the one in `workspace-documents`.
+
+## Before switching the employee GraphQL endpoint
+
+`browser-graphql/` is a separate **cutover**, not part of the private read
+probe. It requires the meetings-profile gateway, the production verifier at
+`/_workspace/session/check` and a storage role qualified for the allowed
+operations. That verifier must check the JWT against the live Better Auth
+session and MacroDB block list, not just validate a signature. Deploy auth
+first; let old tokens refresh. Verify an allowed and denied cross-user read,
+offboarding and individual logout. Confirm a real create/edit rollback path
+before switching a shared browser on the strength of a read test.
+
+The component forwards only `POST /dss/items/soup/graphql`, with no URL
+parameters, using a single checked session cookie. It never forwards the
+browser's Authorization, internal, acting-user or program headers. Mutations
+can use the same URL as reads: this is not an operation-level read allowlist.
+The WebSocket endpoint is deliberately **not** switched. If auth fails, Nginx
+does not fall back to the old service. To roll back, remove this component
+and restore the paired web digest and gateway configuration.
 
 ## Optional private sync and Lexical
 
