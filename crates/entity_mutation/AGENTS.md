@@ -16,6 +16,8 @@ entity kind generically.
   entity domain crate, not by anything here.
 - `src/models.rs`: shared request/effect/error types
   (`EntityMutationEffect`, `EntityMutationErrorCode`).
+- `src/permanent_deletion.rs`: `PermanentDeletionAvailability` is the shared
+  cleanup capability for irreversible operations on hosts without a worker.
 - `src/ports.rs`: `EntityMutationService`, the router-facing port.
 
 ## Scope

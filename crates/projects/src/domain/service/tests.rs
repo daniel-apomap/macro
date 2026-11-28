@@ -2182,6 +2182,45 @@ async fn permanent_delete_runs_external_work_after_committed_purge() {
 }
 
 #[tokio::test]
+async fn unavailable_cleanup_blocks_permanent_deletion_but_not_trash() {
+    let project_id = Uuid::new_v4();
+    let mut repo = MockProjectRepo::new();
+    repo.expect_purge_deleted_project_tree().never();
+    repo.expect_soft_delete_project().return_once(move |_| {
+        Box::pin(async move {
+            Ok(SoftDeleteResult {
+                project_ids: vec![project_id.to_string()],
+                document_ids: Vec::new(),
+                chat_ids: Vec::new(),
+            })
+        })
+    });
+    let event_broker = TestEventBroker::default();
+    let published = event_broker.published();
+    let service = service_with_event_broker(repo, RecordingBulkUpload::default(), event_broker)
+        .with_permanent_deletion(PermanentDeletionAvailability::Unavailable);
+    let receipt = mutation_receipt::<OwnerAccessLevel>(project_id, AccessLevel::Owner);
+
+    assert!(matches!(
+        service
+            .permanently_delete_project(receipt.clone(), basic_project(project_id, None, true))
+            .await,
+        Err(ProjectError::PermanentDeletionUnavailable(_))
+    ));
+    assert!(published.lock().unwrap().is_empty());
+
+    service
+        .soft_delete_project(
+            receipt,
+            basic_project(project_id, None, false),
+            String::new(),
+        )
+        .await
+        .unwrap();
+    assert_project_event(&published.lock().unwrap()[0], project_id, "project.deleted");
+}
+
+#[tokio::test]
 async fn permanent_delete_has_no_external_side_effects_when_purge_fails() {
     let mut repo = MockProjectRepo::new();
     repo.expect_purge_deleted_project_tree()

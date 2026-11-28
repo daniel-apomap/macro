@@ -34,9 +34,9 @@ use entity_access::domain::{
 use entity_mutation::{
     DeleteEntityPermanently, DuplicateEntity, DuplicateEntityRequest, EntityMutationActor,
     EntityMutationEffect, EntityMutationErrorCode, EntityMutationService, EntityMutationSuccess,
-    MoveEntity, MoveEntityRequest, MutateEntitiesResult, RenameEntity, RenameEntityRequest,
-    RestoreEntity, TrashEntity, UpdateEntitySharePolicy, UpdateEntitySharePolicyRequest,
-    capability::MoveEntityRequest as CapabilityMoveEntityRequest,
+    MoveEntity, MoveEntityRequest, MutateEntitiesResult, PermanentDeletionAvailability,
+    RenameEntity, RenameEntityRequest, RestoreEntity, TrashEntity, UpdateEntitySharePolicy,
+    UpdateEntitySharePolicyRequest, capability::MoveEntityRequest as CapabilityMoveEntityRequest,
 };
 use entity_registry::PurgeOwnedEntity;
 use futures::{StreamExt, stream};
@@ -209,6 +209,7 @@ pub struct DssEntityMutationService<D, H, C, K, E, P, Databases, Forms, A, L> {
     forms: Arc<Forms>,
     access: Arc<A>,
     lifecycle: Arc<L>,
+    permanent_deletion: PermanentDeletionAvailability,
 }
 
 impl<D, H, C, K, E, P, Databases, Forms, A, L>
@@ -230,6 +231,7 @@ impl<D, H, C, K, E, P, Databases, Forms, A, L>
         forms: Arc<Forms>,
         access: Arc<A>,
         lifecycle: Arc<L>,
+        permanent_deletion: PermanentDeletionAvailability,
     ) -> Self {
         Self {
             documents,
@@ -242,7 +244,14 @@ impl<D, H, C, K, E, P, Databases, Forms, A, L>
             forms,
             access,
             lifecycle,
+            permanent_deletion,
         }
+    }
+
+    fn require_permanent_deletion(&self) -> Result<(), EntityMutationErrorCode> {
+        self.permanent_deletion
+            .require()
+            .map_err(|error| EntityMutationErrorCode::unsupported(rootcause::report!(error)))
     }
 
     /// Return the thread owner's active channel shares.
@@ -797,6 +806,7 @@ where
     ) -> Result<Vec<EntityMutationEffect>, EntityMutationErrorCode> {
         self.receipt::<entity_access::domain::models::OwnerAccessLevel>(actor, requested)
             .await?;
+        self.require_permanent_deletion()?;
         let affected = self
             .lifecycle
             .delete_document_permanently(actor, requested)
@@ -818,6 +828,9 @@ where
         requested: &Entity<'static>,
         display_name: Option<String>,
     ) -> Result<Vec<EntityMutationEffect>, EntityMutationErrorCode> {
+        // A partial copy needs the same cleanup backend as a permanent delete.
+        let receipt = self.receipt(actor, requested).await?;
+        self.require_permanent_deletion()?;
         let duplicator = ProjectDuplicator::new(
             Arc::clone(&self.projects),
             DssProjectContents {
@@ -828,7 +841,6 @@ where
                 actor: actor.clone(),
             },
         );
-        let receipt = self.receipt(actor, requested).await?;
         let requested = requested.clone();
         let user_id = actor.user_id.clone();
         run_on_own_task(async move {

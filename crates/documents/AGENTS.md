@@ -26,6 +26,8 @@ word docs, Illustrator/Photoshop files).
 - `src/domain/service/lifecycle.rs`: `DocumentLifecycleReads` supplies physical
   existence/trash facts to trusted imports through the owning repository port.
   Missing rows are false; read failures propagate. No viewer or content access.
+- `src/domain/purge.rs`: `DocumentPurger` refuses an existing document before
+  enqueueing or removing rows if the host has no permanent cleanup backend.
 - `src/domain/content.rs`: document content storage model (markdown vs legacy
   Office formats, S3 locations).
 - `src/domain/docx_export.rs`: DOCX export readiness policy; empty parts mean

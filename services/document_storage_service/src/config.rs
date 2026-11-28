@@ -251,7 +251,7 @@ pub struct Config {
     #[macro_config_default(DbPoolProfile::Standard)]
     pub dss_db_pool_profile: DbPoolProfile,
 
-    /// Turn off workers that require SQS when no queues are deployed.
+    /// Permit SQS-backed workers and permanent deletion that depends on them.
     #[macro_config_default(true)]
     pub dss_sqs_consumers_enabled: bool,
 

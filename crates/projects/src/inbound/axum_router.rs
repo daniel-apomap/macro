@@ -109,6 +109,7 @@ impl IntoResponse for ProjectError {
             | Self::CannotModifyDeleted
             | Self::RecursiveNesting => StatusCode::BAD_REQUEST,
             Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::PermanentDeletionUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
 

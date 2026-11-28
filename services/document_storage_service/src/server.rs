@@ -89,6 +89,7 @@ use email::{
     outbound::EmailPgRepo,
 };
 use embedding::embedding_provider::openai::TextEmbedding3Small;
+use entity_mutation::PermanentDeletionAvailability;
 use entity_registry::OwnerGrantPolicy;
 use entity_registry_db_utils::OwnedEntityRegistrar;
 use favorites::{
@@ -242,6 +243,11 @@ async fn run_server() -> anyhow::Result<()> {
     let non_user_owners = config.non_user_owners()?;
     let backends = config.storage_backends()?;
     let sqs_consumers_enabled = config.dss_sqs_consumers_enabled;
+    let permanent_deletion = if sqs_consumers_enabled {
+        PermanentDeletionAvailability::Available
+    } else {
+        PermanentDeletionAvailability::Unavailable
+    };
 
     if !sqs_consumers_enabled {
         tracing::info!("SQS-dependent consumers disabled by configuration");
@@ -717,26 +723,29 @@ async fn run_server() -> anyhow::Result<()> {
             entity_access_management_service.clone(),
         ));
 
-    let project_service = Arc::new(ProjectServiceImpl::new(
-        PgProjectRepo::new(db.clone(), owned_entity_registrar.clone()),
-        S3ProjectUploadAdapter::new(
-            macro_aws_config::s3_client().await,
-            config.document_storage_bucket.as_ref(),
-            config.docx_document_upload_bucket.as_ref(),
-            config.upload_staging_bucket.as_ref(),
-        ),
-        bulk_upload_requests,
-        ShaCountAdapter::new(Redis::new(redis_client.clone())),
-        entity_access_management_service.clone(),
-        SqsProjectSearchIndexer::new(Arc::new(sqs_client.clone()), macro_event_broker.clone()),
-        crate::outbound::filed_items::FiledItemsUnfilerAdapter::new(db.clone()),
-        if cfg!(feature = "local") {
-            Some(uuid::uuid!("d50676e2-0a12-4c62-bc07-4b1cb6d8e9bc"))
-        } else {
-            None
-        },
-        macro_event_broker.clone(),
-    ));
+    let project_service = Arc::new(
+        ProjectServiceImpl::new(
+            PgProjectRepo::new(db.clone(), owned_entity_registrar.clone()),
+            S3ProjectUploadAdapter::new(
+                macro_aws_config::s3_client().await,
+                config.document_storage_bucket.as_ref(),
+                config.docx_document_upload_bucket.as_ref(),
+                config.upload_staging_bucket.as_ref(),
+            ),
+            bulk_upload_requests,
+            ShaCountAdapter::new(Redis::new(redis_client.clone())),
+            entity_access_management_service.clone(),
+            SqsProjectSearchIndexer::new(Arc::new(sqs_client.clone()), macro_event_broker.clone()),
+            crate::outbound::filed_items::FiledItemsUnfilerAdapter::new(db.clone()),
+            if cfg!(feature = "local") {
+                Some(uuid::uuid!("d50676e2-0a12-4c62-bc07-4b1cb6d8e9bc"))
+            } else {
+                None
+            },
+            macro_event_broker.clone(),
+        )
+        .with_permanent_deletion(permanent_deletion),
+    );
 
     let document_service = Arc::new(
         DocumentServiceImpl::new(
@@ -2632,14 +2641,17 @@ async fn run_server() -> anyhow::Result<()> {
         });
     let redis_sha_client = Arc::new(Redis::new(redis_client));
 
-    let document_purger = Arc::new(documents_hex::domain::purge::DocumentPurger::new(
-        documents_hex::outbound::document_purge::LegacyDocumentPurgeRepository::new(db.clone()),
-        documents_hex::outbound::document_purge::SqsDocumentPurgeQueue::new(sqs_client.clone()),
-        documents_hex::outbound::document_purge::RedisDocxPartReferences::new(
-            redis_sha_client.clone(),
-        ),
-        macro_event_broker.clone(),
-    ));
+    let document_purger = Arc::new(
+        documents_hex::domain::purge::DocumentPurger::new(
+            documents_hex::outbound::document_purge::LegacyDocumentPurgeRepository::new(db.clone()),
+            documents_hex::outbound::document_purge::SqsDocumentPurgeQueue::new(sqs_client.clone()),
+            documents_hex::outbound::document_purge::RedisDocxPartReferences::new(
+                redis_sha_client.clone(),
+            ),
+            macro_event_broker.clone(),
+        )
+        .with_permanent_deletion(permanent_deletion),
+    );
 
     let owned_purge_state = DssOwnedPurgeState::new(
         document_purger.clone(),
@@ -2673,6 +2685,7 @@ async fn run_server() -> anyhow::Result<()> {
                 sqs_client.clone(),
                 macro_event_broker.clone(),
             )),
+            permanent_deletion,
         ));
 
     // Routine writes still use the scheduled-action service. Read from the

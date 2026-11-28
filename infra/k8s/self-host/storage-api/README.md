@@ -136,6 +136,12 @@ that accepts that region and whose HTTPS certificate the image trusts.
 - `DSS_SQS_CONSUMERS_ENABLED=false` skips the reminder, calendar reminder,
   webhook and document delete pollers and the background webhook and access
   request dispatchers. It does not drain the queues or disable all producers.
+  Permanent deletion of documents, tasks and folders fails before changing
+  data. The REST routes return 503 and GraphQL returns `UNSUPPORTED_OPERATION`
+  for that item. Folder duplication also fails before creating a copy
+  because rollback needs permanent cleanup. Move, trash and restore are
+  still available. Keep the legacy `/internal/users/{user_id}` purge and its
+  aliases unexposed; it has a separate bulk-delete path.
   The older calendar delivery flag alone still drains its queue. Without
   the new switch, most pollers retry and log errors, and the document delete
   loop can retry without a delay. SQS/SNS/DynamoDB-backed work remains

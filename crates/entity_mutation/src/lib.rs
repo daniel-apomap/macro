@@ -8,6 +8,7 @@
 /// Per-capability mutation traits implemented by each entity domain.
 pub mod capability;
 mod models;
+mod permanent_deletion;
 mod ports;
 
 pub use capability::{
@@ -19,4 +20,5 @@ pub use models::{
     EntityMutationSuccess, MoveEntityRequest, RenameEntityRequest, UpdateEntitySharePolicyRequest,
     project_refs,
 };
+pub use permanent_deletion::{PermanentDeletionAvailability, PermanentDeletionUnavailable};
 pub use ports::{EntityMutationService, MutateEntitiesResult, UnavailableEntityMutationService};

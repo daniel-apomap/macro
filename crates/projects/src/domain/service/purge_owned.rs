@@ -48,6 +48,10 @@ where
         if project.user_id != *expected_owner {
             return Ok(OwnedPurgeOutcome::OwnedElsewhere);
         }
+        self.permanent_deletion
+            .require()
+            .context("unable to permanently delete the project")?;
+
         let receipt = EntityAccessReceipt::<OwnerAccessLevel>::dangerously_assert_internal_user(
             &project_id,
             EntityType::Project,

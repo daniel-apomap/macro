@@ -80,7 +80,10 @@ threads, pins, recents, notifications, folders, activity.
   committed write, so they share `event_broker_tracker`'s bounded shutdown
   drain with event broker publishes.
 - `src/service/delete_document_worker.rs`: background worker handling document
-  deletion side effects (feature-gated: `delete_document_worker`).
+  deletion side effects (feature-gated: `delete_document_worker`). With
+  `DSS_SQS_CONSUMERS_ENABLED=false`, DSS refuses document and folder
+  permanent deletion before any mutation in REST and GraphQL. GraphQL also
+  refuses folder duplication because a failed copy needs the same cleanup.
 - `src/released_attachments.rs`: drains `released_email_attachment_documents`
   on LISTEN `email_attachment_documents_released` and a one-minute sweep,
   through the documents domain's `ReleasedAttachmentService`, which trashes

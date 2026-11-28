@@ -1,5 +1,6 @@
 //! Domain-owned project models.
 
+use entity_mutation::PermanentDeletionUnavailable;
 use macro_user_id::user_id::MacroUserIdStr;
 use model::folder::FileSystemNode;
 use model::project::Project;
@@ -202,6 +203,9 @@ pub enum ProjectError {
     /// The requested parent would recursively nest the project.
     #[error("project is recursively nested")]
     RecursiveNesting,
+    /// The host cannot process permanent cleanup for the folder tree.
+    #[error(transparent)]
+    PermanentDeletionUnavailable(#[from] PermanentDeletionUnavailable),
     /// An internal operation failed.
     #[error("{0}")]
     Internal(#[from] anyhow::Error),

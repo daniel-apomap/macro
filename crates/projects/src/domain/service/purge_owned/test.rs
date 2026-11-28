@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use entity_mutation::PermanentDeletionAvailability;
 use model::project::BasicProject;
 use uuid::Uuid;
 
@@ -89,6 +90,22 @@ async fn purge_owned_trashes_a_live_project_then_purges_its_tree() {
     let metadata = &published[1].payload["metadata"];
     assert_eq!(metadata["owner"], TEAM_ID.to_string());
     assert!(metadata["actor_user_id"].is_null());
+}
+
+#[tokio::test]
+async fn unavailable_cleanup_cannot_trash_a_live_project_as_part_of_a_purge() {
+    let project_id = Uuid::new_v4();
+    let broker = TestEventBroker::default();
+    let published = broker.published();
+    let service = service_with_event_broker(
+        serving(Some(team_project(project_id, false))),
+        RecordingBulkUpload::default(),
+        broker,
+    )
+    .with_permanent_deletion(PermanentDeletionAvailability::Unavailable);
+
+    assert!(service.purge_owned(project_id, &team()).await.is_err());
+    assert!(published.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

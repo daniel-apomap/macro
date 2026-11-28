@@ -193,6 +193,7 @@ impl IntoResponse for DocumentError {
             DocumentError::Conflict(_) => StatusCode::CONFLICT,
             DocumentError::BadRequest(_) => StatusCode::BAD_REQUEST,
             DocumentError::NameTooLong { .. } => StatusCode::UNPROCESSABLE_ENTITY,
+            DocumentError::PermanentDeletionUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             DocumentError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
             DocumentError::JwtEncoding(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };

@@ -1,6 +1,7 @@
 //! Domain models for the documents crate.
 
 use chrono::{DateTime, Utc};
+use entity_mutation::PermanentDeletionUnavailable;
 use macro_user_id::user_id::MacroUserIdStr;
 use model::document::response::DocumentResponseMetadata;
 use model::document::{DocumentMetadata, FileType};
@@ -56,6 +57,9 @@ pub enum DocumentError {
         /// Maximum allowed name length, in grapheme clusters.
         max: usize,
     },
+    /// The host cannot process cleanup after permanent deletion.
+    #[error(transparent)]
+    PermanentDeletionUnavailable(#[from] PermanentDeletionUnavailable),
     /// An internal error occurred.
     #[error("{0}")]
     Internal(#[from] anyhow::Error),

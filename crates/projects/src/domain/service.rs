@@ -7,6 +7,7 @@ use entity_access::domain::models::{
     OwnerAccessLevel, ViewAccessLevel,
 };
 use entity_access_management::domain::ports::EntityAccessManagementService;
+use entity_mutation::PermanentDeletionAvailability;
 use futures::stream::{FuturesUnordered, StreamExt};
 use macro_event_broker::MacroEventBroker;
 use macro_user_id::user_id::MacroUserIdStr;
@@ -104,6 +105,7 @@ where
     pub macro_event_broker: B,
     /// Optional deterministic upload request ID used by local development.
     pub fixed_upload_request_id: Option<Uuid>,
+    permanent_deletion: PermanentDeletionAvailability,
 }
 
 impl<R, U, D, Sha, Eam, Idx, Unf, B> ProjectServiceImpl<R, U, D, Sha, Eam, Idx, Unf, B>
@@ -140,7 +142,14 @@ where
             filed_items_unfiler,
             macro_event_broker,
             fixed_upload_request_id,
+            permanent_deletion: PermanentDeletionAvailability::Available,
         }
+    }
+
+    /// Set whether this host can process permanent cleanup for a folder tree.
+    pub fn with_permanent_deletion(mut self, availability: PermanentDeletionAvailability) -> Self {
+        self.permanent_deletion = availability;
+        self
     }
 
     /// Publish a project lifecycle event; failures are logged and dropped.
@@ -758,6 +767,8 @@ where
         receipt: EntityAccessReceipt<OwnerAccessLevel>,
         project: BasicProject,
     ) -> Result<PurgedProjectTree, ProjectError> {
+        self.permanent_deletion.require()?;
+
         let purged = self
             .repo
             .purge_deleted_project_tree(&receipt.entity().entity_id)

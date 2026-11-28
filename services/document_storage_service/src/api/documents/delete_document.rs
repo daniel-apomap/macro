@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::response::Response;
 use axum::{extract::Path, http::StatusCode, response::IntoResponse};
-use documents_hex::domain::purge::DocumentPurgeService as _;
+use documents_hex::domain::{models::DocumentError, purge::DocumentPurgeService as _};
 use entity_access::inbound::axum_extractors::DocumentAccessExtractor;
 use macro_authorization::{MacroAuthorizationExtractor, UserOrInternal};
 use model::response::{
@@ -48,6 +48,9 @@ pub async fn permanently_delete_document_handler(
         .purge(document_id)
         .await
         .map_err(|e| {
+            if matches!(&e, DocumentError::PermanentDeletionUnavailable(_)) {
+                return e.into_response();
+            }
             tracing::error!(error=?e, "unable to permanently delete document");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,

@@ -3,6 +3,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use entity_mutation::PermanentDeletionAvailability;
 use macro_event_broker::{EventBrokerError, MacroEvent, MacroEventBroker};
 use model_owner::Owner;
 use shared_entity_registry::{OwnedPurgeOutcome, PurgeOwnedEntity};
@@ -193,6 +194,21 @@ async fn purge_enqueues_and_publishes_before_deleting_the_rows() {
         steps(id, &["find", "queue", "broker", "rows"])
     );
     assert!(!state.exists());
+}
+
+#[tokio::test]
+async fn unavailable_cleanup_leaves_the_document_and_dispatches_nothing() {
+    let state = Arc::new(State::docx(&["part"]));
+    let id = Uuid::now_v7();
+    let service =
+        purger(&state).with_permanent_deletion(PermanentDeletionAvailability::Unavailable);
+
+    assert!(matches!(
+        service.purge(id).await,
+        Err(DocumentError::PermanentDeletionUnavailable(_))
+    ));
+    assert_eq!(state.steps(), steps(id, &["find"]));
+    assert!(state.exists());
 }
 
 #[tokio::test]

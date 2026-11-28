@@ -5,6 +5,7 @@ use super::{
     events::{DocumentMacroEvent, DocumentPurgedMetadata},
     models::DocumentError,
 };
+use entity_mutation::PermanentDeletionAvailability;
 use macro_event_broker::MacroEventBroker;
 use model_owner::Owner;
 use rootcause::{Report, prelude::*};
@@ -80,6 +81,7 @@ pub struct DocumentPurger<R, Q, S, B> {
     queue: Q,
     part_references: S,
     broker: B,
+    permanent_deletion: PermanentDeletionAvailability,
 }
 
 impl<R, Q, S, B> DocumentPurger<R, Q, S, B> {
@@ -91,7 +93,14 @@ impl<R, Q, S, B> DocumentPurger<R, Q, S, B> {
             queue,
             part_references,
             broker,
+            permanent_deletion: PermanentDeletionAvailability::Available,
         }
+    }
+
+    /// Set whether this host can process the cleanup dispatched by purge.
+    pub fn with_permanent_deletion(mut self, availability: PermanentDeletionAvailability) -> Self {
+        self.permanent_deletion = availability;
+        self
     }
 }
 
@@ -110,6 +119,8 @@ where
         document_id: String,
         target: PurgeTarget,
     ) -> Result<(), DocumentError> {
+        self.permanent_deletion.require()?;
+
         self.queue
             .enqueue(document_id.clone(), target.owner.clone())
             .await?;
