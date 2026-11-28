@@ -103,7 +103,7 @@ outbound = [
   "dep:sqlx",
   "ports",
 ]
-ports = ["dep:shared_entity_registry", "dep:tokio", "dep:tokio-retry"]
+ports = ["dep:bytes", "dep:shared_entity_registry", "dep:tokio", "dep:tokio-retry"]
 schema = ["dep:utoipa", "macro_user_id/schema", "pptx_engine?/openapi"]
 service = [
   "dep:entity_access_management",
@@ -166,6 +166,7 @@ rootcause = { workspace = true }
 s3_key = { path = "../s3_key" }
 
 # Async runtime (for ports)
+bytes = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tokio-retry = { workspace = true, optional = true }
 

@@ -41,6 +41,8 @@ pub mod legacy_office_upgrade;
 pub mod models;
 /// Notion page bodies a document can be created from.
 pub mod notion_markdown;
+#[cfg(feature = "ports")]
+pub mod pdf_read;
 #[cfg(feature = "axum")]
 pub mod permission_token;
 pub mod response;

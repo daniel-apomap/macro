@@ -581,45 +581,36 @@ impl<
         Ok(DocumentContent::from_legacy_uploaded(uploaded, file_type))
     }
 
-    fn markdown_sync_service_location_response(
+    async fn resolve_sync_content_location(
         &self,
-        document_context: &DocumentBasic,
-        content: DocumentContent,
-    ) -> LocationResponseV3 {
-        LocationResponseV3::SyncServiceContent {
-            metadata: document_context.clone(),
-            content,
-        }
-    }
-
-    async fn resolve_markdown_sync_service_location(
-        &self,
-        document_context: &DocumentBasic,
         document_id: &str,
-        content: DocumentContent,
-    ) -> Result<Option<LocationResponseV3>, DocumentError> {
+        file_type: Option<FileType>,
+        content: &DocumentContent,
+    ) -> Option<DocumentContent> {
+        match file_type {
+            Some(FileType::Canvas) => {
+                return (content.location == Some(DocumentContentLocation::SyncService))
+                    .then(|| content.clone());
+            }
+            Some(FileType::Md | FileType::Spreadsheet) => {}
+            _ => return None,
+        }
         if content.state == DocumentContentState::Ready
             && content.location == Some(DocumentContentLocation::SyncService)
         {
-            return Ok(Some(self.markdown_sync_service_location_response(
-                document_context,
-                content,
-            )));
+            return Some(content.clone());
         }
 
         match self.sync_service_client.exists(document_id).await {
-            Ok(true) => Ok(Some(self.markdown_sync_service_location_response(
-                document_context,
-                DocumentContent::ready(DocumentContentLocation::SyncService),
-            ))),
-            Ok(false) => Ok(None),
+            Ok(true) => Some(DocumentContent::ready(DocumentContentLocation::SyncService)),
+            Ok(false) => None,
             Err(error) => {
                 tracing::warn!(
                     error=?error,
                     document_id=?document_id,
                     "temporary markdown location fallback did not find sync-service state"
                 );
-                Ok(None)
+                None
             }
         }
     }
@@ -1276,25 +1267,14 @@ impl<
         let document_id = entity_access_receipt.entity().entity_id.clone();
         let content = self.content_for_document(&document_id, file_type).await?;
 
-        if file_type == Some(FileType::Canvas)
-            && content.location == Some(DocumentContentLocation::SyncService)
+        if let Some(content) = self
+            .resolve_sync_content_location(&document_id, file_type, &content)
+            .await
         {
             return Ok(LocationResponseV3::SyncServiceContent {
                 metadata: document_context.clone(),
                 content,
             });
-        }
-
-        if matches!(file_type, Some(FileType::Md | FileType::Spreadsheet))
-            && let Some(response) = self
-                .resolve_markdown_sync_service_location(
-                    document_context,
-                    &document_id,
-                    content.clone(),
-                )
-                .await?
-        {
-            return Ok(response);
         }
 
         let get_converted_docx_url = params.get_converted_docx_url.unwrap_or(false);
@@ -1339,6 +1319,52 @@ impl<
             })?;
 
         Ok(response_data)
+    }
+
+    #[tracing::instrument(
+        skip_all,
+        fields(document_id = %document_context.document_id),
+        err(level = "debug")
+    )]
+    async fn get_native_document_location(
+        &self,
+        document_context: &DocumentBasic,
+        access: EntityAccessReceipt<ViewAccessLevel>,
+    ) -> Result<DocumentContent, DocumentError> {
+        let entity = access.entity();
+        let document_id = &entity.entity_id;
+        if entity.entity_type != EntityType::Document
+            || *document_id != document_context.document_id
+            || !matches!(access.auth(), EntityAccessAuth::Authenticated(_))
+        {
+            return Err(DocumentError::Unauthorized);
+        }
+
+        let file_type = document_context.try_file_type();
+        if !matches!(
+            file_type,
+            Some(FileType::Md | FileType::Spreadsheet | FileType::Canvas)
+        ) {
+            return Err(DocumentError::NotFound(document_id.clone()));
+        }
+        let content = self.content_for_document(document_id, file_type).await?;
+        if let Some(content) = self
+            .resolve_sync_content_location(document_id, file_type, &content)
+            .await
+        {
+            return Ok(content);
+        }
+
+        if content.state == DocumentContentState::Pending
+            && content
+                .location
+                .is_none_or(|location| location == DocumentContentLocation::SyncService)
+        {
+            return Ok(DocumentContent::pending_at(
+                DocumentContentLocation::SyncService,
+            ));
+        }
+        Err(DocumentError::NotFound(document_id.clone()))
     }
 
     #[tracing::instrument(err, skip(self))]

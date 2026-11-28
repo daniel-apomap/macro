@@ -2,18 +2,19 @@
 
 use axum::{
     Extension, Json,
-    extract::{Path, Query, State},
+    extract::{Query, State},
     http::HeaderMap,
+    response::{IntoResponse, Response},
 };
 use entity_access::domain::ports::EntityAccessService;
 use entity_access::inbound::axum_extractors::DocumentAccessExtractor;
 use macro_authorization::MacroAuthorizationService;
-use model::document::DocumentBasic;
+use model::document::{DocumentBasic, FileType};
 use models_permissions::share_permission::access_level::ViewAccessLevel;
 
-use super::{DocumentRouterState, Params};
-use crate::domain::content::DocumentContentState;
-use crate::domain::models::{DocumentError, LocationQueryParams};
+use super::DocumentRouterState;
+use crate::domain::content::{DocumentContent, DocumentContentLocation, DocumentContentState};
+use crate::domain::models::LocationQueryParams;
 use crate::domain::ports::DocumentService;
 use crate::domain::response::LocationResponseV3;
 
@@ -38,7 +39,7 @@ use crate::domain::response::LocationResponseV3;
         (status = 500, body = model_error_response::ErrorResponse),
     )
 )]
-#[tracing::instrument(skip(state, access, document_context), err)]
+#[tracing::instrument(skip_all, fields(document_id = %document_context.document_id))]
 pub async fn get_location_v3_handler<
     T: DocumentService,
     Svc: EntityAccessService,
@@ -46,14 +47,59 @@ pub async fn get_location_v3_handler<
 >(
     access: DocumentAccessExtractor<ViewAccessLevel, Svc, Auth>,
     State(state): State<DocumentRouterState<T, Svc, Auth>>,
+    // Request-scoped metadata from ensure_document_exists, not shared state.
+    // ast-grep-ignore: rust-no-axum-extension-param
     Extension(document_context): Extension<DocumentBasic>,
-    Path(Params { document_id }): Path<Params>,
     Query(params): Query<LocationQueryParams>,
-) -> Result<(HeaderMap, Json<LocationResponseV3>), DocumentError> {
-    let response_data = state
+) -> Response {
+    if let Some(reader) = &state.private_pdf_reads {
+        if document_context.try_file_type() != Some(FileType::Pdf) {
+            return match state
+                .service
+                .get_native_document_location(&document_context, access.entity_access_receipt)
+                .await
+            {
+                Ok(content) => Json(LocationResponseV3::SyncServiceContent {
+                    metadata: document_context,
+                    content,
+                })
+                .into_response(),
+                Err(error) => error.into_response(),
+            };
+        }
+
+        let location = match reader
+            .locate(
+                &access.entity_access_receipt,
+                &document_context,
+                params.document_version_id,
+            )
+            .await
+        {
+            Ok(location) => location,
+            Err(error) => return error.into_response(),
+        };
+        // Keep the browser's existing `presignedUrl` result shape. This
+        // root-relative URL conveys no authority and goes to the same origin.
+        return Json(LocationResponseV3::PresignedUrl {
+            presigned_url: format!(
+                "/dss/documents/{}/private-pdf/{}",
+                location.document_id, location.version,
+            ),
+            metadata: document_context,
+            content: DocumentContent::ready(DocumentContentLocation::ObjectStorage),
+        })
+        .into_response();
+    }
+
+    let response_data = match state
         .service
         .get_document_location(&document_context, access.entity_access_receipt, params)
-        .await?;
+        .await
+    {
+        Ok(location) => location,
+        Err(error) => return error.into_response(),
+    };
 
     let mut header_map = HeaderMap::new();
     header_map.append("content-type", "application/json".parse().unwrap());
@@ -64,5 +110,5 @@ pub async fn get_location_v3_handler<
     };
     header_map.append("Cache-Control", cache_control.parse().unwrap());
 
-    Ok((header_map, Json(response_data)))
+    (header_map, Json(response_data)).into_response()
 }

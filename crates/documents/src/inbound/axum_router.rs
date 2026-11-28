@@ -65,6 +65,7 @@ pub mod get_short_id;
 pub mod get_text;
 #[cfg(feature = "ai_tools")]
 pub mod markdown_body;
+mod pdf_read;
 #[cfg(feature = "ai_tools")]
 pub mod presentation;
 pub mod put_interaction;
@@ -134,6 +135,7 @@ use self::{
 };
 
 use crate::domain::models::DocumentError;
+use crate::domain::pdf_read::PrivatePdfReads;
 use crate::domain::ports::DocumentService;
 #[cfg(feature = "document_create")]
 use crate::domain::ports::create::DocumentCreationService;
@@ -236,6 +238,8 @@ pub struct DocumentRouterState<T, Svc, Auth> {
     pub authorization_state: MacroAuthorizationState<Auth>,
     /// The database pool (used by middleware for document lookups).
     pub pool: PgPool,
+    /// Private browser PDF delivery. Unset keeps hosted delivery unchanged.
+    pub private_pdf_reads: Option<Arc<dyn PrivatePdfReads>>,
     /// Task duplicate detection service.
     pub task_dedup_service: Arc<PgTaskDedupService>,
     /// Lexical service client, used to fetch embedding-format markdown for
@@ -315,6 +319,7 @@ impl<T, Svc, Auth> Clone for DocumentRouterState<T, Svc, Auth> {
             access_service: self.access_service.clone(),
             authorization_state: self.authorization_state.clone(),
             pool: self.pool.clone(),
+            private_pdf_reads: self.private_pdf_reads.clone(),
             task_dedup_service: self.task_dedup_service.clone(),
             lexical_client: self.lexical_client.clone(),
             #[cfg(feature = "document_create_adapters")]
@@ -378,6 +383,12 @@ where
     Auth: MacroAuthorizationService,
     S: Send + Sync + 'static,
 {
+    let location = axum::routing::get(get_location_v3_handler::<T, Svc, Auth>);
+    let location = if state.private_pdf_reads.is_some() {
+        location.layer(middleware::map_response(pdf_read::no_store))
+    } else {
+        location
+    };
     // Routes that need ensure_document_exists middleware
     let document_id_routes = Router::new()
         .route(
@@ -394,10 +405,7 @@ where
             "/{document_id}/text-content",
             axum::routing::get(get_text::get_text_handler::<T, Svc, Auth>),
         )
-        .route(
-            "/{document_id}/location_v3",
-            axum::routing::get(get_location_v3_handler::<T, Svc, Auth>),
-        )
+        .route("/{document_id}/location_v3", location)
         .route(
             "/{document_id}/branch_name",
             axum::routing::get(get_branch_name_handler::<T, Svc, Auth>),
@@ -526,6 +534,16 @@ where
         axum::routing::get(markdown_body::get_markdown_handler::<T, Svc, Auth>)
             .put(markdown_body::write_markdown_handler::<T, Svc, Auth>),
     );
+
+    let document_id_routes = if state.private_pdf_reads.is_some() {
+        document_id_routes.route(
+            "/{document_id}/private-pdf/{document_version_id}",
+            axum::routing::get(pdf_read::read::<T, Svc, Auth>)
+                .layer(middleware::map_response(pdf_read::no_store)),
+        )
+    } else {
+        document_id_routes
+    };
 
     let document_id_routes = document_id_routes.layer(middleware::from_fn_with_state(
         state.clone(),

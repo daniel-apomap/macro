@@ -263,6 +263,10 @@ pub struct Config {
     #[macro_config_default(false)]
     pub dss_default_document_link_share_off: bool,
 
+    /// Deliver ready PDFs on the workspace origin instead of returning S3 URLs.
+    #[macro_config_default(false)]
+    pub dss_private_pdf_reads: bool,
+
     /// Whether calendar events participate in search. Off by default so a
     /// deployed environment can carry the code before its calendar index has
     /// been created and backfilled — with this false, calendar events are
@@ -342,6 +346,31 @@ pub struct Config {
 }
 
 impl Config {
+    /// Refuse private PDF delivery without production auth and a private S3 origin.
+    pub fn validate_private_pdf_reads(&self, s3_endpoint: Option<&str>) -> anyhow::Result<()> {
+        if !self.dss_private_pdf_reads {
+            return Ok(());
+        }
+        anyhow::ensure!(
+            matches!(self.environment, Environment::Production) && !cfg!(feature = "local_auth"),
+            "DSS_PRIVATE_PDF_READS requires production authentication without local_auth"
+        );
+        let endpoint = s3_endpoint
+            .and_then(|value| reqwest::Url::parse(value).ok())
+            .context("DSS_PRIVATE_PDF_READS requires AWS_ENDPOINT_URL_S3")?;
+        anyhow::ensure!(
+            endpoint.scheme() == "https"
+                && endpoint.host().is_some()
+                && endpoint.username().is_empty()
+                && endpoint.password().is_none()
+                && endpoint.path() == "/"
+                && endpoint.query().is_none()
+                && endpoint.fragment().is_none(),
+            "DSS_PRIVATE_PDF_READS requires a private S3 HTTPS origin"
+        );
+        Ok(())
+    }
+
     pub fn storage_backends(&self) -> anyhow::Result<StorageBackends<'_>> {
         Ok(StorageBackends {
             opensearch: self.dss_search_backend.opensearch_config(

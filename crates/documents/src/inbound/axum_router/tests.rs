@@ -1156,6 +1156,7 @@ fn test_state(
         access_service: Arc::new(access_service.clone()),
         authorization_state: MacroAuthorizationState::new(Arc::new(authorization_service.clone())),
         pool,
+        private_pdf_reads: None,
         task_dedup_service,
         lexical_client,
         creator,

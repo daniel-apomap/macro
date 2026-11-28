@@ -5,6 +5,12 @@ Document creation, access and collaboration require the matching routes on the
 [self-hosted gateway](self-hosted.md). Revoking access stops new reads where
 the service checks current grants. It cannot retract content already downloaded.
 
+Private PDF reads are an optional DSS capability for existing ready PDFs.
+They do not configure gateway routes or enable private PDF uploads or Office
+conversion. Private `location_v3` also returns native sync content for
+Markdown, spreadsheets, and Canvas without signing object URLs. See the
+[operator prerequisites](../../services/document_storage_service/README.md#private-pdf-reads).
+
 For DSS sync rollout checks, use PostHog flag `sync-via-gateway` (dev and
 production) and recreate document sessions after the client receives the updated
 flag. A reload can initially read PostHog's cached value; open sessions do not

@@ -74,12 +74,62 @@ cookies or credentials. The pilot settings do not change auth or webhook policy.
 | `DSS_SQS_CONSUMERS_ENABLED=false` | Skip webhook delivery and its Kafka-to-SQS ingestion, document-delete SQS processing, reminder dispatch (including the calendar queue drain), and access-request delivery out of Postgres. Do not drain pending work. Refuse permanent deletion of documents and folders, and folder duplication that needs purge for rollback. Move, trash, restore and Kafka realtime stay enabled. |
 | `DSS_AWAIT_MARKDOWN_INITIALIZATION=true` | Wait for sync-service to persist the initial snapshot on DSS Markdown-backed creation, including notes and tasks. A failed seed is returned as an error. |
 | `DSS_DEFAULT_DOCUMENT_LINK_SHARE_OFF=true` | Default new documents and copies created through the DSS document service to link sharing off. This includes notes and tasks. Explicit authorized grants still work. |
+| `DSS_PRIVATE_PDF_READS=true` | Deliver existing ready PDFs to Drive through a same-origin, session-authenticated binary read. The default is off. Requires `ENVIRONMENT=prod`, a binary without `local_auth`, and an explicit private `AWS_ENDPOINT_URL_S3` HTTPS origin. |
 
 Keep queue-dependent routes and integrations outside the pilot. The SQS switch
 stops consumers, not producers; it does not simulate successful queue writes or
 promise later delivery for events that leave Kafka retention. Provision the
 queues and leave the switch unset (the default is `true`) before enabling their
 features. Enable the rest of the integrations separately with their own config.
+
+### Private PDF reads
+
+Drive first reads `GET /dss/documents/{id}` and passes its
+`documentVersionId` to `GET /dss/documents/{id}/location_v3`. With the PDF
+option enabled, the existing `presignedUrl` field contains the relative path
+`/dss/documents/{id}/private-pdf/{revision}`, not a bearer URL. Both location
+and bytes require View access to a current, untrashed UUID PDF with persisted
+`ready` / `object_storage` content. The bytes route also requires a human
+session. `GET` streams bytes and supports a single byte range; `HEAD` reports
+the full size without sending the file. The shared PDF viewer still fetches
+the whole file before passing it to PDF.js. This option does not change
+hosted signing or add a new SDK API.
+
+Private `location_v3` still returns native sync locations for Markdown,
+spreadsheets, and Canvas. A native room can report that it is pending without
+an object URL. The route returns 404 for unsupported files and legacy content
+without a native room. It does not sign object URLs, including converted DOCX.
+
+Provision `DOCUMENT_STORAGE_BUCKET` with the existing canonical DSS objects
+at `{owner}/{document_id}/{static_version_id}`. Use the original static
+version, as hosted DSS does. Annotation-only metadata revisions do not create
+new PDF objects. The URL still has to name the latest metadata revision.
+Give the DSS read role `GetObject` for the canonical keys. Only a trusted
+writer or importer may populate them. A static key must retain its bytes.
+The reader checks the S3 content type and PDF header, then checks the ETag
+again on the streamed read. The separate private media and folder-file
+objects do not have this mapping. This option neither imports them nor
+enables browser upload, finalization, conversion, or PDF text extraction.
+
+Keep DSS off the public network. This change does not add routes to the
+gateway. Before cutover, allow only `GET` for the scoped document metadata
+and `location_v3` paths, and `GET`/`HEAD` for the `private-pdf` path above on
+the workspace origin. Do not open a general DSS or object-storage proxy.
+Require the workspace-auth live-session check on each request, including
+HEAD and Range, before forwarding it to DSS. DSS verifies signed credentials and checks
+current document grants, but does not query the workspace session store
+itself. Strip caller-supplied internal and alternate credential headers
+and disable proxy caching and compression for the byte response. Preserve
+Range and If-Range. Verify two users with different grants, grant removal,
+and logout against GET, HEAD, and Range before enabling browser traffic.
+
+Keep untrusted Office files download-only or disable their import. The
+[offline Office job](../../infra/k8s/self-host/conversion/README.md) is for
+trusted operator imports. Before automating conversion of untrusted uploads,
+choose a quarantine and scanning policy and a separate sandbox with no
+credentials or network access and bounded time, memory and storage. Treat
+its output as untrusted. The private PDF reader does not recognize converted
+DOCX as a PDF document.
 
 ## Prerequisites
 

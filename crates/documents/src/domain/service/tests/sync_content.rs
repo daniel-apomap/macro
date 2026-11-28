@@ -1,6 +1,101 @@
 use super::*;
 
 #[tokio::test]
+async fn private_locations_keep_native_rooms_without_signing_object_urls() {
+    for file_type in ["md", "spreadsheet", "canvas"] {
+        let mut repo = make_mock_repo();
+        repo.expect_get_persisted_document_content().returning(|_| {
+            Box::pin(std::future::ready(Ok(Some(DocumentContent::ready(
+                DocumentContentLocation::SyncService,
+            )))))
+        });
+        let service = spreadsheet_test_service(
+            repo,
+            crate::domain::ports::sync::MockDocumentSyncPort::new(),
+        );
+        let mut document = task_document_context("doc-1");
+        document.file_type = Some(file_type.to_owned());
+        assert_eq!(
+            service
+                .get_native_document_location(&document, authenticated_receipt("doc-1"))
+                .await
+                .unwrap(),
+            DocumentContent::ready(DocumentContentLocation::SyncService)
+        );
+    }
+}
+
+#[tokio::test]
+async fn private_native_locations_keep_pending_rooms_without_sending_an_object_url() {
+    let mut repo = make_mock_repo();
+    repo.expect_get_persisted_document_content().returning(|_| {
+        Box::pin(std::future::ready(Ok(Some(DocumentContent::pending_at(
+            DocumentContentLocation::SyncService,
+        )))))
+    });
+    let mut sync = crate::domain::ports::sync::MockDocumentSyncPort::new();
+    sync.expect_exists()
+        .withf(|id| id == "doc-1")
+        .returning(|_| Box::pin(std::future::ready(Ok(false))));
+    let service = spreadsheet_test_service(repo, sync);
+    let mut document = task_document_context("doc-1");
+    document.file_type = Some("spreadsheet".to_owned());
+    assert_eq!(
+        service
+            .get_native_document_location(&document, authenticated_receipt("doc-1"))
+            .await
+            .unwrap(),
+        DocumentContent::pending_at(DocumentContentLocation::SyncService)
+    );
+}
+
+#[tokio::test]
+async fn private_locations_refuse_converted_docx_and_legacy_object_markdown() {
+    let mut repo = make_mock_repo();
+    repo.expect_get_persisted_document_content().returning(|_| {
+        Box::pin(std::future::ready(Ok(Some(DocumentContent::ready(
+            DocumentContentLocation::ObjectStorage,
+        )))))
+    });
+    let mut sync = crate::domain::ports::sync::MockDocumentSyncPort::new();
+    sync.expect_exists()
+        .withf(|id| id == "doc-1")
+        .return_once(|_| Box::pin(std::future::ready(Ok(false))));
+    let service = spreadsheet_test_service(repo, sync);
+    let mut document = task_document_context("doc-1");
+    assert!(matches!(
+        service
+            .get_native_document_location(&document, authenticated_receipt("doc-1"))
+            .await,
+        Err(DocumentError::NotFound(_))
+    ));
+
+    document.file_type = Some("docx".to_owned());
+    assert!(matches!(
+        service
+            .get_native_document_location(&document, authenticated_receipt("doc-1"))
+            .await,
+        Err(DocumentError::NotFound(_))
+    ));
+    let hosted = service
+        .get_document_location(
+            &document,
+            authenticated_receipt("doc-1"),
+            LocationQueryParams {
+                document_version_id: None,
+                get_converted_docx_url: Some(true),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        hosted,
+        LocationResponseV3::PresignedUrl { presigned_url, .. }
+            if presigned_url.ends_with("/converted.pdf")
+    ));
+}
+
+#[tokio::test]
 async fn notifications_resolve_the_stored_type_and_preserve_attribution() {
     for file_type in ["md", "spreadsheet"] {
         let mut repo = make_mock_repo();

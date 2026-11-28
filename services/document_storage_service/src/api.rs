@@ -3,7 +3,7 @@ use anyhow::Context;
 use axum::Router;
 use axum::extract::FromRef;
 use axum::extract::Request;
-use axum::http::Method;
+use axum::http::{Extensions, HeaderMap, Method, StatusCode, Version, header};
 use axum::middleware::Next;
 use axum::response::IntoResponse as _;
 use github::inbound::github_sync_router::GithubSyncRouterState;
@@ -13,7 +13,7 @@ use model::version::{ServiceNameState, VersionedApiServiceName, validate_api_ver
 use search_service::SearchHandlerState;
 use std::time::Duration;
 use tower::ServiceBuilder;
-use tower_http::compression::CompressionLayer;
+use tower_http::compression::{CompressionLayer, DefaultPredicate, Predicate};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
@@ -51,6 +51,17 @@ mod threads;
 // auth based constants
 pub const MACRO_INTERNAL_USER_ID: &str = "macro|INTERNAL@macro.com";
 
+fn allows_compression(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> bool {
+    // Private PDFs share byte offsets and ETags between full and range reads.
+    // Honor no-transform even on the full representation.
+    !headers
+        .get_all(header::CACHE_CONTROL)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|directive| directive.trim().eq_ignore_ascii_case("no-transform"))
+}
+
 pub(crate) async fn setup_and_serve(state: ApiContext) -> anyhow::Result<()> {
     let sync_sessions = state.sync_sessions.clone();
     let correlation = agent_correlation::inbound::CorrelationState::new(
@@ -84,7 +95,11 @@ pub(crate) async fn setup_and_serve(state: ApiContext) -> anyhow::Result<()> {
                         axum::http::HeaderName::from_static(middleware::crm_access::HEADER),
                     ]),
                 )
-                .layer(CompressionLayer::new().gzip(true)),
+                .layer(
+                    CompressionLayer::new()
+                        .gzip(true)
+                        .compress_when(DefaultPredicate::new().and(allows_compression)),
+                ),
         )
         // The health router is attached here so we don't attach the logging middleware to it
         .merge(SwaggerUi::new("/docs").url("/api-doc/openapi.json", swagger::ApiDoc::openapi()))

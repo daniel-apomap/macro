@@ -573,6 +573,18 @@ pub trait DocumentService: Send + Sync + 'static {
         params: LocationQueryParams,
     ) -> impl Future<Output = Result<LocationResponseV3, DocumentError>> + Send;
 
+    /// Find native sync content without requesting object storage URLs.
+    ///
+    /// Services without a native sync backend do not supply a location.
+    fn get_native_document_location(
+        &self,
+        document_context: &DocumentBasic,
+        _access: EntityAccessReceipt<ViewAccessLevel>,
+    ) -> impl Future<Output = Result<DocumentContent, DocumentError>> + Send {
+        let document_id = document_context.document_id.clone();
+        async move { Err(DocumentError::NotFound(document_id)) }
+    }
+
     /// Soft-delete a document and update project modified timestamp.
     fn delete_document(
         &self,

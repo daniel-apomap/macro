@@ -30,6 +30,12 @@ word docs, Illustrator/Photoshop files).
   enqueueing or removing rows if the host has no permanent cleanup backend.
 - `src/domain/content.rs`: document content storage model (markdown vs legacy
   Office formats, S3 locations).
+- `src/domain/pdf_read.rs`: private PDF location and range reads. Each request
+  requires a View receipt and ready object storage metadata. Check the latest
+  metadata revision for URL staleness, but use the original static version to
+  resolve the object key. The S3 adapter checks the PDF header and media type
+  before streaming the same ETag. Private `location_v3` returns native sync
+  content for supported non-PDF files and never calls the object URL signer.
 - `src/domain/docx_export.rs`: DOCX export readiness policy; empty parts mean
   extraction is pending. Its entry point requires a checked document receipt.
 - Native Canvas creation marks metadata pending at SyncService before sending

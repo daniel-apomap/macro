@@ -20,6 +20,8 @@ use sqlx::PgPool;
 
 const PPTX_MIME: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
+mod pdf;
+
 /// Word parts downloaded at once.
 const PART_DOWNLOADS: usize = 8;
 

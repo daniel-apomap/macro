@@ -36,7 +36,7 @@ import {
 } from './sync-document-context-loader';
 
 const pendingLocation = z.object({
-  type: z.literal('presignedUrl'),
+  type: z.enum(['presignedUrl', 'syncServiceContent']),
   content: z.object({ state: z.literal('pending') }),
 });
 const readyLocation = z.object({

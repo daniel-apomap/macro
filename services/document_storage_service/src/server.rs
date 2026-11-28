@@ -78,6 +78,7 @@ use connection::{
 };
 use connection_gateway_client::client::ConnectionGatewayClient;
 use documents_hex::domain::models::CloudFrontConfig;
+use documents_hex::domain::pdf_read::{PrivatePdfReads, PrivatePdfService};
 use documents_hex::domain::service::DocumentServiceImpl;
 use documents_hex::inbound::axum_router::DocumentRouterState;
 use documents_hex::outbound::markdown_init::LexicalSyncMarkdownInitializer;
@@ -242,6 +243,7 @@ async fn run_server() -> anyhow::Result<()> {
         .context("expected to be able to resolve config secrets")?;
     let non_user_owners = config.non_user_owners()?;
     let backends = config.storage_backends()?;
+    config.validate_private_pdf_reads(macro_aws_config::s3_endpoint().as_deref())?;
     let sqs_consumers_enabled = config.dss_sqs_consumers_enabled;
     let permanent_deletion = if sqs_consumers_enabled {
         PermanentDeletionAvailability::Available
@@ -644,6 +646,7 @@ async fn run_server() -> anyhow::Result<()> {
     let owned_entity_registrar =
         OwnedEntityRegistrar::new(OwnerGrantPolicy::new(PgBotsRepo::new(db.clone())));
     let document_repo = PgDocumentRepo::new(db.clone(), owned_entity_registrar.clone());
+    let pdf_repo = config.dss_private_pdf_reads.then(|| document_repo.clone());
     let cloudfront_config = CloudFrontConfig {
         distribution_url: config
             .document_storage_service_cloudfront_distribution_url
@@ -1901,6 +1904,12 @@ async fn run_server() -> anyhow::Result<()> {
             config.document_storage_bucket.to_string(),
         ),
     );
+    let private_pdf_reads = pdf_repo.map(|repo| -> Arc<dyn PrivatePdfReads> {
+        Arc::new(PrivatePdfService::new(
+            repo,
+            document_files.as_ref().clone(),
+        ))
+    });
     let word_documents = Arc::new(
         documents_hex::domain::word_document::WordDocumentService::new(
             document_service.clone(),
@@ -3045,6 +3054,7 @@ async fn run_server() -> anyhow::Result<()> {
             access_service: entity_access_service.clone(),
             authorization_state: authorization_state.clone(),
             pool: db.clone(),
+            private_pdf_reads,
             task_dedup_service,
             lexical_client: lexical_client.clone(),
             creator: document_creator,

@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   snapshot: vi.fn(),
   bundle: vi.fn(),
   location: vi.fn(),
+  waitForSync: vi.fn(),
 }));
 vi.mock('@core/util/platform', async (importOriginal) => ({
   ...(await importOriginal<typeof PlatformModule>()),
@@ -62,7 +63,7 @@ vi.mock('./documentLoadBundle', () => ({
 }));
 vi.mock('../document-location', () => ({
   fetchDocumentLocation: mocks.location,
-  waitForDocumentSyncServiceReady: vi.fn(),
+  waitForDocumentSyncServiceReady: mocks.waitForSync,
 }));
 vi.mock('../../client', async () => {
   const { QueryClient } = await import('@tanstack/solid-query');
@@ -358,6 +359,27 @@ describe('native document identity bootstrap', () => {
     expect(mocks.restore).not.toHaveBeenCalled();
     expect(mocks.userInfo).not.toHaveBeenCalled();
   });
+
+  it.each(['presignedUrl', 'syncServiceContent'])(
+    'waits for a pending %s location without using it as authorization',
+    async (type) => {
+      mocks.native = false;
+      mocks.bundle.mockResolvedValue(freshContext);
+      mocks.location.mockResolvedValue(
+        ok({ type, content: { state: 'pending' } })
+      );
+      mocks.waitForSync.mockResolvedValue({
+        type: 'syncServiceContent',
+        content: { state: 'ready' },
+      });
+      expect(
+        (await fetchSyncDocumentOpenContext('doc-1'))._unsafeUnwrap().fromCache
+      ).toBe(false);
+      expect(mocks.waitForSync).toHaveBeenCalledExactlyOnceWith({
+        documentId: 'doc-1',
+      });
+    }
+  );
 });
 
 // An uploaded DOCX lives in document storage until its first editor seeds it
