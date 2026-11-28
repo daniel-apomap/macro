@@ -64,9 +64,14 @@ After applying the MacroDB migrations and runtime grants, the owner can set
 `operator_subject` variable to the intended UUID, then run:
 
 ```sql
-INSERT INTO workspace_auth.team_bootstrap (operator_subject)
-VALUES (:'operator_subject'::uuid);
+UPDATE workspace_auth.team_bootstrap
+SET operator_subject = :'operator_subject'::uuid
+WHERE singleton AND NOT closed;
 ```
+
+If the command reports `UPDATE 0`, bootstrap is closed. The migration closes
+it for a database with an existing team. Any subsequent team insert also
+closes it, even if that team is later removed.
 
 The designated operator signs in and chooses the intended name in **Settings →
 Create a team**, or in onboarding's team step. Submit only the name first if
@@ -79,9 +84,10 @@ pending invitations to resend rather than creating another team.
 
 The same operator can retry the same name and receive the same team. A different
 name, an already existing team, or a deleted first team does not create a new
-team. After confirming creation, the MacroDB owner can close the route by setting
-`operator_subject = NULL` on the singleton row. Keep that row and its receipt;
-deleting it would remove the record that bootstrap already ran.
+team. After confirming creation, the MacroDB owner can disable retries by
+clearing `operator_subject`. To close bootstrap before any team exists, set
+`closed = TRUE, operator_subject = NULL` on the singleton row. Do not delete
+that row or reset `closed`, including when restoring a backup.
 
 ## Invitation behavior
 
@@ -124,6 +130,13 @@ to run [grants.sql](grants.sql) with `psql -X -v profile_role=workspace_profile
 provide their credentials separately. Neither role should own objects, inherit
 an operator role or have schema creation privileges. The script grants only
 the required columns and does not undo inherited or pre-existing grants.
+Bootstrap provisioning fails if a named or PUBLIC grant exposes its private
+schema, table or functions, or a login with access to this database can
+inherit or assume those privileges.
+The migration also rejects unexpected grants created by default privileges.
+Remove the unsafe grant or membership, and narrow the underlying default
+privileges before retrying. Do not designate an operator until provisioning
+passes.
 Never supply `MACRO_OPERATOR_DATABASE_URL` to the server. Keep the Better Auth
 migration and offboarding credentials in operator jobs.
 

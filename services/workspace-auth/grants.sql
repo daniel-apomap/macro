@@ -58,5 +58,8 @@ GRANT SELECT (channel_id, user_id, role, left_at),
 GRANT USAGE ON SCHEMA workspace_auth TO :"settings_role";
 GRANT EXECUTE ON FUNCTION workspace_auth.create_first_team(UUID, TEXT, TEXT, UUID, TEXT)
   TO :"settings_role";
+SELECT workspace_auth.assert_team_bootstrap_grants(
+    quote_ident(:'profile_role')::regrole, quote_ident(:'settings_role')::regrole
+);
 
 COMMIT;

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { getMigrations } from 'better-auth/db/migration';
 import pg from 'pg';
 import { authOptions, workspaceAuth } from '../auth.mjs';
@@ -17,11 +19,31 @@ const migration = readdirSync(migrations).find((file) =>
   file.endsWith('_add_workspace_team_bootstrap.sql')
 );
 
-async function workspace(t) {
+async function addPrimary(db, email) {
+  const subject = randomUUID();
+  const id = `macro|${email}`;
+  await db.query('INSERT INTO macro_user (id, email) VALUES ($1, $2)', [
+    subject,
+    email,
+  ]);
+  await db.query(
+    'INSERT INTO "User" (id, email, macro_user_id) VALUES ($1, $2, $3)',
+    [id, email, subject]
+  );
+  await db.query(
+    'INSERT INTO macro_user_email_verification VALUES ($1, $2, true)',
+    [subject, email]
+  );
+  return { id, subject };
+}
+
+async function workspace(t, { beforeMigration } = {}) {
   const connectionString = process.env.TEST_DATABASE_URL;
   assert.ok(connectionString, 'set TEST_DATABASE_URL to disposable PostgreSQL');
   assert.ok(migration, 'expected the MacroDB bootstrap migration');
   const testDatabase = `bootstrap_${randomBytes(6).toString('hex')}`;
+  const readerRole = `${testDatabase}_reader`;
+  const writerRole = `${testDatabase}_writer`;
   const admin = new pg.Pool({ connectionString });
   const pools = [];
   let created = false;
@@ -29,6 +51,7 @@ async function workspace(t) {
     await Promise.all(pools.map((pool) => pool.end()));
     try {
       if (created) await admin.query(`DROP DATABASE ${testDatabase}`);
+      await admin.query(`DROP ROLE IF EXISTS ${readerRole}, ${writerRole}`);
     } finally {
       await admin.end();
     }
@@ -39,9 +62,9 @@ async function workspace(t) {
   created = true;
   const url = new URL(connectionString);
   url.pathname = `/${testDatabase}`;
-  const pool = (options) => {
+  const pool = (options, roleUrl = url) => {
     const db = new pg.Pool({
-      connectionString: url.href,
+      connectionString: roleUrl.href,
       options,
       statement_timeout: 5000,
     });
@@ -54,14 +77,71 @@ async function workspace(t) {
   await db.query(
     readFileSync(new URL('./fixtures.sql', import.meta.url), 'utf8')
   );
-  await db.query(readFileSync(new URL(migration, migrations), 'utf8'));
+  const migrationSql = readFileSync(new URL(migration, migrations), 'utf8');
+  async function loginRole(role) {
+    const password = randomBytes(32).toString('hex');
+    await db.query(
+      `CREATE ROLE ${role} LOGIN NOINHERIT PASSWORD '${password}'`
+    );
+    const roleUrl = new URL(url);
+    roleUrl.searchParams.delete('user');
+    roleUrl.searchParams.delete('password');
+    roleUrl.username = role;
+    roleUrl.password = password;
+    return pool('-c search_path=public', roleUrl);
+  }
+  const reader = await loginRole(readerRole);
+  const writer = await loginRole(writerRole);
+  await beforeMigration?.({ db, migrationSql, readerRole, writerRole });
+  await db.query(migrationSql);
+
+  function provision() {
+    const cliUrl = new URL(url);
+    const password =
+      cliUrl.searchParams.get('password') ??
+      decodeURIComponent(cliUrl.password);
+    cliUrl.password = '';
+    cliUrl.searchParams.delete('password');
+    const result = spawnSync(
+      'psql',
+      [
+        '-X',
+        '-w',
+        '-d',
+        cliUrl.href,
+        '-v',
+        `profile_role=${readerRole}`,
+        '-v',
+        `settings_role=${writerRole}`,
+        '-f',
+        fileURLToPath(new URL('../grants.sql', import.meta.url)),
+      ],
+      {
+        env: { ...process.env, ...(password ? { PGPASSWORD: password } : {}) },
+        encoding: 'utf8',
+        timeout: 15_000,
+      }
+    );
+    if (result.error) throw result.error;
+    return result;
+  }
+  const granted = provision();
+  assert.equal(granted.status, 0, granted.stderr);
+  assert.equal(
+    (await reader.query('SELECT current_user')).rows[0].current_user,
+    readerRole
+  );
+  assert.equal(
+    (await writer.query('SELECT current_user')).rows[0].current_user,
+    writerRole
+  );
 
   const inbox = new Map();
   const config = {
     origin,
     authDb,
-    macroDb: db,
-    settingsDb: db,
+    macroDb: reader,
+    settingsDb: writer,
     tenant: 'workspace',
     audience: 'workspace-api',
     sessionSecret: randomBytes(32).toString('hex'),
@@ -110,20 +190,7 @@ async function workspace(t) {
   }
 
   async function enrollPerson(email) {
-    const subject = randomUUID();
-    const id = `macro|${email}`;
-    await db.query('INSERT INTO macro_user (id, email) VALUES ($1, $2)', [
-      subject,
-      email,
-    ]);
-    await db.query(
-      'INSERT INTO "User" (id, email, macro_user_id) VALUES ($1, $2, $3)',
-      [id, email, subject]
-    );
-    await db.query(
-      'INSERT INTO macro_user_email_verification VALUES ($1, $2, true)',
-      [subject, email]
-    );
+    const { id, subject } = await addPrimary(db, email);
     await enroll(authDb, db, subject, email);
     const client = browser();
     assert.equal(
@@ -142,13 +209,25 @@ async function workspace(t) {
   }
 
   async function designate({ subject }) {
-    await db.query(
-      'INSERT INTO workspace_auth.team_bootstrap (operator_subject) VALUES ($1)',
+    const { rowCount } = await db.query(
+      'UPDATE workspace_auth.team_bootstrap SET operator_subject = $1 WHERE singleton AND NOT closed',
       [subject]
     );
+    return rowCount;
   }
 
-  return { authDb, browser, db, designate, enrollPerson };
+  return {
+    authDb,
+    browser,
+    db,
+    designate,
+    enrollPerson,
+    provision,
+    reader,
+    writer,
+    readerRole,
+    writerRole,
+  };
 }
 
 test('team creation requires an operator-designated verified session and exact origin', async (t) => {
@@ -215,6 +294,9 @@ test('concurrent creation and replay keep one unbilled owner and the first team 
   const operator = await enrollPerson('operator@example.test');
   await designate(operator);
   const body = { name: '  Private - Team  ', allow_domain_join: true };
+  await db.query(
+    'INSERT INTO team (id, name, slug, owner_id) SELECT id, name, slug, owner_id FROM team WHERE FALSE'
+  );
   const responses = await Promise.all([
     operator.request(path, 'POST', body),
     operator.request(path, 'POST', body),
@@ -297,7 +379,7 @@ test('concurrent creation and replay keep one unbilled owner and the first team 
   assert.equal((await operator.request(path, 'POST', body)).status, 403);
 });
 
-test('existing teams and a retired bootstrap do not permit a new team', async (t) => {
+test('an ordinary team insert permanently closes bootstrap, without a request', async (t) => {
   const { db, designate, enrollPerson } = await workspace(t);
   const operator = await enrollPerson('operator@example.test');
   const incumbent = await enrollPerson('incumbent@example.test');
@@ -312,7 +394,6 @@ test('existing teams and a retired bootstrap do not permit a new team', async (t
     [incumbent.id, operator.id, original]
   );
   const body = { name: 'New team' };
-  assert.equal((await operator.request(path, 'POST', body)).status, 409);
   assert.deepEqual(
     (
       await db.query(
@@ -324,15 +405,62 @@ test('existing teams and a retired bootstrap do not permit a new team', async (t
   );
 
   await db.query('DELETE FROM team_user; DELETE FROM team');
+  assert.equal((await operator.request(path, 'POST', body)).status, 409);
+  assert.equal(await designate(operator), 0);
+  assert.deepEqual(
+    (
+      await db.query(
+        'SELECT closed, team_id FROM workspace_auth.team_bootstrap'
+      )
+    ).rows,
+    [{ closed: true, team_id: null }]
+  );
+});
+
+test('an existing installation stays closed after its last team is removed', async (t) => {
+  const { db, designate, enrollPerson } = await workspace(t, {
+    async beforeMigration({ db }) {
+      const { id } = await addPrimary(db, 'incumbent@example.test');
+      await db.query(
+        'INSERT INTO team (id, name, slug, owner_id) VALUES ($1, $2, $3, $4)',
+        [randomUUID(), 'Existing', 'EXISTING', id]
+      );
+    },
+  });
+  await db.query('DELETE FROM team');
+  const operator = await enrollPerson('operator@example.test');
+  assert.equal(await designate(operator), 0);
+  assert.equal(
+    (await operator.request(path, 'POST', { name: 'New team' })).status,
+    403
+  );
+  assert.deepEqual(
+    (
+      await db.query(
+        'SELECT closed, team_id FROM workspace_auth.team_bootstrap'
+      )
+    ).rows,
+    [{ closed: true, team_id: null }]
+  );
+});
+
+test('membership failure rolls back closure, but deleting a successful bootstrap does not reopen it', async (t) => {
+  const { db, designate, enrollPerson } = await workspace(t);
+  const operator = await enrollPerson('operator@example.test');
+  await designate(operator);
+  const body = { name: 'New team' };
   await db.query(
     "ALTER TABLE team_user ADD CONSTRAINT deny_owner CHECK (team_role <> 'owner')"
   );
   assert.equal((await operator.request(path, 'POST', body)).status, 503);
   assert.equal((await db.query('SELECT 1 FROM team')).rowCount, 0);
-  assert.equal(
-    (await db.query('SELECT team_id FROM workspace_auth.team_bootstrap'))
-      .rows[0].team_id,
-    null
+  assert.deepEqual(
+    (
+      await db.query(
+        'SELECT closed, team_id FROM workspace_auth.team_bootstrap'
+      )
+    ).rows,
+    [{ closed: false, team_id: null }]
   );
   await db.query('ALTER TABLE team_user DROP CONSTRAINT deny_owner');
 
@@ -341,4 +469,63 @@ test('existing teams and a retired bootstrap do not permit a new team', async (t
   await db.query('DELETE FROM team_user; DELETE FROM team');
   assert.equal((await operator.request(path, 'POST', body)).status, 409);
   assert.equal((await db.query('SELECT 1 FROM team')).rowCount, 0);
+});
+
+test('migration and provisioning refuse unexpected grants and inherited callers', async (t) => {
+  const { db, provision, reader, writer, readerRole, writerRole } =
+    await workspace(t, {
+      async beforeMigration({ db, migrationSql, readerRole }) {
+        await db.query(
+          `ALTER DEFAULT PRIVILEGES GRANT EXECUTE ON FUNCTIONS TO ${readerRole}`
+        );
+        await assert.rejects(
+          db.query(migrationSql),
+          /Unexpected workspace team bootstrap ACL/
+        );
+        assert.equal(
+          (await db.query("SELECT to_regnamespace('workspace_auth') AS schema"))
+            .rows[0].schema,
+          null
+        );
+        await db.query(
+          `ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM ${readerRole}`
+        );
+      },
+    });
+
+  const create =
+    'SELECT workspace_auth.create_first_team(NULL, NULL, NULL, NULL, NULL)';
+  await assert.rejects(reader.query(create), { code: '42501' });
+  await assert.rejects(writer.query(create), { code: 'WA403' });
+  await assert.rejects(
+    writer.query('SELECT operator_subject FROM workspace_auth.team_bootstrap'),
+    { code: '42501' }
+  );
+  await assert.rejects(
+    writer.query('UPDATE workspace_auth.team_bootstrap SET closed = FALSE'),
+    { code: '42501' }
+  );
+
+  await db.query(
+    `GRANT SELECT (operator_subject) ON workspace_auth.team_bootstrap TO ${readerRole}`
+  );
+  const column = provision();
+  assert.notEqual(column.status, 0);
+  assert.match(column.stderr, /Unexpected workspace team bootstrap ACL/);
+  await db.query(
+    `REVOKE SELECT (operator_subject) ON workspace_auth.team_bootstrap FROM ${readerRole}`
+  );
+
+  await db.query('GRANT USAGE ON SCHEMA workspace_auth TO PUBLIC');
+  const publicRole = provision();
+  assert.notEqual(publicRole.status, 0);
+  assert.match(publicRole.stderr, /Unexpected workspace team bootstrap ACL/);
+  await db.query('REVOKE USAGE ON SCHEMA workspace_auth FROM PUBLIC');
+
+  await db.query(`GRANT ${writerRole} TO ${readerRole}`);
+  const membership = provision();
+  assert.notEqual(membership.status, 0);
+  assert.match(membership.stderr, /Unexpected role membership/);
+  await db.query(`REVOKE ${writerRole} FROM ${readerRole}`);
+  assert.equal(provision().status, 0);
 });

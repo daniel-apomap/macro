@@ -72,10 +72,10 @@ Firecracker teammate. Unfinished rows hold the computer and keep the
 presigned download URL, which is cleared when an outcome is written.
 
 `workspace_auth.team_bootstrap` holds an operator's private designation and the
-first-team receipt. Keep the receipt after team deletion. The guarded function
-uses the same existing team and membership tables and is private by default;
-`services/workspace-auth/grants.sql` gives only the settings writer permission
-to call it.
+first-team receipt. The migration and an insert trigger close bootstrap when a
+team exists. Keep the closed singleton after team deletion. The create function
+is private by default; `services/workspace-auth/grants.sql` verifies that only
+the dedicated writer can call it and neither runtime role can access the receipt.
 
 ## Boundaries
 

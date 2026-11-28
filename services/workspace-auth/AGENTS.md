@@ -20,8 +20,8 @@ not a second way to authenticate.
   `team.mjs` resolves team authority from live membership and owner rows.
 - `team-bootstrap.mjs` starts only the first unbilled team for a privately
   designated UUID. The existing browser session guard and the restricted
-  MacroDB function both check the current binding. Keep the receipt when the
-  operator disables bootstrap or the team is deleted.
+  MacroDB function both check the current binding. Any team permanently closes
+  creation; keep the singleton after disabling retries or deleting the team.
 - `invitations.mjs` uses existing MacroDB team invites and the verified TLS
   relay. Keep enrollment separate and don't add a membership unless the
   current verified recipient accepts. The web client's legacy GET accept
@@ -32,4 +32,5 @@ not a second way to authenticate.
   and `grants.sql` for the separate MacroDB reader and settings writer.
 - Run `npm ci` in this directory with Node 24.22.3 or later. Run `npm test`
   with `TEST_DATABASE_URL` set to a disposable local PostgreSQL database.
-  The test role needs to create schemas and temporary test databases (`CREATEDB`).
+  Bootstrap tests also require `psql` on `PATH` and a test admin that can
+  create databases and login roles (`CREATEDB`, `CREATEROLE`).
