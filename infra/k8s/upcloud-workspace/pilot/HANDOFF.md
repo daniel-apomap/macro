@@ -87,25 +87,20 @@ Verify each item before relying on it; it may have changed.
   if needed. Stop on a failed, unknown or modified migration. Do not replay
   SQL files by hand or change the recorded checksums.
 
-## 3. Work already done on this branch for the replacement
+## 3. Cutover checkpoints
 
-- [`../../self-host/web/storage.Dockerfile`](../../self-host/web/storage.Dockerfile)
-  and its `.dockerignore`: builds `document_storage_service` from the
-  repository root. A first stage generates the code-mode assets with Bun
-  (the Rust build script otherwise needs Bun and the JavaScript workspace);
-  the ignore file keeps `crates/ai_engine/src/build/`, which the root
-  `.dockerignore` would drop. **This build never completed.** The assets
-  stage succeeds (about three minutes). The Rust stage was never observed
-  to finish: one attempt failed before the ignore file was fixed, and later
-  attempts waited on the locked `target` cache mount held by an abandoned
-  build. Run one build at a time, confirm it produces an image before
-  anything else, and fix the Dockerfile if not.
-- `services/document_storage_service/src/server.rs`: the OpenSearch health
-  check no longer aborts startup when `ENVIRONMENT=local`. Compiled only as
-  part of the unfinished image build.
-- Private Drive (`apps/web/src/features/drive-view`) and the shared
-  `WorkspaceNewFolder` form exist in the legacy build. They are part of what step 5
-  removes.
+Use `pilot-release-overlay` for what is actually live. A commit, candidate
+digest or successful container start is not an employee release.
+
+| Area | Implemented | Live gate |
+| --- | --- | --- |
+| Better Auth | The [account service](../../../../services/workspace-auth/README.md) supports name/language settings, team settings and direct invitations to existing unbilled teams. | The account/settings release uses separate profile and settings roles. Sessionless account and team requests must return 401. Verify the invitation image, grants and an actual enrolled team before claiming invitations work. Sending and receiving login codes alone does not qualify team membership. |
+| Storage dependencies | Both brokers are private; images, topics and policy checks are recorded above. | `emptyDir` is not durable. Recreate the three startup topics after replacing the Kafka pod. |
+| Upstream DSS | [The native image](../../self-host/web/storage.Dockerfile) generates the assets from pinned workspace inputs. [The candidate component](../../self-host/storage-api/README.md) keeps employee ingress off by default. | Require an actual image digest from the combined source, worker pull, successful startup and a positive **and denied** folder query with a live employee session. Never enable the local auth feature. |
+| MacroDB | SQLx 0.8.6 applied `20261127233103` and `20261127233351` in the pilot after verifying the previous 933 entries. All 935 checksums matched afterwards. | Recheck for new migrations before scaling a newer image. Source-only releases may already have later migrations. |
+| Browser | Upstream Home, Drive and folder composer replace the previous private-page components in source. The existing web image is still a valid rollback target. | Package a self-host web bundle with all ten matching generated WASM packages. Do not substitute a hosted bundle. Switch only with a compatible authenticated gateway and working writes. |
+| Sync, live pushes and search | Native private Markdown HTTP sync, a Redis connection registry and bounded PostgreSQL **document title** search have separate implementations. | No public `/sync/ws`, `/document/*`, `/surface/*`, generic channel gateway or unrestricted DSS proxy. Verify live grants, revocation and individual logout before moving any browser traffic. Use the direct cookie-bound editor socket until session binding is supported by multiplexed sync. Home's default filtered search is not covered by title search. |
+| Upload and delete | The PostgreSQL adapter stores bulk request state. A build with no extraction worker refuses new ZIP processing. The no-queue DSS configuration refuses destructive operations that need permanent cleanup. | No permanent delete or folder duplication, ZIP extraction, attachment processing, or `/projects/pending` on the reader route. Ordinary file upload is a separate contract to qualify. |
 
 ## 4. Facts about the upstream service that shape the work
 
