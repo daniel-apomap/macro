@@ -11,7 +11,15 @@ entity access checks, the Bebop protocol and the Loro document format.
   routes to `api::router` or forward them from the public gateway. Use the
   same internal key and `DOCUMENT_PERMISSION_JWT` as DSS. The proxied socket
   uses a signed document grant, a current enrolled human profile, and live
-  document access. Its grant limits writes for the life of the connection.
+  document access. DSS does not bind the grant to the proxied browser's
+  identity or session expiry. Set `VITE_SYNC_VIA_GATEWAY=false` for self-host
+  and keep `/sync/ws` off the public gateway.
+- Before enabling 8081, apply `guard_workspace_room_identity` as the owner of
+  `workspace_sync.rooms`. The listener requires an enabled trigger, a guard
+  function and tombstone table owned by the room owner, and a non-owner runtime
+  role. Before the first cutover, stop old replicas from accepting connections
+  and drain their sockets. Wait 300 seconds after the last old replica stops
+  publishing cached snapshots so that those snapshots expire.
 - `home_saved_views.rs` mounts the canonical definitions REST contract for
   `workspace-home` only. Compose `saved_views` with no team membership or
   hosted pushes. Do not mount sharing, reorder, or legacy routes. Exercise

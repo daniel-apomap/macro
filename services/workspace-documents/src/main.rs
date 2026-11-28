@@ -61,6 +61,10 @@ async fn main() -> anyhow::Result<()> {
             Ok(value)
         })
         .transpose()?;
+    if sync_key.is_some() {
+        let mut connection = pool.acquire().await?;
+        store::identity::require_guard(&mut connection).await?;
+    }
     let lexical =
         service::Lexical::new(macro_env_var::read_env("LEXICAL_SERVICE_URL")?, lexical_key)?;
     let state = Arc::new(

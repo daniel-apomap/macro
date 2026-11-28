@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n    SELECT 1\n    FROM pg_catalog.pg_class AS rooms\n    JOIN pg_catalog.pg_trigger AS guard ON guard.tgrelid = rooms.oid\n    JOIN pg_catalog.pg_proc AS retire ON retire.oid = guard.tgfoid\n    JOIN pg_catalog.pg_class AS retired\n        ON retired.oid = pg_catalog.to_regclass('workspace_sync.retired_rooms')\n    WHERE rooms.oid = pg_catalog.to_regclass('workspace_sync.rooms')\n      AND guard.tgname = 'workspace_room_identity_guard'\n      AND guard.tgenabled IN ('O', 'A')\n      -- ROW (1) + INSERT (4) + DELETE (8). AFTER has no bit.\n      AND guard.tgtype = 13\n      AND guard.tgqual IS NULL\n      AND retire.oid = pg_catalog.to_regprocedure('workspace_sync.guard_room_identity()')\n      AND retire.prosecdef\n      AND retire.proconfig = ARRAY['search_path=pg_catalog, pg_temp']\n      AND retire.proowner = rooms.relowner\n      AND retired.relowner = rooms.relowner\n      AND retired.relkind = 'r'\n      AND retired.relpersistence = 'p'\n      AND NOT pg_catalog.pg_has_role(rooms.relowner, 'MEMBER')\n      AND pg_catalog.current_setting('session_replication_role') IN ('origin', 'local')\n) AS \"installed!\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "installed!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9de6da930128549a0bee601ddb4b6956eabd6de3ccc4917cac7cfea7ad934832"
+}

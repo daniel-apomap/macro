@@ -9,6 +9,7 @@ use loro::{ExportMode, LoroDoc, ToJson, VersionVector};
 use model::sync_service::DocumentMetadata;
 use sqlx::{PgPool, Postgres, Transaction};
 
+pub(crate) mod identity;
 pub(crate) mod management;
 
 #[cfg(test)]

@@ -15,6 +15,11 @@ endpoint before enabling; notification traffic still uses connection gateway.
 Verify two clients converge after concurrent edits, a large update, and a forced
 sync disconnect with pending edits. The historical flag name is unchanged. Local stacks can override with `VITE_SYNC_VIA_GATEWAY=true` or `false`.
 
+In self-host mode, set `VITE_SYNC_VIA_GATEWAY=false` and use the existing
+cookie-bound `/sync/document/{id}/connect` route. The private DSS sync adapter
+validates a document grant, but the DSS proxy does not yet bind that grant to
+the browser session's identity and expiry.
+
 The document header has separate Share, Copy Share Link, and Side Panel buttons.
 They are borderless with a soft rounded background on hover. Share opens the
 sharing dialog; copying a link is a separate action.
