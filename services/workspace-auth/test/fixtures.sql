@@ -9,7 +9,7 @@ CREATE TABLE "User" (
 );
 CREATE TABLE macro_user (id uuid PRIMARY KEY, email text NOT NULL, has_trialed boolean DEFAULT false);
 CREATE TABLE macro_user_email_verification (
-  macro_user_id uuid, email text, is_verified boolean, PRIMARY KEY(macro_user_id, email)
+  macro_user_id uuid, email text UNIQUE, is_verified boolean, PRIMARY KEY(macro_user_id, email)
 );
 CREATE TABLE "RolesOnUsers" ("userId" text, "roleId" text, PRIMARY KEY("userId", "roleId"));
 CREATE TABLE "RolesOnPermissions" ("roleId" text, "permissionId" text, PRIMARY KEY("permissionId", "roleId"));

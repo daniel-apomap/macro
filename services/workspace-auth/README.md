@@ -8,6 +8,31 @@ tokens cannot authorize these routes. Better Auth enrollment and offboarding
 remain operator commands. This service is for a dedicated self-host MacroDB,
 not a database shared with the hosted auth service.
 
+## Private gateway session check
+
+`GET /_workspace/session/check` is for internal gateway subrequests only. It
+does not sit under `/auth`. The gateway must not expose it publicly. Send one
+`X-Workspace-Session-Token` header with the exact raw workspace access JWT
+selected by the gateway, not an incoming bearer or identity header. Also
+forward the viewer's original `Origin`. A missing origin or one different
+from `BETTER_AUTH_URL` returns 401. Do not synthesize it at the gateway or use
+this check for browser requests that do not send an origin. Send no body or
+query string. The verifier ignores `Cookie` and `Authorization`. Downstream
+requests must use the same JWT that the subrequest checked.
+
+The service returns an empty 204 if the signed claims still match the exact
+Better Auth session and the current unblocked, verified MacroDB profile. It
+returns 401 for missing, invalid, expired or revoked credentials and 503 if
+the check cannot reach a dependency. Do not cache the result or log the JWT.
+The check does not mint or refresh credentials. A signed `sid` is the
+Better Auth session row ID, never its session token. OTP sign-in and refresh
+cap the JWT's five-minute lifetime at that row's actual expiry.
+
+Roll out the auth service before turning on this gateway check. Existing
+access cookies without `sid` fail the check until the browser refreshes them
+using its Better Auth cookie. No Better Auth migration or new database grant
+is needed. The check applies to new requests, not already-open connections.
+
 ## Supported routes
 
 | Route | Behavior |

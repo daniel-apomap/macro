@@ -1,7 +1,11 @@
 import { betterAuth } from 'better-auth';
 import { emailOTP } from 'better-auth/plugins/email-otp';
-import { SignJWT } from 'jose';
 import { constants, createTranslator } from 'short-uuid';
+import {
+  issuedSession,
+  sessionCheckPath,
+  workspaceAccess,
+} from './access-session.mjs';
 import { reply, RequestError } from './http.mjs';
 import { workspaceProfile } from './profile.mjs';
 import { settingsRoute } from './settings.mjs';
@@ -60,7 +64,7 @@ function accessHeader(value, age) {
 // crosses into the other APIs; no refresh credential is returned to browser JS.
 export function workspaceAuth(config) {
   const auth = betterAuth(authOptions(config));
-  const key = new TextEncoder().encode(config.accessSecret);
+  const access = workspaceAccess(config);
   const provider = (path, req, peer, body) => {
     const headers = new Headers({
       origin: config.origin,
@@ -82,28 +86,12 @@ export function workspaceAuth(config) {
     return workspaceProfile(config.macroDb, user.id, user.email);
   }
 
-  async function issue(profile, cookies, expiresAt) {
-    const now = Math.floor(Date.now() / 1000);
-    const exp = Math.min(now + 300, Math.floor(expiresAt / 1000));
-    if (exp <= now) return reply(401, { error: 'Session expired' });
-    const token = await new SignJWT({
-      tid: config.tenant,
-      email: profile.email,
-      macro_user_id: profile.id,
-      fusion_user_id: profile.subject,
-      root_macro_id: profile.subject,
-      macro_organization_id: profile.organizationId,
-    })
-      .setProtectedHeader({ alg: 'HS256', kid: 'workspace-session' })
-      .setIssuer(config.origin)
-      .setAudience(config.audience)
-      .setSubject(profile.subject)
-      .setIssuedAt(now)
-      .setExpirationTime(exp)
-      .sign(key);
+  async function issue(profile, cookies, session) {
+    const signed = await access.sign(profile, session);
+    if (!signed) return reply(401, { error: 'Session unavailable' });
     return reply(200, { authenticated: true }, [
       ...cookies,
-      accessHeader(token, exp - now),
+      accessHeader(signed.token, signed.age),
     ]);
   }
 
@@ -118,6 +106,10 @@ export function workspaceAuth(config) {
   return async function handle(req, peer) {
     const url = new URL(req.url);
     const { pathname } = url;
+    if (pathname === sessionCheckPath) {
+      if (req.method !== 'GET' || url.search) return reply(404);
+      return access.check(req);
+    }
     if (pathname === '/health' && req.method === 'GET')
       return reply(200, { ok: true });
     if (
@@ -174,15 +166,14 @@ export function workspaceAuth(config) {
         return reply(res.status === 400 ? 401 : res.status, {
           error: 'Code not accepted',
         });
-      const { user } = await res.json();
+      const { token, user } = await res.json();
       const profile = await identity(user);
       if (!profile)
         return reply(403, { error: 'Workspace membership required' });
-      return issue(
-        profile,
-        res.headers.getSetCookie(),
-        Date.now() + sessionSeconds * 1000,
-      );
+      if (typeof token !== 'string' || !token || user.email !== email)
+        return reply(503, { error: 'Session unavailable' });
+      const session = await issuedSession(config.authDb, token, user);
+      return issue(profile, res.headers.getSetCookie(), session);
     }
     if (pathname === '/auth/logout' && req.method === 'POST') {
       const res = await provider('sign-out', req, peer, {});
@@ -269,12 +260,7 @@ export function workspaceAuth(config) {
         accessHeader('', 0),
       ]);
     const cookies = res.headers.getSetCookie();
-    if (refresh)
-      return issue(
-        profile,
-        cookies,
-        new Date(session.session.expiresAt).getTime(),
-      );
+    if (refresh) return issue(profile, cookies, session.session);
     if (pathname === '/auth/user/me')
       return reply(
         200,

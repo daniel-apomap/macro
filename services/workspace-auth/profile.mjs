@@ -1,10 +1,13 @@
 // A linked address is not a primary profile. Keep this predicate shared by
 // sign-in, account writes and the team directory.
+// Probe verification by its unique address, not by every alias of the root.
 export const primaryProfile = `
   FROM "User" u
   JOIN macro_user m ON m.id = u.macro_user_id AND m.email = u.email
-  JOIN macro_user_email_verification v
-    ON v.macro_user_id = m.id AND v.email = u.email
+  JOIN LATERAL (
+    SELECT macro_user_id, is_verified
+    FROM macro_user_email_verification WHERE email = u.email OFFSET 0
+  ) v ON v.macro_user_id = m.id
   WHERE u.id = 'macro|' || u.email AND v.is_verified AND NOT u."isAgent"
     AND NOT EXISTS (
       SELECT 1 FROM "BlockedEmail" b

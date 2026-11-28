@@ -7,6 +7,9 @@ not a second way to authenticate.
 - `auth.mjs` allows specific browser routes. Never expose Better Auth's entire
   handler, return its session token to JavaScript, trust forwarded identity
   headers, or accept public sign-up. Keep the legacy hosted provider untouched.
+- `access-session.mjs` binds each workspace access JWT to the exact Better
+  Auth session row. Keep its verifier off the public gateway and recheck
+  both databases without caching a successful result.
 - `smtp.mjs` accepts implicit TLS or mandatory STARTTLS. Never allow a relay
   URL to override certificate verification or fall back to plaintext.
 - `profile.mjs` binds an operator-enrolled UUID and the current verified primary

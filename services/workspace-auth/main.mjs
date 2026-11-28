@@ -2,6 +2,7 @@ import http from 'node:http';
 import { isIP } from 'node:net';
 import { getMigrations } from 'better-auth/db/migration';
 import pg from 'pg';
+import { sessionCheckHeader, sessionCheckPath } from './access-session.mjs';
 import { authOptions, workspaceAuth } from './auth.mjs';
 import { enroll, offboard } from './profile.mjs';
 import { deliverWorkspaceInvite, workspaceRelay } from './smtp.mjs';
@@ -20,6 +21,20 @@ function secret(name) {
   return value;
 }
 
+function databasePool(env, options = {}) {
+  const pool = new pg.Pool({
+    connectionString: required(env),
+    max: 8,
+    connectionTimeoutMillis: 5000,
+    statement_timeout: 5000,
+    ...options,
+  });
+  // An idle connection can fail outside any request. Let the next request
+  // try a fresh connection and return an error if the database is still down.
+  pool.on('error', () => console.error('Workspace database connection lost'));
+  return pool;
+}
+
 const mode = process.argv[2];
 if (!['serve', 'migrate', 'enroll', 'offboard'].includes(mode))
   throw new Error('Expected serve, migrate, enroll or offboard');
@@ -27,11 +42,7 @@ const origin = required('BETTER_AUTH_URL');
 if (new URL(origin).origin !== origin || !origin.startsWith('https://')) {
   throw new Error('BETTER_AUTH_URL must be the canonical HTTPS origin');
 }
-const authDb = new pg.Pool({
-  connectionString: required('BETTER_AUTH_DATABASE_URL'),
-  max: 8,
-  statement_timeout: 5000,
-});
+const authDb = databasePool('BETTER_AUTH_DATABASE_URL');
 const config = { origin, sessionSecret: secret('BETTER_AUTH_SECRET'), authDb };
 let macroDb;
 let settingsDb;
@@ -42,15 +53,11 @@ try {
     // Only the operator runs migrations, never the web process on startup.
     await (await getMigrations(authOptions(config))).runMigrations();
   } else {
-    macroDb = new pg.Pool({
-      connectionString: required(
-        mode === 'offboard'
-          ? 'MACRO_OPERATOR_DATABASE_URL'
-          : 'MACRO_PROFILE_DATABASE_URL',
-      ),
-      max: 8,
-      statement_timeout: 5000,
-    });
+    macroDb = databasePool(
+      mode === 'offboard'
+        ? 'MACRO_OPERATOR_DATABASE_URL'
+        : 'MACRO_PROFILE_DATABASE_URL',
+    );
     if (mode === 'enroll' || mode === 'offboard') {
       const [, , , subject, email] = process.argv;
       if (!subject || !email)
@@ -64,10 +71,8 @@ try {
       );
     } else {
       if (process.env.MACRO_SETTINGS_DATABASE_URL !== undefined) {
-        settingsDb = new pg.Pool({
-          connectionString: required('MACRO_SETTINGS_DATABASE_URL'),
+        settingsDb = databasePool('MACRO_SETTINGS_DATABASE_URL', {
           max: 4,
-          statement_timeout: 5000,
           idle_in_transaction_session_timeout: 10000,
         });
       }
@@ -124,10 +129,21 @@ try {
             ]) {
               if (req.headers[name]) headers.set(name, req.headers[name]);
             }
+            const sessionCheck =
+              req.method === 'GET' && req.url === sessionCheckPath;
+            if (sessionCheck) {
+              if (length) {
+                res.writeHead(401, { 'cache-control': 'no-store' }).end();
+                return;
+              }
+              const tokens = req.headersDistinct[sessionCheckHeader];
+              if (tokens?.length === 1)
+                headers.set(sessionCheckHeader, tokens[0]);
+            }
             // In gateway mode NetworkPolicy restricts traffic to the gateway.
-            // It must overwrite this single IP, not append a forwarding chain.
+            // Browser requests need its verified client IP for rate limiting.
             let peer = req.socket.remoteAddress;
-            if (behindGateway && req.url !== '/health') {
+            if (behindGateway && req.url !== '/health' && !sessionCheck) {
               peer = req.headers['x-real-ip'];
               if (typeof peer !== 'string' || !isIP(peer)) {
                 res.writeHead(400).end();
