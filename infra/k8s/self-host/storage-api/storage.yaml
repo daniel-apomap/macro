@@ -40,9 +40,9 @@ spec:
             - name: DATABASE_URL_READONLY
               valueFrom: {secretKeyRef: {name: workspace-storage-config, key: DATABASE_URL_READONLY}}
             - name: ISSUER
-              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: ISSUER}}
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
             - name: AUDIENCE
-              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: AUDIENCE}}
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: WORKSPACE_JWT_AUDIENCE}}
             - name: MACRO_API_TOKEN_ISSUER
               valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
             - name: DOCUMENT_PERMISSION_JWT
@@ -151,19 +151,23 @@ spec:
             name: workspace-ca
             items: [{key: ca.crt, path: ca.crt}]
         - name: secrets
-          secret:
-            secretName: workspace-storage-secrets
+          projected:
             defaultMode: 0440
-            items:
-              - {key: JWT_SECRET_KEY, path: JWT_SECRET_KEY}
-              - {key: MACRO_API_TOKEN_PUBLIC_KEY, path: MACRO_API_TOKEN_PUBLIC_KEY}
-              - {key: SYNC_SERVICE_AUTH_KEY, path: SYNC_SERVICE_AUTH_KEY}
-              - {key: AUTHENTICATION_SERVICE_SECRET_KEY, path: AUTHENTICATION_SERVICE_SECRET_KEY}
-              - {key: GITHUB_WEBHOOK_SECRET_KEY, path: GITHUB_WEBHOOK_SECRET_KEY}
-              - {key: GITHUB_SYNC_APP_PEM_SECRET_KEY, path: GITHUB_SYNC_APP_PEM_SECRET_KEY}
-              - {key: CAL_WEBHOOK_SECRET_KEY, path: CAL_WEBHOOK_SECRET_KEY}
-              - {key: CAL_EVENT_TYPE_CONTENT_NAMES_KEY, path: CAL_EVENT_TYPE_CONTENT_NAMES_KEY}
-              - {key: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY, path: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY}
+            sources:
+              - secret:
+                  name: workspace-auth-config
+                  items: [{key: WORKSPACE_JWT_SECRET, path: JWT_SECRET_KEY}]
+              - secret:
+                  name: workspace-storage-secrets
+                  items:
+                    - {key: MACRO_API_TOKEN_PUBLIC_KEY, path: MACRO_API_TOKEN_PUBLIC_KEY}
+                    - {key: SYNC_SERVICE_AUTH_KEY, path: SYNC_SERVICE_AUTH_KEY}
+                    - {key: AUTHENTICATION_SERVICE_SECRET_KEY, path: AUTHENTICATION_SERVICE_SECRET_KEY}
+                    - {key: GITHUB_WEBHOOK_SECRET_KEY, path: GITHUB_WEBHOOK_SECRET_KEY}
+                    - {key: GITHUB_SYNC_APP_PEM_SECRET_KEY, path: GITHUB_SYNC_APP_PEM_SECRET_KEY}
+                    - {key: CAL_WEBHOOK_SECRET_KEY, path: CAL_WEBHOOK_SECRET_KEY}
+                    - {key: CAL_EVENT_TYPE_CONTENT_NAMES_KEY, path: CAL_EVENT_TYPE_CONTENT_NAMES_KEY}
+                    - {key: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY, path: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY}
 ---
 apiVersion: v1
 kind: Service

@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+components:
+  - ../../../self-host/storage-api
+patches:
+  # Reuse the installation's private database hostname, port and DNS proxy
+  # policy. Do not extend its object service policy to a read-only candidate.
+  - target: {kind: CiliumNetworkPolicy, name: pilot-database-egress}
+    patch: |
+      - op: add
+        path: /spec/endpointSelector/matchExpressions/0/values/-
+        value: workspace-storage
+  - target: {group: apps, version: v1, kind: Deployment, name: workspace-storage}
+    patch: |
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value: [{name: pilot-managed-registry-pull}]

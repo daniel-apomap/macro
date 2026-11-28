@@ -111,6 +111,14 @@ the relay address or update TURN DNS, and do not bypass `prevent_destroy`.
   `data` entry as its named file at the top of that copy, then run
   `kubectl kustomize` on it. Review the rendered diff before applying it.
   This ConfigMap contains neither credentials nor backups of employee data.
+- For a private DSS qualification, include `self-host/storage-deps` in the
+  release resources and [`storage-reader/`](storage-reader/) in components.
+  This gives only the candidate access to the existing private database
+  policy and the image pull secret. It does not forward employee requests,
+  open object or media egress, or scale the candidate above zero. See the
+  [required settings and acceptance checks](../../self-host/storage-api/README.md).
+  Supply a worker-verified `registry.invalid/workspace-storage` image override
+  and the restricted probe credentials before starting it.
 - Create scoped runtime roles and run both the [MacroDB and Better Auth
   migrations](../../self-host/README.md). Verify the managed PostgreSQL CA,
   hostname and assigned port. Fetch the public PEM from the authenticated
