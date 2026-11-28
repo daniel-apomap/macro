@@ -17,6 +17,7 @@ import {
   getUserInvites,
   inviteToTeam,
 } from './invitations.mjs';
+import { createFirstTeam } from './team-bootstrap.mjs';
 import { getTeam, getUserTeams, patchTeam } from './team.mjs';
 
 async function getPermissionCatalog({ reader }) {
@@ -44,6 +45,7 @@ const routes = new Map([
   ['GET /auth/permissions', getPermissionCatalog],
   ['GET /auth/permissions/me', ({ profile }) => [200, profile.permissions]],
   ['GET /auth/team', getTeam],
+  ['POST /auth/team', createFirstTeam],
   ['GET /auth/team/user', getUserTeams],
   ['PATCH /auth/team', patchTeam],
   ['GET /auth/team/user/invites', getUserInvites],

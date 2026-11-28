@@ -209,6 +209,11 @@ that trial, so members who join get Pro, like on an active subscription.
 On a local stack started with `--no-doppler`, verify free-team creation from a
 fresh passwordless signup. It must work without Stripe credentials.
 
+On a dedicated self-hosted workspace, only an operator designated in MacroDB
+can create the first team. They choose its name in the same **Create a team**
+dialog or onboarding step. Domain auto-join and billing stay off. Email invites
+can be sent separately after the team appears. See the [workspace auth setup](../../services/workspace-auth/README.md#first-team-bootstrap).
+
 The invite dialog (**Invite Human** on **Team → Members**, or **Invite your team**)
 starts with the team's **Invite link**: **Create link** makes one and copies it,
 **Copy link** copies it after that. Anyone signed in who opens

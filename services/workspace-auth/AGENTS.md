@@ -18,6 +18,10 @@ not a second way to authenticate.
   Better Auth session and MacroDB binding, not the Macro access token.
   `account.mjs` scopes directory fields to the caller and current teammates.
   `team.mjs` resolves team authority from live membership and owner rows.
+- `team-bootstrap.mjs` starts only the first unbilled team for a privately
+  designated UUID. The existing browser session guard and the restricted
+  MacroDB function both check the current binding. Keep the receipt when the
+  operator disables bootstrap or the team is deleted.
 - `invitations.mjs` uses existing MacroDB team invites and the verified TLS
   relay. Keep enrollment separate and don't add a membership unless the
   current verified recipient accepts. The web client's legacy GET accept
@@ -26,6 +30,6 @@ not a second way to authenticate.
   commits the MacroDB block before deleting the login and sessions. Never
   supply the operator connection to the serving pods. Follow [README.md](README.md)
   and `grants.sql` for the separate MacroDB reader and settings writer.
-- Run `npm ci` in this directory with Node 24. Run `npm test` with
-  `TEST_DATABASE_URL` set to a disposable local PostgreSQL database in which
-  the test role can create schemas.
+- Run `npm ci` in this directory with Node 24.22.3 or later. Run `npm test`
+  with `TEST_DATABASE_URL` set to a disposable local PostgreSQL database.
+  The test role needs to create schemas and temporary test databases (`CREATEDB`).

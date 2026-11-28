@@ -53,4 +53,10 @@ GRANT SELECT (channel_id, user_id, role, left_at),
       INSERT (channel_id, user_id, role), UPDATE (role, joined_at, left_at)
   ON public.comms_channel_participants TO :"settings_role";
 
+-- Only the settings writer may call the guarded, one-time bootstrap function.
+-- Neither runtime role can inspect or modify the private designation/receipt.
+GRANT USAGE ON SCHEMA workspace_auth TO :"settings_role";
+GRANT EXECUTE ON FUNCTION workspace_auth.create_first_team(UUID, TEXT, TEXT, UUID, TEXT)
+  TO :"settings_role";
+
 COMMIT;

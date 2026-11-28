@@ -43,6 +43,7 @@ is needed. The check applies to new requests, not already-open connections.
 | `POST /auth/user/get_names`, `POST /auth/user/get_names_with_email`, `POST /auth/user/profile_pictures` | Return only the caller's and their current team's verified, unblocked primary human profiles. There is no global directory or email-contact lookup. Picture reads allow only existing same-origin `/static-file/file/` references. |
 | `GET /auth/permissions`, `GET /auth/permissions/me` | Read the permission catalog and the caller's assigned permissions, respectively. |
 | `GET /auth/team`, `GET /auth/team/user` | Return the caller's current team and roster, or their team list. No team returns 204 or `[]`, respectively. The team roster contains the existing membership IDs, roles, seat plans and effective CRM access. It does not read billing schedules. |
+| `POST /auth/team` | Allow a designated, signed-in operator to create the first team. Accept `{ "name": "Example Team", "allow_domain_join": false }` and return the existing `Team` shape. Domain join stays off even if onboarding submits `true`. |
 | `PATCH /auth/team` | Owners change name, slug and roles (`member` or `admin` only). Owners and admins change team language and the link default (`TEAM` or `null`). Role batches are atomic, can only target current eligible human teammates and cannot change ownership. |
 | `POST /auth/team/invite`, `GET /auth/team/invites`, `DELETE /auth/team/invite/{id}` | Owners and admins send, list or cancel an invitation for their current team. Send and list accept an optional `team_id` to reject a stale team selection. |
 | `GET /auth/team/user/invites`, `GET` / `DELETE /auth/team/join/{id}` | The signed-in invited primary address lists, accepts or declines its own invitations. Accept adds `member` to the team and its auto-join channels, increments the seat count and consumes the invite in one transaction. |
@@ -51,6 +52,36 @@ These routes reject browser writes without the configured `Origin`. Team
 authorization comes from current `team_user` and `team.owner_id` rows, not
 from permission IDs or client claims. Contradictory membership is rejected.
 Directory batches are limited to 200 IDs and roster reads to 500 members.
+
+## First team bootstrap
+
+This route is disabled until a MacroDB owner explicitly designates one
+operator. Use the stable root UUID of the human account already verified and
+enrolled for this workspace. Do not choose an email, infer an operator from the
+first sign-in, or put the UUID into source control or public deployment config.
+After applying the MacroDB migrations and runtime grants, the owner can set
+`operator_subject` in a private `psql` session. In that session, set the
+`operator_subject` variable to the intended UUID, then run:
+
+```sql
+INSERT INTO workspace_auth.team_bootstrap (operator_subject)
+VALUES (:'operator_subject'::uuid);
+```
+
+The designated operator signs in and chooses the intended name in **Settings →
+Create a team**, or in onboarding's team step. Submit only the name first if
+invitation delivery is not configured. Creation commits the unbilled team and
+its one owner membership together. It does not buy a seat, grant premium roles,
+open domain joining, create a default channel, or transfer any memberships.
+Invitations are separate requests. If delivery fails, the team exists and no
+new membership or seat has been added. Find the team in Settings and use the
+pending invitations to resend rather than creating another team.
+
+The same operator can retry the same name and receive the same team. A different
+name, an already existing team, or a deleted first team does not create a new
+team. After confirming creation, the MacroDB owner can close the route by setting
+`operator_subject = NULL` on the singleton row. Keep that row and its receipt;
+deleting it would remove the record that bootstrap already ran.
 
 ## Invitation behavior
 
@@ -106,7 +137,7 @@ credentials or message bodies to traces.
 
 Profile picture upload or writes, public link defaults, CRM preference writes,
 hosted status and OAuth, native/SDK authentication and billing are not
-implemented. Team creation, member removal, team deletion, agent invitations,
+implemented. Additional team creation, member removal, team deletion, agent invitations,
 domain auto-join, member invites, reusable invite links and automatic invite
 reminders are not supported. The service does not emit hosted team events or
 run hosted billing, email, CRM or directory jobs.

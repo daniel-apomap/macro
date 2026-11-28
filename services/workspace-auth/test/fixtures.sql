@@ -27,6 +27,7 @@ CREATE TABLE team (
   name text NOT NULL, slug varchar(20) NOT NULL CHECK (slug ~ '^[A-Z]+(_[A-Z]+)*$'),
   enterprise boolean NOT NULL DEFAULT false, paying boolean NOT NULL DEFAULT false,
   subscription_id text, seat_count integer NOT NULL DEFAULT 0,
+  auto_join_domain text, allow_non_admin_invites boolean NOT NULL DEFAULT true,
   default_link_share text DEFAULT 'TEAM' CHECK (default_link_share IN ('PUBLIC', 'TEAM')),
   language text
 );

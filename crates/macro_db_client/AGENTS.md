@@ -71,6 +71,12 @@ foreign key: the contacts worker removes them on account deletion.
 Firecracker teammate. Unfinished rows hold the computer and keep the
 presigned download URL, which is cleared when an outcome is written.
 
+`workspace_auth.team_bootstrap` holds an operator's private designation and the
+first-team receipt. Keep the receipt after team deletion. The guarded function
+uses the same existing team and membership tables and is private by default;
+`services/workspace-auth/grants.sql` gives only the settings writer permission
+to call it.
+
 ## Boundaries
 
 - Depends on: `entity_access_db_utils`, `entity_registry_db_utils`,
