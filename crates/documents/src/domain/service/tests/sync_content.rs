@@ -27,26 +27,32 @@ async fn private_locations_keep_native_rooms_without_signing_object_urls() {
 
 #[tokio::test]
 async fn private_native_locations_keep_pending_rooms_without_sending_an_object_url() {
-    let mut repo = make_mock_repo();
-    repo.expect_get_persisted_document_content().returning(|_| {
-        Box::pin(std::future::ready(Ok(Some(DocumentContent::pending_at(
-            DocumentContentLocation::SyncService,
-        )))))
-    });
-    let mut sync = crate::domain::ports::sync::MockDocumentSyncPort::new();
-    sync.expect_exists()
-        .withf(|id| id == "doc-1")
-        .returning(|_| Box::pin(std::future::ready(Ok(false))));
-    let service = spreadsheet_test_service(repo, sync);
-    let mut document = task_document_context("doc-1");
-    document.file_type = Some("spreadsheet".to_owned());
-    assert_eq!(
-        service
-            .get_native_document_location(&document, authenticated_receipt("doc-1"))
-            .await
-            .unwrap(),
-        DocumentContent::pending_at(DocumentContentLocation::SyncService)
-    );
+    for (file_type, initial_location) in [
+        ("md", DocumentContentLocation::ObjectStorage),
+        ("spreadsheet", DocumentContentLocation::SyncService),
+    ] {
+        let mut repo = make_mock_repo();
+        repo.expect_get_persisted_document_content()
+            .returning(move |_| {
+                Box::pin(std::future::ready(Ok(Some(DocumentContent::pending_at(
+                    initial_location,
+                )))))
+            });
+        let mut sync = crate::domain::ports::sync::MockDocumentSyncPort::new();
+        sync.expect_exists()
+            .withf(|id| id == "doc-1")
+            .returning(|_| Box::pin(std::future::ready(Ok(false))));
+        let service = spreadsheet_test_service(repo, sync);
+        let mut document = task_document_context("doc-1");
+        document.file_type = Some(file_type.to_owned());
+        assert_eq!(
+            service
+                .get_native_document_location(&document, authenticated_receipt("doc-1"))
+                .await
+                .unwrap(),
+            DocumentContent::pending_at(DocumentContentLocation::SyncService)
+        );
+    }
 }
 
 #[tokio::test]

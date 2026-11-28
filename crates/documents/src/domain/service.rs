@@ -1355,10 +1355,10 @@ impl<
             return Ok(content);
         }
 
+        // New Markdown can still say ObjectStorage until the initializer
+        // commits its sync location. Keep polling without offering a URL.
         if content.state == DocumentContentState::Pending
-            && content
-                .location
-                .is_none_or(|location| location == DocumentContentLocation::SyncService)
+            && matches!(file_type, Some(FileType::Md | FileType::Spreadsheet))
         {
             return Ok(DocumentContent::pending_at(
                 DocumentContentLocation::SyncService,
