@@ -1,5 +1,6 @@
 use axum::http::HeaderMap;
 use entity_mutation::EntityMutationActor;
+use macro_user_id::user_id::MacroUserIdStr;
 use macro_authorization::{
     MacroUserAuthentication, UserOrInternalServiceAuthorization, is_program_run,
 };
@@ -30,6 +31,22 @@ impl GraphqlViewer {
     pub(super) fn for_subscription(user: &MacroUserAuthentication) -> Self {
         // An upgrade authenticates the connection, not a fresh HTTP mutation.
         Self::new(user, false)
+    }
+
+    /// A sync stream page only reads, so it never proves a human session.
+    pub(super) fn for_stream_page(
+        user_id: MacroUserIdStr<'static>,
+        organization_id: Option<i64>,
+        opaque_id: Option<Uuid>,
+    ) -> Self {
+        Self {
+            actor: EntityMutationActor {
+                user_id,
+                organization_id,
+                has_verified_human_session: false,
+            },
+            opaque_id,
+        }
     }
 
     fn new(user: &MacroUserAuthentication, has_verified_human_session: bool) -> Self {

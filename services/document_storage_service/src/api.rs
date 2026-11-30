@@ -32,7 +32,7 @@ mod middleware;
 mod annotations;
 mod documents;
 mod folders_query;
-mod graphql_soup;
+pub(crate) mod graphql_soup;
 mod health;
 mod history;
 mod instructions;

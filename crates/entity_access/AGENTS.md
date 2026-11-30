@@ -93,6 +93,16 @@ the entity-access domain service.
   reflect a committed membership revocation immediately, including private
   workspace file reads. This bypasses both the TTL and in-flight sharing.
 - `ExternalChat` resolves ordinary entity-access/link/team grants through `external_chat_access_level`; its extractor reads `chat_id`.
+- `get_entity_permissions` answers many entities for one signed-in user:
+  every UUID document in two statements (`get_documents_access`), owned email threads in one, and anything else
+  through the single-entity lookup. `get_documents_access` repeats the sources
+  of `get_document_access`; change both together (`document_access/test.rs`
+  compares their answers).
+- `EntityAccessServiceImpl::for_one_query` gives a service for one read-only
+  request: `get_entity_permissions` and `generate_document_view_access_receipts`
+  then read each document's access once between them (DSS builds one per
+  stream page for its permission and property loaders). Never keep one past
+  that request; it would miss sharing changes.
 
 ## Related
 
