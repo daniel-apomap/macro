@@ -7,6 +7,7 @@
 # deploys, rebases or rewrites history. It stops on a dirty index, a missing
 # common ancestor, or merge conflicts, and leaves the sync branch for review.
 set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
 
 upstream_url=https://github.com/macro-inc/macro.git
 fork_branch=${1:-$(git branch --show-current)}
@@ -16,8 +17,8 @@ if [ -z "$fork_branch" ]; then
   echo "Check out the fork branch first, or pass it as the first argument." >&2
   exit 2
 fi
-if ! git diff --cached --quiet; then
-  echo "The index has staged changes; commit or unstage them first." >&2
+if ! git diff --cached --quiet || ! git diff --quiet; then
+  echo "The checkout has uncommitted changes; commit or set them aside first." >&2
   exit 2
 fi
 

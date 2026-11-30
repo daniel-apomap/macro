@@ -1,0 +1,83 @@
+# Self-hosted fork only: merge macro-inc/macro main into a review branch and
+# open a pull request against the fork branch. It never merges the pull
+# request, force-pushes or deploys. Scheduled runs start only from the fork's
+# default branch; see infra/k8s/self-host/upgrade/README.md.
+name: Self-host upstream sync
+
+on:
+  schedule:
+    - cron: '17 5 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: selfhost-upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository != 'macro-inc/macro'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FORK_BRANCH: fully-self-hosted-macro
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ env.FORK_BRANCH }}
+          fetch-depth: 0
+
+      - name: Skip while an earlier sync is still in review
+        id: open
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          open=$(gh pr list --base "$FORK_BRANCH" --state open --json headRefName \
+            --jq '[.[] | select(.headRefName | startswith("sync/upstream-"))] | length')
+          echo "count=$open" >> "$GITHUB_OUTPUT"
+
+      - name: Merge upstream into a sync branch
+        id: merge
+        if: steps.open.outputs.count == '0'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          set +e
+          bash infra/k8s/self-host/upgrade/sync-upstream.sh "$FORK_BRANCH" 2>&1 | tee "$RUNNER_TEMP/sync.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          echo "branch=$(git branch --show-current)" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+            git diff --name-only --diff-filter=U > "$RUNNER_TEMP/conflicts.txt"
+            git merge --abort
+          fi
+
+      - name: Open a pull request
+        if: steps.merge.outputs.status == '0' && startsWith(steps.merge.outputs.branch, 'sync/upstream-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.merge.outputs.branch }}
+        run: |
+          git push origin "HEAD:refs/heads/$BRANCH"
+          {
+            echo 'Merges the current upstream main into the fork. Review the'
+            echo 'preflight output, type-check and test before merging.'
+            echo
+            echo '```'
+            tail -n 60 "$RUNNER_TEMP/sync.log"
+            echo '```'
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --base "$FORK_BRANCH" --head "$BRANCH" \
+            --title 'chore(selfhost): merge upstream main into the fork' \
+            --body-file "$RUNNER_TEMP/body.md"
+
+      - name: Report a merge that needs a person
+        if: steps.merge.outcome == 'success' && steps.merge.outputs.status != '0'
+        run: |
+          echo '::error::Upstream main does not merge cleanly into the fork. Run infra/k8s/self-host/upgrade/sync-upstream.sh locally and resolve:'
+          cat "$RUNNER_TEMP/conflicts.txt" 2>/dev/null || tail -n 40 "$RUNNER_TEMP/sync.log"
+          exit 1

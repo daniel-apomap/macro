@@ -85,6 +85,13 @@ into a new `sync/upstream-<date>-<sha>` branch and reruns the preflight on the
 result. It stops on conflicts and never pushes or deploys. Then type-check,
 test, and fast-forward the fork branch.
 
+`.github/workflows/selfhost-upstream-sync.yml` runs the script on weekday
+mornings and opens a pull request for a clean merge; a conflict fails the
+run for a person to resolve. It is inactive until the fork's default branch is
+`fully-self-hosted-macro` (GitHub schedules only from the default branch) and
+Actions are enabled for the fork. Enabling Actions also enables upstream's
+workflows, so review or disable those first.
+
 Start a review branch at the maintained fork tip. Merge the **pinned** target;
 do not rebase a shared deployment branch. Preserve upstream behavior outside
 the private profile. Review request/response contracts, access checks, SQL
