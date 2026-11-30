@@ -274,7 +274,8 @@ threads, pins, recents, notifications, folders, activity.
   connection. The email follow-up lock pool (`followup_lock_capacity` in
   `src/db_pools.rs`) opens up to 16 more primary sessions a task in dev and 32
   in production. The explicit `pilot` pool profile uses 2–10 connections per
-  primary and readonly pool and caps the follow-up lock pool at 2.
+  primary and readonly pool and caps the follow-up lock and sync stream pools
+  at 2 each.
 - A read is never retried on the primary. The only fallback is at startup: a
   task that cannot reach the replica reads the primary for its lifetime and
   reports no `readonly` pool metrics.

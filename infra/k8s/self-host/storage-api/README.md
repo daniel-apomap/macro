@@ -35,8 +35,9 @@ prerequisite. Neither configuration grants access to Better Auth's database.
 Some background tasks attempt database writes even before a request arrives.
 `DSS_DB_POOL_PROFILE=pilot` starts two separate pools with 2 to 10 connections
 each, even when the two URLs match. A failed readonly connection falls back
-to the primary. A separate lazy email-followup lock pool can use two more
-connections, for up to 22 per pod. Check the role's connection budget and
+to the primary. Separate lazy email-followup lock and sync stream pools can
+use two more connections each, for up to 24 per pod (the sync stream usage
+probe holds one of its two open). Check the role's connection budget and
 the node's free resources. `Recreate` avoids overlapping candidate pods
 during rollout.
 

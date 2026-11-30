@@ -7,7 +7,7 @@ use crate::config::DbPoolProfile;
 
 use super::{
     ProbeOutcome, connect_options, connection_wait, followup_lock_capacity, primary_limits,
-    readonly_limits, sync_stream_connect_options,
+    readonly_limits, sync_stream_connect_options, sync_stream_limits,
 };
 
 #[test]
@@ -56,6 +56,10 @@ fn pilot_profile_bounds_every_pool_without_changing_the_defaults() {
         assert_eq!(limits.acquire_timeout, Duration::from_secs(30));
     }
     assert_eq!(followup_lock_capacity(Environment::Production, pilot), 2);
+    let stream = sync_stream_limits(Environment::Production, pilot);
+    assert_eq!((stream.min_connections, stream.max_connections), (0, 2));
+    let standard = sync_stream_limits(Environment::Production, DbPoolProfile::Standard);
+    assert_eq!(standard.max_connections, 16);
 }
 
 #[test]

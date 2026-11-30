@@ -66,7 +66,7 @@ pub(crate) fn primary_limits(environment: Environment, profile: DbPoolProfile) -
         Environment::Production => (10, 50),
         // 3 tasks hold at most 60 sessions, 6 tasks in a rolling deployment
         // 120, leaving the 8 GiB dev primary room for the other dev services.
-        // The email follow-up lock pool in `server.rs` adds up to 16 a task.
+        // The email follow-up lock pool (`followup_lock_capacity`) adds up to 16 a task.
         // At 100 a task it reached 330-435 sessions and ran out of memory.
         Environment::Develop => (2, 20),
         Environment::Local => (15, 50),
@@ -119,7 +119,15 @@ pub(crate) fn followup_lock_capacity(environment: Environment, profile: DbPoolPr
 /// of the replica even when a page the stream gave up on (it timed out, or
 /// its client left) gave back its page slot while its statement ran on.
 /// Opened as pages need them; the usage probe keeps one open.
-pub(crate) fn sync_stream_limits(environment: Environment) -> PoolLimits {
+pub(crate) fn sync_stream_limits(environment: Environment, profile: DbPoolProfile) -> PoolLimits {
+    if matches!(profile, DbPoolProfile::Pilot) {
+        return PoolLimits {
+            min_connections: 0,
+            max_connections: 2,
+            acquire_timeout: ACQUIRE_TIMEOUT,
+        };
+    }
+
     let max_connections = match environment {
         // Two per page slot (`PAGE_SLOTS`): 7 tasks add at most 112 replica
         // sessions, 224 while a deployment overlaps them.

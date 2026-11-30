@@ -327,7 +327,8 @@ async fn run_server() -> anyhow::Result<()> {
     // Sync stream pages' Soup lists read on connections of their own (see
     // `db_pools::sync_stream_limits`), from the same database the readonly
     // pool reads.
-    let sync_stream_limits = db_pools::sync_stream_limits(config.environment);
+    let sync_stream_limits =
+        db_pools::sync_stream_limits(config.environment, config.dss_db_pool_profile);
     let sync_stream_db = PgPoolOptions::new()
         .min_connections(sync_stream_limits.min_connections)
         .max_connections(sync_stream_limits.max_connections)
