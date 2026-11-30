@@ -3,7 +3,8 @@ SET LOCAL lock_timeout = '2s';
 -- Workspace-wide values for the web feature flags a team owner or admin sets
 -- in Settings → Features. No row means the web build's own value applies.
 -- workspace-auth's feature-flags.json allowlists the keys. updated_by is the
--- admin's macro_user ID, kept for audit without a foreign key.
+-- admin's macro_user ID, kept for audit without a foreign key: deleting that
+-- account must not remove or block the workspace's values.
 CREATE TABLE workspace_auth.feature_flags (
     key TEXT PRIMARY KEY CHECK (key ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(key) <= 100),
     enabled BOOLEAN NOT NULL,
