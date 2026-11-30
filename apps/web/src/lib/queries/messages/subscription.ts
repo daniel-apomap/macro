@@ -38,6 +38,8 @@ export function useMessageSubscription(parent: Accessor<MessageParent>) {
         p.id,
       ]);
       let watch = watches.get(key);
+      // A source the server refused or retired stays closed; open a new one.
+      if (watch?.source.readyState === EventSource.CLOSED) watch = undefined;
       if (!watch) {
         const source = new EventSource(
           `/dss/workspace/${collection}/${encodeURIComponent(p.id)}/discussion-events`
@@ -57,7 +59,7 @@ export function useMessageSubscription(parent: Accessor<MessageParent>) {
       onCleanup(() => {
         if (--current.users === 0) {
           current.source.close();
-          watches.delete(key);
+          if (watches.get(key) === current) watches.delete(key);
         }
       });
     });
