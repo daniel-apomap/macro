@@ -72,6 +72,8 @@ class CollaborationProxyTest(unittest.TestCase):
         self.storage = self.server(200)
         self.notification = self.server(200)
         self.gateway = self.server(200)
+        # Stands in for the storage-api/route-all DSS default.
+        self.default = self.server(404)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
@@ -112,10 +114,13 @@ class CollaborationProxyTest(unittest.TestCase):
                 scgi_temp_path {root}/scgi;
                 include {STORAGE_PROXY}/session-token.conf;
                 include {ROOT}/collaboration-http.conf;
+                include {STORAGE_PROXY.parent}/route-all/dss-default-http.conf;
                 server {{
                     listen unix:{self.socket};
                     add_header X-Content-Type-Options nosniff always;
                     {routes}
+                    location @workspace-dss-read {{ proxy_pass http://127.0.0.1:{self.default.server_port}; }}
+                    location @workspace-dss-write {{ proxy_pass http://127.0.0.1:{self.default.server_port}; }}
                     location = /auth/logout {{
                         proxy_pass http://127.0.0.1:{self.auth.server_port};
                     }}
@@ -325,19 +330,10 @@ class CollaborationProxyTest(unittest.TestCase):
             "/notification/device/register",
             f"/dss/messages/document/{CHANNEL}",
             "/dss/internal/channels",
-            f"/dss/channels/{CHANNEL}/bots",
-            "/dss/channels/Activity",
         ):
             self.assertEqual(self.status(path), 404, path)
         self.assertEqual(self.status(MESSAGES, cookie=f"{COOKIE}; {COOKIE}"), 401)
         for method, path in (
-            ("GET", f"{MESSAGES}/typing"),
-            ("POST", JOIN_LINK),
-            ("HEAD", JOIN_LINK),
-            ("OPTIONS", JOIN_LINK),
-            ("HEAD", MESSAGES),
-            ("PUT", f"{MESSAGES}/timeline"),
-            ("POST", "/dss/comms/channels"),
             ("GET", "/notification/user_notifications/item/bulk"),
             ("GET", "/notification/user_notifications/preferences/channel_mention/disable"),
             ("DELETE", f"{PREFERENCES}/sections"),
@@ -345,6 +341,21 @@ class CollaborationProxyTest(unittest.TestCase):
             response = self.request(path, method=method)
             self.assertEqual(response.status, 405, f"{method} {path}")
             self.assert_no_store(response)
+        self.assertFalse(any(s.seen for s in (self.auth, self.storage, self.gateway, self.notification)))
+
+        # Under /dss, an unlisted path or method goes to the route-all DSS
+        # default, which applies its own verifiers, instead of 404 or 405.
+        unlisted = (
+            ("GET", f"/dss/channels/{CHANNEL}/bots"),
+            ("GET", "/dss/channels/Activity"),
+            ("GET", f"{MESSAGES}/typing"),
+            ("POST", JOIN_LINK),
+            ("PUT", f"{MESSAGES}/timeline"),
+            ("POST", "/dss/comms/channels"),
+        )
+        for method, path in unlisted:
+            self.request(path, method=method)
+        self.assertEqual([route for route, _, _ in self.default.seen], [path for _, path in unlisted])
         self.assertFalse(any(s.seen for s in (self.auth, self.storage, self.gateway, self.notification)))
         self.assertIsNone(self.request("/health").getheader("Cache-Control"))
 

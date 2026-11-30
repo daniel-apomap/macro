@@ -159,6 +159,8 @@ overlay. Terminate HTTPS for the configured origin on the company's ingress;
 forward to `workspace-gateway:8080`. The gateway serves `/app/`, `/auth/`,
 `/dss/` and `/sync/document/`. Only supported document operations are mounted.
 It returns 404 for unported APIs; it does not substitute a demo application.
+With the [route-all component](storage-api/route-all/README.md), upstream DSS
+answers every `/dss` route that no specific location claims.
 Its browser `connect-src` permits only the serving origin. When adding RustFS
 uploads, explicitly permit the private object origin
 and wire their ingress and network policies. If another proxy fronts Nginx,

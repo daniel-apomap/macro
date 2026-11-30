@@ -34,6 +34,8 @@ class ProxyTest(unittest.TestCase):
     def setUp(self):
         self.auth = self.server(204)
         self.storage = self.server(200)
+        # Stands in for the storage-api/route-all DSS default.
+        self.default = self.server(200)
 
     def start_proxy(self, channel_find=False, tasks_projects=False):
         temp = tempfile.TemporaryDirectory()
@@ -74,11 +76,14 @@ class ProxyTest(unittest.TestCase):
                 uwsgi_temp_path {root}/uwsgi;
                 scgi_temp_path {root}/scgi;
                 include {ROOT}/session-token.conf;
+                include {ROOT.parent}/route-all/dss-default-http.conf;
                 {http_includes}
                 server {{
                     client_max_body_size 1k;
                     listen unix:{self.socket};
                     {routes}
+                    location @workspace-dss-read {{ proxy_pass http://127.0.0.1:{self.default.server_port}; }}
+                    location @workspace-dss-write {{ proxy_pass http://127.0.0.1:{self.default.server_port}; }}
                     location / {{ return 404; }}
                 }}
             }}
@@ -266,7 +271,9 @@ class ProxyTest(unittest.TestCase):
             self.assertEqual(headers["Cookie"], f"macro-access-token={TOKEN}")
             self.assertIsNone(headers["Authorization"])
             self.assertIsNone(headers["X-Internal-Auth-Key"])
-            self.assertEqual(self.request(path=route), 405)
+            # Changes such as sharing use the route-all write default.
+            self.assertEqual(self.request(path=route), 200)
+            self.assertEqual(self.default.seen.pop()[0], route)
             self.assertEqual(self.request(path=route + "?other=1", method="GET"), 400)
         self.auth.status = 401
         self.assertEqual(self.request(path=base + "/permissions", method="GET"), 401)

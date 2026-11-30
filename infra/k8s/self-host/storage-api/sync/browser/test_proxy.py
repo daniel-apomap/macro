@@ -13,6 +13,8 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 AUTH_ROUTES = HERE.parent.parent / "browser-graphql"
+ROUTE_ALL = HERE.parent.parent / "route-all"
+ROUTE_ALL_ROUTES = ("dss-default.inc", "dss-default.conf", "dss-proxy.inc", "dss-documents.inc")
 WEB = HERE.parent.parent.parent / "web"
 ORIGIN = "https://workspace.example.test"
 COOKIE = "macro-access-token=fixture.session.token"
@@ -70,6 +72,7 @@ class EditorProxyTest(unittest.TestCase):
             HERE / "editor-reads.conf",
             WEB / "00-request-path.conf",
             WEB / "default.conf",
+            *(ROUTE_ALL / name for name in ROUTE_ALL_ROUTES),
         ):
             text = path.read_text().replace("/etc/nginx/workspace-routes", str(routes))
             for service, upstream in (
@@ -100,6 +103,7 @@ class EditorProxyTest(unittest.TestCase):
                 include {WEB}/request-path-map.conf;
                 include {AUTH_ROUTES}/session-token.conf;
                 include {HERE}/editor-reads-http.conf;
+                include {ROUTE_ALL}/dss-default-http.conf;
                 include {root}/default.conf;
             }}
         """)
@@ -186,10 +190,14 @@ class EditorProxyTest(unittest.TestCase):
                 self.assertNotIn("X-Internal-Auth-Key", headers)
         self.assertFalse(self.documents.calls)
 
-    def test_editor_reads_fail_closed_without_enabling_management(self):
+    def test_editor_reads_fail_closed_and_changes_need_the_strict_check(self):
         for path in EDITOR_READS:
             with self.subTest(path=path):
-                self.assertEqual(self.request(path)[0], 405)
+                self.auth.status = 204
+                # Changes, such as sharing, use the route-all write default.
+                self.assertEqual(self.request(path)[0], 200)
+                self.assertEqual(self.auth.calls.pop()[1], "/_workspace/session/check")
+                self.assertEqual(self.storage.calls.pop()[:2], ("POST", path))
                 self.assertEqual(self.request(f"{path}?extra=1", "GET")[0], 400)
                 self.assertEqual(self.request(path, "GET", cookie="other=yes")[0], 401)
                 self.assertEqual(self.request(path, "GET", cookie=f"{COOKIE}; {COOKIE}")[0], 401)
@@ -199,29 +207,41 @@ class EditorProxyTest(unittest.TestCase):
         self.assertFalse(self.storage.calls)
         self.assertFalse(self.documents.calls)
 
-    def test_no_generic_writer_or_private_sync_forwarding(self):
+    def test_other_dss_routes_use_the_checked_default_but_sync_stays_private(self):
+        checked = (
+            ("POST", "/dss/documents", "/_workspace/session/check"),
+            ("POST", "/dss/v1/documents/create_markdown", "/_workspace/session/check"),
+            ("GET", f"/dss/documents/{DOCUMENT}/location_v3", "/_workspace/session/check-read"),
+            ("GET", f"/dss/entities/document/{DOCUMENT}/direct-access", "/_workspace/session/check-read"),
+            ("POST", "/dss/properties/definitions", "/_workspace/session/check"),
+        )
+        for method, path, check in checked:
+            with self.subTest(path=path):
+                self.assertEqual(self.request(path, method)[0], 200)
+                self.assertEqual(self.auth.calls.pop()[1], check)
+                self.assertEqual(self.storage.calls.pop()[:2], (method, path))
+        # A signed-out request never reaches DSS or the verifier.
+        self.assertEqual(self.request("/dss/properties/definitions", cookie="other=yes")[0], 401)
+        # Editor tokens and sockets keep using the room service.
         for method, path in (
-            ("POST", "/dss/documents"),
-            ("POST", "/dss/v1/documents/create_markdown"),
-            ("GET", f"/dss/documents/{DOCUMENT}/location_v3"),
             ("POST", f"/dss/documents/permissions_token/{DOCUMENT}"),
-            ("GET", f"/dss/entities/document/{DOCUMENT}/direct-access"),
-            ("POST", "/dss/properties/definitions"),
             ("GET", f"/sync/document/{DOCUMENT}/connect?token=fixture"),
             ("HEAD", f"/sync/document/{DOCUMENT}/exists"),
             ("POST", f"/sync/document/{DOCUMENT}/initialize"),
+        ):
+            with self.subTest(path=path):
+                self.request(path, method)
+                self.assertEqual(self.documents.calls.pop()[:2], (method, path))
+        # The private room API and the hosted sync socket are not public.
+        for method, path in (
             ("GET", f"/document/{DOCUMENT}/raw"),
             ("GET", "/sync/ws"),
-            ("POST", "/dss/sync_service/snapshot"),
         ):
             with self.subTest(path=path):
                 self.assertEqual(self.request(path, method)[0], 404)
         self.assertFalse(self.storage.calls)
         self.assertFalse(self.auth.calls)
-        self.assertIn(
-            f"/sync/document/{DOCUMENT}/connect?token=fixture",
-            [path for _, path, _, _ in self.documents.calls],
-        )
+        self.assertFalse(self.documents.calls)
 
 
 if __name__ == "__main__":

@@ -51,6 +51,8 @@ class DataWorkflowsGateway(unittest.TestCase):
         self.auth = self.upstream(204)
         self.storage = self.upstream(200)
         self.legacy = self.upstream(404)
+        # Stands in for the storage-api/route-all DSS default.
+        self.default = self.upstream(404)
 
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -114,11 +116,14 @@ class DataWorkflowsGateway(unittest.TestCase):
                 scgi_temp_path {root}/scgi;
                 include {ROOT.parent / 'browser-graphql' / 'session-token.conf'};
                 include {root / 'data-map.conf'};
+                include {ROOT.parent / 'route-all' / 'dss-default-http.conf'};
                 server {{
                     listen unix:{self.socket};
                     {path_guard}
                     {auth_locations}
                     {routes}
+                    location @workspace-dss-read {{ proxy_pass http://127.0.0.1:{self.default.server_port}; }}
+                    location @workspace-dss-write {{ proxy_pass http://127.0.0.1:{self.default.server_port}; }}
                     location /dss/ {{ proxy_pass http://127.0.0.1:{self.legacy.server_port}; }}
                     location / {{ return 404; }}
                 }}
@@ -213,8 +218,8 @@ class ProxyTest(DataWorkflowsGateway):
         self.assertFalse(self.storage.seen)
         self.assertFalse(self.legacy.seen)
 
-    def test_only_the_allowlist_reaches_dss(self):
-        for method, path in (
+    def test_unlisted_pairs_use_the_route_all_default(self):
+        cases = (
             ("HEAD", "/dss/databases"),
             ("GET", "/dss/databases/"),
             ("POST", "/dss/databases/query"),
@@ -242,15 +247,24 @@ class ProxyTest(DataWorkflowsGateway):
             ("GET", "/dss/v1/crm/member-access"),
             ("GET", "/forms/accessible"),
             ("GET", "/dss/internal/health"),
-        ):
+        )
+        for method, path in cases:
             with self.subTest(method=method, path=path):
                 self.assertEqual(self.request(method, path), 404)
+        # The listed DSS proxy and its verifiers see none of them. The gateway's
+        # shared path guard refuses the encoded and doubled-slash forms first.
         self.assertFalse(self.auth.seen)
         self.assertFalse(self.storage.seen)
         self.assertEqual(
             [path for _, path, _, _ in self.legacy.seen],
             ["/dss/v1/crm/member-access", "/dss/internal/health"],
         )
+        namespace = [
+            (method, path)
+            for method, path in cases
+            if path.startswith(("/dss/databases", "/dss/entities/database", "/dss/forms", "/dss/%66orms", "/dss/crm"))
+        ]
+        self.assertEqual([(method, path) for method, path, _, _ in self.default.seen], namespace)
 
 
 class DatabaseSharingProxyTest(DataWorkflowsGateway):

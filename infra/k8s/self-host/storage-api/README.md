@@ -70,15 +70,16 @@ zero. No route or existing document data needs to change.
   keys to this candidate. Limit who can create and label pods and who can
   port-forward in the namespace.
 - DSS serves both bare and `/dss` routes. It also mounts its main router
-  under `/{version}` and `/dss/{version}`. If a later release adds public
-  forwarding, allowlist reviewed method/path pairs on the normalized path.
-  Do not proxy `/dss/` wholesale or strip the prefix into an unrestricted
-  upstream. Keep `/internal` and `/sync_service` and all their prefixed
-  aliases private, as well as Swagger, provider callbacks and the internal
-  call transcript route. Public requests must not carry service keys such
-  as `x-internal-auth-key`, `x-document-storage-service-auth-key` or
-  `x-macro-internal-call`. NetworkPolicy cannot filter HTTP paths or
-  headers. See the [DSS router](../../../../services/document_storage_service/src/api.rs).
+  under `/{version}` and `/dss/{version}`. Public forwarding of `/dss` goes
+  through the session-checked [route-all default](route-all/README.md), never
+  a plain proxy and never a stripped prefix. Keep `/internal` and
+  `/sync_service` and all their prefixed aliases private, as well as Swagger,
+  provider callbacks and the internal call transcript route; route-all
+  refuses them. Public requests must not carry service keys such as
+  `x-internal-auth-key`, `x-document-storage-service-auth-key` or
+  `x-macro-internal-call`; route-all forwards only an allowlist of headers.
+  NetworkPolicy cannot filter HTTP paths or headers. See the
+  [DSS router](../../../../services/document_storage_service/src/api.rs).
 
 ## Operator-provided configuration
 

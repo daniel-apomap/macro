@@ -7,6 +7,11 @@ gateway preconnect off. The available services depend on the gateway and
 installation. A visible route does not prove its requests succeed. Do not
 hide destinations or point missing services at the hosted gateway.
 
+With the [route-all component](../../infra/k8s/self-host/storage-api/route-all/README.md),
+upstream DSS answers every `/dss` request the gateway does not route
+elsewhere, so a missing feature fails with the service's own error rather
+than a gateway `404`.
+
 The self-hosted bundle never starts PostHog, so a remote feature flag reads
 its code default, which is usually off. Set flags in `apps/web/.env.selfhost`,
 which Vite loads for `MODE=selfhost`, not in upstream source. Generate it from

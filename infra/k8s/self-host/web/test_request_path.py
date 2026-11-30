@@ -89,6 +89,7 @@ class GatewayRequestPathTest(unittest.TestCase):
             (conf / fragment.name).write_text(localize(fragment.read_text()))
         for fragment in (
             WEB / "00-request-path.conf",
+            WEB / "dss-default.inc",
             GRAPHQL / "storage-graphql.conf",
             GRAPHQL / "storage-post.inc",
             GRAPHQL / "storage-checked-post.inc",
