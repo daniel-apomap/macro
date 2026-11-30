@@ -11,14 +11,17 @@ use super::{
 };
 
 #[test]
-fn reader_limits_are_set_apart_from_the_primary() {
+fn dev_primary_keeps_two_to_twenty_connections_per_task() {
     let primary = primary_limits(Environment::Develop, DbPoolProfile::Standard);
+
+    assert_eq!((primary.min_connections, primary.max_connections), (2, 20));
+    assert_eq!(primary.acquire_timeout, Duration::from_secs(30));
+}
+
+#[test]
+fn dev_reader_keeps_two_to_twenty_connections_per_task() {
     let readonly = readonly_limits(Environment::Develop, DbPoolProfile::Standard);
 
-    assert_eq!(
-        (primary.min_connections, primary.max_connections),
-        (25, 100)
-    );
     assert_eq!(
         (readonly.min_connections, readonly.max_connections),
         (2, 20)
@@ -27,22 +30,32 @@ fn reader_limits_are_set_apart_from_the_primary() {
 }
 
 #[test]
-fn pilot_bounds_prod_connections_without_changing_prod_defaults() {
-    let prod = Environment::Production;
-    let standard = DbPoolProfile::Standard;
+fn production_tasks_keep_ten_to_fifty_connections_per_pool() {
+    let primary = primary_limits(Environment::Production, DbPoolProfile::Standard);
+    let readonly = readonly_limits(Environment::Production, DbPoolProfile::Standard);
+
+    assert_eq!((primary.min_connections, primary.max_connections), (10, 50));
+    assert_eq!(
+        (readonly.min_connections, readonly.max_connections),
+        (10, 50)
+    );
+    assert_eq!(
+        followup_lock_capacity(Environment::Production, DbPoolProfile::Standard),
+        32
+    );
+}
+
+#[test]
+fn pilot_profile_bounds_every_pool_without_changing_the_defaults() {
     let pilot = DbPoolProfile::Pilot;
     for limits in [
-        primary_limits(prod, standard),
-        readonly_limits(prod, standard),
+        primary_limits(Environment::Production, pilot),
+        readonly_limits(Environment::Production, pilot),
     ] {
-        assert_eq!((limits.min_connections, limits.max_connections), (10, 50));
-    }
-    for limits in [primary_limits(prod, pilot), readonly_limits(prod, pilot)] {
         assert_eq!((limits.min_connections, limits.max_connections), (2, 10));
         assert_eq!(limits.acquire_timeout, Duration::from_secs(30));
     }
-    assert_eq!(followup_lock_capacity(prod, standard), 32);
-    assert_eq!(followup_lock_capacity(prod, pilot), 2);
+    assert_eq!(followup_lock_capacity(Environment::Production, pilot), 2);
 }
 
 #[test]
