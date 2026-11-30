@@ -74,13 +74,11 @@ reads require affirmative same-origin Fetch Metadata; a mismatched Origin is
 always rejected. Writes and POST reads require the original canonical Origin.
 
 **Copy invite link** gets or creates a reusable private channel code through
-`POST /dss/channels/{channel_id}/join-link`. Chromium omits `Origin` on the old
-same-origin GET, but supplies it on POST. The proxy refuses GET, HEAD and
-OPTIONS for this path and sends POST through the unchanged strict Origin and
-live-session verifier. DSS still requires current channel participation and
-a private channel. The response and `/app/channel-invite?code=…` links are
-unchanged. The browser, DSS and proxy must move together; do not bridge a
-mixed release by admitting GET to the read verifier.
+upstream's `GET /dss/channels/{channel_id}/join-link`. Because that read can
+create the code, the proxy admits only GET through the read verifier, which
+requires same-origin Fetch Metadata when Chromium omits `Origin`; navigations
+and other sites are refused, and POST, HEAD and OPTIONS return 405. DSS
+still requires current channel participation and a private channel.
 
 Build the existing web UI with `MODE=selfhost` and
 `VITE_ENABLE_UPSTREAM_WORKSPACE_CHANNELS=true` only for this installation

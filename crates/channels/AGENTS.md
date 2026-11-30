@@ -63,10 +63,6 @@ DMs, and the shared message store other domains discuss things on.
 
 ## Gotchas
 
-- `POST /channels/{channel_id}/join-link` requires a participant receipt and
-  gets or creates one reusable code for a private channel. Do not route it as
-  a read. Joining with the code is a separate authenticated POST.
-
 - Deletion is authorized in `ChannelServiceImpl::delete_channel`: the channel
   participant owner may delete it; a team owner/admin may delete only a `team`
   channel whose `team_id` matches their membership. Membership in a channel or

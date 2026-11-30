@@ -55,15 +55,15 @@ try {
     owner.waitForResponse((r) => r.url() === `${origin}${linkPath}`),
     owner.getByRole('button', { name: 'Copy invite link', exact: true }).click(),
   ]);
-  assert.equal(generated.request().method(), 'POST');
-  assert.equal(await generated.request().headerValue('origin'), origin);
+  assert.equal(generated.request().method(), 'GET');
+  assert.equal(await generated.request().headerValue('sec-fetch-site'), 'same-origin');
   assert.equal(generated.status(), 200);
   await owner.getByRole('button', { name: 'Copied', exact: true }).waitFor();
   const link = await owner.evaluate(() => navigator.clipboard.readText());
   const { join_code: code } = await generated.json();
   assert.ok(code);
   assert.equal(link, `${origin}/app/channel-invite?code=${code}`);
-  assert.deepEqual(await request(owner, linkPath, 'POST'), {
+  assert.deepEqual(await request(owner, linkPath, 'GET'), {
     status: 200,
     data: { join_code: code },
   });

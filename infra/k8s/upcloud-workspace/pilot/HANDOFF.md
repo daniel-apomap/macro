@@ -204,12 +204,12 @@ distinctions when deciding what employees can use:
   a rebuilt DSS. Verify creation, cold reopen, sharing and revocation with
   the restricted login for initiatives and both saved-view kinds. Project
   descriptions have no private room handler yet.
-- **Chat > Copy invite link** can create a code. The recorded release used a
-  GET for which Chromium omitted `Origin`, resulting in 401. The
-  [new gateway and service](../../self-host/connections/README.md) require
-  POST, and the regenerated SDK now sends it. Release the matching web
-  bundle, gateway config and DSS together. Message delivery does not test
-  link creation.
+- **Chat > Copy invite link** can create a code. The recorded release
+  refused upstream's GET with 401 because Chromium omitted `Origin`. The
+  [gateway](../../self-host/connections/README.md) now admits that
+  same-origin GET through the read verifier; DSS, the SDK and the web client
+  stay on upstream's GET. Only the gateway config needs releasing. Message
+  delivery does not test link creation.
 - **Team settings** has a [candidate for invitation auto-join and member
   removal](../../../../services/workspace-auth/README.md). Check the live
   migration ledger before installing the two team migrations and granting

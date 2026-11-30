@@ -1297,7 +1297,7 @@ export const storageServiceClient = {
   async getChannelJoinLink(args: WithChannelId) {
     return await dssFetch<ChannelJoinCodeResponse>(
       `/channels/${args.channel_id}/join-link`,
-      { method: 'POST' }
+      { method: 'GET' }
     );
   },
 

@@ -179,10 +179,6 @@ where
             post(join_channel_handler::<S, Svc, Auth>),
         )
         .route(
-            "/{channel_id}/join-link",
-            post(get_channel_join_link_handler::<S, Svc, Auth>),
-        )
-        .route(
             "/join/{join_code}",
             post(join_channel_by_code_handler::<S, Svc, Auth>),
         )
@@ -214,6 +210,10 @@ where
 {
     channel_mutation_router::<S, Svc, Auth>()
         .route("/{channel_id}", get(get_channel_handler::<S, Svc, Auth>))
+        .route(
+            "/{channel_id}/join-link",
+            get(get_channel_join_link_handler::<S, Svc, Auth>),
+        )
         .route(
             "/{channel_id}/attachments",
             get(get_channel_attachments_handler::<S, Svc, Auth>),
@@ -544,9 +544,9 @@ pub async fn remove_participants_handler<
     Ok(StatusCode::OK)
 }
 
-/// Handler for `POST /channels/{channel_id}/join-link`.
+/// Handler for `GET /channels/{channel_id}/join-link`.
 #[utoipa::path(
-    post,
+    get,
     tag = "channels",
     operation_id = "get_channel_join_link",
     path = "/channels/{channel_id}/join-link",

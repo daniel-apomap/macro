@@ -186,7 +186,11 @@ class CollaborationProxyTest(unittest.TestCase):
 
     def test_browser_get_without_origin_uses_shared_read_verifier(self):
         path = f"{MESSAGES}?selection=%7B%22limit%22%3A10%7D"
-        for target, upstream in ((path, self.storage), (f"{PREFERENCES}/channels", self.notification)):
+        for target, upstream in (
+            (path, self.storage),
+            (JOIN_LINK, self.storage),
+            (f"{PREFERENCES}/channels", self.notification),
+        ):
             with self.subTest(path=target):
                 response = self.request(target, origin=None)
                 self.assertEqual(response.status, 200)
@@ -213,7 +217,6 @@ class CollaborationProxyTest(unittest.TestCase):
         for target, method, upstream in (
             (MESSAGES, "POST", self.storage),
             (settings, "PATCH", self.notification),
-            (JOIN_LINK, "POST", self.storage),
         ):
             with self.subTest(path=target):
                 response = self.request(target, method=method, origin=None)
@@ -237,17 +240,23 @@ class CollaborationProxyTest(unittest.TestCase):
                 self.assertEqual(headers["traceparent"], TRACEPARENT)
                 self.assertEqual(headers["tracestate"], TRACESTATE)
 
-    def test_join_link_does_not_accept_other_origins_or_missing_session(self):
-        for origin in ("https://other.example.test", "null"):
-            with self.subTest(origin=origin):
-                response = self.request(JOIN_LINK, method="POST", origin=origin)
+    def test_join_link_does_not_accept_other_sites_or_missing_session(self):
+        # Reading the link can create the channel's code: only a same-origin
+        # fetch from the app may do it, never a navigation or another site.
+        for request in (
+            {"origin": "https://other.example.test"},
+            {"origin": "null"},
+            {"origin": None, "site": "cross-site"},
+            {"origin": None, "mode": "navigate", "dest": "document"},
+        ):
+            with self.subTest(**request):
+                response = self.request(JOIN_LINK, **request)
                 self.assertEqual(response.status, 401)
                 self.assert_no_store(response)
-                check, headers, _ = self.auth.seen.pop()
-                self.assertEqual(check, CHECK)
-                self.assertEqual(headers["Origin"], origin)
+                check, _, _ = self.auth.seen.pop()
+                self.assertEqual(check, CHECK_READ)
 
-        self.assertEqual(self.status(JOIN_LINK, method="POST", cookie=""), 401)
+        self.assertEqual(self.status(JOIN_LINK, origin=None, cookie=""), 401)
         self.assertFalse(self.auth.seen)
         self.assertFalse(self.storage.seen)
 
@@ -285,7 +294,7 @@ class CollaborationProxyTest(unittest.TestCase):
         for target, method in (
             (path, "GET"),
             (MESSAGES, "POST"),
-            (JOIN_LINK, "POST"),
+            (JOIN_LINK, "GET"),
             (f"{PREFERENCES}/channels", "GET"),
         ):
             response = self.request(target, method=method, origin=None if method == "GET" else ORIGIN)
@@ -323,7 +332,7 @@ class CollaborationProxyTest(unittest.TestCase):
         self.assertEqual(self.status(MESSAGES, cookie=f"{COOKIE}; {COOKIE}"), 401)
         for method, path in (
             ("GET", f"{MESSAGES}/typing"),
-            ("GET", JOIN_LINK),
+            ("POST", JOIN_LINK),
             ("HEAD", JOIN_LINK),
             ("OPTIONS", JOIN_LINK),
             ("HEAD", MESSAGES),
