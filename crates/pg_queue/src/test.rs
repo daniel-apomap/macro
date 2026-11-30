@@ -296,7 +296,7 @@ async fn a_duplicate_send_is_dropped_while_the_first_remains(pool: PgPool) {
         ..OutgoingMessage::new("tick".to_owned())
     };
 
-    assert_eq!(queue.send(&[tick.clone()]).await.unwrap(), 1);
+    assert_eq!(queue.send(std::slice::from_ref(&tick)).await.unwrap(), 1);
     assert_eq!(queue.send(&[tick.clone(), tick.clone()]).await.unwrap(), 0);
 
     let claimed = queue.claim(10).await.unwrap();
