@@ -518,7 +518,9 @@ Left nav (feature and platform gates still apply):
   invitations or **Create Team**. Search finds these by `invite`, `members`,
   `teammates`, and similar terms; results name their group, e.g.
   **Team · Members**. The team Slack export import and the GitHub App live in
-  Integrations; `/app/settings/team-connections` opens Integrations.
+  Integrations; `/app/settings/team-connections` opens Integrations. A
+  self-hosted build adds **Features** (`/app/settings/features`) for the team's
+  owners and admins; see [workspace feature flags](self-hosted.md#workspace-feature-flags).
 - **Blocks**: Email, Calendar, Agents, CRM. On touch devices, where the Agents
   sidebar can be collapsed, **Routines** (`/app/settings/routines`) follows Agents.
 - **Personal**: Account, Appearance, Notifications, Keyboard shortcuts, Usage, Billing, Downloads, then the native app page (**iOS App**, **Android App** or **Desktop App**) inside the native apps.

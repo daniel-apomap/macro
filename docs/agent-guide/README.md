@@ -10,7 +10,7 @@ For the separate `selfhost` build and limits on test coverage, see
 | File | Contents |
 | --- | --- |
 | [login.md](login.md) | Passwordless login end to end, Mailpit, known crash + recovery |
-| [self-hosted.md](self-hosted.md) | Self-hosted routes, backend dependencies, and private feature test evidence |
+| [self-hosted.md](self-hosted.md) | Self-hosted routes, backend dependencies, workspace feature flags, and private feature test evidence |
 | [navigation.md](navigation.md) | Routes, sidebar, command menu, keyboard model, splits |
 | [documents.md](documents.md) | Creating docs, typing in the editor, AI edit, comments, Word (DOCX) editor, PowerPoint presentations, Figma designs, Photoshop and Illustrator editors, Photoshop and Illustrator documents (AI tools, search), side panel |
 | [databases.md](databases.md) | Properties, records, kanban boards, saved views, AI questions, live answers |

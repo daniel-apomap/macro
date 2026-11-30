@@ -36,6 +36,7 @@ export type SettingsTab =
   | 'Bots'
   | 'Team'
   | 'Team Members'
+  | 'Features'
   | 'Tags'
   | 'CRM'
   | 'Connected'
