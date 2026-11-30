@@ -73,6 +73,7 @@ Real files live in `.agents/`; tool-specific directories only symlink to it.
 | SDK version bumps and npm publishing | [SDK release guide](packages/sdk/RELEASING.md), [release-sdk skill](.agents/skills/release-sdk/SKILL.md) |
 | Adding a service, worker, or Pulumi stack | [New service guide](docs/guides/new-service.md) |
 | Infrastructure, Pulumi, or deploys | [Infrastructure guide](docs/development/infrastructure.md) |
+| Anything in this self-hosted fork: architecture, builds, releases | [Self-hosted architecture](docs/architecture/self-hosted.md), [release guide](docs/guides/self-hosted-release.md) |
 
 ## Rules
 
