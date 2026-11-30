@@ -1,0 +1,257 @@
+// Real MacroDB migrations and grants.sql, provisioned for two NOINHERIT
+// runtime roles in a fresh database. Needs psql and a test admin that can
+// create databases and login roles.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { getMigrations } from 'better-auth/db/migration';
+import pg from 'pg';
+import { authOptions, workspaceAuth } from '../auth.mjs';
+import { enroll } from '../profile.mjs';
+
+export const origin = 'https://workspace.example.test';
+const migrations = new URL(
+  '../../../crates/macro_db_client/migrations/',
+  import.meta.url
+);
+const migrationFiles = readdirSync(migrations);
+const bootstrapMigration = migrationFiles.find((file) =>
+  file.endsWith('_add_workspace_team_bootstrap.sql')
+);
+const removalMigration = migrationFiles.find((file) =>
+  file.endsWith('_remove_workspace_team_member.sql')
+);
+
+export async function addPrimary(db, email) {
+  const subject = randomUUID();
+  const id = `macro|${email}`;
+  await db.query('INSERT INTO macro_user (id, email) VALUES ($1, $2)', [
+    subject,
+    email,
+  ]);
+  await db.query(
+    'INSERT INTO "User" (id, email, macro_user_id) VALUES ($1, $2, $3)',
+    [id, email, subject]
+  );
+  await db.query(
+    'INSERT INTO macro_user_email_verification VALUES ($1, $2, true)',
+    [subject, email]
+  );
+  return { id, subject };
+}
+
+export async function workspace(t, {
+  beforeMigration,
+  deliverInvite = async () => {
+    throw new Error('Relay unavailable');
+  },
+} = {}) {
+  const connectionString = process.env.TEST_DATABASE_URL;
+  assert.ok(connectionString, 'set TEST_DATABASE_URL to disposable PostgreSQL');
+  assert.ok(bootstrapMigration, 'expected the MacroDB bootstrap migration');
+  assert.ok(removalMigration, 'expected the MacroDB team removal migration');
+  const testDatabase = `bootstrap_${randomBytes(6).toString('hex')}`;
+  const readerRole = `${testDatabase}_reader`;
+  const writerRole = `${testDatabase}_writer`;
+  const admin = new pg.Pool({ connectionString });
+  const pools = [];
+  let created = false;
+  t.after(async () => {
+    await Promise.all(pools.map((pool) => pool.end()));
+    try {
+      if (created) await admin.query(`DROP DATABASE ${testDatabase}`);
+      await admin.query(`DROP ROLE IF EXISTS ${readerRole}, ${writerRole}`);
+    } finally {
+      await admin.end();
+    }
+  });
+  // The production function qualifies its schemas. Use a fresh database
+  // rather than changing the schema of the database the test was pointed at.
+  await admin.query(`CREATE DATABASE ${testDatabase} TEMPLATE template0`);
+  created = true;
+  const url = new URL(connectionString);
+  url.pathname = `/${testDatabase}`;
+  const pool = (options, roleUrl = url) => {
+    const db = new pg.Pool({
+      connectionString: roleUrl.href,
+      options,
+      statement_timeout: 5000,
+    });
+    pools.push(db);
+    return db;
+  };
+  const db = pool('-c search_path=public');
+  const authDb = pool('-c search_path=otp');
+  await db.query('CREATE SCHEMA otp');
+  await db.query(
+    readFileSync(new URL('./fixtures.sql', import.meta.url), 'utf8')
+  );
+  const migrationSql = readFileSync(new URL(bootstrapMigration, migrations), 'utf8');
+  const removalSql = readFileSync(new URL(removalMigration, migrations), 'utf8');
+  async function loginRole(role) {
+    const password = randomBytes(32).toString('hex');
+    await db.query(
+      `CREATE ROLE ${role} LOGIN NOINHERIT PASSWORD '${password}'`
+    );
+    const roleUrl = new URL(url);
+    roleUrl.searchParams.delete('user');
+    roleUrl.searchParams.delete('password');
+    roleUrl.username = role;
+    roleUrl.password = password;
+    return pool('-c search_path=public', roleUrl);
+  }
+  const reader = await loginRole(readerRole);
+  const writer = await loginRole(writerRole);
+  for (const file of [
+    '20261001131042_channel_agents.sql',
+    '20261001135138_direct_agent_membership_invariant.sql',
+  ]) {
+    await db.query(readFileSync(new URL(file, migrations), 'utf8'));
+  }
+  await beforeMigration?.({ db, migrationSql, readerRole, writerRole });
+  await db.query(migrationSql);
+  await db.query(removalSql);
+  await db.query(
+    readFileSync(
+      new URL(
+        '20261130125856_restrict_direct_agent_participant_trigger.sql',
+        migrations
+      ),
+      'utf8'
+    )
+  );
+
+  function provision() {
+    const cliUrl = new URL(url);
+    const password =
+      cliUrl.searchParams.get('password') ??
+      decodeURIComponent(cliUrl.password);
+    cliUrl.password = '';
+    cliUrl.searchParams.delete('password');
+    const result = spawnSync(
+      'psql',
+      [
+        '-X',
+        '-w',
+        '-d',
+        cliUrl.href,
+        '-v',
+        `profile_role=${readerRole}`,
+        '-v',
+        `settings_role=${writerRole}`,
+        '-f',
+        fileURLToPath(new URL('../grants.sql', import.meta.url)),
+      ],
+      {
+        env: { ...process.env, ...(password ? { PGPASSWORD: password } : {}) },
+        encoding: 'utf8',
+        timeout: 15_000,
+      }
+    );
+    if (result.error) throw result.error;
+    return result;
+  }
+  const granted = provision();
+  assert.equal(granted.status, 0, granted.stderr);
+  assert.equal(
+    (await reader.query('SELECT current_user')).rows[0].current_user,
+    readerRole
+  );
+  assert.equal(
+    (await writer.query('SELECT current_user')).rows[0].current_user,
+    writerRole
+  );
+
+  const inbox = new Map();
+  const config = {
+    origin,
+    authDb,
+    macroDb: reader,
+    settingsDb: writer,
+    tenant: 'workspace',
+    audience: 'workspace-api',
+    sessionSecret: randomBytes(32).toString('hex'),
+    accessSecret: randomBytes(32).toString('hex'),
+    deliver: async (email, code) => {
+      inbox.set(email, code);
+    },
+    deliverInvite,
+  };
+  await (await getMigrations(authOptions(config))).runMigrations();
+  const handle = workspaceAuth(config);
+  let browserNumber = 0;
+  function browser() {
+    const peer = `127.0.0.${++browserNumber}`;
+    const cookies = new Map();
+    async function request(route, method = 'GET', body, extraHeaders) {
+      const headers = new Headers({
+        origin,
+        cookie: [...cookies]
+          .map(([key, value]) => `${key}=${value}`)
+          .join('; '),
+        'content-type': 'application/json',
+      });
+      for (const [key, value] of Object.entries(extraHeaders ?? {})) {
+        if (value == null) headers.delete(key);
+        else headers.set(key, value);
+      }
+      const response = await handle(
+        new Request(origin + route, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+        }),
+        peer
+      );
+      for (const cookie of response.headers.getSetCookie()) {
+        const item = cookie.split(';')[0];
+        const eq = item.indexOf('=');
+        cookies.set(item.slice(0, eq), item.slice(eq + 1));
+      }
+      return response;
+    }
+    return { request, cookies };
+  }
+
+  async function enrollPerson(email) {
+    const { id, subject } = await addPrimary(db, email);
+    await enroll(authDb, db, subject, email);
+    const client = browser();
+    assert.equal(
+      (await client.request('/auth/login/passwordless', 'POST', { email }))
+        .status,
+      200
+    );
+    const code = inbox.get(email);
+    assert.ok(code);
+    assert.equal(
+      (await client.request('/auth/login/verify-code', 'POST', { email, code }))
+        .status,
+      200
+    );
+    return { ...client, id, subject, email };
+  }
+
+  async function designate({ subject }) {
+    const { rowCount } = await db.query(
+      'UPDATE workspace_auth.team_bootstrap SET operator_subject = $1 WHERE singleton AND NOT closed',
+      [subject]
+    );
+    return rowCount;
+  }
+
+  return {
+    authDb,
+    browser,
+    db,
+    designate,
+    enrollPerson,
+    provision,
+    reader,
+    writer,
+    readerRole,
+    writerRole,
+  };
+}
