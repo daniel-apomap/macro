@@ -128,7 +128,9 @@ export async function uploadPrivateFolder(args: {
     'folder_upload.private_unpack',
     async (span) => {
       span.setAttr('folder_upload.zip_bytes', args.archive.size);
-      const headers = new Headers({ 'Content-Type': 'application/zip' });
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/zip',
+      };
       span.injectTraceHeaders(headers);
       const response = await fetch('/_workspace/drive/unpack', {
         method: 'POST',
