@@ -97,19 +97,21 @@ Wait for both Deployments to roll out. Kafka auto-creates topics with
 replication factor 1, but storage fetches topic metadata at startup. For a
 fresh, intentionally empty broker, create the startup topics before starting
 storage. Do not recreate topics to fix a missing topic after a durable broker
-restart or migration. DSS's webhook event stream reads nine
-topics (see `crates/webhook/src/topics.rs`) and retries every second while
-any is missing. Creating a missing one on an existing broker is safe because
-no data depends on it. Run this from an operator shell for a fresh broker:
+restart or migration. DSS consumers (webhook stream, activity
+materializer and others) subscribe to many of the topics declared in
+`crates/macro_event_topics/src/lib.rs` and log errors while any is missing.
+After an upstream sync, create newly declared topics the same way; creating a
+missing one on an existing broker is safe because no data depends on it. Run this from an operator shell for a fresh broker:
 
 ```sh
 kubectl -n macro-pilot rollout status deployment/workspace-dragonfly
 kubectl -n macro-pilot rollout status deployment/workspace-kafka
-for topic in macro.notifications macro.activity macro.soup macro.webhooks     macro.call_notifications macro.agent_sessions macro.agent_session_lifecycle     macro.users macro.passwords; do
-  kubectl -n macro-pilot exec deploy/workspace-kafka -- env KAFKA_HEAP_OPTS=-Xmx128m \
-    /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:29092 \
-    --create --if-not-exists --partitions 1 --replication-factor 1 --topic "$topic"
-done
+topics=$(grep -oE 'Topic => "macro\.[a-z_]+"' crates/macro_event_topics/src/lib.rs |
+  grep -oE 'macro\.[a-z_]+' | grep -vx macro.example | tr '\n' ' ')
+# The broker image has no env binary; set the heap through sh.
+kubectl -n macro-pilot exec deploy/workspace-kafka -- sh -c "for t in $topics; do
+  KAFKA_HEAP_OPTS=-Xmx128m /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:29092 \
+    --create --if-not-exists --partitions 1 --replication-factor 1 --topic \$t; done"
 ```
 
 From a temporary `app: workspace-storage` pod, check a Redis `PING` and a
