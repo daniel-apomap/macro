@@ -48,6 +48,9 @@ function does not authorize a viewer; search must use current grants.
 `private_drive_copy_objects` tracks unpublished destination objects separately.
 It survives an interrupted publication. Remove its rows in the successful tree
 transaction or after the copy cleanup worker erases the exact staged version.
+`workspace_queue` holds `pg_queue`'s pending messages and dead letters for
+installations without SQS. Pending rows are transient work; dead letters stay
+until an operator removes them.
 `workspace_sync.folder_copy_tickets` holds bounded, reconstructed plain-note
 seeds. Only the room service stages and expires them. DSS consumes a ticket
 through the narrow install function in the folder publish transaction and

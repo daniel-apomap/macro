@@ -16127,6 +16127,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pg_queue"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "macro_db_migrator",
+ "sqlx",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "workspace-hack",
+]
+
+[[package]]
 name = "pgvector"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

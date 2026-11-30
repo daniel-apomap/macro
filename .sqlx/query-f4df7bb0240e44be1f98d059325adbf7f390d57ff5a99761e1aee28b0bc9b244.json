@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            DELETE FROM workspace_queue.messages\n            WHERE id = $1 AND queue = $2 AND receive_count = $3\n            RETURNING group_key\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "group_key",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "f4df7bb0240e44be1f98d059325adbf7f390d57ff5a99761e1aee28b0bc9b244"
+}

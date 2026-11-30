@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE workspace_queue.messages m\n            SET visible_at = now()\n            FROM UNNEST($2::text[]) AS g(group_key)\n            CROSS JOIN LATERAL (\n                SELECT head.id\n                FROM workspace_queue.messages head\n                WHERE head.queue = $1 AND head.group_key = g.group_key\n                ORDER BY head.id\n                LIMIT 1\n            ) oldest\n            WHERE m.id = oldest.id AND m.visible_at IS NULL\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3d39d68c04f566afcce07a15cae34c4de331ae7a80009612c60a8b4564fc6aa1"
+}
