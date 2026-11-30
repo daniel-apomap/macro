@@ -322,11 +322,6 @@ pub async fn name_handler(
     extract::Query(query_params): extract::Query<SearchPaginationParams>,
     extract::Json(req): extract::Json<ChannelNameSearchRequest>,
 ) -> Result<Json<ChannelNameSearchResponse>, SearchError> {
-    if ctx.opensearch_client.is_none() {
-        return Err(SearchError::UnsupportedInPostgres(
-            "channel search is unavailable",
-        ));
-    }
     let user_context = authorization
         .authorization
         .acting_user
