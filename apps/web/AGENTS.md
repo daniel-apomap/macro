@@ -10,6 +10,10 @@
   Keep the enrolled-member meeting route at `/app/meet/new` and the local
   Calendar Files preview. See the
   [self-hosted web guide](../../docs/agent-guide/self-hosted.md).
+- In `selfhost`, `features/workspace-features/startup.ts` applies the values
+  admins set in Settings → Features to the flags listed in
+  `services/workspace-auth/feature-flags.json` before the first render. Add a
+  key only after the checks in the guide's workspace feature flags section.
 - Private folder uploads keep the picker/drop session through extraction,
   then use the regular checked folder and file writes. Do not send them to
   the hosted status queue or treat a standalone ZIP as a picked folder.
