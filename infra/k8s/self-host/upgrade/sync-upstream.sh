@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Merge the latest upstream main into a new sync branch of the fork.
+#
+#   bash infra/k8s/self-host/upgrade/sync-upstream.sh [FORK_BRANCH]
+#
+# FORK_BRANCH defaults to the current branch. The script never pushes,
+# deploys, rebases or rewrites history. It stops on a dirty index, a missing
+# common ancestor, or merge conflicts, and leaves the sync branch for review.
+set -euo pipefail
+
+upstream_url=https://github.com/macro-inc/macro.git
+fork_branch=${1:-$(git branch --show-current)}
+checks=infra/k8s/self-host/upgrade
+
+if [ -z "$fork_branch" ]; then
+  echo "Check out the fork branch first, or pass it as the first argument." >&2
+  exit 2
+fi
+if ! git diff --cached --quiet; then
+  echo "The index has staged changes; commit or unstage them first." >&2
+  exit 2
+fi
+
+if ! git remote get-url upstream >/dev/null 2>&1; then
+  git remote add upstream "$upstream_url"
+fi
+# Fetch-only: a private commit can never be pushed to the canonical project.
+git remote set-url --push upstream DISABLED
+git fetch --no-tags upstream refs/heads/main:refs/remotes/upstream/main
+
+# Shallow clones (CI runners, agent worktrees) may lack the fork point.
+attempt=0
+until base=$(git merge-base "$fork_branch" upstream/main 2>/dev/null); do
+  attempt=$((attempt + 1))
+  if [ "$(git rev-parse --is-shallow-repository)" != true ] || [ "$attempt" -gt 10 ]; then
+    echo "No common ancestor with upstream/main. See $checks/README.md." >&2
+    exit 1
+  fi
+  git fetch --no-tags --deepen=200 upstream main
+  git fetch --no-tags --deepen=200 origin "$fork_branch" 2>/dev/null || true
+done
+
+target=$(git rev-parse upstream/main)
+if git merge-base --is-ancestor "$target" "$fork_branch"; then
+  echo "$fork_branch already contains upstream ${target:0:12}."
+  exit 0
+fi
+
+echo "Incoming upstream commits: $(git rev-list --count "$base..$target")"
+python3 "$checks/preflight.py" "$target" --release "$(git rev-parse "$fork_branch")" || true
+
+sync_branch="sync/upstream-$(date -u +%Y-%m-%d)-${target:0:8}"
+git switch -c "$sync_branch" "$fork_branch"
+if ! git merge --no-ff --no-edit -m "chore(selfhost): merge upstream main into the fork" "$target"; then
+  echo
+  echo "Resolve the conflicts above on $sync_branch, commit, then run:"
+  echo "  python3 $checks/preflight.py $target --release $fork_branch --candidate HEAD"
+  exit 1
+fi
+
+python3 "$checks/preflight.py" "$target" --release "$(git rev-parse "$fork_branch")" --candidate HEAD
+cat <<EOF
+
+Merged upstream ${target:0:12} into $sync_branch.
+Next: type-check and test the changed areas, review the full incoming diff
+for renamed contracts the fork depends on, then fast-forward $fork_branch:
+  git switch $fork_branch && git merge --ff-only $sync_branch
+EOF

@@ -7,6 +7,13 @@ gateway preconnect off. The available services depend on the gateway and
 installation. A visible route does not prove its requests succeed. Do not
 hide destinations or point missing services at the hosted gateway.
 
+The self-hosted bundle never starts PostHog, so a remote feature flag reads
+its code default, which is usually off. Set flags in `apps/web/.env.selfhost`,
+which Vite loads for `MODE=selfhost`, not in upstream source. Generate it from
+a hosted session's flags with `infra/k8s/self-host/web/selfhost-flags.py`, and
+regenerate it after an upstream merge adds or retires a flag. Six remote flags
+have no `env` name and stay off.
+
 Before replacing an upstream dependency, trace the user action through its
 handlers, stored data, and event consumers. Use upstream tests or a disposable
 comparison to establish what the user sees. If the reason for a behavior is
