@@ -279,8 +279,9 @@ Verified by reading the code; file references are starting points.
 - **SQS** is used for notifications, reminders, calendar reminders, webhooks,
   document purge and search events. In-process workers poll at startup:
   reminder dispatch, calendar reminder dispatch, a webhook worker, and the
-  delete-document worker (Cargo feature `delete_document_worker`). Their
-  behaviour with no reachable queue has not been read; expect error logs.
+  delete-document worker (Cargo feature `delete_document_worker`).
+  `DSS_SQS_CONSUMERS_ENABLED=false` keeps them off; `DSS_QUEUE_BACKEND=postgres`
+  moves those four queues to MacroDB (step 8.2).
 - **DynamoDB:** only `BULK_UPLOAD_REQUESTS_TABLE`, for folder zip uploads,
   behind `BulkUploadRequestPort` (`crates/projects/src/domain/ports.rs`).
 - **Document content** lives in `services/sync-service`, a Cloudflare
@@ -460,18 +461,24 @@ In this order, each behind the existing trait:
    depends on its sync writer. Design and measure an indexed content adapter
    before enabling a broader search scope. Before rollout, verify a title
    search with two authenticated accounts, then revoke a grant and repeat.
-2. **Queues:** `sqs_client::SQS` and `sqs_worker::SQSWorker` are concrete.
-   Extract a trait, then add a PostgreSQL queue (a table read with
-   `FOR UPDATE SKIP LOCKED`, visibility timeout, attempt count). Ports that
-   already exist: `NotificationQueue`, `NotificationIngressQueue`,
-   `ReminderDispatchQueue`, `CalendarReminderDispatchQueue`,
-   `ContactsIngressQueue`, `WebhookEventQueue`, `DocumentPurgeQueue`,
-   `ProjectSearchIndexer`. Run the `review` skill's database reviews on
-   every new query and migration.
+2. **Queues:** implemented, not yet live. The
+   [queue component](../../self-host/storage-api/queue/README.md) sets
+   `DSS_QUEUE_BACKEND=postgres`: reminder dispatch, calendar reminder
+   dispatch, webhook events and document deletes use `workspace_queue` in
+   MacroDB ([`pg_queue`](../../../../crates/pg_queue/AGENTS.md)), and DSS
+   schedules the minutely sweeps. The reminder, calendar reminder and
+   webhook workers then run with `DSS_SQS_CONSUMERS_ENABLED=false`. The
+   delete document worker does not: hosted permanent deletion stays off
+   while in-app notifications and the private Drive backends are on, and
+   the pilot's cleanup path is the private file lifecycle. Queues that DSS
+   only produces (notifications, search events, contacts, mail) still
+   target SQS; their consumers are other services.
 3. **Bulk upload table:** a PostgreSQL `BulkUploadRequestPort`.
-4. **Notifications:** decide whether `notification_service` is deployed on
-   the PostgreSQL queue or its delivery is folded into storage; read the
-   service first.
+4. **Notifications:** in-app delivery is already folded into storage
+   (`DSS_IN_APP_NOTIFICATIONS_ENABLED`) and needs no queue. Mail and mobile
+   push would need `notification_service`'s ingress and egress workers on
+   PostgreSQL `NotificationIngressQueue`/`NotificationQueue` adapters, plus
+   SMTP and push providers in place of SES and SNS; read the service first.
 
 ### Step 9. Team, invitations and profile in Better Auth
 

@@ -159,6 +159,8 @@ candidate does not enable Passwords.
   webhook and document delete pollers and the hosted access-request dispatcher.
   The [access-requests component](data-workflows/README.md#optional-workflow-extensions)
   can run that dispatcher with private in-app notifications instead.
+  The [queue component](queue/README.md) runs the reminder, calendar
+  reminder and webhook workers on PostgreSQL while this switch stays false.
   Disabling SQS does not drain its queues or disable all producers.
   Without the opt-in [private file lifecycle backends](file-lifecycle/README.md),
   permanent deletion of documents, tasks and folders fails before changing
