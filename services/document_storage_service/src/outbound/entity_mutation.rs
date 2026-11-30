@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::{
     api::util::count_occurrences,
+    outbound::queues::DocumentDeleteQueue,
     service::{
         document_event_publisher::publish_document_purged_event,
         entity_mutation::{EntityLifecycleService, LifecycleError, ThreadChannelShare},
@@ -40,17 +41,22 @@ fn row_error(error: sqlx::Error) -> LifecycleError {
 pub struct DssEntityLifecycleAdapter<B: MacroEventBroker> {
     db: PgPool,
     redis: Arc<Redis>,
-    sqs: Arc<sqs_client::SQS>,
+    deletes: DocumentDeleteQueue,
     event_broker: B,
 }
 
 impl<B: MacroEventBroker> DssEntityLifecycleAdapter<B> {
     /// Construct the adapter from concrete outbound dependencies.
-    pub fn new(db: PgPool, redis: Arc<Redis>, sqs: Arc<sqs_client::SQS>, event_broker: B) -> Self {
+    pub fn new(
+        db: PgPool,
+        redis: Arc<Redis>,
+        deletes: DocumentDeleteQueue,
+        event_broker: B,
+    ) -> Self {
         Self {
             db,
             redis,
-            sqs,
+            deletes,
             event_broker,
         }
     }
@@ -171,8 +177,8 @@ impl<B: MacroEventBroker> EntityLifecycleService for DssEntityLifecycleAdapter<B
         .inspect_err(|error| tracing::error!(error = ?error, "unable to delete entity mentions"))
         .ok();
         let owner = document.owner.principal_id();
-        self.sqs
-            .enqueue_document_delete(&owner, &entity.entity_id)
+        self.deletes
+            .enqueue_for_owner(&owner, &entity.entity_id)
             .await
             .map_err(|error| internal!(error))?;
         publish_document_purged_event(&self.event_broker, &entity.entity_id)

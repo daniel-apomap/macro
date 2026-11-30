@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH exhausted AS (\n                DELETE FROM workspace_queue.messages\n                WHERE id = ANY($1) AND queue = $2\n                RETURNING id, queue, body, group_key, deduplication_key, receive_count, enqueued_at\n            ), buried AS (\n                INSERT INTO workspace_queue.dead_letters\n                    (id, queue, body, group_key, deduplication_key, receive_count, enqueued_at)\n                SELECT id, queue, body, group_key, deduplication_key, receive_count - 1, enqueued_at\n                FROM exhausted\n            )\n            SELECT group_key FROM exhausted\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "group_key",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "690de4a735b4b8b7b687363d57d5f38db913b3322aa869bd035b0128138cdfa0"
+}

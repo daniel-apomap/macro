@@ -233,6 +233,7 @@ models_soup = { path = "../../crates/models_soup", features = ["schema"] }
 notification = { path = "../../crates/notification" }
 notification_inbox = { path = "../../crates/notification_inbox", features = ["outbound"] }
 opensearch_client = { path = "../../crates/opensearch_client" }
+pg_queue = { path = "../../crates/pg_queue" }
 projects_hex = { path = "../../crates/projects", package = "projects" }
 properties = { path = "../../crates/properties" }
 rate_limit = { path = "../../crates/rate_limit", default-features = false, features = [

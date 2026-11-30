@@ -7141,6 +7141,7 @@ dependencies = [
  "opentelemetry_sdk",
  "password_events",
  "passwords",
+ "pg_queue",
  "projects",
  "properties",
  "rate_limit",
@@ -16124,6 +16125,19 @@ dependencies = [
  "fixedbitset 0.5.7",
  "hashbrown 0.15.5",
  "indexmap 2.14.0",
+]
+
+[[package]]
+name = "pg_queue"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "macro_db_migrator",
+ "sqlx",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "workspace-hack",
 ]
 
 [[package]]

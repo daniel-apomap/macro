@@ -63,7 +63,7 @@ use documents_hex::domain::purge::DocumentPurger;
 use documents_hex::domain::service::DocumentServiceImpl;
 use documents_hex::inbound::axum_router::DocumentRouterState;
 use documents_hex::outbound::document_purge::{
-    LegacyDocumentPurgeRepository, RedisDocxPartReferences, SqsDocumentPurgeQueue,
+    LegacyDocumentPurgeRepository, RedisDocxPartReferences,
 };
 use documents_hex::outbound::pg_document_repo::PgDocumentRepo;
 use documents_hex::outbound::s3_upload_url::S3UploadUrlAdapter;
@@ -141,10 +141,7 @@ use opensearch_client::OpensearchClient;
 use projects_hex::{
     domain::service::ProjectServiceImpl,
     inbound::axum_router::ProjectRouterState,
-    outbound::{
-        BulkUploadRequestAdapter, PgProjectRepo, S3ProjectUploadAdapter, ShaCountAdapter,
-        SqsProjectSearchIndexer,
-    },
+    outbound::{BulkUploadRequestAdapter, PgProjectRepo, S3ProjectUploadAdapter, ShaCountAdapter},
 };
 use properties::{
     NotificationServiceImpl, PermissionServiceImpl, PropertiesPgRepo, PropertiesServiceImpl,
@@ -486,7 +483,7 @@ pub(crate) type DocumentService = DocumentServiceImpl<
 /// Permanent document purge wired into DSS.
 pub(crate) type DssDocumentPurger = DocumentPurger<
     LegacyDocumentPurgeRepository,
-    SqsDocumentPurgeQueue,
+    crate::outbound::queues::DocumentDeleteQueue,
     RedisDocxPartReferences,
     DssEventBroker,
 >;
@@ -513,7 +510,7 @@ pub(crate) type ProjectService = ProjectServiceImpl<
     BulkUploadRequestAdapter,
     ShaCountAdapter,
     EntityAccessManagementService,
-    SqsProjectSearchIndexer<DssEventBroker>,
+    crate::outbound::queues::QueueProjectSearchIndexer<DssEventBroker>,
     crate::outbound::filed_items::FiledItemsUnfilerAdapter,
     DssEventBroker,
 >;
@@ -1110,6 +1107,7 @@ pub(crate) struct ApiContext {
     pub foreign_entity_state: DssForeignEntityState,
     pub macro_event_broker: DssEventBroker,
     pub sqs_client: Arc<sqs_client::SQS>,
+    pub document_deletes: crate::outbound::queues::DocumentDeleteQueue,
     pub document_purger: Arc<DssDocumentPurger>,
     pub contacts_ingress: Arc<SqsContactsIngress<SqsContactsQueue>>,
     pub notification_ingress_service: Arc<NotificationIngressType>,

@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH claimable AS (\n                SELECT id\n                FROM workspace_queue.messages\n                WHERE queue = $1 AND visible_at <= now()\n                ORDER BY visible_at, id\n                LIMIT $2\n                FOR UPDATE SKIP LOCKED\n            )\n            UPDATE workspace_queue.messages m\n            SET receive_count = m.receive_count + 1,\n                visible_at = now() + $3::bigint * interval '1 millisecond'\n            FROM claimable\n            WHERE m.id = claimable.id\n            RETURNING m.id, m.body, m.receive_count\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "body",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "receive_count",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "adec349c29627d54b10eaf5a7a9e5c44fd75df0641fd8a09099d8bb0678bf24d"
+}
