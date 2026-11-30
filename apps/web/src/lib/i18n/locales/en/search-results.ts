@@ -5,6 +5,7 @@ export default {
   moreResults: 'More Results',
   searching: 'Searching...',
   loadingMore: 'Loading more...',
+  findUnavailable: 'Unavailable',
   // Under Search's best matches: the other chats whose name matches.
   moreChats: {
     one: '{{count}} more chat',

@@ -8,6 +8,20 @@ desktop Search lists nothing and shows its empty state, which points to `⌘K`
 filter live as you type; no Enter needed. `Ctrl+K` is usually faster for
 jump-to-entity; `/` opens workspace search when no editor is focused.
 
+If the service returns a continuation but no visible rows, use **More Results**
+to read the next page. In self-hosted workspaces, see the
+[PostgreSQL search contract](../../crates/search_service/SELF_HOST_SEARCH.md)
+for the supported search sources and filters. If private Drive attachment
+search is enabled, new PDFs and converted DOCX can match by extracted text
+after processing. They can match by title before the text is ready. Scanned
+pages have no OCR, and earlier uploads are not backfilled.
+
+Chat's **Find** bar is a separate search of the open channel. It counts
+matching messages and moves through roots and replies together. In a
+self-hosted workspace with [channel Find enabled](../../crates/search_service/SELF_HOST_SEARCH.md#in-channel-find),
+**Unavailable** means the service could not complete the search, not that it
+found zero matches.
+
 The field holds the whole search: there is no filter row. Filters are typed as
 operators, the search service's (`type:task`, `status:in_progress`,
 `priority:high`, `assignee:me`, `author:`, `tag:`, `inbox:`, `in:#channel`,

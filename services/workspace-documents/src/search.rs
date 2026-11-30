@@ -46,7 +46,7 @@ pub async fn enqueue(tx: &mut Transaction<'_, Postgres>, id: &str, seq: i64) -> 
         .execute(&mut **tx).await?;
     Ok(())
 }
-async fn index_one(app: &Workspace) -> anyhow::Result<bool> {
+pub(crate) async fn index_one(app: &Workspace) -> anyhow::Result<bool> {
     let lease = Uuid::new_v4();
     let job=sqlx::query!(r#"WITH next AS (SELECT document_id FROM workspace_sync.search_documents
         WHERE indexed<wanted AND available_at<=now() ORDER BY available_at,document_id LIMIT 1 FOR UPDATE SKIP LOCKED)
@@ -54,8 +54,11 @@ async fn index_one(app: &Workspace) -> anyhow::Result<bool> {
         FROM next WHERE s.document_id=next.document_id RETURNING s.document_id"#,lease)
         .fetch_optional(&app.pool).await?;
     let Some(job) = job else { return Ok(false) };
-    let (seq, state) = store::indexing_state(&app.pool, &job.document_id).await?;
-    let text = app.lexical.plaintext(state).await?;
+    let (seq, content) = store::indexing_state(&app.pool, &job.document_id).await?;
+    let text = match content {
+        store::SearchContent::Markdown(state) => app.lexical.plaintext(state).await?,
+        store::SearchContent::Native(text) => text,
+    };
     // Writes during conversion leave wanted ahead of indexed. Don't publish a
     // stale projection or let an expired worker complete another worker's job.
     sqlx::query!("UPDATE workspace_sync.search_documents SET body=CASE WHEN wanted=$3 THEN $4 ELSE body END,indexed=CASE WHEN wanted=$3 THEN $3 ELSE indexed END,lease=NULL,available_at=now() WHERE document_id=$1 AND lease=$2",
@@ -477,7 +480,8 @@ impl Workspace {
         END AS excerpt
         FROM unnest($1::text[]) candidate(id) JOIN workspace_sync.search_documents s ON s.document_id=candidate.id
         JOIN "Document" d ON d.id=candidate.id
-        LEFT JOIN document_sub_type subtype ON subtype.document_id=d.id WHERE d."deletedAt" IS NULL
+        LEFT JOIN document_sub_type subtype ON subtype.document_id=d.id
+        WHERE d."deletedAt" IS NULL AND d."fileType" = 'md'
         AND (($3 AND strpos(CASE WHEN $5 THEN lower(d.name) ELSE d.name END,$2)>0)
           OR ($4 AND s.indexed=s.wanted AND strpos(CASE WHEN $5 THEN lower(s.body) ELSE s.body END,$2)>0))
         ORDER BY s.document_id"#,&window,&text.needle,text.name,text.content,text.partial)

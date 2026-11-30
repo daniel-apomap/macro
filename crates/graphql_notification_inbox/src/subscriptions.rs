@@ -3,7 +3,7 @@ use std::{marker::PhantomData, time::Duration};
 use async_graphql::{Context, Subscription};
 use attention_feed::domain::{
     live::{COALESCE_WINDOW, coalesce},
-    models::CandidateKeying,
+    models::{CandidateKeying, FeedViewer},
 };
 use futures::{Stream, StreamExt};
 use graphql_common::require_authenticated_user;
@@ -20,6 +20,17 @@ use crate::{
 /// this subscription, and a count that follows a busy channel within a
 /// second is soon enough.
 const UNREAD_COALESCE_WINDOW: Duration = Duration::from_secs(1);
+
+fn same_team_receipt(previous: &FeedViewer, current: &FeedViewer) -> bool {
+    match (&previous.team, &current.team) {
+        (None, None) => true,
+        (Some(previous), Some(current)) => {
+            previous.entity() == current.entity()
+                && previous.entity_permission() == current.entity_permission()
+        }
+        _ => false,
+    }
+}
 
 /// Root GraphQL adapter for the notification inbox subscription.
 pub struct NotificationInboxSubscriptionRoot<E>(PhantomData<fn() -> E>);
@@ -49,10 +60,10 @@ impl<E: SoupEntityEdges> NotificationInboxSubscriptionRoot<E> {
         let user = require_authenticated_user(ctx)?;
         let context = ctx.data::<NotificationInboxGraphqlContext>()?.clone();
         let scope = scope.unwrap_or_default().into_scope();
-        let viewer = context.viewer(user.clone()).await?;
-        let triggers = context
-            .triggers
-            .subscribe(user, CandidateKeying::FiledEntity, false);
+        let triggers =
+            context
+                .triggers
+                .subscribe(user.clone(), CandidateKeying::FiledEntity, false);
 
         Ok(async_stream::stream! {
             let batches = coalesce(triggers, COALESCE_WINDOW);
@@ -62,7 +73,12 @@ impl<E: SoupEntityEdges> NotificationInboxSubscriptionRoot<E> {
                     yield Ok(vec![GraphqlNotificationInboxPatch::invalidated()]);
                     continue;
                 }
-                match context.service.recompute(viewer.clone(), scope.clone(), batch.keys).await {
+                // Renew the team receipt for this batch, not for the socket.
+                let viewer = match context.viewer(user.clone()).await {
+                    Ok(viewer) => viewer,
+                    Err(error) => { yield Err(error); return; }
+                };
+                match context.service.recompute(viewer, scope.clone(), batch.keys).await {
                     Ok(changes) if changes.is_empty() => {}
                     Ok(changes) => {
                         yield Ok(changes.into_iter().map(GraphqlNotificationInboxPatch::from).collect());
@@ -93,12 +109,13 @@ impl<E: SoupEntityEdges> NotificationInboxSubscriptionRoot<E> {
     > {
         let user = require_authenticated_user(ctx)?;
         let context = ctx.data::<NotificationInboxGraphqlContext>()?.clone();
-        let viewer = context.viewer(user.clone()).await?;
         // Subscribed before the first count, so a change during it is not
         // missed.
-        let triggers = context
-            .triggers
-            .subscribe(user, CandidateKeying::FiledEntity, false);
+        let triggers =
+            context
+                .triggers
+                .subscribe(user.clone(), CandidateKeying::FiledEntity, false);
+        let mut viewer = context.viewer(user.clone()).await?;
 
         Ok(async_stream::stream! {
             let mut unread = match context.service.unread_rows(viewer.clone()).await {
@@ -117,16 +134,22 @@ impl<E: SoupEntityEdges> NotificationInboxSubscriptionRoot<E> {
             let batches = coalesce(triggers, UNREAD_COALESCE_WINDOW);
             futures::pin_mut!(batches);
             while let Some(batch) = batches.next().await {
+                let current = match context.viewer(user.clone()).await {
+                    Ok(viewer) => viewer,
+                    Err(error) => { yield Err(error); return; }
+                };
                 // After missed changes the groups that changed are unknown:
-                // count everything again.
-                let counted = if batch.invalidated {
-                    context.service.unread_rows(viewer.clone()).await
+                // count everything again. A changed team invalidates counts
+                // for keys outside this batch, too.
+                let counted = if batch.invalidated || !same_team_receipt(&viewer, &current) {
+                    context.service.unread_rows(current.clone()).await
                 } else {
                     context
                         .service
-                        .recount_unread_rows(viewer.clone(), unread.clone(), batch.keys)
+                        .recount_unread_rows(current.clone(), unread.clone(), batch.keys)
                         .await
                 };
+                viewer = current;
                 match counted {
                     Ok(counted) => unread = counted,
                     Err(error) => {

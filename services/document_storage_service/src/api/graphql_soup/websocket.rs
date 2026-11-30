@@ -1,5 +1,7 @@
 //! GraphQL-only WebSocket transport using Signal's compression-capable fork.
 
+use std::{pin::pin, time::Duration};
+
 use async_graphql::{
     Data, Executor,
     http::{WebSocket, WebSocketProtocols, WsMessage},
@@ -14,6 +16,7 @@ use futures::{SinkExt, StreamExt, future};
 use hyper::upgrade::{OnUpgrade, Upgraded};
 use hyper_util::rt::TokioIo;
 use tokio_tungstenite_signal::WebSocketStream;
+use tracing::{Instrument, Span};
 use tungstenite_signal::{
     Message,
     extensions::compression::deflate::DeflateConfig,
@@ -23,6 +26,10 @@ use tungstenite_signal::{
 
 #[cfg(test)]
 mod test;
+mod workspace;
+
+pub(super) use workspace::WorkspaceSocketSession;
+use workspace::{SocketExecutor, wait_for_check};
 
 // Preserve the previous Axum receive limits without relying on fork defaults.
 // The message limit also applies to decompressed input.
@@ -87,28 +94,47 @@ impl<S: Send + Sync> FromRequestParts<S> for GraphqlWebSocketUpgrade {
 }
 
 impl GraphqlWebSocketUpgrade {
+    pub(super) fn uses_graphql_transport_ws(&self) -> bool {
+        self.protocol == WebSocketProtocols::GraphQLWS
+    }
+
     /// Start the subscription transport with the handler's authorized context.
-    pub(super) fn serve(self, executor: impl Executor, data: Data) -> Response {
+    pub(super) fn serve(
+        self,
+        executor: impl Executor,
+        data: Data,
+        workspace: Option<WorkspaceSocketSession>,
+    ) -> Response {
         // The socket outlives the upgrade request's task; capture its
         // attribution so mutations sent over the socket stamp their events too.
-        tokio::spawn(agent_correlation::context::capture(async move {
-            let upgraded = match self.on_upgrade.await {
-                Ok(upgraded) => upgraded,
-                Err(error) => {
-                    tracing::debug!(error = ?error, "GraphQL WebSocket upgrade failed");
-                    return;
-                }
-            };
-            // Only the negotiated parameters are enabled on the raw socket;
-            // clients that did not offer compression retain the default config.
-            let socket = WebSocketStream::from_raw_socket(
-                TokioIo::new(upgraded),
-                Role::Server,
-                Some(self.config),
-            )
-            .await;
-            serve(socket, executor, data, self.protocol).await;
-        }));
+        // Workspace checks join the handshake trace. Do not retain a request
+        // span across the hosted socket's unbounded lifetime.
+        let span = if workspace.is_some() {
+            Span::current()
+        } else {
+            Span::none()
+        };
+        tokio::spawn(
+            agent_correlation::context::capture(async move {
+                let upgraded = match self.on_upgrade.await {
+                    Ok(upgraded) => upgraded,
+                    Err(error) => {
+                        tracing::debug!(error = ?error, "GraphQL WebSocket upgrade failed");
+                        return;
+                    }
+                };
+                // Only the negotiated parameters are enabled on the raw socket;
+                // clients that did not offer compression retain the default config.
+                let socket = WebSocketStream::from_raw_socket(
+                    TokioIo::new(upgraded),
+                    Role::Server,
+                    Some(self.config),
+                )
+                .await;
+                serve(socket, executor, data, self.protocol, workspace).await;
+            })
+            .instrument(span),
+        );
         self.response
     }
 }
@@ -118,6 +144,7 @@ async fn serve(
     executor: impl Executor,
     data: Data,
     protocol: WebSocketProtocols,
+    mut workspace: Option<WorkspaceSocketSession>,
 ) {
     let (mut sink, stream) = socket.split();
     // Match async-graphql-axum's transport behavior, without converting message
@@ -130,6 +157,10 @@ async fn serve(
                 _ => None,
             })
         });
+    let executor = SocketExecutor {
+        schema: executor,
+        workspace: workspace.is_some(),
+    };
     let output = WebSocket::new(executor, input, protocol)
         .connection_data(data)
         .on_connection_init(|payload: serde_json::Value| async move {
@@ -142,7 +173,27 @@ async fn serve(
             Ok(capabilities)
         });
     futures::pin_mut!(output);
-    while let Some(message) = output.next().await {
+    loop {
+        let check_at = workspace.as_ref().map(WorkspaceSocketSession::check_at);
+        let mut due = pin!(wait_for_check(check_at));
+        let message = tokio::select! {
+            biased;
+            () = &mut due => {
+                if let Some(session) = &mut workspace
+                    && let Err(reason) = session.check().await
+                {
+                    tracing::debug!(?reason, "closing workspace GraphQL socket");
+                    let _ = tokio::time::timeout(
+                        Duration::from_secs(1),
+                        sink.send(Message::Close(Some(reason.close()))),
+                    ).await;
+                    return;
+                }
+                continue;
+            }
+            message = output.next() => message,
+        };
+        let Some(message) = message else { return };
         let message = match message {
             WsMessage::Text(text) => Message::Text(text.into()),
             WsMessage::Close(code, reason) => Message::Close(Some(CloseFrame {
@@ -150,8 +201,16 @@ async fn serve(
                 reason: reason.into(),
             })),
         };
-        if sink.send(message).await.is_err() {
-            break;
+        tokio::select! {
+            biased;
+            // Drop a blocked write rather than flushing a queued data frame
+            // after expiry or while waiting on the next session check.
+            () = &mut due => return,
+            result = sink.send(message) => {
+                if result.is_err() {
+                    return;
+                }
+            }
         }
     }
 }

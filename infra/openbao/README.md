@@ -1,5 +1,8 @@
 # Hosted Passwords provisioning (dev)
 
+For an installation-owned vault, use the [self-host provisioning
+procedure](../k8s/self-host/storage-api/passwords/README.md) instead.
+
 Provision one team in the hosted dev OpenBao. Run this only for teams you mean
 to enable; creating a Macro team does not create its namespace. Runs are
 idempotent: a repeat run keeps existing values and versions and reapplies the

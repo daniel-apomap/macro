@@ -4,6 +4,8 @@ mod content;
 mod create;
 mod delete;
 mod edit;
+#[cfg(feature = "service")]
+mod folders_only;
 mod revert_delete;
 mod share;
 mod team_share;

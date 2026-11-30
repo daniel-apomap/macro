@@ -37,6 +37,8 @@ pub struct Config {
     /// Registry selection. Hosted deployments keep using DynamoDB unless opted in.
     #[macro_config_default(ConnectionRegistry::DynamoDb)]
     pub connection_registry: ConnectionRegistry,
+    /// Exact private workspace-auth session-check endpoint. Requires Redis and production auth.
+    pub workspace_session_verifier_url: Option<String>,
     pub macro_db_url: LocalOrRemoteSecret<MacroDbUrl>,
     /// The internal api key
     pub internal_api_key: InternalApiKey,

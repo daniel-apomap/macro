@@ -4,6 +4,20 @@ use wiremock::{
     matchers::{body_json, header, method, path, query_param},
 };
 
+#[test]
+fn private_transport_rejects_plaintext_and_missing_trust() {
+    for (address, ca) in [
+        ("http://vault.example.test:8200", b"".as_slice()),
+        ("https://vault.example.test:8200", b""),
+        ("https://vault.example.test:8200", b"not a certificate"),
+    ] {
+        assert!(matches!(
+            OpenBaoClient::with_private_ca(address, ca),
+            Err(error) if error.cause() == Cause::InvalidInput
+        ));
+    }
+}
+
 #[tokio::test]
 async fn login_and_versioned_cas_wire_contract() {
     let server = MockServer::start().await;

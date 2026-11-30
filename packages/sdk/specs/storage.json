@@ -7209,9 +7209,9 @@
       }
     },
     "/channels/{channel_id}/join-link": {
-      "get": {
+      "post": {
         "tags": ["channels"],
-        "summary": "Handler for `GET /channels/{channel_id}/join-link`.",
+        "summary": "Handler for `POST /channels/{channel_id}/join-link`.",
         "operationId": "get_channel_join_link",
         "parameters": [
           {

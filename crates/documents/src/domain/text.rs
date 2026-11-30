@@ -4,6 +4,8 @@ use entity_access::domain::models::{EntityAccessReceipt, EntityType, ViewAccessL
 use model::document::DocumentBasic;
 use std::future::Future;
 
+pub mod private;
+
 #[cfg(test)]
 mod test;
 
@@ -58,9 +60,24 @@ pub async fn read_text<D: DocumentService, M: LiveMarkdownReader>(
     access: EntityAccessReceipt<ViewAccessLevel>,
     document: &DocumentBasic,
 ) -> Result<DocumentTextContent, DocumentError> {
+    read_from_sources(markdown, access, document, |access| async move {
+        documents.get_document_text(access).await.map(Some)
+    })
+    .await
+}
+
+async fn read_from_sources<M: LiveMarkdownReader, F>(
+    markdown: &M,
+    access: EntityAccessReceipt<ViewAccessLevel>,
+    document: &DocumentBasic,
+    extract: impl FnOnce(EntityAccessReceipt<ViewAccessLevel>) -> F,
+) -> Result<DocumentTextContent, DocumentError>
+where
+    F: Future<Output = Result<Option<String>, DocumentError>>,
+{
     let text = match source(&access, document)? {
         TextSource::Markdown => Some(markdown.markdown(&document.document_id).await?),
-        TextSource::Extracted => Some(documents.get_document_text(access).await?),
+        TextSource::Extracted => extract(access).await?,
         TextSource::Export => None,
     };
     Ok(DocumentTextContent { text })

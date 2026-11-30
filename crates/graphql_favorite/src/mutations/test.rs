@@ -230,6 +230,7 @@ fn schema(
     .data(EntityMutationActor {
         user_id,
         organization_id: Some(42),
+        has_verified_human_session: false,
     })
     .finish()
 }

@@ -9,6 +9,9 @@ PostgreSQL-backed Markdown collaboration. [`meetings/`](meetings/README.md) adds
 employee-only audio/video calls with a private LiveKit server and TURN/TLS.
 None requires an AWS account, FusionAuth, LocalStack
 or Doppler. The rest of Macro is not yet a disconnected application installer.
+The optional [Passwords profile](storage-api/passwords/README.md) uses the
+upstream storage service and checked browser routes. It requires a private
+OpenBao, either existing or run on the separate single-node profile.
 See the [capability inventory](capabilities.md) for what works in this profile,
 which upstream services still need ports, and which integrations inherently
 require a provider connection. For UpCloud Managed Kubernetes see the
@@ -146,6 +149,11 @@ sh infra/k8s/self-host/web/package-documents.sh
 kubectl kustomize infra/k8s/self-host/web
 ```
 
+Check the packaged web image with Nginx running as UID 101 before routing
+traffic. The readiness path `/app/index.html` and the JavaScript entry named
+in that HTML must return the built bytes. A matching OCI digest alone does
+not show that the server can read files copied from a private build directory.
+
 Install the data base and run the migrations below before applying that web
 overlay. Terminate HTTPS for the configured origin on the company's ingress;
 forward to `workspace-gateway:8080`. The gateway serves `/app/`, `/auth/`,
@@ -169,10 +177,11 @@ This mode concerns the browser, not the distributed native apps or backend origi
 ### Collaborative documents
 
 The setup below describes the `workspace-documents` backend. The current
-self-host browser renders the upstream Home, Drive and New folder screens.
-Those screens need the upstream storage service; changing the web image
-alone does not connect them to these legacy REST endpoints. Keep the web
-and gateway versions paired during the [pilot cutover](../upcloud-workspace/pilot/HANDOFF.md).
+self-host browser renders the upstream screens. Use the
+[native editor cutover](storage-api/sync/README.md) to create documents in
+upstream DSS while keeping collaboration in `workspace-documents`. Changing
+the web image alone does not enable those routes. Keep the web and gateway
+versions paired during the [pilot cutover](../upcloud-workspace/pilot/HANDOFF.md).
 
 Run the normal MacroDB migrations, including `workspace_document_rooms`,
 `workspace_document_media` and `workspace_document_search`.
@@ -210,8 +219,17 @@ replicas need neither sticky sessions nor a Durable Object. Each uses a row
 lock to serialize edits, saves deltas with periodic checkpoints, and
 acknowledges only after commit. A PostgreSQL notification wakes readers;
 they recover missed notifications from the durable revision. Current Macro
-grants are checked on inbound edits and before delivering changes. Historical
-copies already downloaded to an employee's browser cannot be recalled.
+grants are checked on inbound edits and before delivering changes.
+
+Before upgrading the room image, install the `workspace-auth` image with
+`/_workspace/session/check` and `/_workspace/session/check-read`. The web
+base sets `WORKSPACE_DOCUMENTS_SESSION_CHECK_URL` on the room API and adds
+namespace-local TCP 8080 policies between the room and auth pods. It needs
+neither another secret nor access to the Better Auth database. Browser
+editor requests use the exact live session, and open sockets recheck it
+every ten seconds. Incompatible old grants must be reissued. Drain old room
+replicas to stop any open sockets that do not recheck. Browser downloads
+already delivered cannot be recalled.
 
 Pasted PNG, JPEG, WebP, GIF, MP4 and WebM media is limited to 25 MiB.
 Uploads require edit access; downloads, including range requests, require

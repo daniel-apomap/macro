@@ -36,4 +36,6 @@ provide the same lifetime guarantees as application-owned zeroizing secret types
 - Only the exact CAS mismatch error is `CasMismatch`; other 400s are rejections.
 - Namespace DELETE acknowledgement requires a later parent-scoped GET 404.
 - No redirect, transport retry, environment token or root token at runtime.
+- Self-hosted DSS uses `with_private_ca`: verified HTTPS, only the supplied
+  CA bundle, no proxy or ambient trust roots.
 - Regeneration compiles a temporary Cargo workspace; acquire the project build slot.

@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-notification}
+spec:
+  # The delete-event listener forwards once per process.
+  replicas: 0
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: workspace-notification}}
+  template:
+    metadata: {labels: {app: workspace-notification}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: notification
+          image: registry.invalid/workspace/notification:build-required
+          env:
+            - {name: PORT, value: "8080"}
+            - {name: ENVIRONMENT, value: prod}
+            - {name: WORKSPACE_IN_APP_NOTIFICATIONS, value: "true"}
+            - {name: KAFKA_TRANSPORT, value: plaintext}
+            - {name: KAFKA_BROKERS, value: "workspace-kafka:9092"}
+            - {name: OVERRIDE_CONNECTION_GATEWAY_URL, value: "http://workspace-connection-gateway:8080"}
+            - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
+            - {name: MACRO_SECRETS_DIRECTORY, value: /run/macro-secrets}
+            - {name: JWT_SECRET_KEY, value: jwt-secret-key}
+            - {name: MACRO_API_TOKEN_PUBLIC_KEY, value: macro-api-token-public-key}
+            - {name: URL_SIGNING_HMAC, value: url-signing-hmac}
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: workspace-notification-config, key: DATABASE_URL}}
+            - name: INTERNAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-notification-config, key: INTERNAL_API_KEY}}
+            - name: MACRO_API_TOKEN_ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-notification-config, key: MACRO_API_TOKEN_ISSUER}}
+            - name: AUDIENCE
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: WORKSPACE_JWT_AUDIENCE}}
+            - name: ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /health, port: http}}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 384Mi}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: secrets, mountPath: /run/macro-secrets, readOnly: true}
+            - {name: ca, mountPath: /trust, readOnly: true}
+      volumes:
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: workspace-notification-config
+                  items:
+                    - {key: MACRO_API_TOKEN_PUBLIC_KEY, path: macro-api-token-public-key}
+                    - {key: URL_SIGNING_HMAC, path: url-signing-hmac}
+              - secret:
+                  name: workspace-auth-config
+                  items:
+                    - {key: WORKSPACE_JWT_SECRET, path: jwt-secret-key}
+        - {name: ca, configMap: {name: workspace-ca}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: workspace-notification}
+spec:
+  type: ClusterIP
+  selector: {app: workspace-notification}
+  ports: [{name: http, port: 8080, targetPort: http}]

@@ -92,6 +92,8 @@ import type { CreateSkillHandler200 } from './generated/schemas/createSkillHandl
 import type { CreateSkillRequest } from './generated/schemas/createSkillRequest';
 import type { CreateSnippetHandler200 } from './generated/schemas/createSnippetHandler200';
 import type { CreateSnippetRequest } from './generated/schemas/createSnippetRequest';
+import type { CreateSpreadsheetRequest } from './generated/schemas/createSpreadsheetRequest';
+import type { CreateSpreadsheetResponse } from './generated/schemas/createSpreadsheetResponse';
 import type { CreateTaskHandler200 } from './generated/schemas/createTaskHandler200';
 import type { CreateTaskRequest } from './generated/schemas/createTaskRequest';
 import type { CreateUnthreadedAnchorResponse } from './generated/schemas/createUnthreadedAnchorResponse';
@@ -535,6 +537,11 @@ function withVersionId(version_id?: string | undefined | null): string {
   return version_id ? `?version_id=${version_id}` : '';
 }
 
+// DSS returns standard Base64; a literal '+' in a form query decodes as a space.
+function withSoupCursor(cursor?: string | null): string {
+  return cursor ? `?${new URLSearchParams({ cursor })}` : '';
+}
+
 // the output of enhancements are not JSON-serializable, so they cannot be added to the service
 const enhancements = {
   getDocxExpandedParts,
@@ -805,10 +812,7 @@ export const storageServiceClient = {
     params: { cursor?: string | null };
     body: PostSoupRequest;
   }) {
-    // Could use URLSearchParams?
-    const searchParams = args.params.cursor
-      ? `?cursor=${args.params.cursor}`
-      : '';
+    const searchParams = withSoupCursor(args.params.cursor);
 
     return await dssFetch<SoupPage>(`/items/soup${searchParams}`, {
       method: 'POST',
@@ -821,9 +825,7 @@ export const storageServiceClient = {
     body: PostSoupAstRequest;
     signal?: AbortSignal;
   }) {
-    const searchParams = args.params.cursor
-      ? `?cursor=${args.params.cursor}`
-      : '';
+    const searchParams = withSoupCursor(args.params.cursor);
 
     const body = JSON.stringify(args.body);
     const result = await dssFetch<SoupPage>(`/items/soup/ast${searchParams}`, {
@@ -877,9 +879,7 @@ export const storageServiceClient = {
     };
     body: PostSoupAstRequest;
   }) {
-    const params = new URLSearchParams();
-    if (args.params.cursor) params.set('cursor', args.params.cursor);
-    const searchParams = params.toString() ? `?${params.toString()}` : '';
+    const searchParams = withSoupCursor(args.params.cursor);
 
     const { limit: _limit, ...filters } = args.body;
     const body = {
@@ -1297,7 +1297,7 @@ export const storageServiceClient = {
   async getChannelJoinLink(args: WithChannelId) {
     return await dssFetch<ChannelJoinCodeResponse>(
       `/channels/${args.channel_id}/join-link`,
-      { method: 'GET' }
+      { method: 'POST' }
     );
   },
 
@@ -1694,26 +1694,11 @@ export const storageServiceClient = {
     });
   },
 
-  async createSpreadsheetDocument(request: {
-    documentName: string;
-    projectId?: string;
-    sha: string;
-  }) {
-    const result = await dssFetch<CreateDocumentResponse>('/documents', {
-      method: 'POST',
-      body: JSON.stringify({ ...request, fileType: 'spreadsheet' }),
-    });
-    return result.andThen(({ data }) => {
-      if (data.presignedUrl) {
-        return err([
-          {
-            code: 'INVALID_RESPONSE' as const,
-            message: 'The server does not support native spreadsheets yet.',
-          },
-        ]);
-      }
-      return ok({ metadata: data.documentMetadata });
-    });
+  async createSpreadsheetDocument(request: CreateSpreadsheetRequest) {
+    return dssFetch<CreateSpreadsheetResponse>(
+      '/documents/create_spreadsheet',
+      { method: 'POST', body: JSON.stringify(request) }
+    );
   },
 
   /**

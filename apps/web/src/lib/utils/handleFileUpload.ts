@@ -43,6 +43,8 @@ export function useHandleFileUpload(options: { projectId?: string } = {}) {
           );
           fireAndForget(refetchHistory(), 'file-upload');
 
+          // The private importer reports its own success or partial outcome.
+          if (!upload.requestId) return;
           toast.success(
             t('entityActions.toastFolderUploaded', { name: upload.name }),
             {

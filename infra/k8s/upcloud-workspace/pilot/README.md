@@ -91,15 +91,20 @@ the relay address or update TURN DNS, and do not bypass `prevent_destroy`.
 
    ```sh
    umask 077
+   # The existing pilot owns its Drive bucket. Keep this in its saved inputs.
+   export TF_VAR_enable_drive_object_storage=true
    tofu init -lockfile=readonly -backend-config="endpoints={s3=\"$STATE_ENDPOINT\"}"
    tofu validate
-   tofu plan -out=pilot.tfplan
+   tofu plan -lock=true -out=pilot.tfplan
    ```
 
    Confirm the expected account, state and resource list before applying the
    saved plan. Do not bypass locking, import by a name match, or apply an empty
    state to an existing pilot. After an interrupted apply, refresh against the
-   same backend and reconcile any partially created resources first.
+   same backend and reconcile any partially created resources first. Do not
+   purge `.tflock` history before running a plan. For a failed conditional
+   write or a readable lock left by an interrupted client, see the
+   [lock recovery checks](drive-objects/README.md#if-the-pilot-state-lock-fails).
 
 ## Application handoff
 
@@ -131,6 +136,15 @@ the relay address or update TURN DNS, and do not bypass `prevent_destroy`.
   client and the runtime clients. Enable and verify versioning on **both** app
   buckets with an operator key before uploads. Use a separate app key for
   `private-files/*` and `private-documents/*`.
+- For upstream DSS PDF and DOCX uploads, opt in to the
+  [separate Drive bucket, identity and egress component](drive-objects/).
+  Do not reuse the folder-file and media writer's access key.
+  PDF and raster uploads do not need a dedicated worker. For Word, ZIP and
+  text extraction, see the [parser group and qualification gates](drive-objects/README.md#uks-node-options)
+  before provisioning a node.
+- For folder copying or permanent deletion on the worker-free profile, use
+  the [Drive lifecycle release](drive-lifecycle/README.md). These are separate
+  opt-ins; neither requires provisioning a parser.
 - Base the installation-specific release overlay on [`cluster/`](cluster/),
   not the parent `upcloud-workspace` data overlay. The pilot namespace defaults
   to denying both ingress and egress. Patch the `.invalid` destinations and

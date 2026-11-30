@@ -12,6 +12,7 @@ use crate::api::{
 };
 use axum::{
     extract::{self, State},
+    http::HeaderMap,
     response::Json,
 };
 use macro_authorization::{MacroAuthorizationExtractor, UserOrInternal};
@@ -45,12 +46,14 @@ pub async fn handler(
     State(ctx): State<SearchHandlerState>,
     authorization: MacroAuthorizationExtractor<SearchAuthorizationService, UserOrInternal>,
     extract::Query(query_params): extract::Query<SearchPaginationParams>,
+    headers: HeaderMap,
     extract::Json(req): extract::Json<UnifiedSearchRequest>,
 ) -> Result<Json<UnifiedSearchResponse>, SearchError> {
     let user = &authorization.authorization.user;
     if ctx.opensearch_client.is_none() {
-        let page = postgres::search(&ctx, user, query_params, req).await?;
-        return Ok(Json(page.into_unified()));
+        return postgres::search_unified(&ctx, user, query_params, req, &headers)
+            .await
+            .map(Json);
     }
     let user_context = &user.user_context;
 

@@ -1014,18 +1014,18 @@ async fn active_participant_can_get_persisted_channel_join_code() {
     let join_code = Uuid::new_v4();
     let service = JoinLinkService::new(channel_id, join_code, vec![]);
     let requested_channel_ids = service.requested_channel_ids.clone();
-    let router = channels_router(ChannelsRouterState::new(
-        service,
-        TestAccessService::allow(),
-        authorization_state(),
-    ))
-    .layer(axum::middleware::map_request(attach_bearer));
+    let router: Router = channel_mutation_router()
+        .with_state(ChannelsRouterState::new(
+            service,
+            TestAccessService::allow(),
+            authorization_state(),
+        ))
+        .layer(axum::middleware::map_request(attach_bearer));
 
     let response = router
         .oneshot(
-            Request::builder()
-                .uri(format!("/{channel_id}/join-link"))
-                .body(axum::body::Body::empty())
+            Request::post(format!("/{channel_id}/join-link"))
+                .body(Body::empty())
                 .unwrap(),
         )
         .await
@@ -1038,6 +1038,35 @@ async fn active_participant_can_get_persisted_channel_join_code() {
         serde_json::json!({ "join_code": join_code })
     );
     assert_eq!(*requested_channel_ids.lock().unwrap(), vec![channel_id]);
+}
+
+#[tokio::test]
+async fn get_and_head_do_not_request_a_join_code_even_for_a_participant() {
+    let channel_id = Uuid::new_v4();
+    let service = JoinLinkService::new(channel_id, Uuid::new_v4(), vec![]);
+    let requested_channel_ids = service.requested_channel_ids.clone();
+    let router = channels_router(ChannelsRouterState::new(
+        service,
+        TestAccessService::allow(),
+        authorization_state(),
+    ))
+    .layer(axum::middleware::map_request(attach_bearer));
+
+    for method in [axum::http::Method::GET, axum::http::Method::HEAD] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(format!("/{channel_id}/join-link"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    }
+    assert!(requested_channel_ids.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -1054,9 +1083,8 @@ async fn non_participant_cannot_get_channel_join_code() {
 
     let response = router
         .oneshot(
-            Request::builder()
-                .uri(format!("/{channel_id}/join-link"))
-                .body(axum::body::Body::empty())
+            Request::post(format!("/{channel_id}/join-link"))
+                .body(Body::empty())
                 .unwrap(),
         )
         .await
@@ -1089,9 +1117,8 @@ async fn non_private_channels_cannot_get_join_codes() {
         let response = router
             .clone()
             .oneshot(
-                Request::builder()
-                    .uri(format!("/{channel_id}/join-link"))
-                    .body(axum::body::Body::empty())
+                Request::post(format!("/{channel_id}/join-link"))
+                    .body(Body::empty())
                     .unwrap(),
             )
             .await

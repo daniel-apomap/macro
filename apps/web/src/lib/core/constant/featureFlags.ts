@@ -259,6 +259,12 @@ export const ENABLE_LIVE_INDICATORS = defineFlag({
   default: true,
 }).enabled;
 
+// Only a self-host bundle paired with the private collaboration proxy uses this.
+export const ENABLE_UPSTREAM_WORKSPACE_CHANNELS = defineFlag({
+  env: 'ENABLE_UPSTREAM_WORKSPACE_CHANNELS',
+  default: false,
+}).enabled;
+
 export const ENABLE_PROFILE_PICTURES = defineFlag({
   env: 'ENABLE_PROFILE_PICTURES',
   default: true,

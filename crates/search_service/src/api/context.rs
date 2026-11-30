@@ -10,6 +10,8 @@ use opensearch_client::OpensearchClient;
 use readonly_pool::ReadOnlyPool;
 use std::sync::Arc;
 
+use crate::PrivateDriveSearchStore;
+
 /// Concrete entity-access service backing the team receipt extractor. Same
 /// type the parent app constructs, so its `Arc` can be passed in directly.
 pub type SearchEntityAccessService = EntityAccessServiceImpl<PgAccessRepository>;
@@ -25,8 +27,13 @@ pub struct SearchHandlerState {
     pub db: ReadOnlyPool,
     /// Primary database for fresh CRM authorization and PostgreSQL search.
     pub crm_db: sqlx::PgPool,
-    /// OpenSearch client. `None` selects PostgreSQL document title search.
+    /// OpenSearch client. `None` selects the self-hosted PostgreSQL search.
     pub opensearch_client: Option<Arc<OpensearchClient>>,
+    /// Whether the PostgreSQL installation opts into bounded exact channel Find.
+    #[from_ref(skip)]
+    pub postgres_channel_find: bool,
+    /// Set only when the private Drive search projection is installed.
+    pub private_drive_search_store: Option<PrivateDriveSearchStore>,
     /// Resolves the caller's team membership to mint CRM capability receipts.
     pub entity_access_service: Arc<SearchEntityAccessService>,
     /// Authorization state used to authenticate search requests.
@@ -53,15 +60,25 @@ pub struct SearchHandlerState {
 }
 
 impl SearchHandlerState {
-    /// Assemble title search on the primary, where committed revocations are visible.
-    pub(crate) fn document_title_search(
+    /// Assemble PostgreSQL search on the primary, where committed revocations are visible.
+    pub(crate) fn postgres_search(
         &self,
-    ) -> crate::domain::document_titles::DocumentTitleSearch<
-        crate::outbound::document_titles::PgDocumentTitleSource,
-    > {
-        crate::domain::document_titles::DocumentTitleSearch(
-            crate::outbound::document_titles::PgDocumentTitleSource(self.crm_db.clone()),
-        )
+        drive: Option<&PrivateDriveSearchStore>,
+    ) -> crate::domain::postgres::PostgresSearch<crate::outbound::postgres::PgSearchSource> {
+        crate::domain::postgres::PostgresSearch(crate::outbound::postgres::PgSearchSource {
+            pool: self.crm_db.clone(),
+            drive: drive.cloned(),
+        })
+    }
+
+    /// Assemble channel Find on the primary without a membership cache.
+    pub(crate) fn channel_find(
+        &self,
+    ) -> crate::domain::channel_find::ChannelFind<crate::outbound::channel_find::PgChannelFind>
+    {
+        crate::domain::channel_find::ChannelFind(crate::outbound::channel_find::PgChannelFind(
+            self.crm_db.clone(),
+        ))
     }
 
     /// Assemble the email search scoping use case from read-only adapters.

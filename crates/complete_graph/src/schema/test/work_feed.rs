@@ -1,4 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use ::attention_feed::{
     domain::{
@@ -16,7 +19,9 @@ use ::work_feed::domain::models::{
     WorkFeedQuery, WorkFeedScope, WorkFeedStack, WorkFeedStackKind,
 };
 use async_graphql::futures_util::{StreamExt as _, future::BoxFuture, pin_mut};
-use entity_access::domain::models::{EntityAccessReceipt, MemberTeamRole};
+use entity_access::domain::models::{
+    EntityAccessReceipt, EntityPermission, MemberTeamRole, TeamRole,
+};
 use model_notifications::NotifEvent;
 use notification::domain::models::{NotificationState, UserNotificationRow};
 use soup::domain::models::SoupProjectionHydration;
@@ -92,6 +97,7 @@ fn doc_entry() -> WorkFeedEntry<SoupProjectionHydration> {
 
 #[derive(Default)]
 struct RecordingWorkFeedService {
+    requires_team: bool,
     pages: Mutex<Vec<(FeedViewer, WorkFeedQuery)>>,
     recomputes: Mutex<Vec<(WorkFeedScope, Vec<FeedKey>)>>,
     dones: Mutex<Vec<Vec<WorkFeedDoneTarget>>>,
@@ -121,10 +127,11 @@ impl WorkFeedGraphqlService for Recording {
 
     fn recompute(
         &self,
-        _viewer: FeedViewer,
+        viewer: FeedViewer,
         scope: WorkFeedScope,
         keys: Vec<FeedKey>,
     ) -> BoxFuture<'_, Result<Vec<WorkFeedChange<SoupProjectionHydration>>, FeedError>> {
+        let visible = !self.0.requires_team || viewer.team.is_some();
         self.0
             .recomputes
             .lock()
@@ -134,7 +141,7 @@ impl WorkFeedGraphqlService for Recording {
             Ok(keys
                 .into_iter()
                 .map(|key| {
-                    if key == doc_key() {
+                    if visible && key == doc_key() {
                         WorkFeedChange::Upserted(doc_entry())
                     } else {
                         WorkFeedChange::Removed(key)
@@ -209,6 +216,27 @@ impl FeedViewerResolver for NoTeam {
         _user: MacroUserIdStr<'static>,
     ) -> BoxFuture<'_, Result<Option<EntityAccessReceipt<MemberTeamRole>>, rootcause::Report>> {
         Box::pin(async { Ok(None) })
+    }
+}
+
+struct RevocableTeam(AtomicBool);
+
+impl FeedViewerResolver for RevocableTeam {
+    fn team(
+        &self,
+        user: MacroUserIdStr<'static>,
+    ) -> BoxFuture<'_, Result<Option<EntityAccessReceipt<MemberTeamRole>>, rootcause::Report>> {
+        let receipt = self.0.load(Ordering::SeqCst).then(|| {
+            EntityAccessReceipt::try_new_authenticated_user(
+                user,
+                ModelEntityType::Team.with_entity_string(Uuid::from_u128(7).to_string()),
+                EntityPermission::TeamRole {
+                    role: TeamRole::Member,
+                },
+            )
+            .unwrap()
+        });
+        Box::pin(async move { Ok(receipt) })
     }
 }
 
@@ -502,4 +530,50 @@ async fn work_feed_updates_batch_recomputed_patches() {
         triggers.subscribed.lock().unwrap().as_slice(),
         &[(viewer_id(), CandidateKeying::ThreadScoped, true)]
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn work_feed_drops_a_team_only_entry_after_receipt_revocation() {
+    let harness = harness();
+    let service = Arc::new(RecordingWorkFeedService {
+        requires_team: true,
+        ..Default::default()
+    });
+    let triggers = ManualTriggers::default();
+    let team = Arc::new(RevocableTeam(AtomicBool::new(true)));
+    let request = async_graphql::Request::new(
+        "subscription { workFeedUpdates { __typename ... on WorkFeedEntryRemoved { itemId } } }",
+    )
+    .data(viewer_id())
+    .data(WorkFeedGraphqlContext::new(
+        Recording(service),
+        Arc::new(triggers.clone()),
+        team.clone(),
+    ));
+    let responses = harness.schema.execute_stream(request);
+    pin_mut!(responses);
+
+    let first = responses.next();
+    pin_mut!(first);
+    assert!(async_graphql::futures_util::poll!(&mut first).is_pending());
+    let sender = triggers.sender.lock().unwrap().as_ref().unwrap().clone();
+    sender
+        .try_send(FeedTrigger::Changed(vec![doc_key().into_entity()]))
+        .unwrap();
+    let data = first.await.unwrap().data.into_json().unwrap();
+    assert_eq!(
+        data["workFeedUpdates"][0]["__typename"],
+        "WorkFeedEntryUpserted"
+    );
+
+    team.0.store(false, Ordering::SeqCst);
+    sender
+        .try_send(FeedTrigger::Changed(vec![doc_key().into_entity()]))
+        .unwrap();
+    let data = responses.next().await.unwrap().data.into_json().unwrap();
+    assert_eq!(
+        data["workFeedUpdates"][0]["__typename"],
+        "WorkFeedEntryRemoved"
+    );
+    assert_eq!(data["workFeedUpdates"][0]["itemId"], doc_key().id());
 }

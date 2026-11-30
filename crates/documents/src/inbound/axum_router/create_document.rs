@@ -113,7 +113,7 @@ pub async fn create_document_internal_handler<
     }))
 }
 
-fn new_document(req: CreateDocumentRequest) -> NewDocument {
+pub(super) fn new_document(req: CreateDocumentRequest) -> NewDocument {
     let user_provided_file_type: Option<FileType> = req
         .file_type
         .as_deref()

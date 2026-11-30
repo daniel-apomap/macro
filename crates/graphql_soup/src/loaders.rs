@@ -691,7 +691,9 @@ fn entity_filter_ast(entities: &[Entity<'static>]) -> Result<EntityFilterAst, So
         github_pull_request_filter: None,
         agent_session_filter: Some(literal_tree(agent_sessions, AgentSessionLiteral::Id(nil))),
         initiative_filter: Some(literal_tree(initiatives, InitiativeLiteral::Id(nil))),
-        database_row_filter: Some(literal_tree(database_rows, DatabaseRowLiteral::Id(nil))),
+        // A database row ID opts into the Database and Form reads, even if it is nil.
+        database_row_filter: (!database_rows.is_empty())
+            .then(|| literal_tree(database_rows, DatabaseRowLiteral::Id(nil))),
         properties_filter: None,
     })
 }

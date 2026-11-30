@@ -210,6 +210,7 @@ const SENDS: &[(&str, &str)] = &[
 const ANY_WRITE: &[(&str, &str)] = &[
     ("POST", "/items/soup/graphql"),
     ("GET", "/items/soup/graphql/ws"),
+    ("GET", "/items/soup/graphql/ws/workspace"),
 ];
 
 /// Requests a generation session may make besides reads by method: its own

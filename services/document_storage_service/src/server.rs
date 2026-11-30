@@ -11,7 +11,7 @@ use crate::{
     },
     config::{
         self, CalEventTypeContentNamesKey, CalWebhookSecretKey, Config, Environment,
-        MetaAccessToken, MetaPixelId, MetaTestEventCode,
+        MetaAccessToken, MetaPixelId, MetaTestEventCode, PasswordsRuntime,
     },
     db_pools, outbound,
     service::{self, s3::S3},
@@ -79,10 +79,19 @@ use connection::{
 use connection_gateway_client::client::ConnectionGatewayClient;
 use documents_hex::domain::models::CloudFrontConfig;
 use documents_hex::domain::pdf_read::{PrivatePdfReads, PrivatePdfService};
+use documents_hex::domain::private_file::PrivateFileUploadService;
+use documents_hex::domain::private_file_deletion::{
+    PrivateFileCleanup, PrivateFileDeletion, PrivateFileDeletionService,
+};
+use documents_hex::domain::private_search_text::PrivateSearchTextWorker;
 use documents_hex::domain::service::DocumentServiceImpl;
 use documents_hex::inbound::axum_router::DocumentRouterState;
 use documents_hex::outbound::markdown_init::LexicalSyncMarkdownInitializer;
-use documents_hex::outbound::pg_document_repo::PgDocumentRepo;
+use documents_hex::outbound::pg_document_repo::{PgDocumentRepo, PrivateFileStore};
+use documents_hex::outbound::pg_private_file_deletion::PgPrivateFileDeletion;
+use documents_hex::outbound::pg_private_search_text::PgPrivateSearchText;
+use documents_hex::outbound::private_file::{HttpPrivateOfficeConverter, S3PrivateUploadObjects};
+use documents_hex::outbound::private_text::HttpPrivateTextExtractor;
 use documents_hex::outbound::s3_upload_url::S3UploadUrlAdapter;
 use dynamodb_client::DynamodbClient;
 use email::{
@@ -243,8 +252,22 @@ async fn run_server() -> anyhow::Result<()> {
         .context("expected to be able to resolve config secrets")?;
     let non_user_owners = config.non_user_owners()?;
     let backends = config.storage_backends()?;
-    config.validate_private_pdf_reads(macro_aws_config::s3_endpoint().as_deref())?;
+    let private_s3_endpoint = macro_aws_config::s3_endpoint();
+    config.validate_private_pdf_reads(private_s3_endpoint.as_deref())?;
+    config.validate_private_drive_lifecycle()?;
+    let passwords_provider = config.passwords_provider()?;
+    let private_drive_converter_origin = config.private_drive_converter_origin()?;
     let sqs_consumers_enabled = config.dss_sqs_consumers_enabled;
+    let in_app_notifications = config.dss_in_app_notifications_enabled;
+    anyhow::ensure!(
+        !in_app_notifications
+            || (!sqs_consumers_enabled && matches!(config.environment, Environment::Production)),
+        "in-app notification mode requires production auth with SQS consumers disabled",
+    );
+    anyhow::ensure!(
+        !config.dss_in_app_access_request_delivery || in_app_notifications,
+        "private access-request delivery requires in-app notifications",
+    );
     let permanent_deletion = if sqs_consumers_enabled {
         PermanentDeletionAvailability::Available
     } else {
@@ -326,7 +349,6 @@ async fn run_server() -> anyhow::Result<()> {
     let search_event_queue = macro_queues::SearchEventQueue::new();
     let document_delete_queue = macro_queues::DocumentDeleteQueue::new();
     let contacts_queue = macro_queues::ContactsQueue::new();
-    let notification_queue = macro_queues::NotificationIngressQueue::new();
     let gmail_ops_queue = macro_queues::GmailOpsQueue::new();
     let email_scheduled_queue = macro_queues::EmailScheduledQueue::new();
     let sqs_client = sqs_client::SQS::new(aws_sdk_sqs::Client::new(&aws_config))
@@ -361,18 +383,25 @@ async fn run_server() -> anyhow::Result<()> {
 
     let dss_auth_key = DocumentStorageServiceAuthKey::new()?;
 
-    let conn_gateway_client = ConnectionGatewayClient::new(
-        config.internal_api_key.to_string(),
-        ConnectionGatewayUrl::new()?.to_string(),
+    let gateway_url = ConnectionGatewayUrl::new_for_environment(env)?;
+    anyhow::ensure!(
+        !in_app_notifications || gateway_url.inner().owned_inner().is_some(),
+        "in-app notification mode requires OVERRIDE_CONNECTION_GATEWAY_URL",
     );
+    let conn_gateway_client =
+        ConnectionGatewayClient::new(config.internal_api_key.to_string(), gateway_url.to_string());
 
+    let sync_service_url = SyncServiceUrl::new()?;
     let sync_service_client = Arc::new(SyncServiceClient::new(
         config.sync_service_auth_key.as_ref().to_string(),
-        SyncServiceUrl::new()?.to_string(),
+        sync_service_url.to_string(),
     ));
 
     let lexical_client = Arc::new(LexicalClient::new(
-        config.internal_api_key.to_string(),
+        config
+            .lexical_service_auth_key
+            .value()
+            .map_or_else(|| config.internal_api_key.to_string(), str::to_owned),
         LexicalServiceUrl::new()?.to_string(),
     ));
 
@@ -502,11 +531,14 @@ async fn run_server() -> anyhow::Result<()> {
     .with_selective_email_gate(Arc::new(
         crm::outbound::email_policy::FlaggedSelectiveEmail(flags.clone()),
     ));
-    let entity_access_service = Arc::new(
-        entity_access::domain::service::EntityAccessServiceImpl::new(
-            entity_access::outbound::PgAccessRepository::new(db.clone()),
-        ),
-    );
+    let access_repo = entity_access::outbound::PgAccessRepository::new(db.clone());
+    let access_repo = if config.dss_fresh_access_memberships {
+        access_repo.with_fresh_memberships()
+    } else {
+        access_repo
+    };
+    let entity_access_service =
+        Arc::new(entity_access::domain::service::EntityAccessServiceImpl::new(access_repo.clone()));
 
     // Gmail send-as lookups for the composer and the Macro agent's email tools.
     let send_as_auth_client = Arc::new(authentication_service_client::AuthServiceClient::new(
@@ -557,25 +589,40 @@ async fn run_server() -> anyhow::Result<()> {
     );
     let system_properties_service =
         SystemPropertiesServiceImpl::new(PgSystemPropertiesRepository::new(db.clone()));
-    let ingress_queue = SqsQueue::new(
-        aws_sdk_sqs::Client::new(&aws_config),
-        notification_queue.to_string(),
-    );
-    let notification_ingress_service = Arc::new(SqsNotificationIngress {
-        queue: ingress_queue.clone(),
-    });
+    let (notification_ingress_service, notification_reader_queue) = if in_app_notifications {
+        (
+            outbound::notifications::NotificationIngressAdapter::in_app(
+                db.clone(),
+                config.internal_api_key.to_string(),
+                gateway_url.to_string(),
+                macro_event_broker.clone(),
+                entity_access_service.clone(),
+            ),
+            ai_tools::ToolNotificationQueue::NoOp,
+        )
+    } else {
+        let queue = SqsQueue::new(
+            aws_sdk_sqs::Client::new(&aws_config),
+            macro_queues::NotificationIngressQueue::new().to_string(),
+        );
+        (
+            outbound::notifications::NotificationIngressAdapter::Hosted(Arc::new(
+                SqsNotificationIngress {
+                    queue: queue.clone(),
+                },
+            )),
+            ai_tools::ToolNotificationQueue::Sqs(queue),
+        )
+    };
+    let notification_ingress_service = Arc::new(notification_ingress_service);
     let graphql_notification_reader: Arc<ai_tools::ToolNotificationService> =
         Arc::new(NotificationReaderService {
             repository: notification::outbound::repository::DbNotificationRepository::new(
                 db.clone(),
             ),
-            queue: ai_tools::ToolNotificationQueue::Sqs(ingress_queue.clone()),
+            queue: notification_reader_queue.clone(),
             sns_endpoint: ai_tools::NoOpSnsEndpointManager,
-            platform_config: PlatformArnConfig {
-                apns_platform_arn: String::new(),
-                fcm_platform_arn: String::new(),
-                apns_voip_platform_arn: String::new(),
-            },
+            platform_config: PlatformArnConfig::disabled(),
             realtime: notification::domain::ports::NoopNotificationRealtimePublisher,
         });
     // State changes made through GraphQL are published, so every session of
@@ -585,13 +632,9 @@ async fn run_server() -> anyhow::Result<()> {
             repository: notification::outbound::repository::DbNotificationRepository::new(
                 db.clone(),
             ),
-            queue: ai_tools::ToolNotificationQueue::Sqs(ingress_queue.clone()),
+            queue: notification_reader_queue,
             sns_endpoint: ai_tools::NoOpSnsEndpointManager,
-            platform_config: PlatformArnConfig {
-                apns_platform_arn: String::new(),
-                fcm_platform_arn: String::new(),
-                apns_voip_platform_arn: String::new(),
-            },
+            platform_config: PlatformArnConfig::disabled(),
             realtime: notification::outbound::kafka_notification_realtime::KafkaNotificationRealtimePublisher::new(
                 macro_event_broker.clone(),
             ),
@@ -599,12 +642,8 @@ async fn run_server() -> anyhow::Result<()> {
     tracing::trace!("initialized notification ingress service");
 
     let permission_checker = PermissionServiceImpl::new(db.clone(), entity_access_service.clone());
-    let notification_service = NotificationServiceImpl::new(
-        SqsNotificationIngress {
-            queue: ingress_queue,
-        },
-        db.clone(),
-    );
+    let notification_service =
+        NotificationServiceImpl::new((*notification_ingress_service).clone(), db.clone());
     let properties_service = Arc::new(
         PropertiesServiceImpl::new(
             PropertiesPgRepo::new(db.clone()),
@@ -647,6 +686,131 @@ async fn run_server() -> anyhow::Result<()> {
         OwnedEntityRegistrar::new(OwnerGrantPolicy::new(PgBotsRepo::new(db.clone())));
     let document_repo = PgDocumentRepo::new(db.clone(), owned_entity_registrar.clone());
     let pdf_repo = config.dss_private_pdf_reads.then(|| document_repo.clone());
+    use crate::config::PrivateFileCleanupMode;
+    let cleanup_enabled = !matches!(
+        config.dss_private_file_cleanup,
+        PrivateFileCleanupMode::Disabled
+    );
+    let private_file_store = if cleanup_enabled || config.dss_private_drive_search_enabled {
+        Some(PrivateFileStore {
+            origin: reqwest::Url::parse(
+                private_s3_endpoint
+                    .as_deref()
+                    .context("missing private object endpoint")?,
+            )?
+            .origin()
+            .ascii_serialization(),
+            bucket: config.document_storage_bucket.to_string(),
+        })
+    } else {
+        None
+    };
+    let private_file_objects =
+        if config.private_drive_uploads_enabled() || private_file_store.is_some() {
+            Some(
+                S3PrivateUploadObjects::connect(
+                    macro_aws_config::s3_client().await,
+                    config.document_storage_bucket.to_string(),
+                )
+                .await?,
+            )
+        } else {
+            None
+        };
+
+    let private_file_deletion: Option<Arc<dyn PrivateFileDeletion>> = if let Some(store) =
+        private_file_store.clone().filter(|_| cleanup_enabled)
+    {
+        let queue = PgPrivateFileDeletion::new(db.clone(), store);
+        let objects = private_file_objects
+            .clone()
+            .context("missing private object adapter for cleanup")?;
+        consumer_tracker.spawn(service::private_file_cleanup::run(
+            PrivateFileCleanup::new(queue.clone(), objects, macro_event_broker.clone()),
+            consumer_cancellation_token.clone(),
+        ));
+        match config.dss_private_file_cleanup {
+            PrivateFileCleanupMode::Postgres => Some(Arc::new(PrivateFileDeletionService(queue))),
+            PrivateFileCleanupMode::Drain | PrivateFileCleanupMode::Disabled => None,
+        }
+    } else {
+        None
+    };
+    let (publication_repo, private_drive_search_store) = if config.dss_private_drive_search_enabled
+    {
+        let store = private_file_store
+            .clone()
+            .context("missing private search source store")?;
+        let origin = private_drive_converter_origin
+            .as_ref()
+            .context("missing private search parser origin")?;
+        let objects = private_file_objects
+            .clone()
+            .context("missing private search object adapter")?;
+        consumer_tracker.spawn(service::private_search_text::run(
+            PrivateSearchTextWorker::new(
+                PgPrivateSearchText::new(db.clone(), store.clone()),
+                objects,
+                HttpPrivateTextExtractor::new(origin)?,
+            ),
+            consumer_cancellation_token.clone(),
+        ));
+        let search_store = search_service::PrivateDriveSearchStore {
+            origin: store.origin.clone(),
+            bucket: store.bucket.clone(),
+        };
+        (
+            document_repo.clone().with_private_search_text(store),
+            Some(search_store),
+        )
+    } else {
+        (
+            document_repo
+                .clone()
+                .with_private_file_store(private_file_store.clone()),
+            None,
+        )
+    };
+    let private_file_uploads = if config.private_drive_uploads_enabled() {
+        use documents_hex::inbound::axum_router::private_file::PrivateFileRoutes;
+
+        let app_url = macro_service_urls::AppServiceUrl::new()?;
+        let origin =
+            reqwest::Url::parse(app_url.as_ref()).context("invalid private Drive app origin")?;
+        anyhow::ensure!(
+            origin.scheme() == "https"
+                && origin.host().is_some()
+                && origin.username().is_empty()
+                && origin.password().is_none()
+                && origin.path() == "/"
+                && origin.query().is_none()
+                && origin.fragment().is_none(),
+            "private Drive requires an HTTPS app origin"
+        );
+        let key = config.document_permission_jwt.as_ref();
+        anyhow::ensure!(
+            key.len() >= 32,
+            "private Drive requires a 32-byte document permission key"
+        );
+        let uploads = PrivateFileUploadService::new(
+            publication_repo.clone(),
+            private_file_objects
+                .clone()
+                .context("missing private object adapter for upload")?,
+            private_drive_converter_origin
+                .as_ref()
+                .map(HttpPrivateOfficeConverter::new)
+                .transpose()?,
+            entity_access_service.clone(),
+        );
+        Some(Arc::new(PrivateFileRoutes::new(
+            Arc::new(uploads),
+            origin.origin().ascii_serialization(),
+            key,
+        )))
+    } else {
+        None
+    };
     let cloudfront_config = CloudFrontConfig {
         distribution_url: config
             .document_storage_service_cloudfront_distribution_url
@@ -697,7 +861,7 @@ async fn run_server() -> anyhow::Result<()> {
             entity_access_service.clone(),
             access_requests::domain::ports::SystemClock,
         ));
-    if sqs_consumers_enabled {
+    if sqs_consumers_enabled || config.dss_in_app_access_request_delivery {
         consumer_tracker.spawn(access_requests::inbound::dispatch::run(
             access_requests_repo,
             crate::outbound::access_requests::AccessRequestDelivery {
@@ -726,9 +890,72 @@ async fn run_server() -> anyhow::Result<()> {
             entity_access_management_service.clone(),
         ));
 
+    use crate::config::PrivateFolderDuplication;
+    use projects_hex::domain::duplicate::folders_only::{FolderOnlyCopyService, PrivateFolderCopy};
+    let project_repo = PgProjectRepo::new(db.clone(), owned_entity_registrar.clone());
+    let private_folder_copy: Option<Arc<dyn PrivateFolderCopy>> =
+        match config.dss_private_folder_duplication {
+            None => None,
+            Some(PrivateFolderDuplication::FoldersOnly) => Some(Arc::new(
+                FolderOnlyCopyService::new(project_repo.clone(), macro_event_broker.clone()),
+            )),
+            Some(
+                backend @ (PrivateFolderDuplication::Binary
+                | PrivateFolderDuplication::BinaryAndMarkdown
+                | PrivateFolderDuplication::BinaryDrain),
+            ) => {
+                let repo = outbound::private_folder_copy::PgPrivateFolderCopy::new(
+                    db.clone(),
+                    project_repo.clone(),
+                    publication_repo,
+                    private_file_store.context("missing private Drive copy store identity")?,
+                );
+                let objects =
+                    private_file_objects.context("missing private Drive copy object adapter")?;
+                consumer_tracker.spawn(service::private_folder_copy::cleanup::run(
+                    repo.clone(),
+                    objects.clone(),
+                    consumer_cancellation_token.clone(),
+                ));
+                if !matches!(backend, PrivateFolderDuplication::BinaryDrain) {
+                    let native: Option<Arc<dyn service::private_folder_copy::StageNativeCopy>> =
+                        if matches!(backend, PrivateFolderDuplication::BinaryAndMarkdown) {
+                            anyhow::ensure!(
+                                sync_service_url.inner().owned_inner().is_some(),
+                                "private Markdown folder copy requires OVERRIDE_SYNC_SERVICE_URL"
+                            );
+                            Some(Arc::new(outbound::private_folder_copy::RoomCopyStager {
+                                client: sync_service_client::FolderCopyClient::new(
+                                    &sync_service_url.to_string(),
+                                    config.sync_service_auth_key.as_ref(),
+                                )?,
+                                key: config.document_permission_jwt.to_string(),
+                            }))
+                        } else {
+                            None
+                        };
+                    Some(Arc::new(
+                        service::private_folder_copy::BinaryFolderCopy::new(
+                            repo,
+                            objects,
+                            outbound::private_folder_copy::EntityPrivateCopyAccess(
+                                entity_access_service.clone(),
+                            ),
+                            macro_event_broker.clone(),
+                        )
+                        .with_optional_native(native),
+                    ))
+                } else {
+                    Some(Arc::new(FolderOnlyCopyService::new(
+                        project_repo.clone(),
+                        macro_event_broker.clone(),
+                    )))
+                }
+            }
+        };
     let project_service = Arc::new(
         ProjectServiceImpl::new(
-            PgProjectRepo::new(db.clone(), owned_entity_registrar.clone()),
+            project_repo,
             S3ProjectUploadAdapter::new(
                 macro_aws_config::s3_client().await,
                 config.document_storage_bucket.as_ref(),
@@ -1023,39 +1250,29 @@ async fn run_server() -> anyhow::Result<()> {
         .with_voice_repo(PgVoiceRepo::new(db.clone()))
         .with_event_broker(macro_event_broker.clone());
 
-    let passwords_provider: Arc<dyn passwords::domain::ports::SecretProvider> = match (
-        config.openbao_address.value(),
-        config.passwords_jwt_issuer.value(),
-        config.passwords_jwt_signing_key.value(),
-    ) {
-        (None, None, None) => Arc::new(passwords::outbound::openbao::UnavailableProvider),
-        (Some(address), Some(issuer), Some(signing_key)) => Arc::new(
-            passwords::outbound::openbao::OpenBaoProvider::new(
-                address.to_owned(),
-                issuer.to_owned(),
-                signing_key,
-            )
-            .map_err(|_| anyhow::anyhow!("invalid Passwords OpenBao configuration"))?,
-        ),
-        _ => anyhow::bail!(
-            "Passwords requires OPENBAO_ADDRESS, PASSWORDS_JWT_ISSUER and PASSWORDS_JWT_SIGNING_KEY together"
-        ),
+    use passwords::outbound::availability::{PasswordAvailability, StaticPasswordsFlags};
+
+    let static_passwords_flags = match (config.dss_passwords_runtime, config.environment) {
+        (PasswordsRuntime::Selfhost, _) => Some(StaticPasswordsFlags::SelfHosted),
+        (PasswordsRuntime::Upstream, Environment::Local) => Some(StaticPasswordsFlags::Local),
+        (PasswordsRuntime::Upstream, _) => None,
     };
+    let provider_configured = config.openbao_address.value().is_some();
     let (passwords_availability, passwords_agent_availability): (
         Arc<dyn passwords::domain::ports::Availability>,
         Arc<dyn passwords::domain::agent::ports::AgentAvailability>,
-    ) = match config.environment {
-        Environment::Local => {
-            let availability = Arc::new(passwords::outbound::availability::PasswordAvailability {
-                flags: passwords::outbound::availability::LocalPasswordsFlags,
-                provider_configured: config.openbao_address.value().is_some(),
+    ) = match static_passwords_flags {
+        Some(flags) => {
+            let availability = Arc::new(PasswordAvailability {
+                flags,
+                provider_configured,
             });
             (availability.clone(), availability)
         }
-        _ => {
-            let availability = Arc::new(passwords::outbound::availability::PasswordAvailability {
+        None => {
+            let availability = Arc::new(PasswordAvailability {
                 flags: flags.clone(),
-                provider_configured: config.openbao_address.value().is_some(),
+                provider_configured,
             });
             (availability.clone(), availability)
         }
@@ -1585,15 +1802,19 @@ async fn run_server() -> anyhow::Result<()> {
                 Arc::new(notification::outbound::withdrawal::PgNotificationWithdrawal(db.clone())),
             ),
         ),
-        ContactsChannelDispatcher::new(Arc::new(contacts::domain::list_writes::ListWritesGate {
-            inner: contacts::domain::service::SqsContactsIngress {
-                queue: contacts_ingress.queue.clone(),
-            },
-            writes: contacts::domain::list_writes::ContactListWrites::new(
-                config.environment,
-                Some(flags.clone()),
-            ),
-        })),
+        (!in_app_notifications).then(|| {
+            ContactsChannelDispatcher::new(Arc::new(
+                contacts::domain::list_writes::ListWritesGate {
+                    inner: contacts::domain::service::SqsContactsIngress {
+                        queue: contacts_ingress.queue.clone(),
+                    },
+                    writes: contacts::domain::list_writes::ContactListWrites::new(
+                        config.environment,
+                        Some(flags.clone()),
+                    ),
+                },
+            ))
+        }),
     )
     .with_macro_event_broker(macro_event_broker.clone());
 
@@ -1905,11 +2126,30 @@ async fn run_server() -> anyhow::Result<()> {
         ),
     );
     let private_pdf_reads = pdf_repo.map(|repo| -> Arc<dyn PrivatePdfReads> {
-        Arc::new(PrivatePdfService::new(
-            repo,
-            document_files.as_ref().clone(),
-        ))
+        Arc::new(
+            PrivatePdfService::new(repo, document_files.as_ref().clone())
+                .with_private_uploads(private_file_uploads.is_some()),
+        )
     });
+    let private_text_reads: Option<
+        Arc<dyn documents_hex::domain::text::private::PrivateTextReads>,
+    > = if config.dss_private_drive_text_enabled {
+        use documents_hex::domain::text::private::PrivateTextService;
+        let origin = private_drive_converter_origin
+            .as_ref()
+            .context("private Drive text requires DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN")?;
+        let pdf = private_pdf_reads
+            .clone()
+            .context("private Drive text requires private PDF reads")?;
+        Some(Arc::new(PrivateTextService::new(
+            pdf,
+            document_service.clone(),
+            entity_access_service.clone(),
+            HttpPrivateTextExtractor::new(origin)?,
+        )))
+    } else {
+        None
+    };
     let word_documents = Arc::new(
         documents_hex::domain::word_document::WordDocumentService::new(
             document_service.clone(),
@@ -1978,10 +2218,7 @@ async fn run_server() -> anyhow::Result<()> {
         slack_integration::outbound::gateway_notifier::GatewayImportNotifier::new(
             conn_gateway_client.clone(),
         ),
-        api::context::SlackAdminAuthorizer(
-            entity_access_service.clone(),
-            entity_access::outbound::PgAccessRepository::new(db.clone()),
-        ),
+        api::context::SlackAdminAuthorizer(entity_access_service.clone(), access_repo),
         Box::new(move |_| slack_enabled),
         slack_limits,
     )?;
@@ -2677,8 +2914,8 @@ async fn run_server() -> anyhow::Result<()> {
         project_service.clone(),
     );
 
-    let graphql_entity_mutation_service =
-        Arc::new(service::entity_mutation::DssEntityMutationService::new(
+    let graphql_entity_mutation_service = Arc::new(
+        service::entity_mutation::DssEntityMutationService::new(
             document_service.clone(),
             chat_mutation_service,
             channels_service.clone(),
@@ -2695,7 +2932,9 @@ async fn run_server() -> anyhow::Result<()> {
                 macro_event_broker.clone(),
             )),
             permanent_deletion,
-        ));
+        )
+        .with_private_drive_operations(private_file_deletion, private_folder_copy),
+    );
 
     // Routine writes still use the scheduled-action service. Read from the
     // primary pool here so the GraphQL list cannot restore stale state after
@@ -3031,6 +3270,7 @@ async fn run_server() -> anyhow::Result<()> {
         system_properties_service: system_properties_service.clone(),
         properties_service: properties_service.clone(),
         opensearch_client,
+        private_drive_search_store,
         passwords_state,
         passwords_agent_state,
         authorization_state: authorization_state.clone(),
@@ -3055,6 +3295,8 @@ async fn run_server() -> anyhow::Result<()> {
             authorization_state: authorization_state.clone(),
             pool: db.clone(),
             private_pdf_reads,
+            private_text_reads,
+            private_file_uploads,
             task_dedup_service,
             lexical_client: lexical_client.clone(),
             creator: document_creator,

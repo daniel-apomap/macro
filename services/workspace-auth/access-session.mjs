@@ -1,10 +1,15 @@
 import { errors, jwtVerify, SignJWT } from 'jose';
-import { reply, uuidPattern } from './http.mjs';
+import { isSameOriginFetch, reply, uuidPattern } from './http.mjs';
 import { boundProfile } from './profile.mjs';
 import { phase, routeSpan } from './telemetry.mjs';
 
 export const sessionCheckPath = '/_workspace/session/check';
+export const sessionReadCheckPath = '/_workspace/session/check-read';
 export const sessionCheckHeader = 'x-workspace-session-token';
+
+export function isSessionCheckPath(path) {
+  return path === sessionCheckPath || path === sessionReadCheckPath;
+}
 
 const lifetimeSeconds = 300;
 const keyId = 'workspace-session';
@@ -125,10 +130,13 @@ export function workspaceAccess({
     return payload;
   }
 
-  function check(req) {
-    return routeSpan(req, sessionCheckPath, async (span) => {
+  function check(req, path) {
+    return routeSpan(req, path, async (span) => {
       try {
-        if (req.headers.get('origin') !== origin) return reply(401);
+        if (
+          req.headers.get('origin') !== origin &&
+          !(path === sessionReadCheckPath && isSameOriginFetch(req, origin))
+        ) return reply(401);
         const claims = await verifiedClaims(
           req.headers.get(sessionCheckHeader),
         );

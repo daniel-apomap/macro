@@ -142,6 +142,10 @@ Room existence requires an actual snapshot: a WebSocket connection alone never
 marks an empty room initialized. Worker readiness errors distinguish a missing
 snapshot from an initial-sync connection failure.
 
+The [self-host editor cutover](../../infra/k8s/self-host/storage-api/sync/README.md)
+uses these native creation semantics with PostgreSQL rooms. It does not import
+legacy Canvas objects or change who can open or edit a room.
+
 ## Direct AI batches and bounded renderer reuse
 
 ReadCanvas includes an immutable SHA-256 revision, canonicalized across replica

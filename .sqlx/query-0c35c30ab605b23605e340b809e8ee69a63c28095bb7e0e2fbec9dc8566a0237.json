@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workspace_sync.form_rooms\n           SET snapshot = $2, peer_authors = $3, revision = revision + 1\n           WHERE surface_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0c35c30ab605b23605e340b809e8ee69a63c28095bb7e0e2fbec9dc8566a0237"
+}

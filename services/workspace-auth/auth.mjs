@@ -2,8 +2,8 @@ import { betterAuth } from 'better-auth';
 import { emailOTP } from 'better-auth/plugins/email-otp';
 import { constants, createTranslator } from 'short-uuid';
 import {
+  isSessionCheckPath,
   issuedSession,
-  sessionCheckPath,
   workspaceAccess,
 } from './access-session.mjs';
 import { reply, RequestError } from './http.mjs';
@@ -106,9 +106,9 @@ export function workspaceAuth(config) {
   return async function handle(req, peer) {
     const url = new URL(req.url);
     const { pathname } = url;
-    if (pathname === sessionCheckPath) {
+    if (isSessionCheckPath(pathname)) {
       if (req.method !== 'GET' || url.search) return reply(404);
-      return access.check(req);
+      return access.check(req, pathname);
     }
     if (pathname === '/health' && req.method === 'GET')
       return reply(200, { ok: true });

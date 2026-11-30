@@ -1,0 +1,126 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- One primary window of live discovery grants and active channel memberships.\nWITH requested AS MATERIALIZED (\n    SELECT kind, mask, array_remove(ARRAY[\n        CASE WHEN mask & 1 <> 0 THEN 'unseen'::notification_state END,\n        CASE WHEN mask & 2 <> 0 THEN 'seen'::notification_state END,\n        CASE WHEN mask & 4 <> 0 THEN 'done'::notification_state END\n    ], NULL) AS states\n    FROM unnest($4::text[], $5::smallint[]) AS r(kind, mask)\n), memberships AS MATERIALIZED (\n    SELECT cp.channel_id\n    FROM comms_channel_participants cp\n    WHERE cp.user_id = $1 AND cp.left_at IS NULL\n    ORDER BY cp.channel_id\n    LIMIT $7\n), sources AS MATERIALIZED (\n    SELECT $1::text AS id, 'user'::entity_access_source_type AS kind\n    UNION ALL\n    SELECT team_id::text, 'team' FROM team_user WHERE user_id = $1\n    UNION ALL\n    SELECT channel_id::text, 'channel' FROM memberships\n), scope AS MATERIALIZED (\n    SELECT count(*) > $7 AS too_many_sources,\n           -- Divide the raw grant budget across source/type pairs before any\n           -- index reads. Keep the full per-source window for narrow viewers.\n           least($6, 16384 / greatest(1, count(*) *\n               (SELECT count(*) FROM requested WHERE kind <> 'channel'))) AS per_source\n    FROM sources\n), grant_windows AS MATERIALIZED (\n    SELECT r.kind, s.kind AS source_kind, grants.ids, grants.source_types\n    FROM sources s CROSS JOIN requested r\n    CROSS JOIN LATERAL (\n        SELECT array_agg(g.entity_id ORDER BY g.entity_id) AS ids,\n               array_agg(g.source_type ORDER BY g.entity_id) AS source_types\n        FROM (\n            SELECT g.entity_id, g.source_type\n            FROM entity_access g\n            WHERE g.source_id = s.id AND g.entity_type = r.kind\n              AND g.entity_id > $2 AND g.entity_id <= $3\n            ORDER BY g.entity_id\n            LIMIT (SELECT per_source FROM scope)\n        ) g\n    ) grants\n    WHERE r.kind <> 'channel' AND NOT (SELECT too_many_sources FROM scope)\n), boundary AS MATERIALIZED (\n    -- Stop at the earliest saturated source. Beyond it that source may have\n    -- unseen ids. Limit raw grants before deduplication and the source-type\n    -- check, so even grants to a different kind with the same id are bounded.\n    SELECT min(ids[(SELECT per_source FROM scope)]::text COLLATE \"C\")::uuid AS id\n    FROM grant_windows\n), raw_keys AS MATERIALIZED (\n    SELECT g.kind, k.id\n    FROM grant_windows g CROSS JOIN LATERAL unnest(g.ids, g.source_types) AS k(id, source_type)\n    WHERE k.source_type = g.source_kind\n    UNION ALL\n    SELECT r.kind, m.channel_id\n    FROM memberships m JOIN requested r ON r.kind = 'channel'\n    WHERE m.channel_id > $2 AND m.channel_id <= $3\n      AND NOT (SELECT too_many_sources FROM scope)\n), window_ids AS MATERIALIZED (\n    SELECT DISTINCT id\n    FROM raw_keys\n    WHERE id <= COALESCE((SELECT id FROM boundary), $3)\n    ORDER BY id\n    LIMIT $6\n), bounds AS MATERIALIZED (\n    SELECT\n        greatest(\n            (SELECT max(id::text COLLATE \"C\")::uuid\n             FROM (SELECT id FROM window_ids ORDER BY id LIMIT ($6 - 1)) kept),\n            CASE WHEN (SELECT count(*) FROM window_ids) < $6 THEN (SELECT id FROM boundary) END\n        ) AS through,\n        ((SELECT count(*) FROM window_ids) = $6\n         OR (SELECT id FROM boundary) IS NOT NULL) AS more\n), keys AS MATERIALIZED (\n    SELECT DISTINCT k.kind, k.id\n    FROM raw_keys k JOIN window_ids w USING (id)\n    WHERE k.id <= (SELECT through FROM bounds)\n), item_rows AS MATERIALIZED (\n    SELECT k.kind, k.id, meta.*, r.states\n    FROM keys k JOIN requested r USING (kind)\n    CROSS JOIN LATERAL (\n        SELECT d.name, d.owner, d.\"projectId\" AS project_id, d.\"fileType\" AS file_type,\n               d.\"createdAt\" AT TIME ZONE 'UTC' AS created_at,\n               d.\"updatedAt\" AT TIME ZONE 'UTC' AS updated_at,\n               st.sub_type, NULL::uuid AS bot_id, NULL::text AS channel_type\n        FROM \"Document\" d\n        LEFT JOIN LATERAL (\n            SELECT sub_type FROM document_sub_type WHERE document_id = d.id OFFSET 0\n        ) st ON true\n        WHERE k.kind = 'document' AND d.id = k.id::text AND d.\"deletedAt\" IS NULL AND d.uploaded\n          AND ($8::boolean IS NULL OR $8 = EXISTS (\n              SELECT 1 FROM document_email WHERE document_id = d.id OFFSET 0\n          ))\n        UNION ALL\n        SELECT c.name, c.\"userId\", c.\"projectId\", NULL,\n               c.\"createdAt\" AT TIME ZONE 'UTC', c.\"updatedAt\" AT TIME ZONE 'UTC',\n               NULL, NULL, NULL\n        FROM \"Chat\" c\n        WHERE k.kind = 'chat' AND c.id = k.id::text AND c.\"deletedAt\" IS NULL\n        UNION ALL\n        SELECT p.name, p.\"userId\", p.\"parentId\", NULL,\n               p.\"createdAt\" AT TIME ZONE 'UTC', p.\"updatedAt\" AT TIME ZONE 'UTC',\n               NULL, NULL, NULL\n        FROM \"Project\" p\n        WHERE k.kind = 'project' AND p.id = k.id::text AND p.\"deletedAt\" IS NULL AND NOT p.\"uploadPending\"\n        UNION ALL\n        SELECT a.name, a.owner_id, NULL, NULL, a.created_at, a.modified_at,\n               NULL, a.bot_id, NULL\n        FROM agent_session a\n        WHERE k.kind = 'agent_session' AND a.id = k.id AND a.visibility <> 'hidden'\n        UNION ALL\n        SELECT c.name, c.owner_id, NULL, NULL, c.created_at, c.updated_at,\n               NULL, NULL, c.channel_type::text\n        FROM comms_channels c\n        WHERE k.kind = 'channel' AND c.id = k.id AND c.name IS NOT NULL\n        OFFSET 0\n    ) meta\n), visible AS MATERIALIZED (\n    SELECT i.*, COALESCE(channel_state.exhausted AND NOT channel_state.matched, false) AS exhausted\n    FROM item_rows i\n    LEFT JOIN LATERAL (\n        -- Channel-level notifications exclude notifications about specific\n        -- threads. Check a bounded set; if inconclusive, fail rather than\n        -- treating thread notes as channel activity or silently losing hits.\n        SELECT count(*) = $9 AS exhausted,\n               bool_or(n.secondary_event_item_type IS DISTINCT FROM 'channel_message') AS matched\n        FROM (\n            SELECT un.notification_id\n            FROM user_notification un\n            WHERE i.kind = 'channel' AND cardinality(i.states) <> 0\n              AND un.user_id = $1 AND un.event_item_type = 'channel'\n              AND un.event_item_id = i.id::text AND un.state = ANY(i.states)\n              AND un.deleted_at IS NULL\n            LIMIT $9\n        ) candidate\n        CROSS JOIN LATERAL (\n            SELECT secondary_event_item_type FROM notification WHERE id = candidate.notification_id OFFSET 0\n        ) n\n    ) channel_state ON i.kind = 'channel'\n    WHERE cardinality(i.states) = 0\n       OR CASE WHEN i.kind = 'channel' THEN channel_state.matched OR channel_state.exhausted\n          ELSE EXISTS (\n              SELECT 1 FROM user_notification un\n              WHERE un.user_id = $1 AND un.event_item_type = i.kind\n                AND un.event_item_id = i.id::text AND un.state = ANY(i.states)\n                AND un.deleted_at IS NULL\n              OFFSET 0\n          )\n          END\n)\nSELECT scope.too_many_sources AS \"too_many_sources!\", bounds.through AS \"through?\", bounds.more AS \"more!\",\n       v.id AS \"id?\", v.kind AS \"kind?\", v.name AS \"name?\", v.owner AS \"owner?\",\n       v.project_id AS \"project_id?\", v.file_type AS \"file_type?\",\n       v.created_at AS \"created_at?\", v.updated_at AS \"updated_at?\",\n       v.sub_type AS \"sub_type?: DocumentSubType\", v.bot_id AS \"bot_id?\", v.channel_type AS \"channel_type?\",\n       COALESCE(v.exhausted, false) AS \"notification_scope_exhausted!\"\nFROM scope CROSS JOIN bounds LEFT JOIN visible v ON true\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "too_many_sources!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 1,
+        "name": "through?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "more!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "kind?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "owner?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "project_id?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "file_type?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "updated_at?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "sub_type?: DocumentSubType",
+        "type_info": {
+          "Custom": {
+            "name": "document_sub_type_value",
+            "kind": {
+              "Enum": [
+                "task",
+                "snippet",
+                "skill",
+                "initiative_description"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "bot_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 13,
+        "name": "channel_type?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "notification_scope_exhausted!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Uuid",
+        "TextArray",
+        "Int2Array",
+        "Int8",
+        "Int8",
+        "Bool",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "63039ae96fa523300fce7c65caae615dc03e6388ab97d07c3949c586651b381c"
+}

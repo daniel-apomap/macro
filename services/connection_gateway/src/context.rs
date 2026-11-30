@@ -23,6 +23,8 @@ pub struct ApiContext {
     pub connection_manager: crate::service::connection::ConnectionManager,
     /// Decides which entities a connection may subscribe to.
     pub entity_access: Arc<EntityAccess>,
+    /// In the private workspace, binds sockets to live Better Auth sessions.
+    pub workspace_sessions: Option<crate::service::workspace_sessions::WorkspaceSessions>,
     /// Boot-unique id of this gateway instance, used to tag fanout
     /// messages and name this instance's outbound fanout channel.
     pub fanout_gateway_id: Arc<str>,

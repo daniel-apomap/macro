@@ -9,6 +9,7 @@ type FindBarSourceContext = {
 type FindBarSource<T> = {
   results: Accessor<T[]>;
   isFetching: Accessor<boolean>;
+  isUnavailable?: Accessor<boolean>;
   navigate: (result: T) => void;
   validateText?: (text: string) => boolean;
   totalCount?: Accessor<number | undefined>;
@@ -26,6 +27,7 @@ export type FindBarController = {
   activeIndex: Accessor<number>;
   hasUnsubmittedChanges: Accessor<boolean>;
   isPending: Accessor<boolean>;
+  isUnavailable?: Accessor<boolean>;
   resultsCount: Accessor<number>;
   canNext: Accessor<boolean>;
   canPrevious: Accessor<boolean>;
@@ -129,6 +131,7 @@ export function createFindBarController<T>(
     activeIndex,
     hasUnsubmittedChanges: () => query().trim() !== submittedQuery(),
     isPending: () => !!submittedQuery() && source.isFetching(),
+    isUnavailable: () => !!submittedQuery() && !!source.isUnavailable?.(),
     resultsCount: () => source.totalCount?.() ?? source.results().length,
     canNext: () => {
       const len = source.results().length;

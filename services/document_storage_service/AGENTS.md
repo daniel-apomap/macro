@@ -28,10 +28,29 @@ threads, pins, recents, notifications, folders, activity.
   and metadata revision again for every request. The private `location_v3`
   permits native sync content, not other object-backed locations. See the
   README for the gateway session check and canonical bucket prerequisites.
+- `DSS_PRIVATE_DRIVE_UPLOADS=true` enables private PDF and raster uploads.
+  Set `DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN` to also admit new DOCX and send its
+  bytes to the isolated converter. Ready DOCX reads do not depend on the
+  converter. DSS verifies owner, folder and checksum and commits readiness
+  only after storing the originals and any rendition. See the
+  [Drive component](../../infra/k8s/self-host/storage-api/drive-files/README.md).
+- `DSS_PRIVATE_DRIVE_TEXT_ENABLED` is optional with the full Drive converter
+  profile. `/documents/{id}/text-content` can return on-demand text from a
+  checked ready PDF or DOCX rendition. The parser receives only bytes. This
+  neither populates `DocumentText` nor enables mail or search indexing.
+- `DSS_PRIVATE_DRIVE_SEARCH_ENABLED` separately enables the private Drive
+  search projection with PostgreSQL search and the full converter profile.
+  It records exact versions on new publications and runs a leased worker on
+  the consumer tracker. Use the optional grants and scoped S3 permission in
+  the [processing guide](../../infra/k8s/self-host/storage-api/drive-files/processing/README.md).
 - `src/api/middleware/crm_access.rs` adds the optional `x-macro-crm-access` retirement hint only for `x-macro-crm-access-signal: 1`; other requests skip signal authentication and lookup. A per-instance 10,000-user LRU coalesces each resident user's lookups and memoizes results/failures/cancellations for three non-sliding seconds from lookup start; admission omits the hint if it would evict an active lookup. The primary read runs concurrently with the handler (200 ms lookup-future budget, 250 ms total signal budget after authentication extraction); failed or expired hints are omitted. This cache never authorizes a record: domain receipts and `GET /crm/member-access` remain fresh. Clients treat a missing hint as unknown and verify changed hints through current authority before changing cache policy.
 - `src/api.rs`: route module list — `documents`, `items`, `entity`,
   `folders_query`, `graphql_soup`, `threads`, `annotations`, `history`,
   `pins`, `recents`, `notification`, `instructions`, `internal`.
+- `DSS_SEARCH_BACKEND=postgres` uses the primary pool and the
+  [self-hosted search adapter](../../crates/search_service/SELF_HOST_SEARCH.md).
+  `postgres_with_channel_find` also enables bounded, session-only in-channel
+  Find. Forward that route only with the separate gateway component.
 - `/databases/query` mounts the `databases_sql` HTTP adapter, sharing the database/access services and the primary Soup reader; SQL authorization stays in its domain service. Browser people SQL executes separately in local Turso; there is no dedicated `/databases/read` endpoint or deployment prerequisite for browser execution.
 - `src/service/task_templates.rs`: composes task-template policy with primary-backed Teams roles; `src/api/task_templates.rs` exposes versioned REST routes, including replay-safe client creation IDs. See `docs/guides/task-templates.md`.
 - `/channel-labels` retains legacy participant-only label semantics; additive `/channel-sections` mounts `channel_labels` with `for_sections` services for exclusive manual or name-rule membership and visible unjoined team channels.
@@ -45,9 +64,16 @@ threads, pins, recents, notifications, folders, activity.
   `no_scope_reaches_graphql_where_it_is_mounted` holds `agent_correlation`'s
   `ANY_WRITE` to that mount) GraphQL API — the frontend's main read path for Home/Recent/
   search ("Soup" items); see `crates/graphql_soup` for resolvers/loaders.
+- `DSS_WORKSPACE_GRAPHQL_SESSION_CHECK_URL` replaces the hosted upgrade with
+  `/items/soup/graphql/ws/workspace` behind the self-host gateway. Keep
+  `websocket/workspace.rs` bound to the original signed cookie and Origin;
+  the private Better Auth verifier must still accept both on an open socket.
 - `src/server.rs`: composition root, including access-request routes and the
   tracked delivery dispatcher; `src/outbound/access_requests.rs` composes the
   notification/withdrawal/realtime ports. Policy lives in `crates/access_requests`.
+  In a private installation, enable `DSS_IN_APP_ACCESS_REQUEST_DELIVERY` only
+  after reviewing pending events for all entity types and granting the runtime
+  role access to the outbox. The worker uses the existing in-app ingress.
   It also builds the attention feeds (Home's work feed and the notifications
   inbox) from one set of `attention_feed` adapters, triggers and viewer lookup.
 - `src/external_chat.rs`: composes `ExternalChatService<WhatsAppProvider>`,
@@ -67,9 +93,16 @@ threads, pins, recents, notifications, folders, activity.
 - `src/service/entity_mutation.rs`: generic entity-mutation plumbing used
   across item types. Folder duplication, trash, restore and permanent delete
   run on their own task (`run_on_own_task`), so a dropped request cannot stop
-  them partway; duplication copies documents and chats through
+  them partway. Hosted duplication copies documents and chats through
   `entity_mutation/project_contents.rs`, the projects domain's
   `ProjectContentCopier` port.
+- `src/service/private_folder_copy.rs` handles opt-in private binary folder
+  copy. It uses the projects folder snapshot, exact private object versions
+  and a separate staging journal. Only a complete revalidated tree is
+  published. `binary_drain` keeps the staging cleaner running without
+  admitting new binary copies.
+  `binary_and_markdown` stages at most one plain note through the private
+  room listener. DSS consumes its opaque ticket without reading room data.
 - `GET /threads/{thread_id}/channel-shares` lists explicit grants for an
   authenticated thread owner. The read checks current membership in each
   returned channel and sends the channel metadata needed by the roster.
@@ -87,15 +120,24 @@ threads, pins, recents, notifications, folders, activity.
   drain with event broker publishes.
 - `src/service/delete_document_worker.rs`: background worker handling document
   deletion side effects (feature-gated: `delete_document_worker`). With
-  `DSS_SQS_CONSUMERS_ENABLED=false`, DSS refuses document and folder
-  permanent deletion before any mutation in REST and GraphQL. GraphQL also
-  refuses folder duplication because a failed copy needs the same cleanup.
+  `DSS_SQS_CONSUMERS_ENABLED=false`, DSS refuses SQS-backed permanent
+  deletion and duplication that depends on its rollback. The opt-in
+  `src/service/private_file_cleanup.rs` worker drains exact-version private
+  file deletions. Private GraphQL file deletion and folder duplication
+  each use a separate domain adapter. Both require a directly authenticated
+  human session on the HTTP mutation before resolving owner access. Neither
+  enables the REST purge paths or changes which callers can use hosted mutations.
 - `src/released_attachments.rs`: drains `released_email_attachment_documents`
   on LISTEN `email_attachment_documents_released` and a one-minute sweep,
   through the documents domain's `ReleasedAttachmentService`, which trashes
   email attachments whose mail is gone. Runs on the consumer tracker.
 - `src/service/conn_gateway.rs`: pushes realtime updates through
   `connection_gateway` (feature-gated: `connection_gateway`).
+- `src/outbound/notifications.rs`: `DSS_IN_APP_NOTIFICATIONS_ENABLED=true`
+  selects PostgreSQL notification ingress and the private gateway/Kafka
+  publishers before creating the hosted ingress adapter. It requires
+  production auth, disabled SQS consumers, and an explicit gateway URL.
+  Keep the channel contacts SQS dispatcher off in this mode.
 - `src/server.rs` also runs `bots::inbound::profile_consumer`, which pushes a
   changed bot's current profile to the people who see it (see
   `crates/bots/README.md`).
@@ -230,6 +272,10 @@ Provision `OPENBAO_ADDRESS`, `PASSWORDS_JWT_ISSUER` and `PASSWORDS_JWT_SIGNING_K
 together. Partial configuration fails startup; absent configuration denies vault work.
 Human requests evaluate `enable-passwords-v1` for their authenticated user only;
 missing, disabled or failed evaluations fail closed. Local explicitly enables it.
+`DSS_PASSWORDS_RUNTIME=selfhost` selects a static human-only snapshot and an
+HTTPS OpenBao transport restricted to `OPENBAO_CA_CERT_FILE`. Use the
+[self-host Passwords component](../../infra/k8s/self-host/storage-api/passwords/README.md)
+for trust and role prerequisites. This does not select local authentication.
 Cleanup, reconciliation and internal team purge do not evaluate rollout flags.
 The session-only `/passwords/teams/{team}/imports/{import_id}/items` route accepts
 normalized import batches up to 4 MiB; its domain service reuses ordinary creation

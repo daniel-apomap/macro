@@ -30,6 +30,8 @@ use models_properties::service::property_change_source::PropertyChangeSource;
 
 use super::content::DocumentContent;
 use super::events::InteractionReason;
+#[cfg(feature = "document_create")]
+use super::private_file::PrivateFileReservation;
 use super::response::{
     CreateDocumentResponseData, DocumentResponse, GetDocumentResponseData, LocationResponseV3,
 };
@@ -130,6 +132,12 @@ pub trait DocumentRepo: Send + Sync + 'static {
         &self,
         document_id: &str,
     ) -> impl Future<Output = Result<(i64, bool), Self::Err>> + Send;
+
+    /// Get the revision of a DOCX with exactly one BOM. Private previews do not support edits.
+    fn unedited_docx_version(
+        &self,
+        document_id: &str,
+    ) -> impl Future<Output = Result<Option<i64>, Self::Err>> + Send;
 
     /// Get the document version ID (for static files: pdf, images).
     /// Returns (version_id, uploaded).
@@ -607,6 +615,21 @@ pub trait DocumentService: Send + Sync + 'static {
         document: NewDocument,
         job_id: Option<String>,
     ) -> impl Future<Output = Result<CreateDocumentResponseData, DocumentError>> + Send;
+
+    /// Reserve an ordinary private file without giving the browser an S3 credential.
+    #[cfg(feature = "document_create")]
+    fn reserve_private_file(
+        &self,
+        _user: &MacroUserIdStr<'static>,
+        _folder: Option<EntityAccessReceipt<EditAccessLevel>>,
+        _reservation: PrivateFileReservation,
+    ) -> impl Future<Output = Result<CreateDocumentResponseData, DocumentError>> + Send {
+        async {
+            Err(DocumentError::BadRequest(
+                "private uploads unavailable".into(),
+            ))
+        }
+    }
 
     /// Import an email attachment as a document owned by the mailbox owner.
     ///

@@ -63,6 +63,10 @@ DMs, and the shared message store other domains discuss things on.
 
 ## Gotchas
 
+- `POST /channels/{channel_id}/join-link` requires a participant receipt and
+  gets or creates one reusable code for a private channel. Do not route it as
+  a read. Joining with the code is a separate authenticated POST.
+
 - Deletion is authorized in `ChannelServiceImpl::delete_channel`: the channel
   participant owner may delete it; a team owner/admin may delete only a `team`
   channel whose `team_id` matches their membership. Membership in a channel or
@@ -126,6 +130,10 @@ DMs, and the shared message store other domains discuss things on.
   caller's own row, kept after they leave the channel.
 
 - Human DM messages to nonusers use immediate email, including mentions and replies; empty DM creation, bot messages, and silent/mentions-only policies do not trigger this path. Keep registered recipients on their normal notification routes.
+- A private DSS may compose channel effects without a contacts dispatcher.
+  That does not change participants, messages, or notification preferences.
+  Its in-app notification ingress rechecks the active channel roster and does
+  not send the email-only effects or call a hosted queue.
 - In an agent DM (`comms_channel_agents` kind `direct`), a user mention notifies only the DM's members: naming someone to the agent, or the agent naming them, tells the agent who is meant, not them (`ChannelSideEffectContext::is_agent_dm`, checked only for a DM that names somebody). Other channels, threads and documents notify everyone they name.
 - A person's first top-level message with the default notification policy invites the channel's recipients who are not mentioned in it. In a DM or unnamed group chat (`ChannelMetadata::is_dm_or_group_chat`) that message creates the conversation, so those recipients with an account get the ordinary channel message notification instead, which counts as unread; only people without an account get the invite. Bot first messages and mentions-only posts never invite.
 - Channel access requests are separate from `crates/access_requests`: access is

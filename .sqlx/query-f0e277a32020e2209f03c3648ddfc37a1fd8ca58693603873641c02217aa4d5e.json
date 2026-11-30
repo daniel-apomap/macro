@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH due AS (\n    SELECT document_id\n    FROM private_drive_file_versions\n    WHERE store_origin = $1 AND bucket = $2 AND available_at <= now()\n    ORDER BY available_at, document_id\n    LIMIT 1\n    FOR UPDATE SKIP LOCKED\n)\nUPDATE private_drive_file_versions v\nSET available_at = now() + interval '2 minutes', attempt = v.attempt + 1\nFROM due\nWHERE v.document_id = due.document_id\nRETURNING v.document_id, v.user_id, v.document_version, v.original_version,\n          v.preview_version, v.attempt,\n          EXISTS (SELECT 1 FROM \"Document\" d WHERE d.id = v.document_id) AS \"document_present!\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "document_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "document_version",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "original_version",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "preview_version",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "attempt",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 6,
+        "name": "document_present!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "f0e277a32020e2209f03c3648ddfc37a1fd8ca58693603873641c02217aa4d5e"
+}

@@ -83,7 +83,7 @@ async fn start_server_with_payloads(payloads: Vec<Value>) -> TestServer {
                     let mut data = Data::default();
                     data.insert(String::from("authorized-viewer"));
                     data.insert(payloads);
-                    upgrade.serve(schema, data)
+                    upgrade.serve(schema, data, None)
                 }
             },
         ),

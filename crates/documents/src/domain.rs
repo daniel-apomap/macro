@@ -45,6 +45,17 @@ pub mod notion_markdown;
 pub mod pdf_read;
 #[cfg(feature = "axum")]
 pub mod permission_token;
+/// Upload publication for the private Drive file transport.
+#[cfg(feature = "document_create")]
+pub mod private_file;
+/// Permanently delete published private Drive files.
+#[cfg(all(feature = "purge", feature = "document_create"))]
+pub mod private_file_deletion;
+/// Materialize bounded search text for verified private Drive publications.
+#[cfg(feature = "document_create")]
+pub mod private_search_text;
+#[cfg(feature = "ports")]
+pub mod raster_image;
 pub mod response;
 /// A skill's one-line routing description.
 pub mod skill_description;

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import CaretDown from '@icon/system/regular/caret-down.svg';
 import CaretUp from '@icon/system/regular/caret-up.svg';
 import MagnifyingGlass from '@icon/system/regular/magnifying-glass.svg';
@@ -173,17 +174,23 @@ function FindBarInput(props: { placeholder?: string; autofocus?: boolean }) {
 
 function FindBarCount() {
   const { controller } = useFindBarContext();
-  const showCount = () =>
+  const showStatus = () =>
     !!controller.submittedQuery() &&
     !controller.hasUnsubmittedChanges() &&
     !controller.isPending();
 
   return (
     <span
-      class="px-1 text-xs text-ink-muted tabular-nums whitespace-nowrap"
-      classList={{ invisible: !showCount() }}
+      role="status"
+      class="max-w-[45%] truncate px-1 text-xs text-ink-muted tabular-nums"
+      classList={{ invisible: !showStatus() }}
     >
-      {controller.activeIndex()}/{controller.resultsCount()}
+      <Show
+        when={controller.isUnavailable?.()}
+        fallback={`${controller.activeIndex()}/${controller.resultsCount()}`}
+      >
+        {t('searchResults.findUnavailable')}
+      </Show>
     </span>
   );
 }

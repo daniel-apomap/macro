@@ -137,8 +137,6 @@ use macro_env_var::env_var;
 use macro_sha_count_client::Redis;
 use models_properties::service::property_change_source::PropertyChangeSource;
 use models_properties::service::property_value::PropertyValue;
-use notification::domain::service::SqsNotificationIngress;
-use notification::outbound::queue::SqsQueue;
 use opensearch_client::OpensearchClient;
 use projects_hex::{
     domain::service::ProjectServiceImpl,
@@ -327,7 +325,8 @@ pub(crate) type DssActivityReader = complete_graph::ActivityPortReader<
 >;
 
 type SystemPropertiesService = SystemPropertiesServiceImpl<PgSystemPropertiesRepository>;
-pub(crate) type NotificationIngressType = SqsNotificationIngress<SqsQueue>;
+pub(crate) type NotificationIngressType =
+    crate::outbound::notifications::NotificationIngressAdapter;
 pub(crate) type PropertiesService = PropertiesServiceImpl<
     PropertiesPgRepo,
     PermissionServiceImpl<EntityAccessService>,
@@ -545,8 +544,10 @@ pub(crate) type DssChannelService = ChannelServiceImpl<
                     notification::outbound::withdrawal::PgNotificationWithdrawal,
                 >,
             >,
-            ContactsChannelDispatcher<
-                ListWritesGate<SqsContactsIngress<SqsContactsQueue>, PostHogFeatureFlags>,
+            Option<
+                ContactsChannelDispatcher<
+                    ListWritesGate<SqsContactsIngress<SqsContactsQueue>, PostHogFeatureFlags>,
+                >,
             >,
             DssEventBroker,
         >,
@@ -1117,6 +1118,8 @@ pub(crate) struct ApiContext {
     pub properties_service: Arc<PropertiesService>,
     /// `None` means PostgreSQL search was selected at startup.
     pub opensearch_client: Option<Arc<OpensearchClient>>,
+    /// Optional store identity for checking private search text publications.
+    pub private_drive_search_store: Option<search_service::PrivateDriveSearchStore>,
     pub authorization_state: MacroAuthorizationState<AuthorizationService>,
     pub jwt_validation_args: JwtValidationArgs,
     pub config: Arc<Config>,
@@ -1189,6 +1192,11 @@ impl From<&ApiContext> for SearchHandlerState {
             db: ctx.readonly_db.clone(),
             crm_db: ctx.db.clone(),
             opensearch_client: ctx.opensearch_client.clone(),
+            postgres_channel_find: matches!(
+                ctx.config.dss_search_backend,
+                crate::config::SearchBackend::PostgresWithChannelFind
+            ),
+            private_drive_search_store: ctx.private_drive_search_store.clone(),
             entity_access_service: ctx.entity_access_service.clone(),
             authorization_state: ctx.authorization_state.clone(),
             agent_session_search_metadata: Arc::new(AgentSessionSearchMetadataServiceImpl::new(

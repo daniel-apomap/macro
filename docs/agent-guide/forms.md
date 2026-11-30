@@ -119,6 +119,8 @@ keeps the meeting link last. Start an empty form by adding a section, then its q
   in the builder. Connection and save failures are visible; there is no
   persistent saved badge. Invalid gate drafts remain editable while the
   public form keeps its last valid layout.
+  On self-hosted installations this needs the
+  [form layout component](../../infra/k8s/self-host/storage-api/data-workflows/form-layout/README.md).
 - A type change that existing answers do not fit shows **Convert into a new
   question**: a new column gets the answers that convert and the question
   moves to it; the old column stays (listed under columns not on the form).

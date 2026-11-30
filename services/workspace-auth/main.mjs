@@ -2,7 +2,7 @@ import http from 'node:http';
 import { isIP } from 'node:net';
 import { getMigrations } from 'better-auth/db/migration';
 import pg from 'pg';
-import { sessionCheckHeader, sessionCheckPath } from './access-session.mjs';
+import { isSessionCheckPath, sessionCheckHeader } from './access-session.mjs';
 import { authOptions, workspaceAuth } from './auth.mjs';
 import { enroll, offboard } from './profile.mjs';
 import { deliverWorkspaceInvite, workspaceRelay } from './smtp.mjs';
@@ -130,7 +130,7 @@ try {
               if (req.headers[name]) headers.set(name, req.headers[name]);
             }
             const sessionCheck =
-              req.method === 'GET' && req.url === sessionCheckPath;
+              req.method === 'GET' && isSessionCheckPath(req.url);
             if (sessionCheck) {
               if (length) {
                 res.writeHead(401, { 'cache-control': 'no-store' }).end();

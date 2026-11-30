@@ -1,0 +1,11 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: pilot-dss-drive-object-egress}
+spec:
+  endpointSelector:
+    matchLabels: {app: workspace-storage}
+  egress:
+    # Replace with the single private hostname in AWS_ENDPOINT_URL_S3.
+    # storage-reader adds DSS to the existing Cilium DNS inspection rule.
+    - toFQDNs: [{matchName: drive-objects.pilot.invalid}]
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]

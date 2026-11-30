@@ -27,11 +27,12 @@ export function redactPrivatePageTokens(value: string): string {
 /**
  * Everything `redactPrivatePageTokens` hides, plus sign-in session codes: the
  * `/session/login/{code}` request and the `?token=` an SSO return carries
- * (in the hash on native, which routes by hash). Those pages still report
- * events, such as the signup conversion, with the code removed.
+ * (in the hash on native, which routes by hash). Also hide email-based member
+ * IDs in team removal paths.
  */
 export function redactLinkTokens(value: string): string {
   return redactPrivatePageTokens(value)
+    .replace(/(\/team\/remove\/)[^/?#\s"']+/g, '$1:userId')
     .replace(/(\/session\/login\/)[^/?#\s"']+/g, '$1:sessionCode')
     .replace(/((?:[?&]|%3F|%26)token(?:=|%3D))[^&%#\s"']+/gi, '$1:sessionCode');
 }

@@ -75,7 +75,9 @@ pub(in crate::api::search) async fn resolve_crm_team_receipt(
 }
 
 /// Recheck access on primary; existing search and enrichment reads stay on the replica.
-fn search_service(ctx: &SearchHandlerState) -> CrmSearchServiceImpl<CrmSearchRepositoryImpl> {
+pub(in crate::api::search) fn search_service(
+    ctx: &SearchHandlerState,
+) -> CrmSearchServiceImpl<CrmSearchRepositoryImpl> {
     CrmSearchServiceImpl::new(
         CrmSearchRepositoryImpl::new(ctx.db.0.clone()).with_access_pool(ctx.crm_db.clone()),
     )
@@ -227,7 +229,7 @@ pub(in crate::api::search) async fn enrich_crm_companies(
 }
 
 /// Map an enriched company plus its highlighted name into the wire item.
-fn to_response_item(
+pub(in crate::api::search) fn to_response_item(
     c: CrmCompanyForSoup,
     name_highlighted: Option<String>,
 ) -> CrmCompanySearchResponseItem {

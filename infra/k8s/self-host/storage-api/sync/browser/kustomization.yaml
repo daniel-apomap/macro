@@ -1,0 +1,10 @@
+# Opt in only after storage-api/sync and storage-api/browser-graphql are ready.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configMapGenerator:
+  - name: workspace-gateway-nginx
+    behavior: merge
+    files: [editor-reads-http.conf]
+  - name: workspace-meeting-routes
+    behavior: merge
+    files: [document-create.conf, editor-reads.conf]

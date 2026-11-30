@@ -56,6 +56,15 @@ impl progenitor_client::ClientHooks for generated::Client {
 impl OpenBaoClient {
     /// Build one shared transport with explicit request/connect bounds.
     pub fn new(address: &str) -> Result<Self, Error> {
+        Self::build(address, None)
+    }
+
+    /// Use only the supplied CA bundle over verified HTTPS, without a proxy.
+    pub fn with_private_ca(address: &str, ca_pem: &[u8]) -> Result<Self, Error> {
+        Self::build(address, Some(ca_pem))
+    }
+
+    fn build(address: &str, private_ca: Option<&[u8]>) -> Result<Self, Error> {
         let url = reqwest::Url::parse(address).map_err(|_| Error::local(Cause::InvalidInput))?;
         if !matches!(url.scheme(), "http" | "https")
             || url.host_str().is_none()
@@ -67,15 +76,25 @@ impl OpenBaoClient {
         {
             return Err(Error::local(Cause::InvalidInput));
         }
-        let http = reqwest::Client::builder()
+        let mut http = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
             .connect_timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .build()
-            .map_err(|_| Error::local(Cause::Transport))?;
+            .retry(reqwest::retry::never());
+        if let Some(ca_pem) = private_ca {
+            if !address.starts_with("https://") {
+                return Err(Error::local(Cause::InvalidInput));
+            }
+            let certs = reqwest::Certificate::from_pem_bundle(ca_pem)
+                .map_err(|_| Error::local(Cause::InvalidInput))?;
+            if certs.is_empty() {
+                return Err(Error::local(Cause::InvalidInput));
+            }
+            http = http.https_only(true).tls_certs_only(certs).no_proxy();
+        }
+        let http = http.build().map_err(|_| Error::local(Cause::Transport))?;
         Ok(Self {
-            api: generated::Client::new_with_client(address.trim_end_matches('/'), http),
+            api: generated::Client::new_with_client(url.as_str().trim_end_matches('/'), http),
         })
     }
 

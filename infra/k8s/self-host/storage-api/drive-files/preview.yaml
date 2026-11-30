@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-drive-preview}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: workspace-drive-preview}}
+  template:
+    metadata: {labels: {app: workspace-drive-preview}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector: {workspace-drive-preview-sandbox: "true"}
+      tolerations:
+        - {key: dedicated, operator: Equal, value: drive-parser, effect: NoSchedule}
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+      containers:
+        - name: preview
+          image: registry.invalid/workspace-drive-preview:candidate
+          imagePullPolicy: Always
+          ports: [{name: preview, containerPort: 8090}]
+          readinessProbe:
+            httpGet: {path: /health, port: preview}
+            timeoutSeconds: 2
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: "2", memory: 768Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+            # RuntimeDefault can deny the sandbox launcher's nested namespace
+            # operations. Install and qualify this profile on converter nodes.
+            seccompProfile: {type: Localhost, localhostProfile: workspace-drive-preview.json}
+          volumeMounts:
+            - {name: scratch, mountPath: /tmp}
+      volumes:
+        - name: scratch
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: workspace-drive-preview}
+spec:
+  selector: {app: workspace-drive-preview}
+  ports: [{name: preview, port: 8090, targetPort: preview}]

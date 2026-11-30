@@ -1,7 +1,7 @@
 //! The standard Markdown history UI checks out versions locally. Give it the
 //! full durable Loro snapshot, never the disposable shallow cache entry.
 use crate::{
-    api::{Member, access_error},
+    api::{EditorMember, access_error},
     service::Workspace,
     store::{self, Replica},
 };
@@ -122,11 +122,11 @@ impl Workspace {
 #[tracing::instrument(skip_all,fields(document.id=%id),err)]
 async fn raw(
     State(app): State<Arc<Workspace>>,
-    member: Member,
+    EditorMember(session): EditorMember,
     Path(id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let view = app
-        .receipt::<ViewAccessLevel>(&member.user, id)
+        .receipt::<ViewAccessLevel>(&session.user, id)
         .await
         .map_err(access_error)?;
     let state = app
@@ -140,11 +140,11 @@ async fn raw(
 #[tracing::instrument(skip_all,fields(document.id=%id),err)]
 async fn snapshot(
     State(app): State<Arc<Workspace>>,
-    member: Member,
+    EditorMember(session): EditorMember,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, StatusCode> {
     let view = app
-        .receipt::<ViewAccessLevel>(&member.user, id)
+        .receipt::<ViewAccessLevel>(&session.user, id)
         .await
         .map_err(access_error)?;
     let bytes = app
@@ -161,11 +161,11 @@ async fn snapshot(
 #[tracing::instrument(skip_all,fields(document.id=%id),err)]
 async fn peers(
     State(app): State<Arc<Workspace>>,
-    member: Member,
+    EditorMember(session): EditorMember,
     Path(id): Path<Uuid>,
 ) -> Result<Json<DocumentMetadata>, StatusCode> {
     let view = app
-        .receipt::<ViewAccessLevel>(&member.user, id)
+        .receipt::<ViewAccessLevel>(&session.user, id)
         .await
         .map_err(access_error)?;
     app.history_metadata(&view).await.map(Json)
@@ -173,7 +173,7 @@ async fn peers(
 #[tracing::instrument(skip_all,fields(document.id=%id),err)]
 async fn fork(
     State(app): State<Arc<Workspace>>,
-    member: Member,
+    EditorMember(session): EditorMember,
     Path(id): Path<Uuid>,
     Query(query): Query<CopyDocumentQueryParams>,
     Json(req): Json<CopyDocumentRequest>,
@@ -182,7 +182,7 @@ async fn fork(
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
     let view = app
-        .receipt::<ViewAccessLevel>(&member.user, id)
+        .receipt::<ViewAccessLevel>(&session.user, id)
         .await
         .map_err(access_error)?;
     app.fork_version(view, req).await.map(Json)

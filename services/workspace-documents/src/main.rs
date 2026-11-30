@@ -17,6 +17,7 @@ mod service;
 mod socket;
 mod store;
 mod tasks;
+mod workspace_session;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -67,18 +68,44 @@ async fn main() -> anyhow::Result<()> {
     }
     let lexical =
         service::Lexical::new(macro_env_var::read_env("LEXICAL_SERVICE_URL")?, lexical_key)?;
-    let state = Arc::new(
-        service::Workspace::new(
-            pool,
-            origin,
-            macro_env_var::read_env("WORKSPACE_JWT_AUDIENCE")?,
-            key,
-            document_key,
-            lexical,
-        )
-        .await?,
+    let session_verifier = workspace_session::WorkspaceSessionVerifier::new(
+        &macro_env_var::read_env("WORKSPACE_DOCUMENTS_SESSION_CHECK_URL")?,
+    )?;
+    let form_rooms_enabled = macro_env_var::optional_read_env_var("WORKSPACE_FORM_ROOMS_ENABLED")?
+        .map(|value| value.parse::<bool>())
+        .transpose()
+        .context("invalid WORKSPACE_FORM_ROOMS_ENABLED")?
+        .unwrap_or_default();
+    ensure!(
+        !form_rooms_enabled || sync_key.is_some(),
+        "form rooms require the private sync listener"
     );
+    let native_folder_copy_enabled =
+        macro_env_var::optional_read_env_var("WORKSPACE_NATIVE_FOLDER_COPY_ENABLED")?
+            .map(|value| value.parse::<bool>())
+            .transpose()
+            .context("invalid WORKSPACE_NATIVE_FOLDER_COPY_ENABLED")?
+            .unwrap_or_default();
+    ensure!(
+        !native_folder_copy_enabled || sync_key.is_some(),
+        "native folder copy requires the private sync listener"
+    );
+    let mut workspace = service::Workspace::new(
+        pool,
+        origin,
+        macro_env_var::read_env("WORKSPACE_JWT_AUDIENCE")?,
+        key,
+        document_key,
+        lexical,
+        session_verifier,
+    )
+    .await?;
+    workspace.form_rooms_enabled = form_rooms_enabled;
+    workspace.native_folder_copy_enabled = native_folder_copy_enabled;
+    let state = Arc::new(workspace);
     let indexer = tokio::spawn(search::run_indexer(state.clone()));
+    let copy_expiry = native_folder_copy_enabled
+        .then(|| tokio::spawn(store::folder_copy::run_expiry(state.pool.clone())));
     if let Some(calls) = &state.calls {
         use call::inbound::stale_call_sweeper::{SWEEP_INTERVAL, run_stale_call_sweeper};
         tokio::spawn(run_stale_call_sweeper(calls.clone(), SWEEP_INTERVAL));
@@ -102,6 +129,9 @@ async fn main() -> anyhow::Result<()> {
         Ok(())
     })?;
     indexer.abort();
+    if let Some(copy_expiry) = copy_expiry {
+        copy_expiry.abort();
+    }
     Ok(())
 }
 

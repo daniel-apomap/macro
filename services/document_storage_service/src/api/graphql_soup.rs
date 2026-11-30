@@ -2,11 +2,12 @@ mod telemetry;
 
 use crate::api::context::{ApiContext, AuthorizationService};
 use crate::api::folders_query::DssFoldersQueryReader;
+use crate::outbound::workspace_session::WorkspaceSessionVerifier;
 use agent_session::outbound::postgres::PgAgentSessionRepo;
 use async_graphql::{Data, http::GraphiQLSource};
 use async_graphql_axum::{GraphQLRequest, GraphQLResponse};
 use axum::{
-    Router,
+    Extension, Router,
     body::HttpBody,
     extract::{OriginalUri, State},
     http::{StatusCode, request::Parts},
@@ -20,23 +21,31 @@ use entity_registry::OwnerGrantPolicy;
 use entity_registry_db_utils::OwnedEntityRegistrar;
 use graphql_soup::email_mutation_thread_loader;
 use macro_authorization::{
-    MacroUserAuthentication, OptionalMacroAuthorizationExtractor, UserOrInternalService,
-    UserOrInternalServiceAuthorization,
+    OptionalMacroAuthorizationExtractor, UserOrInternalService, UserOrInternalServiceAuthorization,
 };
-use macro_user_id::user_id::MacroUserIdStr;
-use uuid::Uuid;
 
+mod viewer;
 mod websocket;
 
-use websocket::GraphqlWebSocketUpgrade;
+use viewer::GraphqlViewer;
+use websocket::{GraphqlWebSocketUpgrade, WorkspaceSocketSession};
 
 pub(crate) const GRAPHQL_PATH: &str = "/soup/graphql";
 pub(crate) const GRAPHQL_SUBSCRIPTION_PATH: &str = "/soup/graphql/ws";
+pub(crate) const WORKSPACE_SUBSCRIPTION_PATH: &str = "/soup/graphql/ws/workspace";
 
-pub(crate) fn router() -> Router<ApiContext> {
+pub(crate) fn router(workspace: Option<WorkspaceSessionVerifier>) -> Router<ApiContext> {
+    // The different upstream path refuses an upgrade on an older DSS image.
+    // Do not mount the hosted, signature-only upgrade in workspace mode.
+    let socket = match workspace {
+        Some(verifier) => Router::new()
+            .route(WORKSPACE_SUBSCRIPTION_PATH, get(subscription_handler))
+            .layer(Extension(verifier)),
+        None => Router::new().route(GRAPHQL_SUBSCRIPTION_PATH, get(subscription_handler)),
+    };
     Router::new()
         .route(GRAPHQL_PATH, get(graphiql).post(graphql_handler))
-        .route(GRAPHQL_SUBSCRIPTION_PATH, get(subscription_handler))
+        .merge(socket)
 }
 
 async fn graphiql(OriginalUri(uri): OriginalUri) -> Html<String> {
@@ -59,24 +68,18 @@ async fn graphql_handler(
     request_parts: Parts,
     request: GraphQLRequest,
 ) -> Response {
-    let acting_user = auth
+    let viewer = auth
         .authorization
         .as_ref()
-        .and_then(UserOrInternalServiceAuthorization::acting_user);
+        .and_then(|authorization| GraphqlViewer::for_http(authorization, &request_parts.headers));
     let mail_profile = MailCacheProfile::from_advertised(
         request_parts
             .headers
             .get(MAIL_CACHE_PROFILE_HEADER)
             .and_then(|value| value.to_str().ok()),
     );
-    let result = telemetry::observe(request.into_inner(), acting_user.is_some(), |request| {
-        let request = graphql_query_context_data(
-            request,
-            &state,
-            acting_user.map(|user| user.macro_user_id.clone()),
-            acting_user.and_then(|user| user.user_context.organization_id.map(i64::from)),
-            acting_user.and_then(opaque_viewer_id),
-        );
+    let result = telemetry::observe(request.into_inner(), viewer.is_some(), |mut request| {
+        insert_graphql_context_data(&mut request.data, &state, viewer);
         state.graphql_soup_schema.execute(
             request
                 .data(mail_profile)
@@ -101,6 +104,8 @@ async fn subscription_handler(
     Cached(auth): Cached<
         OptionalMacroAuthorizationExtractor<AuthorizationService, UserOrInternalService>,
     >,
+    workspace: Option<Extension<WorkspaceSessionVerifier>>,
+    mut parts: Parts,
     upgrade: GraphqlWebSocketUpgrade,
 ) -> Response {
     let Some(acting_user) = auth
@@ -114,64 +119,44 @@ async fn subscription_handler(
         )
             .into_response();
     };
-    let macro_user_id = acting_user.macro_user_id.clone();
-    let organization_id = acting_user.user_context.organization_id.map(i64::from);
-    let viewer_id = opaque_viewer_id(acting_user);
+    let session = if let Some(Extension(verifier)) = workspace {
+        if !acting_user.is_human_session() || !upgrade.uses_graphql_transport_ws() {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        match WorkspaceSocketSession::admit(verifier, &mut parts, &state.jwt_validation_args).await
+        {
+            Ok(session) => Some(session),
+            Err(error) => return error.status().into_response(),
+        }
+    } else {
+        None
+    };
 
     let schema = state.graphql_soup_schema.clone();
-    let data = graphql_subscription_context_data(&state, macro_user_id, organization_id, viewer_id);
-    upgrade.serve(schema, data)
-}
-
-/// The viewer's opaque account id (`macro_user.id`, the FusionAuth user id),
-/// logged in place of the email-bearing Macro user id.
-fn opaque_viewer_id(user: &MacroUserAuthentication) -> Option<Uuid> {
-    Uuid::parse_str(&user.user_context.fusion_user_id).ok()
-}
-
-fn graphql_subscription_context_data(
-    state: &ApiContext,
-    user: MacroUserIdStr<'static>,
-    organization_id: Option<i64>,
-    viewer_id: Option<Uuid>,
-) -> Data {
     let mut data = Data::default();
-    insert_graphql_context_data(&mut data, state, Some(user), organization_id, viewer_id);
-    data
-}
-
-fn graphql_query_context_data(
-    mut req: async_graphql::Request,
-    state: &ApiContext,
-    macro_user_id: Option<MacroUserIdStr<'static>>,
-    organization_id: Option<i64>,
-    viewer_id: Option<Uuid>,
-) -> async_graphql::Request {
     insert_graphql_context_data(
-        &mut req.data,
-        state,
-        macro_user_id,
-        organization_id,
-        viewer_id,
+        &mut data,
+        &state,
+        Some(GraphqlViewer::for_subscription(acting_user)),
     );
-    req
+    upgrade.serve(schema, data, session)
 }
 
-fn insert_graphql_context_data(
-    data: &mut Data,
-    state: &ApiContext,
-    macro_user_id: Option<MacroUserIdStr<'static>>,
-    organization_id: Option<i64>,
-    viewer_id: Option<Uuid>,
-) {
+fn insert_graphql_context_data(data: &mut Data, state: &ApiContext, viewer: Option<GraphqlViewer>) {
     data.insert(state.clone());
     let saved_views: std::sync::Arc<dyn saved_views::domain::SavedViewApi> =
         state.saved_views.clone();
     data.insert(saved_views);
 
-    let Some(macro_user_id) = macro_user_id else {
+    let Some(GraphqlViewer {
+        actor,
+        opaque_id: viewer_id,
+    }) = viewer
+    else {
         return;
     };
+    let macro_user_id = actor.user_id.clone();
+    let organization_id = actor.organization_id;
 
     let property_reader = complete_graph::PropertiesEntityPropertyReader::new(
         state.properties_service.clone(),
@@ -190,10 +175,7 @@ fn insert_graphql_context_data(
         state.entity_access_service.clone(),
     );
     data.insert(macro_user_id.clone());
-    data.insert(entity_mutation::EntityMutationActor {
-        user_id: macro_user_id.clone(),
-        organization_id,
-    });
+    data.insert(actor);
     data.insert(favorites::domain::models::FavoritesMutationActor {
         user_id: macro_user_id.clone(),
         organization_id,

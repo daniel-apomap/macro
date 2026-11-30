@@ -18,7 +18,7 @@ use model_entity::{Entity, EntityType};
 use tokio::sync::mpsc::Sender;
 use tracing::Level;
 
-use super::sender::send_message_to_entity;
+use super::{entity_grants::eligible_connections, sender::send_messages_to_connections};
 
 /// Convert TrackAction to FrecencyAction
 fn to_frecency_action(action: TrackAction) -> FrecencyAction {
@@ -108,37 +108,6 @@ pub async fn track_entity(
     Ok(())
 }
 
-pub async fn get_users_for_entity(
-    ctx: ConnectionContext<'_>,
-    entity: &Entity<'_>,
-    threshold: Option<u64>,
-) -> Result<Vec<String>> {
-    if matches!(entity.entity_type, EntityType::User) {
-        tracing::warn!("tried to request users for user entity... this should never happen");
-        return Ok(vec![entity.entity_id.to_string()]);
-    }
-
-    let entries = ctx
-        .api_context
-        .connection_manager
-        .get_entries_by_entity(entity)
-        .await?;
-
-    let user_ids = entries
-        .into_iter()
-        .filter_map(|entry| {
-            if entry.is_active_in_threshold(threshold) {
-                Some(entry.user_id)
-            } else {
-                None
-            }
-        })
-        .unique()
-        .collect::<Vec<String>>();
-
-    Ok(user_ids)
-}
-
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct UserTrackingChange {
     pub entity_type: EntityType,
@@ -148,7 +117,17 @@ pub struct UserTrackingChange {
 
 #[tracing::instrument(skip(ctx), err(level = Level::WARN))]
 pub async fn notify_tracking_change(ctx: ConnectionContext<'_>, entity: &Entity<'_>) -> Result<()> {
-    let users = get_users_for_entity(ctx, entity, Some(DEFAULT_TIMEOUT_THRESHOLD)).await?;
+    let connections = eligible_connections(ctx.api_context, entity).await?;
+    let users = if entity.entity_type == EntityType::User {
+        vec![entity.entity_id.to_string()]
+    } else {
+        connections
+            .iter()
+            .filter(|entry| entry.is_active_in_threshold(Some(DEFAULT_TIMEOUT_THRESHOLD)))
+            .map(|entry| entry.user_id.clone())
+            .unique()
+            .collect()
+    };
 
     let message = Message::new(
         "user_tracking_change".to_string(),
@@ -160,7 +139,7 @@ pub async fn notify_tracking_change(ctx: ConnectionContext<'_>, entity: &Entity<
     );
 
     let redis_connection = ctx.api_context.redis_connection.clone();
-    send_message_to_entity(ctx, entity, message, redis_connection).await?;
+    send_messages_to_connections(ctx.api_context, &connections, message, redis_connection).await;
 
     Ok(())
 }

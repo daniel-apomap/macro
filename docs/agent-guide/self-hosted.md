@@ -7,12 +7,79 @@ gateway preconnect off. The available services depend on the gateway and
 installation. A visible route does not prove its requests succeed. Do not
 hide destinations or point missing services at the hosted gateway.
 
+Before replacing an upstream dependency, trace the user action through its
+handlers, stored data, and event consumers. Use upstream tests or a disposable
+comparison to establish what the user sees. If the reason for a behavior is
+undocumented, say so; propose any change to that behavior separately.
+
+The [DSS PostgreSQL search contract](../../crates/search_service/SELF_HOST_SEARCH.md)
+lists which results Home Signal, Drive, Tasks, workspace Search and the CRM
+company finder can return. It describes the DSS service, not which route the
+gateway currently forwards. Chat's in-channel Find has a separate
+[opt-in component](../../infra/k8s/self-host/storage-api/channel-find/README.md).
+It shows **Unavailable** if the channel is too large for an exact result.
+File body search for PDF, DOCX, spreadsheets and Canvas is not enabled by the
+unified search component.
+
+Home and Drive live updates use the browser's same-origin GraphQL socket.
+They require the [optional storage WebSocket component](../../infra/k8s/self-host/storage-api/README.md#enable-home-and-drive-subscriptions-separately)
+in addition to the HTTP GraphQL routes.
+
 The browser still uses [Better Auth email codes](login.md) for enrolled
 members. [Meeting setup](calls.md#self-hosted-meetings) stays at `/app/meet/new`
 with signed-in joins. [Calendar Files](calendar.md#calendar-files-in-a-self-hosted-workspace)
 previews and exports `.ics` files locally without uploading them.
+The upstream [Passwords view](passwords.md) uses the optional [Passwords
+profile](../../infra/k8s/self-host/storage-api/passwords/README.md). Its gateway
+checks live sessions before handing requests to DSS. The base browser build
+does not enable it.
+
+The opt-in [collaboration component](../../infra/k8s/self-host/connections/README.md)
+keeps the upstream Channels UI and uses the private connection gateway for
+channel messages, typing, and presence. The [in-app notification component](../../infra/k8s/self-host/notifications/README.md)
+uses MacroDB for notifications and preferences without mobile push or email.
+These components do not by themselves enable the Home and Notifications
+GraphQL subscription.
+
+## Native editor qualification
+
+Use the [editor cutover](../../infra/k8s/self-host/storage-api/sync/README.md)
+to opt in to DSS creation of Markdown, tasks, spreadsheets and Canvas. Their
+existing editors use the private PostgreSQL room store. Run
+[`upstream-editors.mjs`](../../services/workspace-documents/tests/upstream-editors.mjs)
+on the disposable combined release. It signs in two users, creates documents
+from Drive and Tasks, checks a Status change in a fresh browser context, and
+checks live edits and denial after revocation. It uses the direct-access API
+to set up sharing.
+
+With the optional channel-sharing grants installed,
+[`editor-channel-sharing.mjs`](../../services/workspace-documents/tests/editor-channel-sharing.mjs)
+uses the unchanged Share dialog to forward a document with Edit access. It
+checks both directions of live editing and revokes the recipient's access
+from the roster.
+
+[`editor-link-sharing.mjs`](../../services/workspace-documents/tests/editor-link-sharing.mjs)
+checks **Share > Only people with access** on teamless Markdown under the
+upstream link default. A link-only editor loses access. A separate channel
+Edit grant still works. The upstream mutation removes standalone non-owner
+direct user grants when restricting the link to Off or Team.
+
+[`editor-logout.mjs`](../../services/workspace-documents/tests/editor-logout.mjs)
+uses two independent logins for the same account. It checks that logging out
+one session closes that session's room and the other session can still save.
+
+With the opt-in [private folder copy mode](../../infra/k8s/self-host/storage-api/file-lifecycle/README.md#include-one-plain-markdown-note),
+Drive's existing **Duplicate** action supports a wholly owned folder with
+one media-free plain Markdown note. The copy starts private and contains the
+last committed text, not the original note's edit history. Unsupported items
+and edits that commit during the copy cause the whole copy to fail.
 
 ## Private feature test evidence
+
+Test backend behavior and access rules through signed-in API and socket
+requests; use the browser for representative user workflows, reported UI
+failures, and behavior that depends on the browser. Do not repeat every
+backend case in the UI.
 
 The shared screens do not use the old workspace-specific UI adapters. The
 fixtures below record the private contracts and cases to retest as the gateway
@@ -30,6 +97,21 @@ same workflows.
 | Share notifications | [notifications.mjs](../../services/workspace-documents/tests/notifications.mjs) checks recipient-only notices, dismissal, replay and revocation. It does not cover the shared Notifications feed. |
 | Meetings | [meetings.mjs](../../services/workspace-documents/tests/meetings.mjs) checks member media, guest denial, revocation and TURN/TLS. Its start and manage steps use the retired Home controls. |
 | Inference | [Private API tests](../../services/workspace-documents/src/inference/test.rs) and [egress tests](../../services/workspace-documents/src/inference/egress/test.rs) cover the remaining standalone inference API. The Agents view does not call it. Local prompts do not fall back to external inference. |
+
+The optional [Databases, Forms and CRM components](../../infra/k8s/self-host/storage-api/data-workflows/README.md)
+connect selected upstream APIs for row editing, channel and team Database
+sharing, signed-in form responses, CRM pipelines and manual company/contact
+records. Database sharing uses the existing Chat recipient picker and team
+read. These checks do not cover the full Sales workspace or anonymous form links.
+The separate [form layout component](../../infra/k8s/self-host/storage-api/data-workflows/form-layout/README.md)
+has a packaged browser check for live Build edits, cold reopen, Edit
+revocation and respondent publication. It uses the channel-sharing API, not
+the Share dialog.
+
+The [Tasks and Projects candidate](../../infra/k8s/self-host/storage-api/tasks-projects/README.md)
+uses upstream GraphQL initiatives and saved-view definitions, not the legacy
+`workspace-home` saved filters. Keep it off pending narrow-role qualification.
+The private room service does not support project descriptions.
 
 Calendar Files is still part of the self-hosted browser. Its
 [file tests](../../apps/web/src/features/calendar/core/calendar-file.test.ts)

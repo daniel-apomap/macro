@@ -65,6 +65,27 @@ async fn per_user_rollout_fails_closed_without_service_evaluation() {
     }
 }
 
+#[tokio::test]
+async fn self_hosted_rollout_requires_a_provider_and_keeps_agent_vault_off() {
+    let actor = Actor {
+        user_id: MacroUserIdStr::parse_from_str("macro|human@example.test")
+            .expect("fixture user id")
+            .into_owned(),
+    };
+    let mut availability = PasswordAvailability {
+        flags: StaticPasswordsFlags::SelfHosted,
+        provider_configured: false,
+    };
+    assert!(matches!(
+        availability.require_enabled(&actor).await,
+        Err(Error::Unavailable)
+    ));
+
+    availability.provider_configured = true;
+    assert!(availability.require_enabled(&actor).await.is_ok());
+    assert!(!availability.agent_vault_enabled(&actor.user_id).await);
+}
+
 #[test]
 fn provider_readiness_never_loads_rollout_flags() {
     for configured in [false, true] {

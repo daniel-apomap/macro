@@ -1,0 +1,21 @@
+# Both ends restrict this hop to the room and auth pods in the workspace
+# namespace. The verifier remains off the public gateway.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-documents-session-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-documents}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-auth}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-auth-documents-session-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-auth}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-documents}}}]
+      ports: [{protocol: TCP, port: 8080}]

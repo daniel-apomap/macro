@@ -9,7 +9,12 @@ import { createRoot } from 'solid-js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  socket: vi.fn<(resolver: UrlResolver) => object>(() => ({})),
+  socket: vi.fn<(resolver: UrlResolver) => object>(() => ({
+    addEventListener() {},
+    removeEventListener() {},
+    close() {},
+  })),
+  syncViaGateway: vi.fn(() => false),
 }));
 vi.mock('@macro-inc/collaboration/sync-service/socket', () => ({
   createSyncSocket: mocks.socket,
@@ -20,7 +25,7 @@ vi.mock('@core/constant/servers', async (importOriginal) => ({
 }));
 vi.mock('@core/constant/featureFlags', () => ({
   syncViaGateway: { key: 'sync-via-gateway', override: undefined },
-  isFeatureEnabled: () => false,
+  isFeatureEnabled: mocks.syncViaGateway,
 }));
 vi.mock('../websocket-url', () => ({
   resolveSyncRouterWsUrl: () => 'ws://dss.test/sync/ws',
@@ -29,6 +34,7 @@ vi.mock('@service-storage/client', () => ({ storageServiceClient: {} }));
 
 import {
   createSyncServiceSocket,
+  createSyncServiceSource,
   createTokenRefreshingSocket,
 } from './helpers';
 
@@ -40,6 +46,25 @@ function resolveUrl() {
 }
 
 beforeEach(() => vi.clearAllMocks());
+
+it('keeps self-host on the cookie-bound direct socket when multiplex is enabled', async () => {
+  vi.stubEnv('MODE', 'selfhost');
+  mocks.syncViaGateway.mockReturnValue(true);
+  const live = createRoot((dispose) => ({
+    ...createSyncServiceSource('doc', 'document-grant'),
+    dispose,
+  }));
+  try {
+    expect(await resolveUrl()).toBe(
+      'wss://sync.test/document/doc/connect?token=document-grant'
+    );
+  } finally {
+    live.source.cleanup();
+    live.dispose();
+    mocks.syncViaGateway.mockReturnValue(false);
+    vi.unstubAllEnvs();
+  }
+});
 
 describe('deferred document authorization', () => {
   it('reports failed authorization as disconnected rather than waiting for a nonexistent close event', async () => {

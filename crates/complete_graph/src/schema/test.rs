@@ -1740,7 +1740,7 @@ async fn soup_updates_subscribes_as_the_authenticated_user() {
         NoOpEntityPermissionEdgeReader,
         NoOpActivityReader,
     > = build_schema_with_services(
-        soup_service,
+        soup_service.clone(),
         realtime,
         NoopWebSocketNotificationSubscriptionService,
         graphql_activity::NoOpActivitySubscriptionService,
@@ -1786,6 +1786,34 @@ async fn soup_updates_subscribes_as_the_authenticated_user() {
     assert_eq!(updates[1]["__typename"], "GraphqlCacheDeletion");
     assert_eq!(updates[1]["graphqlTypeName"], "GraphqlSoupDocument");
     assert_eq!(updates[1]["entityId"], deleted_document_id.to_string());
+
+    // Kafka may already have addressed an update to the viewer before the
+    // grant changed. The same subscription must hydrate it through the
+    // current read, rather than reuse the previous item's data.
+    soup_service.set_raw_response(Vec::new());
+    sender
+        .send(Patch::Updated(
+            ModelEntityType::Document.with_entity_string(document_id.to_string()),
+        ))
+        .await
+        .unwrap();
+    let sentinel_id = Uuid::from_u128(44).to_string();
+    sender
+        .send(Patch::Deleted(
+            ModelEntityType::Document.with_entity_string(sentinel_id.clone()),
+        ))
+        .await
+        .unwrap();
+    let response = responses.next().await.expect("subscription remains open");
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(
+        response.data.into_json().unwrap()["soupUpdates"],
+        serde_json::json!([{
+            "__typename": "GraphqlCacheDeletion",
+            "graphqlTypeName": "GraphqlSoupDocument",
+            "entityId": sentinel_id,
+        }])
+    );
     assert_eq!(
         subscribed_user
             .lock()

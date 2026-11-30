@@ -144,8 +144,11 @@ through the same service.
   `schema`, and the default `kafka` for the Kafka publishers and consumer); building without the feature a caller needs silently drops the
   module instead of failing loudly — check `Cargo.toml` before assuming an
   adapter is compiled in.
-- Ingress records publication completion only after the queue accepts the
-  notification. Retries preserve original IDs, recipients, and lifecycle state.
+- Ingress records publication completion only after the selected queue or
+  realtime adapters accept the notification. `InAppNotificationIngress` shares
+  filtering and storage with the hosted ingress but has no queue or external
+  delivery. Channel notifications and their retries exclude departed and
+  non-member recipients. Retries preserve original IDs and lifecycle state.
 - Access-request withdrawals suppress delayed ingress and queued push/realtime
   delivery; keep tombstone checks when changing either delivery boundary.
 - Channel join requests count in both top-level and channel-feed notification

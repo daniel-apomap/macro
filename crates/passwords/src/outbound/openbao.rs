@@ -66,6 +66,21 @@ impl OpenBaoProvider {
     /// Explicit origin, issuer and RSA key; no environment credentials or root token.
     pub fn new(address: String, issuer: String, signing_key: &str) -> Result<Self, Error> {
         let api = OpenBaoClient::new(&address).map_err(provider_error)?;
+        Self::with_client(api, issuer, signing_key)
+    }
+
+    /// The same team and lifecycle adapter, with trust limited to a private CA.
+    pub fn with_private_ca(
+        address: &str,
+        issuer: String,
+        signing_key: &str,
+        ca_pem: &[u8],
+    ) -> Result<Self, Error> {
+        let api = OpenBaoClient::with_private_ca(address, ca_pem).map_err(provider_error)?;
+        Self::with_client(api, issuer, signing_key)
+    }
+
+    fn with_client(api: OpenBaoClient, issuer: String, signing_key: &str) -> Result<Self, Error> {
         let signing_key = Arc::new(
             EncodingKey::from_rsa_pem(signing_key.as_bytes()).map_err(|_| Error::Invalid)?,
         );

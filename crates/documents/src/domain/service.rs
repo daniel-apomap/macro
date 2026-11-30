@@ -78,6 +78,8 @@ use super::ports::{
     DocumentContentEventService, DocumentRepo, DocumentService, PresignedUploadUrlPort,
     TaskPropertiesPort,
 };
+#[cfg(feature = "document_create")]
+use super::private_file::PrivateFileReservation;
 use super::response::{
     CreateDocumentResponseData, DocumentMetadataWithContent, DocumentResponse,
     DocumentResponseMetadataWithContent, GetDocumentResponseData, LocationResponseV3,
@@ -173,6 +175,24 @@ fn pending_content_for_file_type(file_type: Option<FileType>) -> DocumentContent
         Some(FileType::Docx) => DocumentContent::pending_at(DocumentContentLocation::ConvertedPdf),
         _ => DocumentContent::pending_at(DocumentContentLocation::ObjectStorage),
     }
+}
+
+enum UploadDestination {
+    Hosted {
+        sha: String,
+        job_id: Option<String>,
+    },
+    #[cfg(feature = "document_create")]
+    PrivateBrowser,
+}
+
+fn validate_document_name(name: &str) -> Result<(), DocumentError> {
+    if name.graphemes(true).count() > MAX_DOCUMENT_NAME_GRAPHEMES {
+        return Err(DocumentError::NameTooLong {
+            max: MAX_DOCUMENT_NAME_GRAPHEMES,
+        });
+    }
+    Ok(())
 }
 
 /// Whether an import holding an attachment's bytes should upload them to the
@@ -401,6 +421,30 @@ impl<
             SharePermissionV2::from_link_share_state(LinkShareState::Off)
         } else {
             SharePermissionV2::new_document_share_permission(file_type, team_default)
+        }
+    }
+
+    async fn initial_share_permission(
+        &self,
+        owner: &Owner,
+        document: &NewDocument,
+    ) -> Result<SharePermissionV2, DocumentError> {
+        match document.initial_link_share {
+            InitialLinkShare::Exact(state) => Ok(SharePermissionV2::from_link_share_state(state)),
+            InitialLinkShare::EntityDefault if self.default_link_share_off => {
+                Ok(self.default_document_share_permission(document.file_type, None))
+            }
+            InitialLinkShare::EntityDefault => {
+                let team = self
+                    .repo
+                    .get_owner_team(owner)
+                    .await
+                    .map_err(|e| DocumentError::Internal(e.into()))?;
+                Ok(self.default_document_share_permission(
+                    document.file_type,
+                    team.map(|t| t.default_link_share),
+                ))
+            }
         }
     }
 
@@ -724,9 +768,8 @@ impl<
                     file_type,
                     project_id,
                     dates,
-                    sha,
                     attribution,
-                    None,
+                    UploadDestination::Hosted { sha, job_id: None },
                 )
                 .await
             }
@@ -804,19 +847,14 @@ impl<
         })
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a created document carries its type, folder, dates, content hash, attribution and job"
-    )]
     async fn finish_created_document(
         &self,
         document_metadata: DocumentMetadata,
         file_type: Option<FileType>,
         project_id: Option<uuid::Uuid>,
         dates: Option<DocumentDates>,
-        sha: String,
         attribution: Attribution,
-        job_id: Option<String>,
+        destination: UploadDestination,
     ) -> Result<CreateDocumentResponseData, DocumentError> {
         let document_id = document_metadata.document_id.clone();
 
@@ -831,7 +869,10 @@ impl<
             return Err(DocumentError::Internal(e.into()));
         }
 
-        if let Some(job_id) = &job_id
+        if let UploadDestination::Hosted {
+            job_id: Some(job_id),
+            ..
+        } = &destination
             && let Err(e) = self.repo.update_upload_job(&document_id, job_id).await
         {
             tracing::error!(error=?e, document_id=?document_id, "failed to update upload job");
@@ -848,8 +889,12 @@ impl<
 
         let mime_type = content_type.mime_type().to_string();
 
-        let presigned_url = match file_type {
-            Some(FileType::Spreadsheet) => {
+        #[cfg(feature = "document_create")]
+        let private_file = matches!(&destination, UploadDestination::PrivateBrowser);
+        let presigned_url = match (destination, file_type) {
+            #[cfg(feature = "document_create")]
+            (UploadDestination::PrivateBrowser, _) => Ok(None),
+            (UploadDestination::Hosted { .. }, Some(FileType::Spreadsheet)) => {
                 if let Err(error) = self
                     .sync_service_client
                     .initialize_spreadsheet(&document_id)
@@ -869,7 +914,7 @@ impl<
                 }
                 Ok(None)
             }
-            Some(FileType::Docx) => {
+            (UploadDestination::Hosted { sha, .. }, Some(FileType::Docx)) => {
                 let docx_key = build_docx_staging_bucket_document_key(
                     &document_metadata.owner,
                     &document_id,
@@ -880,7 +925,7 @@ impl<
                     .await
                     .map(Some)
             }
-            _ => {
+            (UploadDestination::Hosted { sha, .. }, _) => {
                 let key = build_cloud_storage_bucket_document_key(
                     &document_metadata.owner,
                     &document_id,
@@ -907,10 +952,18 @@ impl<
             let project_id_str = project_id.to_string();
             let document_uuid =
                 uuid::Uuid::parse_str(&document_response_metadata.document_id).unwrap();
-            let _ = self
+            let added = self
                 .entity_access_management_service
                 .add_entity_to_project(&document_uuid, EntityType::Document, project_id)
                 .await.inspect_err(|e| tracing::error!(error=?e, project_id=?project_id, "unable to update entity access for project"));
+            #[cfg(feature = "document_create")]
+            if private_file && added.is_err() {
+                self.cleanup_document(&document_id).await;
+                return Err(DocumentError::Internal(anyhow!(
+                    "could not file the private document"
+                )));
+            }
+            let _ = added;
             // A document carrying its own dates dates its folders by them
             // rather than by now.
             let updated = match dates {
@@ -1739,11 +1792,7 @@ impl<
         job_id: Option<String>,
     ) -> Result<CreateDocumentResponseData, DocumentError> {
         validate_spreadsheet_creation(document.file_type, &document.sha)?;
-        if document.document_name.graphemes(true).count() > MAX_DOCUMENT_NAME_GRAPHEMES {
-            return Err(DocumentError::NameTooLong {
-                max: MAX_DOCUMENT_NAME_GRAPHEMES,
-            });
-        }
+        validate_document_name(&document.document_name)?;
 
         if document.sub_type == Some(DocumentSubType::InitiativeDescription)
             && matches!(document.initial_link_share, InitialLinkShare::EntityDefault)
@@ -1770,23 +1819,7 @@ impl<
         let dates = DocumentDates::of(&document);
         let sha = document.sha.clone();
 
-        let share_permission = match document.initial_link_share {
-            InitialLinkShare::EntityDefault if self.default_link_share_off => {
-                self.default_document_share_permission(file_type, None)
-            }
-            InitialLinkShare::EntityDefault => {
-                let owner_team = self
-                    .repo
-                    .get_owner_team(&owner)
-                    .await
-                    .map_err(|e| DocumentError::Internal(e.into()))?;
-                self.default_document_share_permission(
-                    file_type,
-                    owner_team.map(|team| team.default_link_share),
-                )
-            }
-            InitialLinkShare::Exact(state) => SharePermissionV2::from_link_share_state(state),
-        };
+        let share_permission = self.initial_share_permission(&owner, &document).await?;
 
         let document_metadata = self
             .repo
@@ -1798,9 +1831,46 @@ impl<
             file_type,
             project_id,
             dates,
-            sha,
             Attribution::from(principal),
-            job_id,
+            UploadDestination::Hosted { sha, job_id },
+        )
+        .await
+    }
+
+    #[cfg(feature = "document_create")]
+    #[tracing::instrument(skip_all, err)]
+    async fn reserve_private_file(
+        &self,
+        user: &MacroUserIdStr<'static>,
+        folder: Option<EntityAccessReceipt<EditAccessLevel>>,
+        reservation: PrivateFileReservation,
+    ) -> Result<CreateDocumentResponseData, DocumentError> {
+        let document = reservation.into_document();
+        validate_document_name(&document.document_name)?;
+        match (document.project_id, folder) {
+            (None, None) => {}
+            (Some(id), Some(receipt))
+                if receipt.entity().entity_id == id.to_string()
+                    && receipt.entity().entity_type == EntityType::Project
+                    && matches!(receipt.auth(), EntityAccessAuth::Authenticated(actor) if actor == user) =>
+                {}
+            _ => return Err(DocumentError::Unauthorized),
+        }
+        let owner = Owner::User(user.clone());
+        let file_type = document.file_type;
+        let project_id = document.project_id;
+        let share = self.initial_share_permission(&owner, &document).await?;
+        let metadata = self
+            .repo
+            .create_document(CreateDocumentRepoArgs { owner, document }, share)
+            .await?;
+        self.finish_created_document(
+            metadata,
+            file_type,
+            project_id,
+            None,
+            Attribution::from(&CreationPrincipal::User(user.clone())),
+            UploadDestination::PrivateBrowser,
         )
         .await
     }

@@ -131,8 +131,10 @@ fn state(
     index: std::sync::Arc<opensearch_client::OpensearchClient>,
 ) -> SearchHandlerState {
     SearchHandlerState {
+        postgres_channel_find: false,
         db: readonly_pool::ReadOnlyPool(pool.clone()),
         crm_db: pool.clone(),
+        private_drive_search_store: None,
         opensearch_client: Some(index),
         entity_access_service: std::sync::Arc::new(
             entity_access::domain::service::EntityAccessServiceImpl::new(

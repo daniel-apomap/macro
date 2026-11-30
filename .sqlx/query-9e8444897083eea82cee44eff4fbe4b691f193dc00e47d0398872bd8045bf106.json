@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- The caller already holds the Document write lock. Accept only the original\n-- private revision, with no alternate content store or shared attachment.\n-- Fence the ID lookup so stale owner statistics cannot drive a tenant scan.\nWITH document AS MATERIALIZED (\n    SELECT id, owner, \"fileType\", \"deletedAt\", uploaded, \"contentState\", \"contentLocation\"\n    FROM \"Document\"\n    WHERE id = $1\n)\nUPDATE private_drive_file_versions v\nSET available_at = now()\nFROM document d\nWHERE v.document_id = $1\n  AND v.user_id = $2\n  AND v.store_origin = $3\n  AND v.bucket = $4\n  AND v.available_at IS NULL\n  AND d.id = v.document_id\n  AND d.owner = v.user_id\n  AND d.\"fileType\" = v.file_type\n  AND d.\"deletedAt\" IS NOT NULL\n  AND d.uploaded\n  AND d.\"contentState\" = 'ready'\n  -- Without both writer guards, a stale access check can leave references\n  -- behind after this transaction commits.\n  AND EXISTS (\n    SELECT 1 FROM pg_catalog.pg_trigger\n    WHERE tgrelid = 'public.comms_messages'::regclass\n      AND tgname = 'private_drive_discussion_document_ref'\n      AND tgenabled IN ('O', 'A')\n  )\n  AND EXISTS (\n    SELECT 1 FROM pg_catalog.pg_trigger\n    WHERE tgrelid = 'public.comms_attachments'::regclass\n      AND tgname = 'private_drive_attachment_document_ref'\n      AND tgenabled IN ('O', 'A')\n  )\n  AND NOT EXISTS (SELECT 1 FROM workspace_sync.rooms r WHERE r.document_id = d.id)\n  AND NOT EXISTS (SELECT 1 FROM document_email a WHERE a.document_id = d.id)\n  AND NOT EXISTS (\n    SELECT 1 FROM comms_attachments a\n    WHERE a.entity_type = 'document' AND a.entity_id = d.id\n  )\n  -- Thread state has a composite FK to a root message with this same parent.\n  AND NOT EXISTS (\n    SELECT 1 FROM comms_messages m\n    WHERE m.parent_entity_type = 'document' AND m.parent_entity_id = d.id\n  )\n  AND CASE WHEN v.file_type = 'docx' THEN\n      d.\"contentLocation\" = 'converted_pdf'\n      -- Two rows are sufficient to reject an edited file. Do not scan all revisions.\n      AND (\n        SELECT count(*) = 1 AND bool_and(b.id = v.document_version)\n        FROM (SELECT id FROM \"DocumentBom\" WHERE \"documentId\" = d.id LIMIT 2) b\n      )\n      AND NOT EXISTS (\n        SELECT 1 FROM \"BomPart\" p WHERE p.\"documentBomId\" = v.document_version\n      )\n      AND NOT EXISTS (SELECT 1 FROM \"DocumentInstance\" i WHERE i.\"documentId\" = d.id)\n    ELSE\n      d.\"contentLocation\" = 'object_storage'\n      AND (\n        SELECT count(*) = 1 AND bool_and(i.id = v.document_version AND i.sha = v.sha)\n        FROM (SELECT id, sha FROM \"DocumentInstance\" WHERE \"documentId\" = d.id LIMIT 2) i\n      )\n      AND NOT EXISTS (SELECT 1 FROM \"DocumentBom\" b WHERE b.\"documentId\" = d.id)\n    END\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9e8444897083eea82cee44eff4fbe4b691f193dc00e47d0398872bd8045bf106"
+}

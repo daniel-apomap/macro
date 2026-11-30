@@ -42,6 +42,9 @@ impl From<DocumentError> for EntityMutationErrorCode {
             error @ (DocumentError::BadRequest(_) | DocumentError::NameTooLong { .. }) => {
                 Self::invalid(rootcause::report!(error))
             }
+            error @ DocumentError::PermanentDeletionUnavailable(_) => {
+                Self::unsupported(rootcause::report!(error))
+            }
             error => Self::internal(rootcause::report!(error)),
         }
     }

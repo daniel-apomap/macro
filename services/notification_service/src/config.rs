@@ -47,6 +47,26 @@ env_var!(
     pub(crate) struct UrlSigningHmac;
 );
 
+/// Select the provider-free workspace runtime before loading hosted configuration.
+#[derive(macro_config::MacroConfig)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub(crate) struct RuntimeConfig {
+    #[macro_config_default(false)]
+    pub(crate) workspace_in_app_notifications: bool,
+}
+
+/// Settings used by the private reader. No push, email or queue configuration.
+#[derive(macro_config::MacroConfig)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub(crate) struct WorkspaceConfig {
+    pub(crate) database_url: DatabaseUrl,
+    pub(crate) internal_api_key: InternalApiKey,
+    pub(crate) url_signing_hmac: UrlSigningHmac,
+    pub(crate) kafka_brokers: KafkaBrokers,
+    #[macro_config_default(8080)]
+    pub(crate) port: usize,
+}
+
 /// The configuration parameters for the application.
 ///
 /// These are loaded from `APP_SECRETS_JSON` when present, otherwise from environment variables.

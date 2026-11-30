@@ -36,6 +36,31 @@ word docs, Illustrator/Photoshop files).
   resolve the object key. The S3 adapter checks the PDF header and media type
   before streaming the same ETag. Private `location_v3` returns native sync
   content for supported non-PDF files and never calls the object URL signer.
+- `domain/private_file.rs` publishes private Drive uploads under a checked owner
+  receipt and the destination folder's Edit grant. `outbound/private_file.rs`
+  sends only bytes to the sandbox and uses exact S3 version IDs for compensation.
+  The PostgreSQL adapter serializes publication and pending-only cancellation
+  under the document lock. DOCX previews use the single, unedited BOM revision.
+  Require a converter before reserving or publishing a new DOCX, not to read
+  a ready rendition or original.
+  Raster images use the original static version with the declared MIME type;
+  validate signatures at upload, keep decoding in the Image block, and use
+  the same initial link permissions as ordinary document creation.
+- `domain/private_file_deletion.rs` accepts owner receipts for explicitly
+  trashed private files. The opt-in repository records exact S3 versions
+  in the readiness transaction, then queues those versions atomically with
+  metadata deletion. Keep it separate from the SQS purge and attachment lanes.
+- `domain/private_search_text.rs` projects bounded PDF text from new, verified
+  Drive uploads. The writer queues jobs with readiness. The leased reader uses
+  exact S3 versions and rechecks the receipt before finishing. Search must
+  check the live document, receipt and viewer grants; this is not an on-demand
+  text cache or a replacement for the private binary read.
+- `domain/private_file/copy.rs` names the exact original and DOCX rendition
+  for private folder copy. The PostgreSQL adapter admits only the active
+  receipt and first version. The S3 adapter checks the returned version and
+  original checksum. Copy publishes a fresh receipt and never edits the source.
+  A Markdown candidate supplies only metadata; the private room service must
+  stage a validated seed before the destination transaction can publish it.
 - `src/domain/docx_export.rs`: DOCX export readiness policy; empty parts mean
   extraction is pending. Its entry point requires a checked document receipt.
 - Native Canvas creation marks metadata pending at SyncService before sending
@@ -62,6 +87,12 @@ word docs, Illustrator/Photoshop files).
   internal format as `/{id}/markdown`. A write-back still takes its text and
   revision from one `/{id}/markdown` read (`contentWithRevision`), so it can't
   overwrite a change made after the text was read.
+- `src/domain/text/private.rs` handles opt-in private PDF and DOCX text reads.
+  Keep live Markdown on the shared text reader. Never fall back to hosted
+  extracted text in the private profile. Use the authorized ready PDF reader
+  before extraction and recheck View, revision and byte identity before
+  returning text. Do not persist excerpts or pass object URLs, credentials
+  or user metadata to the parser.
 - `axum_router/appearance.rs` edits ordinary Markdown/snippet appearance through
   Edit receipts with atomic attributed history; copies and metadata reads retain
   overrides without changing content dates.

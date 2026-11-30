@@ -15,8 +15,12 @@ const migrations = new URL(
   '../../../crates/macro_db_client/migrations/',
   import.meta.url
 );
-const migration = readdirSync(migrations).find((file) =>
+const migrationFiles = readdirSync(migrations);
+const bootstrapMigration = migrationFiles.find((file) =>
   file.endsWith('_add_workspace_team_bootstrap.sql')
+);
+const removalMigration = migrationFiles.find((file) =>
+  file.endsWith('_remove_workspace_team_member.sql')
 );
 
 async function addPrimary(db, email) {
@@ -37,10 +41,16 @@ async function addPrimary(db, email) {
   return { id, subject };
 }
 
-async function workspace(t, { beforeMigration } = {}) {
+async function workspace(t, {
+  beforeMigration,
+  deliverInvite = async () => {
+    throw new Error('Relay unavailable');
+  },
+} = {}) {
   const connectionString = process.env.TEST_DATABASE_URL;
   assert.ok(connectionString, 'set TEST_DATABASE_URL to disposable PostgreSQL');
-  assert.ok(migration, 'expected the MacroDB bootstrap migration');
+  assert.ok(bootstrapMigration, 'expected the MacroDB bootstrap migration');
+  assert.ok(removalMigration, 'expected the MacroDB team removal migration');
   const testDatabase = `bootstrap_${randomBytes(6).toString('hex')}`;
   const readerRole = `${testDatabase}_reader`;
   const writerRole = `${testDatabase}_writer`;
@@ -77,7 +87,8 @@ async function workspace(t, { beforeMigration } = {}) {
   await db.query(
     readFileSync(new URL('./fixtures.sql', import.meta.url), 'utf8')
   );
-  const migrationSql = readFileSync(new URL(migration, migrations), 'utf8');
+  const migrationSql = readFileSync(new URL(bootstrapMigration, migrations), 'utf8');
+  const removalSql = readFileSync(new URL(removalMigration, migrations), 'utf8');
   async function loginRole(role) {
     const password = randomBytes(32).toString('hex');
     await db.query(
@@ -92,8 +103,24 @@ async function workspace(t, { beforeMigration } = {}) {
   }
   const reader = await loginRole(readerRole);
   const writer = await loginRole(writerRole);
+  for (const file of [
+    '20261001131042_channel_agents.sql',
+    '20261001135138_direct_agent_membership_invariant.sql',
+  ]) {
+    await db.query(readFileSync(new URL(file, migrations), 'utf8'));
+  }
   await beforeMigration?.({ db, migrationSql, readerRole, writerRole });
   await db.query(migrationSql);
+  await db.query(removalSql);
+  await db.query(
+    readFileSync(
+      new URL(
+        '20261130125856_restrict_direct_agent_participant_trigger.sql',
+        migrations
+      ),
+      'utf8'
+    )
+  );
 
   function provision() {
     const cliUrl = new URL(url);
@@ -149,9 +176,7 @@ async function workspace(t, { beforeMigration } = {}) {
     deliver: async (email, code) => {
       inbox.set(email, code);
     },
-    deliverInvite: async () => {
-      throw new Error('Relay unavailable');
-    },
+    deliverInvite,
   };
   await (await getMigrations(authOptions(config))).runMigrations();
   const handle = workspaceAuth(config);
@@ -379,6 +404,322 @@ test('concurrent creation and replay keep one unbilled owner and the first team 
   assert.equal((await operator.request(path, 'POST', body)).status, 403);
 });
 
+test('two enrolled recipients accept direct invitations using only the runtime grants', async (t) => {
+  const messages = new Map();
+  const { db, designate, enrollPerson } = await workspace(t, {
+    deliverInvite: async (address, link) => messages.set(address, link),
+  });
+  const owner = await enrollPerson('owner@example.test');
+  const first = await enrollPerson('first@example.test');
+  const second = await enrollPerson('second@example.test');
+  await designate(owner);
+  const created = await owner.request(path, 'POST', { name: 'Test Team' });
+  assert.equal(created.status, 200);
+  const { id: teamId } = await created.json();
+  const autoJoin = randomUUID();
+  const optIn = randomUUID();
+  await db.query(
+    `INSERT INTO comms_channels (id, team_id, auto_join_team)
+     VALUES ($1, $3, true), ($2, $3, false)`,
+    [autoJoin, optIn, teamId]
+  );
+  await db.query(
+    `INSERT INTO comms_channel_participants (channel_id, user_id, role, left_at)
+     VALUES ($1, $2, 'admin', now())`,
+    [autoJoin, second.id]
+  );
+
+  const recipients = [first, second];
+  const sent = await owner.request(`${path}/invite`, 'POST', {
+    team_id: teamId,
+    invites: recipients.map(({ email }) => ({ email })),
+  });
+  assert.equal(sent.status, 200);
+  assert.equal(messages.size, 2);
+  const before = await (await owner.request(path)).json();
+  assert.deepEqual(before.members.map(({ user_id }) => user_id), [owner.id]);
+  assert.equal((await first.request(path)).status, 204);
+  assert.equal((await second.request(path)).status, 204);
+
+  for (const recipient of recipients) {
+    const link = new URL(messages.get(recipient.email));
+    assert.equal(link.origin, origin);
+    assert.equal(link.pathname, '/app/team-invite');
+    const inviteId = link.searchParams.get('id');
+    const { invites } = await (
+      await recipient.request(`${path}/user/invites`)
+    ).json();
+    assert.deepEqual(invites.map(({ id }) => id), [inviteId]);
+    const accepted = await recipient.request(
+      `${path}/join/${inviteId}`,
+      'GET',
+      undefined,
+      {
+        origin: null,
+        'sec-fetch-site': 'same-origin',
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-dest': 'empty',
+      }
+    );
+    assert.equal(accepted.status, 204, await accepted.text());
+    const roster = await (await recipient.request(path)).json();
+    assert.equal(roster.team.id, teamId);
+    assert.equal(
+      roster.members.find(({ user_id }) => user_id === recipient.id)?.role,
+      'member'
+    );
+    const pending = await (await recipient.request(`${path}/user/invites`)).json();
+    assert.deepEqual(pending.invites, []);
+  }
+
+  const roster = await (await owner.request(path)).json();
+  assert.deepEqual(
+    roster.members.map(({ user_id }) => user_id).sort(),
+    [owner.id, first.id, second.id].sort()
+  );
+  assert.equal(
+    (await db.query('SELECT id FROM team_invite WHERE team_id = $1', [teamId]))
+      .rowCount,
+    0
+  );
+  assert.equal(
+    (await db.query('SELECT seat_count FROM team WHERE id = $1', [teamId]))
+      .rows[0].seat_count,
+    3
+  );
+  assert.deepEqual(
+    (await db.query(
+      `SELECT channel_id, user_id, role FROM comms_channel_participants
+       WHERE left_at IS NULL ORDER BY user_id`
+    )).rows,
+    [
+      { channel_id: autoJoin, user_id: first.id, role: 'member' },
+      { channel_id: autoJoin, user_id: second.id, role: 'member' },
+    ]
+  );
+});
+
+test('participant writes keep direct conversations private without exposing agent rows', async (t) => {
+  const { db, reader, writer } = await workspace(t, {
+    async beforeMigration({ db, readerRole }) {
+      // A trigger attached before the upgrade remains callable after REVOKE.
+      await db.query(`
+        CREATE TABLE unrelated_participants (channel_id uuid, user_id text);
+        CREATE TRIGGER old_implicit_execute
+        BEFORE INSERT ON unrelated_participants
+        FOR EACH ROW EXECUTE FUNCTION public.enforce_direct_agent_participant();
+        GRANT INSERT ON unrelated_participants TO ${readerRole};
+      `);
+    },
+  });
+  const direct = randomUUID();
+  const shared = randomUUID();
+  const bot = randomUUID();
+  const owner = 'macro|owner@example.test';
+  const unrelated = 'macro|unrelated@example.test';
+  await db.query('INSERT INTO comms_channels (id) VALUES ($1), ($2)', [
+    direct,
+    shared,
+  ]);
+  await db.query(
+    `INSERT INTO public.comms_channel_agents (channel_id, bot_id, kind, user_id)
+     VALUES ($1, $2, 'direct', $3)`,
+    [direct, bot, owner]
+  );
+
+  for (const role of [reader, writer]) {
+    await assert.rejects(
+      role.query('SELECT channel_id, user_id, bot_id FROM public.comms_channel_agents'),
+      { code: '42501' }
+    );
+    await assert.rejects(
+      role.query('SELECT public.enforce_direct_agent_participant()'),
+      { code: '42501' }
+    );
+  }
+  await assert.rejects(
+    reader.query(
+      'INSERT INTO unrelated_participants (channel_id, user_id) VALUES ($1, $2)',
+      [direct, unrelated]
+    ),
+    { code: '42809' }
+  );
+
+  const insert = `INSERT INTO public.comms_channel_participants (channel_id, user_id, role)
+    VALUES ($1, $2, 'member')`;
+  await assert.rejects(reader.query(insert, [shared, unrelated]), { code: '42501' });
+  await assert.rejects(writer.query(insert, [direct, unrelated]), {
+    code: '23514',
+    constraint: 'direct_agent_participants',
+  });
+  await writer.query(insert, [direct, owner]);
+  await writer.query(insert, [direct, `bot|${bot}`]);
+  await writer.query(insert, [shared, unrelated]);
+  await assert.rejects(
+    db.query(
+      `UPDATE public.comms_channel_participants SET channel_id = $1
+       WHERE channel_id = $2 AND user_id = $3`,
+      [direct, shared, unrelated]
+    ),
+    { code: '23514', constraint: 'direct_agent_participants' }
+  );
+});
+
+test('removal requires a current scoped admin and revokes only the target team grants', async (t) => {
+  const { browser, db, enrollPerson, writer } = await workspace(t);
+  const owner = await enrollPerson('owner@example.test');
+  const admin = await enrollPerson('admin@example.test');
+  const member = await enrollPerson('member+alias@example.test');
+  const agent = await addPrimary(db, 'agent@example.test');
+  await db.query('UPDATE "User" SET "isAgent" = true WHERE id = $1', [agent.id]);
+  const otherOwner = await addPrimary(db, 'other-owner@example.test');
+  const otherMember = await addPrimary(db, 'other-member@example.test');
+  const teamId = randomUUID();
+  const otherTeamId = randomUUID();
+  await db.query(
+    `INSERT INTO team (id, owner_id, name, slug, seat_count) VALUES
+     ($1, $2, 'Team', 'TEAM', 4), ($3, $4, 'Other', 'OTHER', 2)`,
+    [teamId, owner.id, otherTeamId, otherOwner.id]
+  );
+  await db.query(
+    `INSERT INTO team_user (team_id, user_id, team_role) VALUES
+     ($1, $2, 'owner'), ($1, $3, 'admin'), ($1, $4, 'member'), ($1, $8, 'member'),
+     ($5, $6, 'owner'), ($5, $7, 'member')`,
+    [
+      teamId, owner.id, admin.id, member.id,
+      otherTeamId, otherOwner.id, otherMember.id, agent.id,
+    ]
+  );
+  const autoJoin = randomUUID();
+  const optIn = randomUUID();
+  const direct = randomUUID();
+  const another = randomUUID();
+  await db.query(
+    `INSERT INTO comms_channels (id, team_id, auto_join_team) VALUES
+     ($1, $5, true), ($2, $5, false), ($3, NULL, false), ($4, $6, false)`,
+    [autoJoin, optIn, direct, another, teamId, otherTeamId]
+  );
+  await db.query(
+    `INSERT INTO comms_channel_agents (channel_id, bot_id, kind, user_id)
+     VALUES ($1, $2, 'direct', $3)`,
+    [direct, randomUUID(), member.id]
+  );
+  await db.query(
+    `INSERT INTO comms_channel_participants (channel_id, user_id, role)
+     SELECT channel_id, $2, 'member' FROM unnest($1::uuid[]) AS c(channel_id)`,
+    [[autoJoin, optIn, direct, another], member.id]
+  );
+  const staleInviteId = randomUUID();
+  const otherInviteId = randomUUID();
+  await db.query(
+    `INSERT INTO team_invite (id, team_id, email, invited_by)
+     VALUES ($1, $2, $3, $4), ($5, $6, $3, $7)`,
+    [staleInviteId, teamId, member.email, owner.id, otherInviteId, otherTeamId, otherOwner.id]
+  );
+
+  const withoutScope = `${path}/remove/${encodeURIComponent(member.id)}`;
+  const remove = (user, target, scope = teamId, headers) => user.request(
+    `${path}/remove/${encodeURIComponent(target.id)}?team_id=${scope}`,
+    'DELETE',
+    undefined,
+    headers
+  );
+  assert.equal((await remove(browser(), member)).status, 401);
+  assert.equal((await remove(member, admin)).status, 403);
+  assert.equal((await remove(admin, member, otherTeamId)).status, 409);
+  assert.equal((await remove(admin, otherMember)).status, 404);
+  assert.equal((await remove(admin, owner)).status, 403);
+  assert.equal((await remove(admin, admin)).status, 403);
+  assert.equal((await remove(admin, agent)).status, 404);
+  assert.equal((await admin.request(withoutScope, 'DELETE')).status, 400);
+  assert.equal((await remove(admin, member, 'invalid')).status, 400);
+  assert.equal((await remove(admin, member, teamId, { origin: null })).status, 403);
+  assert.equal(
+    (await remove(admin, member, teamId, { authorization: 'Bearer unused' })).status,
+    403
+  );
+  await assert.rejects(
+    writer.query(
+      'SELECT workspace_auth.remove_team_member($1, $2, $3, $4, $5)',
+      [admin.id, owner.subject, admin.email, teamId, member.id]
+    ),
+    { code: 'WA403' }
+  );
+
+  await db.query('UPDATE team SET paying = true WHERE id = $1', [teamId]);
+  assert.equal((await remove(admin, member)).status, 422);
+  await db.query('UPDATE team SET paying = false, enterprise = true WHERE id = $1', [teamId]);
+  assert.equal((await remove(admin, member)).status, 422);
+  await db.query('UPDATE team SET enterprise = false WHERE id = $1', [teamId]);
+  await db.query('UPDATE team_user SET seat_included = true WHERE user_id = $1', [member.id]);
+  assert.equal((await remove(admin, member)).status, 404);
+  await db.query('UPDATE team_user SET seat_included = false WHERE user_id = $1', [member.id]);
+
+  await db.query(`ALTER TABLE comms_channel_participants
+    ADD CONSTRAINT fail_revocation CHECK (left_at IS NULL)`);
+  assert.equal((await remove(admin, member)).status, 503);
+  assert.equal((await member.request(path)).status, 200);
+  assert.equal(
+    (await db.query('SELECT seat_count FROM team WHERE id = $1', [teamId]))
+      .rows[0].seat_count,
+    4
+  );
+  assert.equal(
+    (await db.query('SELECT 1 FROM team_invite WHERE id = $1', [staleInviteId])).rowCount,
+    1
+  );
+  await db.query('ALTER TABLE comms_channel_participants DROP CONSTRAINT fail_revocation');
+
+  const removals = await Promise.all([remove(admin, member), remove(admin, member)]);
+  assert.deepEqual(removals.map(({ status }) => status).sort(), [204, 404]);
+  assert.equal((await member.request(path)).status, 204);
+  assert.deepEqual(await (await member.request(`${path}/user`)).json(), []);
+  assert.equal((await member.request('/auth/user/me')).status, 200);
+  const directory = await (
+    await member.request('/auth/user/get_names_with_email', 'POST', {
+      user_ids: [admin.id],
+    })
+  );
+  assert.equal(directory.status, 200);
+  assert.deepEqual(await directory.json(), { names: [] });
+  const accept = await member.request(`${path}/join/${staleInviteId}`, 'GET', undefined, {
+    origin: null,
+    'sec-fetch-site': 'same-origin',
+    'sec-fetch-mode': 'cors',
+    'sec-fetch-dest': 'empty',
+  });
+  assert.equal(accept.status, 404);
+  assert.deepEqual(
+    (await db.query('SELECT id FROM team_invite')).rows,
+    [{ id: otherInviteId }]
+  );
+  assert.deepEqual(
+    (await db.query(
+      `SELECT channel_id FROM comms_channel_participants
+       WHERE user_id = $1 AND left_at IS NULL ORDER BY channel_id`,
+      [member.id]
+    )).rows.map(({ channel_id }) => channel_id),
+    [direct, another].sort()
+  );
+  assert.deepEqual(
+    (await db.query('SELECT user_id FROM team_user WHERE team_id = $1', [otherTeamId]))
+      .rows.map(({ user_id }) => user_id).sort(),
+    [otherOwner.id, otherMember.id].sort()
+  );
+  const roster = await (await owner.request(path)).json();
+  assert.deepEqual(
+    roster.members.map(({ user_id }) => user_id).sort(),
+    [admin.id, agent.id, owner.id].sort()
+  );
+  assert.equal(
+    (await db.query('SELECT seat_count FROM team WHERE id = $1', [teamId]))
+      .rows[0].seat_count,
+    3
+  );
+  assert.equal((await remove(owner, admin)).status, 204);
+  assert.equal((await remove(admin, owner)).status, 403);
+});
+
 test('an ordinary team insert permanently closes bootstrap, without a request', async (t) => {
   const { db, designate, enrollPerson } = await workspace(t);
   const operator = await enrollPerson('operator@example.test');
@@ -505,6 +846,13 @@ test('migration and provisioning refuse unexpected grants and inherited callers'
     writer.query('UPDATE workspace_auth.team_bootstrap SET closed = FALSE'),
     { code: '42501' }
   );
+  const remove =
+    'SELECT workspace_auth.remove_team_member(NULL, NULL, NULL, NULL, NULL)';
+  await assert.rejects(reader.query(remove), { code: '42501' });
+  await assert.rejects(writer.query(remove), { code: 'WA403' });
+  await assert.rejects(writer.query('DELETE FROM team_user WHERE FALSE'), {
+    code: '42501',
+  });
 
   await db.query(
     `GRANT SELECT (operator_subject) ON workspace_auth.team_bootstrap TO ${readerRole}`
@@ -521,6 +869,10 @@ test('migration and provisioning refuse unexpected grants and inherited callers'
   assert.notEqual(publicRole.status, 0);
   assert.match(publicRole.stderr, /Unexpected workspace team bootstrap ACL/);
   await db.query('REVOKE USAGE ON SCHEMA workspace_auth FROM PUBLIC');
+
+  await db.query(`GRANT DELETE ON team_user TO ${writerRole}`);
+  assert.notEqual(provision().status, 0);
+  await db.query(`REVOKE DELETE ON team_user FROM ${writerRole}`);
 
   await db.query(`GRANT ${writerRole} TO ${readerRole}`);
   const membership = provision();

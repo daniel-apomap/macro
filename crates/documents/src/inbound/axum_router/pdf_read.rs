@@ -122,16 +122,7 @@ pub(super) async fn read<
         Err(error) => return error.into_response(),
     };
 
-    let mut response = Response::builder()
-        .header(header::CONTENT_TYPE, PDF_MEDIA_TYPE)
-        .header(header::CONTENT_DISPOSITION, "attachment")
-        .header(
-            header::CONTENT_SECURITY_POLICY,
-            "sandbox; default-src 'none'",
-        )
-        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-        .header("cross-origin-resource-policy", "same-origin")
-        .header("x-accel-buffering", "no")
+    let mut response = attachment_response(PDF_MEDIA_TYPE)
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::ETAG, download.object.etag);
 
@@ -153,6 +144,58 @@ pub(super) async fn read<
         .header(header::CONTENT_LENGTH, length)
         .body(download.chunks.map_or_else(Body::empty, Body::from_stream))
         .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response())
+}
+
+fn attachment_response(media_type: &'static str) -> axum::http::response::Builder {
+    Response::builder()
+        .header(header::CONTENT_TYPE, media_type)
+        .header(header::CONTENT_DISPOSITION, "attachment")
+        .header(
+            header::CONTENT_SECURITY_POLICY,
+            "sandbox; default-src 'none'",
+        )
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header("cross-origin-resource-policy", "same-origin")
+        .header("x-accel-buffering", "no")
+}
+
+#[cfg(feature = "document_create")]
+#[tracing::instrument(skip_all, fields(document_id = %document.document_id, version))]
+pub(super) async fn read_original<
+    T: DocumentService,
+    Svc: EntityAccessService,
+    Auth: MacroAuthorizationService,
+>(
+    user: MacroAuthorizationExtractor<Auth, UserOnly>,
+    access: DocumentAccessExtractor<ViewAccessLevel, Svc, Auth>,
+    State(state): State<DocumentRouterState<T, Svc, Auth>>,
+    // Request-scoped metadata from ensure_document_exists.
+    // ast-grep-ignore: rust-no-axum-extension-param
+    Extension(document): Extension<DocumentBasic>,
+    Path(PdfPath {
+        document_version_id: version,
+    }): Path<PdfPath>,
+    headers: HeaderMap,
+) -> Response {
+    if !user.authorization.is_human_session()
+        || is_program_run(user.authorization.attribution(), &headers)
+        || access.entity_access_receipt.acting_user_id() != Some(&user.authorization.macro_user_id)
+    {
+        return PdfReadError::Unauthorized.into_response();
+    }
+    let Some(reader) = state.private_pdf_reads else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match reader
+        .original(&access.entity_access_receipt, &document, version)
+        .await
+    {
+        Ok((file_type, length, chunks)) => attachment_response(file_type.mime_type())
+            .header(header::CONTENT_LENGTH, length)
+            .body(Body::from_stream(chunks))
+            .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response()),
+        Err(error) => error.into_response(),
+    }
 }
 
 fn parse_range(headers: &HeaderMap) -> Result<Option<PdfRange>, StatusCode> {

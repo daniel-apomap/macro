@@ -23,7 +23,7 @@ use call::domain::ports::CallService;
 use channels::domain::ports::ChannelService;
 use chat::domain::ports::ChatService;
 use databases::domain::ports::DatabasesService;
-use documents_hex::domain::ports::DocumentService;
+use documents_hex::domain::{ports::DocumentService, private_file_deletion::PrivateFileDeletion};
 use email::domain::ports::EmailService;
 use entity_access::domain::{
     models::{
@@ -45,7 +45,10 @@ use model_entity::{Entity, EntityType};
 use models_permissions::share_permission::{
     UpdateSharePermissionRequestV2, access_level::AccessLevel,
 };
-use projects_hex::domain::{duplicate::ProjectDuplicator, ports::ProjectService};
+use projects_hex::domain::{
+    duplicate::{ProjectDuplicator, folders_only::PrivateFolderCopy},
+    ports::ProjectService,
+};
 use tracing::Instrument;
 
 use project_contents::DssProjectContents;
@@ -174,6 +177,15 @@ fn success(effects: Vec<EntityMutationEffect>) -> EntityMutationResult {
     Ok(EntityMutationSuccess { effects })
 }
 
+fn require_private_drive_session(
+    actor: &EntityMutationActor,
+) -> Result<(), EntityMutationErrorCode> {
+    if actor.has_verified_human_session {
+        return Ok(());
+    }
+    Err(access_failure(AccessError::Unauthorized))
+}
+
 async fn collect_ordered<F>(futures: impl IntoIterator<Item = F>) -> Vec<EntityMutationResult>
 where
     F: Future<Output = EntityMutationResult>,
@@ -210,6 +222,8 @@ pub struct DssEntityMutationService<D, H, C, K, E, P, Databases, Forms, A, L> {
     access: Arc<A>,
     lifecycle: Arc<L>,
     permanent_deletion: PermanentDeletionAvailability,
+    private_file_deletion: Option<Arc<dyn PrivateFileDeletion>>,
+    private_folder_copy: Option<Arc<dyn PrivateFolderCopy>>,
 }
 
 impl<D, H, C, K, E, P, Databases, Forms, A, L>
@@ -245,7 +259,20 @@ impl<D, H, C, K, E, P, Databases, Forms, A, L>
             access,
             lifecycle,
             permanent_deletion,
+            private_file_deletion: None,
+            private_folder_copy: None,
         }
+    }
+
+    /// Select only the private Drive mutations with a local persistence backend.
+    pub fn with_private_drive_operations(
+        mut self,
+        file_deletion: Option<Arc<dyn PrivateFileDeletion>>,
+        folder_copy: Option<Arc<dyn PrivateFolderCopy>>,
+    ) -> Self {
+        self.private_file_deletion = file_deletion;
+        self.private_folder_copy = folder_copy;
+        self
     }
 
     fn require_permanent_deletion(&self) -> Result<(), EntityMutationErrorCode> {
@@ -798,20 +825,31 @@ where
         result.and_then(success)
     }
 
-    /// Documents still delete permanently through the lifecycle port.
+    /// Dispatch permanent document deletion to the configured cleanup backend.
     async fn delete_document_permanently(
         &self,
         actor: &EntityMutationActor,
         requested: &Entity<'static>,
     ) -> Result<Vec<EntityMutationEffect>, EntityMutationErrorCode> {
-        self.receipt::<entity_access::domain::models::OwnerAccessLevel>(actor, requested)
-            .await?;
-        self.require_permanent_deletion()?;
-        let affected = self
-            .lifecycle
-            .delete_document_permanently(actor, requested)
-            .await
-            .map_err(lifecycle_failure)?;
+        let private_deletion = &self.private_file_deletion;
+        if private_deletion.is_some() {
+            require_private_drive_session(actor)?;
+        }
+        let receipt = self.receipt::<OwnerAccessLevel>(actor, requested).await?;
+        let affected = if let Some(deletion) = private_deletion {
+            deletion
+                .delete(receipt)
+                .await?
+                .into_iter()
+                .map(|id| EntityType::Project.with_entity_string(id))
+                .collect()
+        } else {
+            self.require_permanent_deletion()?;
+            self.lifecycle
+                .delete_document_permanently(actor, requested)
+                .await
+                .map_err(lifecycle_failure)?
+        };
         Ok(
             std::iter::once(EntityMutationEffect::deleted(requested.clone()))
                 .chain(affected.into_iter().map(EntityMutationEffect::updated))
@@ -828,6 +866,13 @@ where
         requested: &Entity<'static>,
         display_name: Option<String>,
     ) -> Result<Vec<EntityMutationEffect>, EntityMutationErrorCode> {
+        if let Some(copy) = &self.private_folder_copy {
+            require_private_drive_session(actor)?;
+            let receipt = self.receipt::<OwnerAccessLevel>(actor, requested).await?;
+            let copy = Arc::clone(copy);
+            return run_on_own_task(async move { copy.copy(receipt, display_name).await }).await;
+        }
+
         // A partial copy needs the same cleanup backend as a permanent delete.
         let receipt = self.receipt(actor, requested).await?;
         self.require_permanent_deletion()?;

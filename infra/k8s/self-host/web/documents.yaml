@@ -19,6 +19,7 @@ spec:
             - {name: SSL_CERT_FILE, value: /trust/ca.crt}
             - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
             - {name: LEXICAL_SERVICE_URL, value: "http://127.0.0.1:8096"}
+            - {name: WORKSPACE_DOCUMENTS_SESSION_CHECK_URL, value: "http://workspace-auth:8080/_workspace/session/check"}
           ports: [{name: http, containerPort: 8080}]
           readinessProbe: {httpGet: {path: /health, port: http}}
           securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}

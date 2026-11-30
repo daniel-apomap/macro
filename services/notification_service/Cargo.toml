@@ -89,7 +89,6 @@ secretsmanager_client = { path = "../../crates/secretsmanager_client" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-sns_client = { path = "../../crates/sns_client" }
 sqlx = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }

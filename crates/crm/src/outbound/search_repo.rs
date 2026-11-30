@@ -5,8 +5,13 @@ use uuid::Uuid;
 
 use crate::domain::{
     model::{CrmCompany, CrmCompanyForSoup, CrmDomain, CrmError},
-    search_repo::{CrmCompanyNameMatch, CrmCompanySearchCursor, CrmSearchRepository},
+    search_repo::{
+        CrmCompanyNameMatch, CrmCompanyPage, CrmCompanyPageError, CrmCompanyPageQuery,
+        CrmCompanySearchCursor, CrmSearchRepository,
+    },
 };
+
+mod company_page;
 
 #[cfg(test)]
 mod test;
@@ -65,6 +70,15 @@ fn escape_like(term: &str) -> String {
 }
 
 impl CrmSearchRepository for CrmSearchRepositoryImpl {
+    async fn search_company_page(
+        &self,
+        team_id: Uuid,
+        viewer: &str,
+        query: CrmCompanyPageQuery<'_>,
+    ) -> Result<CrmCompanyPage, CrmCompanyPageError> {
+        company_page::search_company_page(&self.access_pool, team_id, viewer, query).await
+    }
+
     #[tracing::instrument(
         skip(self, term, excluded_terms),
         fields(term_len = term.len(), excluded_terms = excluded_terms.len()),

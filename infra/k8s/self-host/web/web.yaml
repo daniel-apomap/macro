@@ -20,9 +20,11 @@ spec:
           securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
           volumeMounts:
             - {name: nginx, mountPath: /etc/nginx/conf.d, readOnly: true}
+            - {name: rtc-routes, mountPath: /etc/nginx/workspace-routes, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - {name: nginx, configMap: {name: workspace-gateway-nginx}}
+        - {name: rtc-routes, configMap: {name: workspace-meeting-routes}}
         - {name: tmp, emptyDir: {sizeLimit: 16Mi}}
 ---
 apiVersion: v1

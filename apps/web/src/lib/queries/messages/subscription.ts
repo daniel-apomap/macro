@@ -1,3 +1,4 @@
+import { ENABLE_UPSTREAM_WORKSPACE_CHANNELS } from '@core/constant/featureFlags';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { useEntitySubscription } from '@service-connection/client';
 import type { TrackEntityMessage } from '@service-connection/generated/schemas/trackEntityMessage';
@@ -28,6 +29,7 @@ export function useMessageSubscription(parent: Accessor<MessageParent>) {
       const p = parent(),
         scope = account();
       if (!scope || !['document', 'channel'].includes(p.type) || !p.id) return;
+      if (p.type === 'channel' && ENABLE_UPSTREAM_WORKSPACE_CHANNELS) return;
       const collection = p.type === 'channel' ? 'channels' : 'documents';
       const key = JSON.stringify([
         scope.userId,
@@ -59,12 +61,16 @@ export function useMessageSubscription(parent: Accessor<MessageParent>) {
         }
       });
     });
-    return;
   }
-  useEntitySubscription(
-    () => ({ entity_type: parent().type, entity_id: parent().id }),
-    invalidateParent
-  );
+  useEntitySubscription(() => {
+    const p = parent();
+    if (
+      import.meta.env.MODE === 'selfhost' &&
+      !(p.type === 'channel' && ENABLE_UPSTREAM_WORKSPACE_CHANNELS)
+    )
+      return undefined;
+    return { entity_type: p.type, entity_id: p.id };
+  }, invalidateParent);
 }
 
 // A document timeline and each opened reply thread share one subscription.

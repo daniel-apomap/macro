@@ -10,6 +10,8 @@ spec:
   egress:
     - to: [{podSelector: {matchLabels: {app: workspace-dragonfly}}}]
       ports: [{protocol: TCP, port: 6379}]
+    - to: [{podSelector: {matchLabels: {app: workspace-auth}}}]
+      ports: [{protocol: TCP, port: 8080}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchExpressions: [{key: k8s-app, operator: In, values: [kube-dns, coredns]}]}
@@ -34,3 +36,13 @@ spec:
   ingress:
     - from: [{podSelector: {matchLabels: {app: workspace-connection-gateway}}}]
       ports: [{protocol: TCP, port: 6379}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-auth-connection-gateway-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-auth}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-connection-gateway}}}]
+      ports: [{protocol: TCP, port: 8080}]

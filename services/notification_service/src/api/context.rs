@@ -1,11 +1,8 @@
-use crate::config::Config;
 use axum::extract::FromRef;
-use macro_auth::InternalApiKey;
 use macro_authorization::{
     MacroAuthJwtValidator, MacroAuthorizationServiceImpl, MacroAuthorizationState,
 };
 use sqlx::PgPool;
-use std::sync::Arc;
 
 pub(crate) type AuthorizationService = MacroAuthorizationServiceImpl<MacroAuthJwtValidator>;
 pub(crate) type ItemPreferences =
@@ -29,8 +26,40 @@ pub struct ApiContext {
     pub channel_settings: ChannelSettings,
     pub section_settings: SectionSettings,
     pub db: PgPool,
-    pub sns_client: Arc<sns_client::SNS>,
-    pub config: Arc<Config>,
+    pub port: usize,
+    pub environment: macro_env::Environment,
     pub authorization_state: MacroAuthorizationState<AuthorizationService>,
-    pub internal_api_key: InternalApiKey,
+}
+
+impl ApiContext {
+    pub(crate) fn new(
+        db: PgPool,
+        port: usize,
+        environment: macro_env::Environment,
+        jwt_args: macro_auth::middleware::decode_jwt::JwtValidationArgs,
+        authorization_state: MacroAuthorizationState<AuthorizationService>,
+    ) -> Self {
+        Self {
+            correlation: agent_correlation::inbound::CorrelationState::new(db.clone(), jwt_args),
+            item_preferences: ItemPreferences::new(
+                notification::outbound::item_preferences::PgItemNotificationPreferenceRepository(
+                    db.clone(),
+                ),
+            ),
+            channel_settings: ChannelSettings::new(
+                notification::outbound::channel_settings::PgChannelNotificationSettingsRepository(
+                    db.clone(),
+                ),
+            ),
+            section_settings: SectionSettings::new(
+                notification::outbound::section_settings::PgSectionNotificationSettingsRepository(
+                    db.clone(),
+                ),
+            ),
+            db,
+            port,
+            environment,
+            authorization_state,
+        }
+    }
 }

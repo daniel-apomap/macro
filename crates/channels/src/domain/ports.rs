@@ -1017,6 +1017,31 @@ pub trait ChannelContactsDispatcher: Send + Sync + 'static {
     ) -> impl Future<Output = Result<(), Self::Err>> + Send;
 }
 
+impl<T: ChannelContactsDispatcher> ChannelContactsDispatcher for Option<T> {
+    type Err = T::Err;
+
+    async fn enqueue_contacts(
+        &self,
+        users: HashSet<MacroUserIdStr<'static>>,
+    ) -> Result<(), Self::Err> {
+        match self {
+            Some(dispatcher) => dispatcher.enqueue_contacts(users).await,
+            None => Ok(()),
+        }
+    }
+
+    async fn record_interactions(
+        &self,
+        users: Vec<MacroUserIdStr<'static>>,
+        peers: Vec<MacroUserIdStr<'static>>,
+    ) -> Result<(), Self::Err> {
+        match self {
+            Some(dispatcher) => dispatcher.record_interactions(users, peers).await,
+            None => Ok(()),
+        }
+    }
+}
+
 /// Share-permission updater for items referenced by channel messages.
 pub trait ChannelReferenceSharePermissions: Send + Sync + 'static {
     /// Error type for reference share-permission operations.

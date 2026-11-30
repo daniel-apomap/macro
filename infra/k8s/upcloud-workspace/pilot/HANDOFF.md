@@ -16,8 +16,11 @@ Do not reopen these; the owner has answered each one.
 1. **Replace `services/workspace-documents` with the upstream
    `services/document_storage_service`** (called "storage" below) behind
    `/dss`. Simplify where upstream's infrastructure can be avoided.
-2. **Dependencies:** managed PostgreSQL and S3-compatible object storage that
-   already exist; a Redis-protocol server (Dragonfly preferred, Valkey as
+2. **Dependencies:** keep the existing UpCloud Managed PostgreSQL and UpCloud
+   Managed Object Storage. Use UpCloud for managed runtime services except
+   for the approved mail relay below. Moving these data services into
+   Kubernetes is not a cutover step. Use a
+   Redis-protocol server (Dragonfly preferred, Valkey as
    fallback); **single-node Apache Kafka in KRaft mode**. Do not use Redpanda.
    No OpenSearch, SQS, SNS, DynamoDB, KMS, FusionAuth or Stripe.
 3. **Queues and the one DynamoDB table move to PostgreSQL**, behind the
@@ -28,6 +31,8 @@ Do not reopen these; the owner has answered each one.
    deploying `authentication_service`.
 6. **The custom self-hosted Home and Drive pages are removed.** The app uses
    the upstream Home, Drive, Tasks, Projects, Channels and other views.
+   Preserve their behavior when replacing a dependency: compare the same
+   upstream request and expected data, including ordering and access changes.
 7. **Do not hide destinations** whose service is missing. Make them work.
 8. **Existing pilot notes and tasks need no migration.** They can be lost.
 9. **Deploy straight to the pilot and fix what breaks there.** Local testing
@@ -47,6 +52,11 @@ Verify each item before relying on it; it may have changed.
   client received Redis PONG and Kafka ApiVersions; an unrelated pod could
   not connect to either Service IP. All three initial Kafka topics had an
   in-sync leader. No gateway routes changed in this deployment.
+  `workspace-storage` runs one replica with its own writable application
+  login. `workspace-connection-gateway` and `workspace-notification` each
+  run one private replica. Employee traffic enters only through the two
+  web gateway replicas. Both workers pulled the four Chat release images
+  from the private registry by digest.
   The namespace denies all ingress and egress by default
   ([`cluster/isolation.yaml`](cluster/isolation.yaml)); every new pod needs
   explicit policies, including DNS.
@@ -72,12 +82,32 @@ Verify each item before relying on it; it may have changed.
   `additional_api_operator_ipv4s` to account for all permanent operators.
   A runner can use a temporary `/32` during a release. Remove only that
   entry afterwards. Do not apply a plan that removes another operator.
+- **Sign-in mail:** the external SMTP relay is an accepted dependency for the
+  pilot and production. Keep submission restricted to the auth service and the
+  configured relay. Do not build or migrate to a private SMTP server. Choosing
+  an EU provider for future mail and calendar is separate from sign-in and
+  does not enable inbox or calendar sync.
+- **Kafka recovery storage:** `macro-pilot-kafka-backup` is a separate versioned
+  bucket on the existing recovery object service, not the OpenTofu state bucket
+  or an employee file bucket. UpCloud encrypts it at rest. The cutover identity
+  is scoped to its backup prefix; issue temporary keys for recovery and revoke
+  them after use. `cutover-20261129/restore-manifest.json` identifies the exact
+  archive and inventory versions and checksums. The archive was read back and
+  its uncompressed SHA-256 verified before import. This backup predates any
+  writes after the cutover. Do not give application pods this identity.
 - **Database roles:** `pilot_session` (auth database), `pilot_profile`
   (read-only user tables in MacroDB), `pilot_documents` (narrow grants for
   `workspace-documents`, plus `TEMPORARY`), and `pilot_storage_probe` (Drive
   folder reader only; credential in `workspace-storage-probe-db`). The
   preflight confirmed it cannot connect to `workspace_auth`, write project
-  rows, create temporary tables or read the profile table. The database is private; reach it
+  rows, create temporary tables or read the profile table. `pilot_storage`
+  is the non-owner upstream service login. Both pools use the
+  [shared DSS base grants](../../self-host/storage-api/runtime/grants.sql)
+  plus the installed data-workflow, channel writer, notification and
+  PostgreSQL search grants. The live login has `NOINHERIT` and no role
+  memberships. The connection gateway and notification REST service each
+  have a separate non-owner login capped at six database connections.
+  The database is private; reach it
   only from a pod in the namespace with a matching egress policy.
 - **MacroDB migrations:** at `b99c0b9`, the pilot ledger matched all 933
   forward SQLx migrations, including their SHA-384 checksums. None were
@@ -95,12 +125,115 @@ digest or successful container start is not an employee release.
 | Area | Implemented | Live gate |
 | --- | --- | --- |
 | Better Auth | The [account service](../../../../services/workspace-auth/README.md) supports name/language settings, team settings, first-team bootstrap and direct invitations to existing unbilled teams. | Both pilot replicas run the invitation and session-verifier release with the separate settings role. The private verifier is not public. Designating the enrolled account allowed to create the first team is a separate operator action. It does not create a team or send invitations. Check the private receipt before changing it; never overwrite another designation as part of a release. |
-| Storage dependencies | Both brokers are private; images, topics and policy checks are recorded above. | `emptyDir` is not durable. Recreate the three startup topics after replacing the Kafka pod. |
-| Upstream DSS | [The native image](../../self-host/web/storage.Dockerfile) generates the assets from pinned workspace inputs. [The candidate component](../../self-host/storage-api/README.md) keeps employee ingress off by default. | Require an actual image digest from the combined source, worker pull, successful startup and a positive **and denied** folder query with a live employee session. Never enable the local auth feature. |
-| MacroDB | SQLx 0.8.6 applied `20261127233103`, `20261127233351` and `20261128000816` after verifying the previous 933 entries. All 936 checksums matched. The private team bootstrap receipt contains no designated operator by default. | Recheck for new migrations before scaling a newer image. Source-only releases may already have later migrations. |
-| Browser | Upstream Home, Drive and folder composer replace the previous private-page components in source. The existing web image is still a valid rollback target. | Package a self-host web bundle with all ten matching generated WASM packages. Do not substitute a hosted bundle. Switch only with a compatible authenticated gateway and working writes. |
-| Sync, live pushes and search | Native private Markdown HTTP sync, a Redis connection registry and bounded PostgreSQL **document title** search have separate implementations. | No public `/sync/ws`, `/document/*`, `/surface/*`, generic channel gateway or unrestricted DSS proxy. Verify live grants, revocation and individual logout before moving any browser traffic. Use the direct cookie-bound editor socket until session binding is supported by multiplexed sync. Home's default filtered search is not covered by title search. |
-| Upload and delete | The PostgreSQL adapter stores bulk request state. A build with no extraction worker refuses new ZIP processing. The no-queue DSS configuration refuses destructive operations that need permanent cleanup. | No permanent delete or folder duplication, ZIP extraction, attachment processing, or `/projects/pending` on the reader route. Ordinary file upload is a separate contract to qualify. |
+| Storage dependencies | The live Kafka broker uses `workspace-kafka-data`, a retained 4 GiB encrypted UpCloud MaxIOPS volume. The old `emptyDir` pod and import helper are gone. | After the [cutover](../../self-host/storage-deps/kafka-durable/README.md#fence-copy-verify-switch), the cluster, node, directory and topic IDs and all ten partition ranges matched the source. No numeric committed consumer offsets were present to compare. One broker endpoint was Ready; the gateway, clients and original network policies were restored. Keep the durable component and claim for subsequent releases. Do not reapply the original `emptyDir` deployment. |
+| Upstream DSS and browser | DSS and both web replicas run `9f762ab`. The previous `1aa951b` digests are retained for rollback. | All three pods were Ready on the expected digests at cutover. The public Home, bundle manifest and JavaScript entry matched the release; signed-out GraphQL and Find were denied. The worker-free Drive profile is enabled. Optional copying, permanent deletion and Passwords remain off. |
+| MacroDB | SQLx 0.8.6 applied `20261129133037` after verifying all previous entries. All 938 checksums matched. The migration creates the private file version journal but does not enable it or grant either DSS pool access to it. | Recheck the ledger against each release. |
+| Chat | The conversation list, channel creation, posting, timeline, in-app notification REST and `/connection-gateway` are routed. The private gateway and notification images are from `1b1f65a`; installation route config is from `846386e`. Both configured DSS pools can read the activity payload required to open the composer. | On a disposable stack, two OTP-authenticated browsers sent and received a message in the packaged UI, then reloaded it. Two gateway instances sharing Dragonfly also passed delivery and member-removal checks. The live pilot uses one connection gateway, not two. Signed-out Chat writes, notification reads and socket upgrades returned 401. |
+| Home search and live feeds | The pilot routes [PostgreSQL search](../../../../crates/search_service/SELF_HOST_SEARCH.md), [in-channel Find](../../self-host/storage-api/channel-find/README.md) and [session-bound subscriptions](../../self-host/storage-api/browser-graphql/websocket/README.md). | On disposable data the serving image passed folder pagination after revocation, My Tasks after assignment removal, CRM pagination, Favorites and both live feeds. Both live DSS pools passed the column-grant checks; signed-out unified search and Find returned 401. PDF and Word attachment text are off. |
+| Native editors | Both room replicas run `2abddcd` with [private sync and session checks](../../self-host/storage-api/sync/README.md). Supported new or edited native documents enqueue text at their committed revision. Upstream team and file-type link defaults still apply. | Both pods were Ready on the verified image after the `9f762ab` DSS reader cutover. Signed-out Markdown creation and search were denied; the private session verifier was not reachable publicly. No employee records were queried or backfilled. |
+| Databases, Forms and CRM | [Employee data workflows](../../self-host/storage-api/data-workflows/README.md) passed signed-in HTTP checks on disposable data for row edits, form submissions, pipelines and company/contact records. Both gateways route the base component plus `crm-pipelines`, `crm-records`, `crm-archive` and `form-sharing`. | Both DSS pools passed the archive column-grant check on the 938-migration primary. Both gateway replicas returned 401 for signed-out archive writes. The serving DSS image passed signed-in Archive and Restore checks on disposable data. Company merge and CRM email-policy routes stay closed. |
+| Database sharing and access requests | Both gateways route channel and team sharing, request submission/cancellation, reviewer decisions and direct grants. DSS uses the [private dispatcher](../../self-host/storage-api/data-workflows/README.md#optional-workflow-extensions). The shared outbox was empty before activation. | On disposable data a requester received access after approval; owner and requester each saw the corresponding notification, the old pending notice was withdrawn, and a third user could read neither. Denial, cooldown, cancellation and direct revoke passed. Live, both pools passed the role checks and all five signed-out write routes returned 401. No employee request was made for qualification. |
+| Collaborative Forms | Both gateways route [form layout authoring](../../self-host/storage-api/data-workflows/form-layout/README.md) from `873e211`. DSS can publish but cannot read the draft table; the room login can edit drafts but cannot publish. | Two signed-in fixture users edited different fields in the packaged builder and saw each change before reload. Downgrading the editor to View closed their socket and left the published response form readable. Live, the draft, publish and token endpoints returned 401 without a session. No employee form was created or changed for verification. |
+| Favorites | The existing browser and DSS use the [runtime grants](../../self-host/storage-api/runtime/grants.sql) for listing, toggling and reordering. No image change was required. | Both live DSS pools have the `f057b6c` Favorites grant. A signed-out list returned 401. The [signed-in fixture](../../self-host/storage-api/data-workflows/check_favorites.py) verified order after a fresh read, removal, separate users' lists and denial for a private database. No employee favorites were read or changed during release checks. |
+| Passwords | The [optional OpenBao profile](../../self-host/storage-api/passwords/README.md) was tested with disposable data. The pilot image check ran `bao version` only. | [Deferred](TODO.md). No live vault or volume. Leave the employee route and browser flag off. No provisioning or recovery setup is pending. |
+| File processing and cleanup | The [file processor](../../self-host/storage-api/drive-files/processing/README.md), permanent deletion and folder copying have separate opt-ins. [Permanent deletion](../../self-host/storage-api/file-lifecycle/README.md) requires a trashed file, exact object versions and active discussion and attachment guards. [Mixed folder copy](../../self-host/storage-api/file-lifecycle/README.md#include-one-plain-markdown-note) admits one plain Markdown note alongside supported files. | **Off for employees.** On disposable data, signed-in Duplicate with DSS `9f762ab` and room service `2abddcd` copied a nested folder with a PDF, a PNG and a plain note. A second user could read the three originals but none of the copies. The copied note kept the committed text without the source authors or edit history. In a separate test, the owner permanently deleted a trashed PDF; the worker removed its recorded version and left a newer version at the same key intact. Neither test used the pilot bucket or granted DSS direct reads of room checkpoints. |
+| Drive files | PDF and raster uploads are live without a converter. DSS uses the [dedicated versioned bucket and restricted login](drive-objects/) on the private object endpoint. New DOCX conversion and attachment indexing remain off. | On the real store, synthetic objects passed checksum upload, range read and exact-version deletion while preserving newer bytes. Anonymous reads, listing, unversioned deletes and out-of-scope access were denied. Both web replicas and DSS were Ready; signed-out reserve, upload and PDF reads returned 401. The signed-in picker and viewer checks used disposable data, not employee files. |
+| Word, ZIP and PDF text processing | The complete processor is staged in the private registry at `sha256:36a588223ebaad21ecfdd9787f201d781cd1e684478a7d825689f21384f3c997`. Use the [processing probe](drive-objects/README.md#qualify-a-conversion-worker), not the old Word-only image or an HTTP health check. | Both Ready pilot workers pulled the complete image, but neither probe could start: the container runtime could not find `workspace-drive-preview.json`. Neither worker is labelled for the parser, the app node group has no configured SSH keys, and there is no installed `RuntimeClass`. The probes were removed. No parser routes, indexing grants or extra S3 access were enabled. |
+
+**The parser can start on a private machine without operator SSH.** A
+disposable UpCloud VM installed the [verified runtime at first boot](drive-objects/README.md#gvisor-runtime-qualification).
+The complete worker passed all seven Word, ZIP, PDF text and confinement
+fixtures through containerd. A UKS pod verified the VM's TLS certificate,
+observed the success receipt and exited zero. Neither the VM nor the
+verifier had application credentials. The VM, both disks and verifier
+were removed; the original locked infrastructure plan reported no changes.
+This was a standalone VM, not a managed UKS worker or an employee rollout.
+Managed node groups in provider 5.49.1 do not accept first-boot data.
+
+**In-channel Find is live.** Both workers pulled the `9f762ab` DSS
+and browser images by digest. On the serving 938-migration schema, two fixture
+users verified exact counts, reply navigation and denial after leaving a
+channel. Chromium also passed OTP sign-in, Find button navigation to both a
+root and a reply, and the distinction between a true zero and an unavailable
+search. Both DSS pools can read the [call-status columns](../../self-host/connections/channel-writer-grants.sql)
+and `workspace_sync.rooms (document_id, head)`, but not room checkpoints or
+deltas. The cutover required no new migrations. It did not enable folder
+duplication or file cleanup. Live verification did not query employee content.
+
+For copying and permanent deletion, use the [Drive lifecycle release sequence](drive-lifecycle/README.md#migrations-and-activation).
+Folder-only copy was tested against the recorded 938-migration schema and needs no
+new object permission. The combined release expects five more migrations, for 943
+in the pinned source. Compare the live ledger before applying anything. Receipt
+capture does not enable deletion, and neither step enables attachment search.
+
+**Two more workflows passed without a Drive bucket.** On disposable databases
+with the same 938 migrations, `9f762ab` ran in-channel Find and
+[`folders_only` duplication](../../self-host/storage-api/file-lifecycle/README.md#duplicate-a-folder-only-tree)
+together. The owner copied a four-folder tree. A peer with Edit on the source
+could neither duplicate it nor open the copy. A live or trashed PDF filed in
+the tree, or a legacy file, rejected the entire copy without leaving new rows.
+This does not qualify copying file bytes without the versioned bucket.
+
+With DSS `9f762ab` and room service `2abddcd`, two fixture sessions used the
+public editor endpoints and WebSockets to save and reopen a spreadsheet,
+Canvas and Markdown note. Search returned the committed text and excluded
+hidden spreadsheet and Canvas fields. Revocation removed the hit, denied a
+new editor token and closed the existing socket. These are service checks,
+not browser UI or employee data checks. The head-checking DSS reader was
+deployed first, followed by the room writers. No backfill was run on the
+pilot. An [operator command](../../self-host/storage-api/sync/README.md#optional-backfill-for-older-spreadsheets-and-canvas)
+can enqueue old spreadsheets and Canvas without reading payloads. The
+native folder-copy switch remains off.
+
+**Drive is in the original pilot state.** After lock recovery, two full locked
+plans proposed only the Drive bucket, restricted user, policy and attachment.
+Applying the second saved plan advanced the same state from serial 15 to 16;
+the following locked plan reported no changes. No import, second state or
+pre-plan lock purge is required. Keep `enable_drive_object_storage=true` in
+future pilot inputs. If locking fails again, distinguish a signing failure or
+a readable orphaned lock from the earlier 412/404 before choosing a
+[recovery action](drive-objects/README.md#if-the-pilot-state-lock-fails).
+
+### Browser workflows outside the release checks
+
+The checkpoints above are not an upstream feature inventory. Keep these
+distinctions when deciding what employees can use:
+
+- **Tasks > New project** creates an initiative, not a Drive folder. The
+  [opt-in profile](../../self-host/storage-api/tasks-projects/README.md) needs
+  a rebuilt DSS. Verify creation, cold reopen, sharing and revocation with
+  the restricted login for initiatives and both saved-view kinds. Project
+  descriptions have no private room handler yet.
+- **Chat > Copy invite link** can create a code. The recorded release used a
+  GET for which Chromium omitted `Origin`, resulting in 401. The
+  [new gateway and service](../../self-host/connections/README.md) require
+  POST, and the regenerated SDK now sends it. Release the matching web
+  bundle, gateway config and DSS together. Message delivery does not test
+  link creation.
+- **Team settings** has a [candidate for invitation auto-join and member
+  removal](../../../../services/workspace-auth/README.md). Check the live
+  migration ledger before installing the two team migrations and granting
+  the settings writer access to the removal function. Verify an accepted
+  invitation actually adds the member, and removal revokes that team's
+  channel access. Profile picture uploads remain unsupported.
+- **Forms and CRM** support [company Archive and
+  Restore](../../self-host/storage-api/data-workflows/README.md#company-archive-and-restore)
+  for admins and owners. Restoring a company makes all its contacts visible
+  again without restarting email sync. Company merge stays closed; Forms
+  still require sign-in. CSV export does not include attachment contents.
+
+In a disposable workspace the release binary and gateway handled real
+Better Auth sessions. The owner created and renamed a folder. A nested
+folder inherited its parent's sharing. A second user could not edit an
+unshared folder. `WorkFeed` returned known folders in order; revoking a
+grant removed the folder from the reader's feed. The gateway rejected the
+access cookie after logout. The tests used a fixture inbox and a Kafka test
+broker, not pilot credentials. Desktop Home's filtered search returned 501
+on the PostgreSQL adapter. Do not substitute an unfiltered list or change
+the shared UI to make that request pass. On `54588e3`,
+the [disposable Home and Drive check](../../self-host/storage-api/qualification/README.md)
+passed for filtered search, both live feeds, and immediate revocation of
+direct, channel and team folder access. The pilot now runs this image.
 
 ## 4. Facts about the upstream service that shape the work
 
@@ -122,7 +255,8 @@ Verified by reading the code; file references are starting points.
   `WORKSPACE_JWT_AUDIENCE`, `ISSUER` to the workspace origin.
   `MACRO_API_TOKEN_ISSUER` and `MACRO_API_TOKEN_PUBLIC_KEY` are also read at
   startup and need syntactically valid values (an RSA public key in PEM).
-  This match was read, not exercised: test one authenticated request first.
+  This match was exercised with real Better Auth sessions in the disposable
+  workspace. Keep private keys and employee sessions out of release checks.
 - **Redis:** required at startup (`server.rs`, the log-stream consumer).
   Uses streams with consumer groups, Lua (`EVAL`, including `TIME`) and plain
   counters; no RedisJSON or RediSearch. Dragonfly is untested against it.
@@ -157,10 +291,10 @@ Verified by reading the code; file references are starting points.
   (`crates/sync_router`); the base must be a bare origin. The override is
   `OVERRIDE_SYNC_SERVICE_URL`. Markdown seeding calls `lexical-service`
   (`crates/documents/src/outbound/markdown_init.rs`).
-  `workspace-documents` already serves the same socket protocol at
-  `/sync/document/{id}/connect`, stored in PostgreSQL (`workspace_sync`
-  schema; `services/workspace-documents/src/socket.rs`, `store.rs`), but has
-  none of the internal HTTP endpoints.
+  In the pilot, `workspace-documents` stores rooms in PostgreSQL and serves
+  those seven document management operations on its [private listener](../../../../services/workspace-documents/src/internal_sync.rs).
+  The browser connects to the session-bound `/sync/document/{id}/connect`
+  route; neither the internal listener nor `/sync/ws` is public.
 - **Live pushes for channels, time tracking, saved views and calls** go over
   HTTP to `connection_gateway`, which needs Redis pub/sub and a DynamoDB
   connection table (`services/connection_gateway/src/config.rs`).
@@ -190,14 +324,14 @@ Done when a worker pod pulls each reference with `imagePullPolicy: Always`.
 ### Step 2. Database
 
 1. Check the migration ledger against the release first (section 2).
-2. Start the private candidate with a separate read-only login, a bounded
-   connection limit and only the columns needed for the selected read routes.
-   Use [`storage-probe-grants.sql`](storage-probe-grants.sql) for the first
-   authenticated Drive folder query. These grants are not a full DSS role.
-   Storage starts background workers before it accepts traffic. Do not give
-   a shadow deployment write access to live records, credentials, the
-   Better Auth database or the meeting server. When enabling a writer, grant
-   the tables and sequences for that workflow and exercise its denied case.
+2. Start upstream storage with a dedicated application login and a bounded
+   connection limit. Apply the [runtime grants](../../self-host/storage-api/runtime/grants.sql)
+   for the upstream workflows being deployed. The optional
+   [`storage-probe-grants.sql`](storage-probe-grants.sql) is only for a
+   read-only diagnostic; do not make it a separate installation phase.
+   Storage starts background workers before it accepts traffic. When adding
+   writes, grant the tables and sequences for the workflow and exercise
+   its denied case. Do not grant access to the Better Auth database.
    Do not grant DML on all tables or access to all future tables. No runtime
    role should own objects or create in `public`.
 3. Keep `sslmode=verify-full` with the mounted CA, as the other roles do.
@@ -232,8 +366,9 @@ them while an unlabelled pod cannot.
    only to Dragonfly, Kafka, DNS and the managed database for this reader.
    Do not open object storage, sync, Lexical or LiveKit for the reader check.
 2. Create the Secret `workspace-storage-config` on the cluster, never in Git:
-   use the **probe login for both DSNs**, the existing employee JWT verifier,
-   and independent candidate-only internal keys. Point unused providers
+   use the runtime component's DB Secret for normal use, the existing
+   employee JWT verifier, and independent internal keys. Only an explicitly
+   read-only diagnostic uses the probe login for both DSNs. Point unused providers
    at closed endpoints. Do not supply working object or meeting credentials
    to a shadow deployment. Add scoped object credentials and egress only
    when explicitly qualifying upload and download.
@@ -289,29 +424,15 @@ candidate to zero. Retiring a candidate also requires disabling its
 database login, closing its sessions and removing its dedicated grants,
 credentials and Secrets. Reverting a manifest does not revoke a database grant.
 
-### Step 6. Document content (largest item)
+### Step 6. Document content
 
-Creating or opening a Markdown document or a task body needs the sync API.
-Extend `services/workspace-documents` into the sync target rather than
-deploying the Cloudflare Worker:
-
-1. Add the internal HTTP endpoints storage calls, authenticated with
-   `SYNC_SERVICE_AUTH_KEY`: `initialize`, `exists`, `raw`, `metadata`,
-   `copy`, `delete`, `wakeup`. Read `services/sync-service/src` for exact
-   request and response shapes and `crates/sync_service_client` for what
-   storage sends. Reuse the existing room store.
-2. Serve the socket at `/document/{id}/connect` in addition to the current
-   path, validating the token storage forwards.
-3. Set `OVERRIDE_SYNC_SERVICE_URL` on storage to the in-cluster origin of
-   that service, and point storage at the existing `lexical` service.
-4. Then remove from `workspace-documents` every route storage now owns
-   (documents, folders, tasks, search, sharing, notifications, files,
-   meetings), and rename the service if what remains is only sync.
-5. `/surface/*` (canvas and other collaborative surfaces) follows the same
-   pattern; do it after Markdown works.
-
-Done when a new note can be created, edited in two browsers, reloaded, and a
-task with a body opens.
+The original cutover is implemented. For the next release use the
+[native editor runbook](../../self-host/storage-api/sync/README.md) and
+the [live checkpoints](#3-cutover-checkpoints), not the original plan to
+build a room listener. Canvas and spreadsheets are native document rooms,
+not generic `/surface/*` routes. The room service still handles browser
+permission tokens, sockets and other public workflows; don't remove a
+handler without checking which deployment the gateway routes to it.
 
 ### Step 7. Live updates and channels
 
@@ -368,9 +489,8 @@ invite-only.
 ### Step 10. Remaining product areas
 
 After steps 4 to 9, work through what still fails, in this order:
-Databases and Forms, CRM (email ingestion stays off), Passwords (needs an
-OpenBao instance and the two `PASSWORDS_JWT_*` settings; ask before adding
-it), spreadsheets and canvas (`/surface/*`), then Office and PDF preview and
+Databases and Forms, CRM (email ingestion stays off), spreadsheets and
+canvas (`/surface/*`), then Office and PDF preview and
 conversion (`convert_service`, `document_text_extractor`, the upload
 finalizer; the largest of these).
 

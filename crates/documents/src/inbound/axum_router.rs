@@ -68,6 +68,8 @@ pub mod markdown_body;
 mod pdf_read;
 #[cfg(feature = "ai_tools")]
 pub mod presentation;
+#[cfg(feature = "document_create")]
+pub mod private_file;
 pub mod put_interaction;
 pub mod put_snapshot;
 pub mod skill_description;
@@ -240,6 +242,11 @@ pub struct DocumentRouterState<T, Svc, Auth> {
     pub pool: PgPool,
     /// Private browser PDF delivery. Unset keeps hosted delivery unchanged.
     pub private_pdf_reads: Option<Arc<dyn PrivatePdfReads>>,
+    /// Opt-in text processing for private Drive attachments.
+    pub private_text_reads: Option<Arc<dyn crate::domain::text::private::PrivateTextReads>>,
+    /// Private browser file publication, enabled only in the workspace profile.
+    #[cfg(feature = "document_create")]
+    pub private_file_uploads: Option<Arc<private_file::PrivateFileRoutes>>,
     /// Task duplicate detection service.
     pub task_dedup_service: Arc<PgTaskDedupService>,
     /// Lexical service client, used to fetch embedding-format markdown for
@@ -320,6 +327,9 @@ impl<T, Svc, Auth> Clone for DocumentRouterState<T, Svc, Auth> {
             authorization_state: self.authorization_state.clone(),
             pool: self.pool.clone(),
             private_pdf_reads: self.private_pdf_reads.clone(),
+            private_text_reads: self.private_text_reads.clone(),
+            #[cfg(feature = "document_create")]
+            private_file_uploads: self.private_file_uploads.clone(),
             task_dedup_service: self.task_dedup_service.clone(),
             lexical_client: self.lexical_client.clone(),
             #[cfg(feature = "document_create_adapters")]
@@ -389,6 +399,14 @@ where
     } else {
         location
     };
+    // The private profile must not consult hosted DocumentText, even when its
+    // parser is disabled. Both profiles use the same live Markdown reader.
+    let text = if state.private_pdf_reads.is_some() {
+        axum::routing::get(get_text::get_private_text_handler::<T, Svc, Auth>)
+            .layer(middleware::map_response(pdf_read::no_store))
+    } else {
+        axum::routing::get(get_text::get_text_handler::<T, Svc, Auth>)
+    };
     // Routes that need ensure_document_exists middleware
     let document_id_routes = Router::new()
         .route(
@@ -401,10 +419,7 @@ where
                 .patch(edit_document_handler::<T, Svc, Auth>)
                 .delete(delete_document_handler::<T, Svc, Auth>),
         )
-        .route(
-            "/{document_id}/text-content",
-            axum::routing::get(get_text::get_text_handler::<T, Svc, Auth>),
-        )
+        .route("/{document_id}/text-content", text)
         .route("/{document_id}/location_v3", location)
         .route(
             "/{document_id}/branch_name",
@@ -545,10 +560,40 @@ where
         document_id_routes
     };
 
+    #[cfg(feature = "document_create")]
+    let document_id_routes = if state.private_file_uploads.is_some() {
+        document_id_routes
+            .route(
+                "/{document_id}/private-upload",
+                axum::routing::put(private_file::upload::<T, Svc, Auth>)
+                    .delete(private_file::upload::<T, Svc, Auth>)
+                    .layer(axum::extract::DefaultBodyLimit::max(
+                        crate::domain::private_file::MAX_UPLOAD_BYTES,
+                    ))
+                    .layer(middleware::map_response(pdf_read::no_store)),
+            )
+            .route(
+                "/{document_id}/private-source/{document_version_id}",
+                axum::routing::get(pdf_read::read_original::<T, Svc, Auth>)
+                    .layer(middleware::map_response(pdf_read::no_store)),
+            )
+    } else {
+        document_id_routes
+    };
+
     let document_id_routes = document_id_routes.layer(middleware::from_fn_with_state(
         state.clone(),
         ensure_document_exists::<T, Svc, Auth>,
     ));
+
+    let create = axum::routing::post(create_document_handler::<T, Svc, Auth>);
+    #[cfg(feature = "document_create")]
+    let create = if state.private_file_uploads.is_some() {
+        axum::routing::post(private_file::reserve::<T, Svc, Auth>)
+            .layer(middleware::map_response(pdf_read::no_store))
+    } else {
+        create
+    };
 
     let router = Router::new()
         .merge(document_id_routes)
@@ -556,10 +601,7 @@ where
             "/slug/{slug}",
             axum::routing::get(get_document_by_team_slug_handler::<T, Svc, Auth>),
         )
-        .route(
-            "/",
-            axum::routing::post(create_document_handler::<T, Svc, Auth>),
-        )
+        .route("/", create)
         .route(
             "/create_task",
             axum::routing::post(create_task_handler::<T, Svc, Auth>),

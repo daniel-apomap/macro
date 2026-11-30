@@ -7,13 +7,13 @@ use crate::{
         message::{OutgoingMessage, record_span_error},
         tracking::EntityConnectionExt,
     },
-    service::entity_grants::EntityGrants,
+    service::{entity_grants::EntityGrants, workspace_sessions::WorkspaceSession},
 };
 use anyhow::Result;
 use axum::{
     Router,
     extract::{
-        State,
+        Request, State,
         ws::{Message as AxumWebsocketMessage, WebSocket, WebSocketUpgrade},
     },
     response::IntoResponse,
@@ -42,7 +42,7 @@ pub fn router() -> Router<AppState> {
 
 /// Handle upgrading the https connection to a websocket connection
 #[tracing::instrument(
-    skip(ws, authorization, ctx, config),
+    skip(ws, authorization, ctx, config, request),
     fields(actor = %authorization.acting_entity())
 )]
 pub async fn ws_handler(
@@ -50,6 +50,7 @@ pub async fn ws_handler(
     authorization: MacroAuthorizationExtractor<AuthorizationService, UserOrInternal>,
     State(ctx): State<ApiContext>,
     State(config): State<Arc<Config>>,
+    request: Request,
 ) -> impl IntoResponse {
     let macro_user_id = authorization.authorization.user.macro_user_id.clone();
     let user_context = authorization.authorization.user.user_context.clone();
@@ -57,16 +58,36 @@ pub async fn ws_handler(
     // token, an agent or an internal service connecting for them.
     let seen = authorization.authorization.user.is_human_session();
 
+    let session = match &ctx.workspace_sessions {
+        Some(verifier) => {
+            let (mut parts, _) = request.into_parts();
+            match verifier.bind(&mut parts).await {
+                Ok(session) => Some(session),
+                Err(status) => return status.into_response(),
+            }
+        }
+        None => None,
+    };
+
     ws.on_upgrade(move |socket| {
-        handle_websocket_connection(socket, ctx, config, macro_user_id, user_context, seen)
+        handle_websocket_connection(
+            socket,
+            ctx,
+            config,
+            macro_user_id,
+            user_context,
+            seen,
+            session,
+        )
     })
+    .into_response()
 }
 
 /// Handles a new websocket connection
 /// Should create a new connection in the connection manager,
 /// and spawn tasks for both forwarding of messages, and reading incoming messages from the client.
 /// If any part of forwarding or reading fails, then the connection should be removed from the connection manager.
-#[tracing::instrument(skip(socket, ctx, config, macro_user_id, user_context), fields(user_id=?macro_user_id))]
+#[tracing::instrument(skip_all, fields(workspace_session = session.is_some()))]
 async fn handle_websocket_connection(
     socket: WebSocket,
     ctx: ApiContext,
@@ -74,6 +95,7 @@ async fn handle_websocket_connection(
     macro_user_id: MacroUserIdStr<'static>,
     user_context: UserContext,
     seen: bool,
+    session: Option<WorkspaceSession>,
 ) {
     let (sink, stream) = socket.split();
     let (sender, receiver) = tokio::sync::mpsc::channel::<OutgoingMessage>(100);
@@ -108,14 +130,21 @@ async fn handle_websocket_connection(
         connection_id: &connection_id,
     };
 
-    crate::service::fanout::connected(&connection_context, &macro_user_id).await;
-
-    let grants = EntityGrants::new(
+    let mut grants = EntityGrants::new(
         macro_user_id.clone(),
         user_context.organization_id.map(i64::from),
     );
-    let receiver_task =
-        handle_websocket_stream(connection_context, stream, sender.clone(), grants).fuse();
+    let receiver_task = async {
+        crate::service::fanout::connected(&connection_context, &macro_user_id).await;
+        handle_websocket_stream(connection_context, stream, sender, &mut grants).await
+    }
+    .fuse();
+    let session_closed = async {
+        match &session {
+            Some(session) => session.wait_until_invalid().await,
+            None => std::future::pending().await,
+        }
+    };
     // Marked here, before the `select!` below can end on a socket that is
     // already closed; the future marks again every hour while it stays open.
     let marking = seen.then(|| ctx.seen_recorder.mark_while_open(macro_user_id.clone()));
@@ -127,6 +156,10 @@ async fn handle_websocket_connection(
     };
 
     tokio::select! {
+        biased;
+        status = session_closed => {
+            tracing::debug!(%status, "workspace session no longer permits this socket");
+        }
         res = sender_task => {
             res.inspect(|_| tracing::debug!("sender task finished"))
                 .inspect_err(|err| {
@@ -142,8 +175,16 @@ async fn handle_websocket_connection(
         () = mark_seen => {}
     }
 
-    ctx.connection_manager
-        .remove_connection(&connection_id.clone())
+    let tracked_channels: Vec<_> = if session.is_some() {
+        grants.tracked_channels().collect()
+    } else {
+        Vec::new()
+    };
+    drop(grants);
+
+    let removed = ctx
+        .connection_manager
+        .remove_connection(&connection_id)
         .await
         .inspect(|_| tracing::debug!("connections removed"))
         .inspect_err(|e| {
@@ -153,9 +194,19 @@ async fn handle_websocket_connection(
                 user_id=?user_context.user_id,
                 "failed to remove connection after websocket connection closed"
             );
-        })
-        .ok();
+        });
 
+    if removed.is_ok() {
+        // Recompute after removal, so another live tab for this person still
+        // counts and other viewers need not wait for their next heartbeat.
+        for channel in tracked_channels {
+            if let Err(error) =
+                crate::service::tracker::notify_tracking_change(connection_context, &channel).await
+            {
+                tracing::warn!(?error, "could not refresh presence after socket close");
+            }
+        }
+    }
     // After remove_connection, so consumers never see "gone" while the
     // gateway can still route to the socket.
     crate::service::fanout::disconnected(&connection_context).await;

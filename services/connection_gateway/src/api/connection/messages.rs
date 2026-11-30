@@ -7,7 +7,7 @@ use crate::{
         websocket::ToWebsocketMessage,
     },
     service::{
-        entity_grants::{Admission, EntityGrants},
+        entity_grants::{Admission, EntityGrants, SubscriptionAccess},
         fanout,
         stream_event::handle_stream_events,
         tracker,
@@ -28,7 +28,7 @@ pub async fn handle_websocket_stream(
     connection_context: ConnectionContext<'_>,
     mut stream: SplitStream<WebSocket>,
     sender: Sender<OutgoingMessage>,
-    mut grants: EntityGrants,
+    grants: &mut EntityGrants,
 ) -> Result<()> {
     let mut revalidation = tokio::time::interval_at(
         Instant::now() + GRANT_REVALIDATION_INTERVAL,
@@ -41,7 +41,7 @@ pub async fn handle_websocket_stream(
             msg = stream.next() => match msg {
                 Some(Ok(msg)) => {
                     if let Err(e) =
-                        handle_message(connection_context, msg, &sender, &mut grants).await
+                        handle_message(connection_context, msg, &sender, grants).await
                     {
                         tracing::warn!(error=?e, "error handling message");
                     }
@@ -65,7 +65,7 @@ pub async fn handle_websocket_stream(
                 connection_context.api_context.connection_manager
                     .renew_connection_lease(connection_context.connection_id)
                     .await?;
-                revoke_lost_grants(connection_context, &sender, &mut grants).await;
+                revoke_lost_grants(connection_context, &sender, grants).await;
             }
         }
     }
@@ -129,11 +129,11 @@ pub async fn handle_message(
     let parsed_message = serde_json::from_str::<ToWebsocketMessage>(&text_message)
         .context("unable to parse message")?;
 
-    let access = connection_context.api_context.entity_access.as_ref();
+    let access = SubscriptionAccess(connection_context.api_context);
     match parsed_message {
         ToWebsocketMessage::TrackEntityMessage(message) => {
             let entity = message.extra;
-            match grants.admit(access, &entity, message.action).await {
+            match grants.admit(&access, &entity, message.action).await {
                 Ok(Admission::Admitted) => {
                     track(connection_context, sender, &entity, message.action).await;
                 }
@@ -148,7 +148,7 @@ pub async fn handle_message(
             }
         }
         ToWebsocketMessage::StreamEvents(message) => {
-            match grants.permits(access, &message.entity).await {
+            match grants.permits(&access, &message.entity).await {
                 Ok(true) => {
                     let entity = message.entity.clone();
                     let listener =
@@ -191,8 +191,8 @@ async fn revoke_lost_grants(
     sender: &Sender<OutgoingMessage>,
     grants: &mut EntityGrants,
 ) {
-    let access = connection_context.api_context.entity_access.as_ref();
-    for entity in grants.revalidate(access).await {
+    let access = SubscriptionAccess(connection_context.api_context);
+    for entity in grants.revalidate(&access).await {
         log_refused(connection_context, &entity, "revalidation");
         track(connection_context, sender, &entity, TrackAction::Close).await;
     }

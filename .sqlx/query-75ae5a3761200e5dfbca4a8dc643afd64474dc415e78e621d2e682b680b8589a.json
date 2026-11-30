@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Limit the recursive walk before checking for filed items. OFFSET 0 keeps\n-- each probe keyed by its parent, rather than hashing a whole contents table.\nWITH RECURSIVE tree AS (\n    SELECT id, \"parentId\", name, \"userId\", \"uploadPending\", 0 AS depth\n    FROM \"Project\"\n    WHERE id = $1 AND \"deletedAt\" IS NULL\n    UNION ALL\n    SELECT child.id, child.\"parentId\", child.name, child.\"userId\", child.\"uploadPending\", tree.depth + 1\n    FROM tree\n    CROSS JOIN LATERAL (\n        SELECT id, \"parentId\", name, \"userId\", \"uploadPending\", \"deletedAt\"\n        FROM \"Project\"\n        WHERE \"parentId\" = tree.id\n        OFFSET 0\n    ) child\n    WHERE child.\"deletedAt\" IS NULL\n), bounded AS MATERIALIZED (\n    SELECT * FROM tree LIMIT $2\n)\nSELECT f.id AS \"id!\", f.\"parentId\" AS parent_id, f.name AS \"name!\",\n       f.\"userId\" AS \"owner!\", f.depth AS \"depth!\", f.\"uploadPending\" AS \"pending!\",\n       EXISTS (SELECT 1 FROM \"Document\" d WHERE d.\"projectId\" = f.id OFFSET 0) AS \"has_documents!\",\n       (\n           EXISTS (SELECT 1 FROM \"Chat\" c WHERE c.\"projectId\" = f.id OFFSET 0)\n           OR EXISTS (SELECT 1 FROM database_entities d WHERE d.project_id = f.id OFFSET 0)\n           OR EXISTS (SELECT 1 FROM forms frm WHERE frm.project_id = f.id OFFSET 0)\n           OR EXISTS (SELECT 1 FROM email_threads e WHERE e.project_id = f.id OFFSET 0)\n           OR EXISTS (SELECT 1 FROM workspace_sync.folder_files b WHERE b.folder_id = f.id OFFSET 0)\n       ) AS \"has_other_items!\"\nFROM bounded f\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "parent_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "name!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "owner!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "depth!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "pending!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "has_documents!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "has_other_items!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "75ae5a3761200e5dfbca4a8dc643afd64474dc415e78e621d2e682b680b8589a"
+}

@@ -26,11 +26,11 @@ spec:
             - {name: KAFKA_BROKERS, value: "workspace-kafka:9092"}
             - {name: REDIS_URI, value: "redis://workspace-dragonfly:6379"}
             - {name: DSS_DB_POOL_PROFILE, value: pilot}
+            - {name: DSS_FRESH_ACCESS_MEMBERSHIPS, value: "true"}
             - {name: DSS_SEARCH_BACKEND, value: postgres}
             - {name: DSS_SQS_CONSUMERS_ENABLED, value: "false"}
             - {name: BULK_UPLOAD_REQUEST_BACKEND, value: postgres}
             - {name: DSS_AWAIT_MARKDOWN_INITIALIZATION, value: "true"}
-            - {name: DSS_DEFAULT_DOCUMENT_LINK_SHARE_OFF, value: "true"}
             - {name: PGSSLMODE, value: verify-full}
             - {name: PGSSLROOTCERT, value: /trust/ca.crt}
             - {name: MACRO_SECRETS_DIRECTORY, value: /run/workspace-storage/secrets}

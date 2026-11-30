@@ -17,13 +17,21 @@ use sync_service_client::{SyncServiceClient, initialize::SnapshotAlreadyExists};
 use tokio::{net::TcpListener, task::JoinHandle, time::timeout};
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream, connect_async,
-    tungstenite::{Error as WsError, Message},
+    tungstenite::{
+        Error as WsError, Message, client::IntoClientRequest, handshake::client::Request,
+    },
 };
 
 use super::*;
-use crate::service::Lexical;
+use crate::{service::Lexical, workspace_session::WorkspaceSessionVerifier};
 
+mod browser;
+mod folder_copy;
+mod forms;
+mod sessions;
 mod typed;
+
+use sessions::Verifier;
 
 const KEY: HeaderValue = HeaderValue::from_static("sync-key-for-loopback-test-fixtures");
 const SIGNING_KEY: &str = "signing-key-for-loopback-test-fixtures";
@@ -35,6 +43,36 @@ const PDF: &str = "018f0000-0000-7000-8000-000000000005";
 const MISSING: &str = "018f0000-0000-7000-8000-000000000006";
 const OWNER: &str = "macro|owner@example.com";
 const READER: &str = "macro|reader@example.com";
+const ORIGIN: &str = "http://127.0.0.1";
+const COOKIE_KEY: &str = "unused-cookie-key-for-loopback-test";
+
+fn browser_cookie(user: &str, subject: &str) -> anyhow::Result<String> {
+    browser_cookie_for_session(user, subject, subject)
+}
+
+fn browser_cookie_for_session(user: &str, subject: &str, sid: &str) -> anyhow::Result<String> {
+    let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256);
+    header.kid = Some("workspace-session".to_owned());
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let token = jsonwebtoken::encode(
+        &header,
+        &serde_json::json!({
+            "sub": subject,
+            "aud": "workspace-test",
+            "exp": now + 60,
+            "tid": "workspace-test",
+            "sid": sid,
+            "iss": ORIGIN,
+            "email": user.strip_prefix("macro|"),
+            "fusion_user_id": subject,
+            "macro_user_id": user,
+            "root_macro_id": subject,
+        }),
+        &jsonwebtoken::EncodingKey::from_secret(COOKIE_KEY.as_bytes()),
+    )?;
+    let name = macro_auth::credential::access_token_cookie_name();
+    Ok(format!("{name}={token}"))
+}
 
 struct Server {
     address: SocketAddr,
@@ -61,6 +99,21 @@ impl Server {
     fn socket_url(&self, id: &str, token: &str) -> String {
         format!("ws://{}/document/{id}/connect?token={token}", self.address)
     }
+
+    fn browser_socket(&self, id: &str, token: &str, cookie: &str) -> anyhow::Result<Request> {
+        let mut request = format!(
+            "ws://{}/sync/document/{id}/connect?token={token}",
+            self.address
+        )
+        .into_client_request()?;
+        request
+            .headers_mut()
+            .insert(header::ORIGIN, HeaderValue::from_static(ORIGIN));
+        request
+            .headers_mut()
+            .insert(header::COOKIE, HeaderValue::from_str(cookie)?);
+        Ok(request)
+    }
 }
 
 impl Drop for Server {
@@ -70,17 +123,27 @@ impl Drop for Server {
 }
 
 async fn workspace(pool: PgPool) -> anyhow::Result<App> {
-    Ok(Arc::new(
-        Workspace::new(
-            pool,
-            "http://127.0.0.1".to_owned(),
-            "workspace-test".to_owned(),
-            "unused-cookie-key-for-loopback-test".to_owned(),
-            SIGNING_KEY.to_owned(),
-            Lexical::new("http://127.0.0.1:1".to_owned(), "not-used".to_owned())?,
-        )
-        .await?,
-    ))
+    let verifier = WorkspaceSessionVerifier::new("http://127.0.0.1:1/_workspace/session/check")?;
+    workspace_with_verifier(pool, false, verifier).await
+}
+
+async fn workspace_with_verifier(
+    pool: PgPool,
+    forms: bool,
+    verifier: WorkspaceSessionVerifier,
+) -> anyhow::Result<App> {
+    let mut app = Workspace::new(
+        pool,
+        ORIGIN.to_owned(),
+        "workspace-test".to_owned(),
+        COOKIE_KEY.to_owned(),
+        SIGNING_KEY.to_owned(),
+        Lexical::new("http://127.0.0.1:1".to_owned(), "not-used".to_owned())?,
+        verifier,
+    )
+    .await?;
+    app.form_rooms_enabled = forms;
+    Ok(Arc::new(app))
 }
 
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS", fixtures("rooms"))]
@@ -100,6 +163,7 @@ async fn internal_routes_require_the_key_and_share_the_durable_room(
         (Method::GET, "raw"),
         (Method::GET, "metadata"),
         (Method::POST, "copy"),
+        (Method::POST, "stage-folder-copy"),
         (Method::DELETE, "delete"),
         (Method::HEAD, "wakeup"),
     ] {

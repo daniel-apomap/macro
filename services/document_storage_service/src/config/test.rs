@@ -36,12 +36,15 @@ fn missing_posthog_key_fails_config_loading() {
 
 #[test]
 fn only_postgres_mode_can_omit_opensearch_settings() {
-    assert!(
-        SearchBackend::Postgres
-            .opensearch_config(None, None, None)
-            .unwrap()
-            .is_none()
-    );
+    for setting in ["postgres", "postgres_with_channel_find"] {
+        let backend: SearchBackend = serde_json::from_value(serde_json::json!(setting)).unwrap();
+        assert!(
+            backend
+                .opensearch_config(None, None, None)
+                .unwrap()
+                .is_none()
+        );
+    }
     for (url, username, password, missing) in [
         (None, None, None, "OPENSEARCH_URL"),
         (

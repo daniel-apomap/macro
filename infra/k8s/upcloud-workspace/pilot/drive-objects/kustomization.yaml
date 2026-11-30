@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - egress.yaml
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-storage}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - name: AWS_ENDPOINT_URL_S3
+                    valueFrom: {secretKeyRef: {name: workspace-storage-drive-objects, key: AWS_ENDPOINT_URL_S3}}
+                  - name: AWS_ACCESS_KEY_ID
+                    valueFrom: {secretKeyRef: {name: workspace-storage-drive-objects, key: AWS_ACCESS_KEY_ID}}
+                  - name: AWS_SECRET_ACCESS_KEY
+                    valueFrom: {secretKeyRef: {name: workspace-storage-drive-objects, key: AWS_SECRET_ACCESS_KEY}}
+                  - name: DOCUMENT_STORAGE_BUCKET
+                    valueFrom: {secretKeyRef: {name: workspace-storage-drive-objects, key: DOCUMENT_STORAGE_BUCKET}}

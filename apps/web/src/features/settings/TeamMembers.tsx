@@ -339,10 +339,10 @@ export function TeamMembers(props: { team: TeamSummary }) {
 
   const handleRemoveMember = () => {
     const member = showRemoveModal();
-    if (!props.team.id || !member) return;
+    if (!member) return;
 
     removeUserMutation.mutate(
-      { teamId: props.team.id, userId: member.user_id },
+      { teamId: member.team_id, userId: member.user_id },
       { onSuccess: () => setShowRemoveModal(null) }
     );
   };

@@ -20,6 +20,12 @@ this check for browser requests that do not send an origin. Send no body or
 query string. The verifier ignores `Cookie` and `Authorization`. Downstream
 requests must use the same JWT that the subrequest checked.
 
+For read-only HTTP routes, the gateway can use `GET /_workspace/session/check-read`
+instead. It checks the same live session and profile. When `Origin` is absent,
+it requires browser Fetch Metadata: site `same-origin`, mode `cors` or
+`same-origin`, and destination `empty`. Forward the original headers unchanged.
+Never select this path from a client header or use it for a write or socket.
+
 The service returns an empty 204 if the signed claims still match the exact
 Better Auth session and the current unblocked, verified MacroDB profile. It
 returns 401 for missing, invalid, expired or revoked credentials and 503 if
@@ -31,7 +37,9 @@ cap the JWT's five-minute lifetime at that row's actual expiry.
 Roll out the auth service before turning on this gateway check. Existing
 access cookies without `sid` fail the check until the browser refreshes them
 using its Better Auth cookie. No Better Auth migration or new database grant
-is needed. The check applies to new requests, not already-open connections.
+is needed. A result authorizes only its request. The
+[workspace GraphQL socket](../../infra/k8s/self-host/storage-api/README.md#enable-home-and-drive-subscriptions-separately)
+repeats this check with the original `Origin` and JWT while connected.
 
 ## Supported routes
 
@@ -45,6 +53,7 @@ is needed. The check applies to new requests, not already-open connections.
 | `GET /auth/team`, `GET /auth/team/user` | Return the caller's current team and roster, or their team list. No team returns 204 or `[]`, respectively. The team roster contains the existing membership IDs, roles, seat plans and effective CRM access. It does not read billing schedules. |
 | `POST /auth/team` | Allow a designated, signed-in operator to create the first team. Accept `{ "name": "Example Team", "allow_domain_join": false }` and return the existing `Team` shape. Domain join stays off even if onboarding submits `true`. |
 | `PATCH /auth/team` | Owners change name, slug and roles (`member` or `admin` only). Owners and admins change team language and the link default (`TEAM` or `null`). Role batches are atomic, can only target current eligible human teammates and cannot change ownership. |
+| `DELETE /auth/team/remove/{user_id}?team_id={team_id}` | A current owner or admin of the specified unbilled team removes a human teammate. The caller and the owner cannot be removed. Returns 204 once the membership, seat count, pending invite to that address and team-channel access have changed together. |
 | `POST /auth/team/invite`, `GET /auth/team/invites`, `DELETE /auth/team/invite/{id}` | Owners and admins send, list or cancel an invitation for their current team. Send and list accept an optional `team_id` to reject a stale team selection. |
 | `GET /auth/team/user/invites`, `GET` / `DELETE /auth/team/join/{id}` | The signed-in invited primary address lists, accepts or declines its own invitations. Accept adds `member` to the team and its auto-join channels, increments the seat count and consumes the invite in one transaction. |
 
@@ -115,6 +124,20 @@ that row or reset `closed`, including when restoring a backup.
   Enforce outbound mail quotas at the relay as well: the pending cap is not
   a rate limit on new addresses after cancellations.
 
+## Member removal
+
+Use **Settings → Team → Members** and confirm **Remove**. The self-host web
+client sends the team ID from the selected member's roster row. A stale team
+ID returns 409. The browser needs a live Better Auth session and exact
+`Origin`. Removal only applies to unbilled, non-enterprise teams and does not
+operate on agent or included seats.
+
+Removal ends access based on that membership and on joined channels attached
+to that team, including channels the member joined manually. It preserves
+direct shares, personal data and channel memberships outside the team.
+It does not block the enrolled account or end its Better Auth sessions. Use
+operator offboarding for workspace-wide sign-in revocation.
+
 ## Database access
 
 Keep `BETTER_AUTH_DATABASE_URL` in its own database. In MacroDB, keep
@@ -130,10 +153,13 @@ to run [grants.sql](grants.sql) with `psql -X -v profile_role=workspace_profile
 provide their credentials separately. Neither role should own objects, inherit
 an operator role or have schema creation privileges. The script grants only
 the required columns and does not undo inherited or pre-existing grants.
-Bootstrap provisioning fails if a named or PUBLIC grant exposes its private
-schema, table or functions, or a login with access to this database can
-inherit or assume those privileges.
-The migration also rejects unexpected grants created by default privileges.
+The writer gets narrowly scoped `EXECUTE` on the removal function, not `DELETE`
+on `team_user`. Only the settings service authenticates the caller's session;
+the function rechecks that binding and team authority against current rows.
+Provisioning fails if either runtime role can delete or
+truncate `team_user`, if a named or PUBLIC grant exposes the private schema,
+receipt or functions, or if another login with database access can inherit or
+assume the writer role. The migrations also reject unexpected default grants.
 Remove the unsafe grant or membership, and narrow the underlying default
 privileges before retrying. Do not designate an operator until provisioning
 passes.
@@ -150,7 +176,7 @@ credentials or message bodies to traces.
 
 Profile picture upload or writes, public link defaults, CRM preference writes,
 hosted status and OAuth, native/SDK authentication and billing are not
-implemented. Additional team creation, member removal, team deletion, agent invitations,
+implemented. Additional team creation, team deletion, agent invitations,
 domain auto-join, member invites, reusable invite links and automatic invite
 reminders are not supported. The service does not emit hosted team events or
 run hosted billing, email, CRM or directory jobs.

@@ -48,6 +48,7 @@ fn no_scope_reaches_graphql_where_it_is_mounted() {
             for (method, path) in [
                 ("POST", super::GRAPHQL_PATH),
                 ("GET", super::GRAPHQL_SUBSCRIPTION_PATH),
+                ("GET", super::WORKSPACE_SUBSCRIPTION_PATH),
             ] {
                 let path = format!("{prefix}{version}{}{path}", crate::api::ITEMS_PATH);
                 for scope in [SessionScope::Generation, SessionScope::NoSend] {

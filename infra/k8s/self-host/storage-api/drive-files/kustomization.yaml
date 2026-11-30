@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+components:
+  - browser
+resources:
+  - preview.yaml
+  - network.yaml
+patches:
+  - target: {kind: Deployment, name: workspace-storage}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-storage}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - {name: DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN, value: "http://workspace-drive-preview:8090"}

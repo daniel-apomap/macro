@@ -10,17 +10,41 @@ use std::collections::{HashMap, HashSet};
 
 use entity_access::domain::{
     models::{AccessError, AnyEntityPermission},
-    ports::{AccessRepository, EntityAccessService},
+    ports::{AccessRepository, EntityAccessService, EntityAudienceLookup},
     service::EntityAccessServiceImpl,
 };
 use macro_user_id::user_id::MacroUserIdStr;
 use model_entity::{Entity, EntityType};
 use tokio::task::AbortHandle;
 
-use crate::model::tracking::TrackAction;
+use crate::{
+    context::{ApiContext, EntityAccess},
+    model::{connection::StoredConnectionEntity, tracking::TrackAction},
+};
 
 #[cfg(test)]
 mod test;
+
+/// Channel membership and a connection's presence lease have different lifetimes.
+/// Never use a leftover lease as authority to disclose or receive private presence.
+pub async fn eligible_connections(
+    ctx: &ApiContext,
+    entity: &Entity<'_>,
+) -> anyhow::Result<Vec<StoredConnectionEntity>> {
+    let mut connections = ctx.connection_manager.get_entries_by_entity(entity).await?;
+    if ctx.workspace_sessions.is_some()
+        && entity.entity_type == EntityType::Channel
+        && !connections.is_empty()
+    {
+        let members = ctx
+            .entity_access
+            .get_current_channel_users(&entity.entity_id)
+            .await?;
+        let members: HashSet<&str> = members.iter().map(|member| member.as_ref()).collect();
+        connections.retain(|entry| members.contains(entry.user_id.as_str()));
+    }
+    Ok(connections)
+}
 
 /// Answers whether a user can view an entity.
 pub trait EntityViewAccess: Send + Sync {
@@ -53,6 +77,31 @@ impl<R: AccessRepository> EntityViewAccess for EntityAccessServiceImpl<R> {
             )
             .await,
         )
+    }
+}
+
+/// Private presence uses joined participants. A view-only team/public channel
+/// grant still authorizes reads through DSS, but cannot open presence or streams.
+pub struct SubscriptionAccess<'a>(pub &'a ApiContext);
+
+impl EntityViewAccess for SubscriptionAccess<'_> {
+    async fn can_view(
+        &self,
+        user_id: &MacroUserIdStr<'_>,
+        organization_id: Option<i64>,
+        entity: &Entity<'_>,
+    ) -> Result<bool, AccessError> {
+        let access: &EntityAccess = self.0.entity_access.as_ref();
+        if self.0.workspace_sessions.is_some() && entity.entity_type == EntityType::Channel {
+            return match access
+                .get_access_level(Some(&user_id.0), &entity.entity_id, entity.entity_type)
+                .await
+            {
+                Ok(level) => Ok(level.is_some()),
+                Err(error) => viewable::<()>(Err(error)),
+            };
+        }
+        access.can_view(user_id, organization_id, entity).await
     }
 }
 
@@ -157,6 +206,13 @@ impl EntityGrants {
         if let Some(replaced) = self.stream_listeners.insert(key(entity), listener) {
             replaced.abort();
         }
+    }
+
+    pub fn tracked_channels(&self) -> impl Iterator<Item = Entity<'static>> + '_ {
+        self.granted
+            .iter()
+            .filter(|(kind, _)| *kind == EntityType::Channel)
+            .map(|(kind, id)| kind.with_entity_string(id.clone()))
     }
 
     /// Re-checks every grant and drops the ones the user can no longer view:

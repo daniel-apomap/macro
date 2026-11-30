@@ -1,6 +1,5 @@
 import { analytics } from '@app/lib/analytics';
 import { fireAndForget } from '@core/util/fireAndForget';
-import { contentHash } from '@core/util/hash';
 import { cacheSessionGeneration } from '@graphql-cache/session-generation';
 import { Telemetry } from '@macro-inc/observability';
 import { invalidateUserQuota } from '@queries/auth';
@@ -18,12 +17,11 @@ export async function createSpreadsheetDocument(args?: {
   const created = await storageServiceClient.createSpreadsheetDocument({
     documentName: title,
     projectId: args?.projectId,
-    sha: await contentHash(new Uint8Array()),
   });
   fireAndForget(invalidateUserQuota(), 'create-spreadsheet-document');
   if (created.isErr()) return;
 
-  const documentId = created.value.metadata.documentId;
+  const { documentId } = created.value;
   setPreviewOnCreate({
     generation,
     itemId: documentId,

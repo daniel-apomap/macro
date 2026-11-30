@@ -18,6 +18,7 @@ async-trait = { workspace = true }
 rootcause = { workspace = true }
 anyhow = { workspace = true }
 axum = { workspace = true }
+base64 = { workspace = true }
 calendar_events = { path = "../calendar_events" }
 chrono = { workspace = true }
 chrono-tz = { workspace = true }

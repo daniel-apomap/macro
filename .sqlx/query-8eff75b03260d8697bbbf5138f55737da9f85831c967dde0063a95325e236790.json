@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.document_id,d.name,d.owner,d.\"projectId\" AS project,\n        d.\"createdAt\"::timestamptz AS created,d.\"updatedAt\"::timestamptz AS updated,\n        subtype.sub_type AS \"subtype?:document_sub_type::DocumentSubType\",\n        CASE WHEN $4 AND s.indexed=s.wanted THEN\n          substr(s.body,greatest(1,strpos(CASE WHEN $5 THEN lower(s.body) ELSE s.body END,$2)-100),850)\n        END AS excerpt\n        FROM unnest($1::text[]) candidate(id) JOIN workspace_sync.search_documents s ON s.document_id=candidate.id\n        JOIN \"Document\" d ON d.id=candidate.id\n        LEFT JOIN document_sub_type subtype ON subtype.document_id=d.id\n        WHERE d.\"deletedAt\" IS NULL AND d.\"fileType\" = 'md'\n        AND (($3 AND strpos(CASE WHEN $5 THEN lower(d.name) ELSE d.name END,$2)>0)\n          OR ($4 AND s.indexed=s.wanted AND strpos(CASE WHEN $5 THEN lower(s.body) ELSE s.body END,$2)>0))\n        ORDER BY s.document_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "document_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "owner",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "project",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "created",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "updated",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "subtype?:document_sub_type::DocumentSubType",
+        "type_info": {
+          "Custom": {
+            "name": "document_sub_type_value",
+            "kind": {
+              "Enum": [
+                "task",
+                "snippet",
+                "skill",
+                "initiative_description"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "excerpt",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Text",
+        "Bool",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      null,
+      null,
+      false,
+      null
+    ]
+  },
+  "hash": "8eff75b03260d8697bbbf5138f55737da9f85831c967dde0063a95325e236790"
+}

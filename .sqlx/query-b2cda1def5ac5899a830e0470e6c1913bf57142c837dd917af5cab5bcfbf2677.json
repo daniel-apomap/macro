@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT workspace_sync.install_folder_copy_room($1,$2,$3,$4,$5,$6) AS \"installed!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "installed!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b2cda1def5ac5899a830e0470e6c1913bf57142c837dd917af5cab5bcfbf2677"
+}

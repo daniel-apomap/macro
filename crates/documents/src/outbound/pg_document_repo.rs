@@ -11,6 +11,7 @@ mod edit;
 mod legacy_upgrade;
 mod markdown_backfill;
 mod share;
+mod trash;
 
 use document_sub_type::DocumentSubType;
 use entity_registry::BotFacts;
@@ -32,7 +33,14 @@ use crate::domain::models::{
 };
 use crate::domain::ports::DocumentRepo;
 
+#[cfg(feature = "document_create")]
+mod private_copy;
+#[cfg(feature = "document_create")]
+mod private_file;
+
 pub use markdown_backfill::PgMarkdownBackfillRepo;
+#[cfg(feature = "document_create")]
+pub use private_file::PrivateFileStore;
 // The private workspace stores a new room and its Macro metadata in the same
 // transaction. Use the identical owner registration, version and share rows.
 pub use create::insert_new_document;
@@ -42,6 +50,8 @@ pub use create::insert_new_document;
 pub struct PgDocumentRepo<B> {
     pool: PgPool,
     registrar: OwnedEntityRegistrar<B>,
+    #[cfg(feature = "document_create")]
+    private_file_publication: Option<private_file::PublicationProfile>,
 }
 
 impl<B: BotFacts + 'static> PgDocumentRepo<B> {
@@ -50,7 +60,12 @@ impl<B: BotFacts + 'static> PgDocumentRepo<B> {
     /// Created and copied documents register their owner grants through
     /// `registrar`.
     pub fn new(pool: PgPool, registrar: OwnedEntityRegistrar<B>) -> Self {
-        Self { pool, registrar }
+        Self {
+            pool,
+            registrar,
+            #[cfg(feature = "document_create")]
+            private_file_publication: None,
+        }
     }
 
     /// File a UUID document as its recorded human owner. The caller has
@@ -446,44 +461,7 @@ impl<B: BotFacts + 'static> DocumentRepo for PgDocumentRepo<B> {
     #[tracing::instrument(err, skip(self))]
     async fn soft_delete_document(&self, document_id: &str) -> Result<(), Self::Err> {
         let mut transaction = self.pool.begin().await?;
-
-        sqlx::query!(
-            r#"
-            DELETE FROM "Pin" WHERE "pinnedItemId" = $1 AND "pinnedItemType" = $2
-            "#,
-            document_id,
-            "document",
-        )
-        .execute(&mut *transaction)
-        .await?;
-
-        sqlx::query!(
-            r#"
-            DELETE FROM "UserHistory" WHERE "itemId" = $1 AND "itemType" = $2
-            "#,
-            document_id,
-            "document",
-        )
-        .execute(&mut *transaction)
-        .await?;
-
-        sqlx::query!(
-            r#"
-            UPDATE "Document"
-            SET "deletedAt" = NOW()
-            WHERE id = $1
-            "#,
-            document_id,
-        )
-        .execute(&mut *transaction)
-        .await?;
-
-        if let Ok(id) = macro_uuid::string_to_uuid(document_id) {
-            entity_registry_db_utils::mark_deleted(&mut transaction, id, chrono::Utc::now())
-                .await
-                .map_err(registry_protocol_error)?;
-        }
-
+        trash::trash_document(&mut transaction, document_id).await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -509,6 +487,25 @@ impl<B: BotFacts + 'static> DocumentRepo for PgDocumentRepo<B> {
         .map(|row| (row.id, row.uploaded))
         .fetch_one(&self.pool)
         .await
+    }
+
+    #[tracing::instrument(skip_all, fields(document_id), err)]
+    async fn unedited_docx_version(&self, document_id: &str) -> Result<Option<i64>, Self::Err> {
+        let versions = sqlx::query_scalar!(
+            r#"
+            SELECT id
+            FROM "DocumentBom"
+            WHERE "documentId" = $1
+            LIMIT 2
+            "#,
+            document_id,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        match versions.as_slice() {
+            [version] => Ok(Some(*version)),
+            _ => Ok(None),
+        }
     }
 
     #[tracing::instrument(err, skip(self))]

@@ -69,12 +69,26 @@ cookies or credentials. The pilot settings do not change auth or webhook policy.
 | Value | Effect |
 | --- | --- |
 | `KAFKA_TRANSPORT=plaintext` | Connect all DSS Kafka producers and consumers to `KAFKA_BROKERS` without TLS or IAM. Only use a private broker network that is isolated from untrusted clients. Hosted deployments still use MSK IAM by default. |
-| `DSS_SEARCH_BACKEND=postgres` | Use PostgreSQL document title search and omit `OPENSEARCH_URL`, `OPENSEARCH_USERNAME` and `OPENSEARCH_PASSWORD`. Otherwise DSS uses OpenSearch and requires the three settings. An OpenSearch health failure in production never changes the backend. |
+| `DSS_SEARCH_BACKEND=postgres` | Use [bounded PostgreSQL search](../../crates/search_service/SELF_HOST_SEARCH.md) and omit `OPENSEARCH_URL`, `OPENSEARCH_USERNAME` and `OPENSEARCH_PASSWORD`. Otherwise DSS uses OpenSearch and requires the three settings. An OpenSearch health failure in production never changes the backend. |
+| `DSS_SEARCH_BACKEND=postgres_with_channel_find` | Use the same PostgreSQL backend and enable exact Find for one joined channel within its history budget. The separate [channel Find component](../../infra/k8s/self-host/storage-api/channel-find/README.md) forwards the browser route. |
 | `DSS_DB_POOL_PROFILE=pilot` | Maintain two connections and allow at most ten in each of `DATABASE_URL` and `DATABASE_URL_READONLY`. The pools are separate even when both URLs target the same server. The separate lazy email follow-up lock pool allows two more connections, for a total cap of 22 per service instance across these pools. Account for all instances and rollout overlap when sizing PostgreSQL. |
-| `DSS_SQS_CONSUMERS_ENABLED=false` | Skip webhook delivery and its Kafka-to-SQS ingestion, document-delete SQS processing, reminder dispatch (including the calendar queue drain), and access-request delivery out of Postgres. Do not drain pending work. Refuse permanent deletion of documents and folders, and folder duplication that needs purge for rollback. Move, trash, restore and Kafka realtime stay enabled. |
+| `DSS_SQS_CONSUMERS_ENABLED=false` | Skip webhook delivery and its Kafka-to-SQS ingestion, document-delete SQS processing, reminder dispatch (including the calendar queue drain), and the hosted access-request dispatcher. Refuse SQS-backed permanent deletion and folder duplication that needs it for rollback. Move, trash, restore and Kafka realtime stay enabled. |
+| `DSS_IN_APP_ACCESS_REQUEST_DELIVERY=true` | Run the upstream PostgreSQL access-request dispatcher with private in-app ingress instead of SQS. Requires `DSS_IN_APP_NOTIFICATIONS_ENABLED=true`. Leave unset until the runtime grants are installed and the backlog has been reviewed: the worker processes pending events for **all** entity types. Does not enable email, mobile push or other queue consumers. |
 | `DSS_AWAIT_MARKDOWN_INITIALIZATION=true` | Wait for sync-service to persist the initial snapshot on DSS Markdown-backed creation, including notes and tasks. A failed seed is returned as an error. |
-| `DSS_DEFAULT_DOCUMENT_LINK_SHARE_OFF=true` | Default new documents and copies created through the DSS document service to link sharing off. This includes notes and tasks. Explicit authorized grants still work. |
+| `DSS_DEFAULT_DOCUMENT_LINK_SHARE_OFF=true` | Optional installation policy for new documents and copies; not set in the standard workspace. With it unset, DSS uses the upstream team and file-type defaults. For example, Markdown created by a teamless owner defaults to a Public Edit link. Neither mode rewrites existing permissions. |
 | `DSS_PRIVATE_PDF_READS=true` | Deliver existing ready PDFs to Drive through a same-origin, session-authenticated binary read. The default is off. Requires `ENVIRONMENT=prod`, a binary without `local_auth`, and an explicit private `AWS_ENDPOINT_URL_S3` HTTPS origin. |
+| `DSS_PASSWORDS_RUNTIME=selfhost` | Enable the human Passwords flag without PostHog. Requires production authentication, the existing OpenBao address, issuer and signing key, and `OPENBAO_CA_CERT_FILE` for exclusive private HTTPS trust. Agent access stays off. See the [optional component](../../infra/k8s/self-host/storage-api/passwords/README.md). |
+| `DSS_WORKSPACE_GRAPHQL_SESSION_CHECK_URL` | Switch the Soup socket to the private workspace upstream path and require a live Better Auth session before and during the connection. Unset preserves the hosted socket. Use the [optional gateway component](../../infra/k8s/self-host/storage-api/README.md#enable-home-and-drive-subscriptions-separately) and its private verifier URL. |
+| `DSS_FRESH_ACCESS_MEMBERSHIPS=true` | Resolve membership-based access from the primary database rather than keeping a source-ID cache across requests. The self-host component sets this; other installations keep their current default. |
+| `LEXICAL_SERVICE_AUTH_KEY` | Use a separate key for the Lexical client when the private editor component is installed. If unset, preserve the existing upstream Lexical credential. |
+| `DSS_PRIVATE_DRIVE_UPLOADS=true` | Select the private Drive upload transport for PDF and raster images and retain authenticated reads of existing DOCX previews and originals. Requires private PDF reads, disabled SQS consumers, and a versioned canonical document bucket. |
+| `DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN` | Internal HTTP(S) origin of the credential-free converter supervisor. Also enables the private upload transport under the same prerequisites and adds DOCX uploads. Without it, DSS refuses new DOCX before reservation. |
+| `DSS_PRIVATE_DRIVE_TEXT_ENABLED` | Opt-in text reads for ready PDF and converted DOCX. Requires the private converter origin and an image with Drive processing enabled. No persisted text or new job worker. |
+| `DSS_PRIVATE_DRIVE_SEARCH_ENABLED` | Off by default. Queue bounded search text for new verified PDFs and converted DOCX under the PostgreSQL search backend. Requires the private converter, separate [search grants and exact-version reads](../../infra/k8s/self-host/storage-api/drive-files/processing/README.md#optional-attachment-search). Independent of on-demand text and file cleanup. |
+| `DSS_PRIVATE_FILE_CLEANUP=drain` or `postgres` | Journal exact private Drive object versions and drain a PostgreSQL cleanup queue; `postgres` also admits eligible owner requests through HTTP GraphQL with a verified human session. Unset leaves both off. Use the [private file lifecycle instructions](../../infra/k8s/self-host/storage-api/file-lifecycle/README.md). |
+| `DSS_PRIVATE_FOLDER_DUPLICATION=folders_only` | Copy wholly owned live folder-only trees through HTTP GraphQL in one transaction with a verified human session. A tree with files or other filed items is rejected. Unset leaves the normal SQS-dependent behavior. |
+| `DSS_PRIVATE_FOLDER_DUPLICATION=binary` or `binary_drain` | `binary` also copies owned, live PDFs, supported images and unedited DOCX with exact version receipts. `binary_drain` stops new binary copies but retains staging cleanup and folder-only copies. Use the [private file lifecycle instructions](../../infra/k8s/self-host/storage-api/file-lifecycle/README.md#duplicate-a-tree-with-private-binaries). |
+| `DSS_PRIVATE_FOLDER_DUPLICATION=binary_and_markdown` | Also copies one checked plain, media-free Markdown note through the private room service's opaque ticket. Requires the binary copy profile and the [native copy opt-in](../../infra/k8s/self-host/storage-api/file-lifecycle/README.md#include-one-plain-markdown-note). |
 
 Keep queue-dependent routes and integrations outside the pilot. The SQS switch
 stops consumers, not producers; it does not simulate successful queue writes or
@@ -95,10 +109,10 @@ the full size without sending the file. The shared PDF viewer still fetches
 the whole file before passing it to PDF.js. This option does not change
 hosted signing or add a new SDK API.
 
-Private `location_v3` still returns native sync locations for Markdown,
-spreadsheets, and Canvas. A native room can report that it is pending without
-an object URL. The route returns 404 for unsupported files and legacy content
-without a native room. It does not sign object URLs, including converted DOCX.
+In the read-only PDF profile, private `location_v3` also returns native sync
+locations for Markdown, spreadsheets, and Canvas. A native room can report
+that it is pending without an object URL. The route returns 404 for unsupported
+files and legacy content without a native room. It does not sign object URLs.
 
 Provision `DOCUMENT_STORAGE_BUCKET` with the existing canonical DSS objects
 at `{owner}/{document_id}/{static_version_id}`. Use the original static
@@ -123,13 +137,11 @@ and disable proxy caching and compression for the byte response. Preserve
 Range and If-Range. Verify two users with different grants, grant removal,
 and logout against GET, HEAD, and Range before enabling browser traffic.
 
-Keep untrusted Office files download-only or disable their import. The
-[offline Office job](../../infra/k8s/self-host/conversion/README.md) is for
-trusted operator imports. Before automating conversion of untrusted uploads,
-choose a quarantine and scanning policy and a separate sandbox with no
-credentials or network access and bounded time, memory and storage. Treat
-its output as untrusted. The private PDF reader does not recognize converted
-DOCX as a PDF document.
+The [Drive files component](../../infra/k8s/self-host/storage-api/drive-files/README.md)
+pairs signed-in reads with bounded uploads for PDF and raster images. Its full
+variant adds sandboxed DOCX conversion. Both variants serve already published
+DOCX previews and originals through authorized reads. The preview worker is
+separate from the offline import Job.
 
 ## Prerequisites
 

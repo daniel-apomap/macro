@@ -1,0 +1,36 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-notification-private}
+spec:
+  podSelector: {matchLabels: {app: workspace-notification}}
+  policyTypes: [Ingress, Egress]
+  # The browser component grants ingress.
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-connection-gateway}}}]
+      ports: [{protocol: TCP, port: 8080}]
+    - to: [{podSelector: {matchLabels: {app: workspace-kafka}}}]
+      ports: [{protocol: TCP, port: 9092}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchExpressions: [{key: k8s-app, operator: In, values: [kube-dns, coredns]}]}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-notification-gateway-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-connection-gateway}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-notification}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-notification-kafka-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-kafka}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-notification}}}]
+      ports: [{protocol: TCP, port: 9092}]

@@ -187,9 +187,10 @@ export function createChannelFindBar(
         results,
         totalCount,
         isFetching: () => searchQuery.isFetching,
-        // Only wrap past the most recent result once every page is loaded —
-        // otherwise wrapping would jump to a "last" result that isn't truly
-        // the global oldest hit.
+        isUnavailable: () =>
+          searchQuery.isError && !searchQuery.isPlaceholderData,
+        // Don't wrap at the edge of a loaded page while there are older matches.
+        wrapNext: () => !searchQuery.hasNextPage,
         wrapPrevious: () => !searchQuery.hasNextPage,
         navigate: (result) => {
           if (result.threadId) {

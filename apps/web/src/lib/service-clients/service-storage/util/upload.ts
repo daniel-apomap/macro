@@ -1,6 +1,9 @@
 import { analytics } from '@app/lib/analytics';
 import type { FileTypeString, MimeType } from '@core/block';
-import { getFolderZipSha256 } from '@core/client/zipWorkerClient';
+import {
+  getFolderZipSha256,
+  getPrivateFolderSession,
+} from '@core/client/zipWorkerClient';
 import { toast } from '@core/component/Toast/Toast';
 import {
   trackUpload,
@@ -18,6 +21,7 @@ import {
 import { fireAndForget } from '@core/util/fireAndForget';
 import { holdAutomaticReload } from '@core/util/reloadForNewerBuild';
 import type { ResultError } from '@core/util/result';
+import { cacheSessionGeneration } from '@graphql-cache/session-generation';
 import { Telemetry } from '@macro-inc/observability';
 import { cachedUserId } from '@queries/auth/cached-user-id';
 import { waitForDocumentContentReady } from '@queries/storage/document-location';
@@ -29,6 +33,7 @@ import type { UploadFolderProgress } from '@service-storage/generated/schemas/up
 import { filenameWithoutExtension } from '@service-storage/util/filename';
 import { uploadToPresignedUrl } from '@service-storage/util/uploadToPresignedUrl';
 import { storageWS } from '@service-storage/websocket';
+import { Mutex } from 'async-mutex';
 import { match } from 'ts-pattern';
 import { FileTypeMap } from '../fileTypeMap';
 import { waitForFolderUpload } from './folderUploadStatus';
@@ -38,6 +43,7 @@ import {
   readPendingFolderUploads,
   rememberPendingFolderUpload,
 } from './pendingFolderUploads';
+import { uploadPrivateFolder } from './privateFolderUpload';
 import { uploadDocx } from './uploadDocx';
 
 /**
@@ -72,7 +78,8 @@ type DocumentUploadResult = {
 type PendingFolderUploadResult = {
   type: 'folder';
   name: string;
-  requestId: string;
+  /** Only the hosted process has durable request status. */
+  requestId?: string;
   projectId: Promise<string | undefined>;
 };
 
@@ -93,6 +100,10 @@ export type UploadFileOptions = {
   fileType?: FileTypeString;
 };
 
+// The private upload finishes storage and any Office conversion in the PUT.
+// Queue before reserving so a batch doesn't race the worker or age its tickets.
+const privateUploadSlot = new Mutex();
+
 /** @internal you should be using core/util/upload */
 export async function upload(
   file: File,
@@ -104,7 +115,19 @@ export async function upload(
     : trackUpload(name, getUploadFileSize(file));
 
   try {
-    const result = await uploadWithProgress(file, name, options, progress);
+    const send = () => uploadWithProgress(file, name, options, progress);
+    let result: UploadSuccess;
+    if (import.meta.env.MODE === 'selfhost' && !options?.unzipFolder) {
+      const user = cachedUserId();
+      result = await privateUploadSlot.runExclusive(() => {
+        if (cachedUserId() !== user) {
+          throw new Error('Account changed before upload started');
+        }
+        return send();
+      });
+    } else {
+      result = await send();
+    }
     if (result.type === 'folder') {
       // The server keeps unpacking the folder after the zip is sent.
       fireAndForget(
@@ -125,7 +148,8 @@ async function uploadWithProgress(
   file: File,
   name: string,
   options: UploadFileOptions | undefined,
-  progress: UploadProgressHandle | undefined
+  progress: UploadProgressHandle | undefined,
+  assertCurrent?: () => void
 ): Promise<UploadSuccess> {
   const { showPaywall } = usePaywallState();
 
@@ -221,10 +245,13 @@ async function uploadWithProgress(
     }
   };
 
-  // Handle docx file upload
+  // Hosted Word uploads submit a job to the storage WebSocket. The private
+  // PUT publishes both the original and its preview before returning success.
+  const privateDrive = import.meta.env.MODE === 'selfhost';
+  const usesHostedDocxJob = fileTypeOrExtension === 'docx' && !privateDrive;
   let jobId: string | undefined;
   let docxProcessingPromise: Promise<boolean | undefined> | undefined;
-  if (fileTypeOrExtension === 'docx') {
+  if (usesHostedDocxJob) {
     const [uploadJobPromise, processingPromise] = uploadDocx(
       storageWS.underlyingWebsocket
     );
@@ -239,6 +266,7 @@ async function uploadWithProgress(
   }
 
   // Create document
+  assertCurrent?.();
   const newfile = await storageServiceClient.createDocument({
     sha,
     documentName: file.name,
@@ -246,6 +274,7 @@ async function uploadWithProgress(
     projectId: options?.projectId,
     fileType: options?.fileType,
   });
+  assertCurrent?.();
 
   if (newfile.isErr()) {
     return handleUploadError(newfile.error);
@@ -253,6 +282,17 @@ async function uploadWithProgress(
 
   const { metadata, presignedUrl, contentType, fileType } = newfile.value;
   const { documentId, documentVersionId } = metadata;
+  const privateUploadUrl = privateDrive
+    ? new URL(presignedUrl, globalThis.location.origin)
+    : undefined;
+  if (
+    privateUploadUrl &&
+    privateUploadUrl.origin !== globalThis.location.origin
+  ) {
+    return handleUploadError(
+      'Private upload must stay on the workspace origin'
+    );
+  }
 
   const fallbackMime = fileType
     ? (FileTypeMap[fileType as keyof typeof FileTypeMap]?.mime as
@@ -263,16 +303,30 @@ async function uploadWithProgress(
     fallbackMime ||
     'application/octet-stream') as MimeType;
 
-  if (!(await putFile(presignedUrl, resolvedContentType))) {
+  const sent = await putFile(presignedUrl, resolvedContentType).catch(
+    (error) => {
+      if (!privateDrive) throw error;
+      return false;
+    }
+  );
+  assertCurrent?.();
+  if (!sent) {
     console.error('failed to upload', documentId, 'removing...');
-    await storageServiceClient.deleteDocument({ documentId });
+    if (privateUploadUrl) {
+      // Only the scoped private upload endpoint can retire a reservation. A
+      // late failure or retry must not trash a file that became ready.
+      await fetch(privateUploadUrl, { method: 'DELETE' }).catch(
+        () => undefined
+      );
+    } else {
+      await storageServiceClient.deleteDocument({ documentId });
+    }
     return handleUploadError('Failed to upload file');
   }
 
-  // Document upload finalization is owned by the backend S3 ObjectCreated
-  // pipeline. The event finalizer marks object-storage documents uploaded and
-  // initializes markdown documents in sync-service.
-  if (fileType !== 'docx') {
+  // Both transports use the same versioned readiness check. Hosted DOCX uses
+  // its existing WebSocket notification instead.
+  if (fileType !== 'docx' || privateDrive) {
     const readyLocation = await waitForDocumentContentReady({
       documentId,
       versionId: documentVersionId,
@@ -281,6 +335,9 @@ async function uploadWithProgress(
       return undefined;
     });
     if (readyLocation?.content.state !== 'ready') {
+      if (privateDrive) {
+        return handleUploadError('Could not confirm that the upload is ready');
+      }
       console.warn('document upload did not become ready before timeout', {
         documentId,
         fileType,
@@ -314,6 +371,23 @@ async function uploadFolderZip(
 ): Promise<PendingFolderUploadResult> {
   const sha = getFolderZipSha256(file);
   if (!sha) return handleUploadError('Folder was not prepared for upload');
+
+  if (import.meta.env.MODE === 'selfhost') {
+    const isCurrent = getPrivateFolderSession(file);
+    if (!isCurrent?.())
+      return handleUploadError('Session changed before uploading the folder');
+    return {
+      type: 'folder',
+      name,
+      projectId: settlePrivateFolderZip(
+        file,
+        name,
+        options.projectId,
+        progress,
+        isCurrent
+      ),
+    };
+  }
 
   const requestId = await Telemetry.span('folder_upload.send', async (span) => {
     span.setAttr('folder_upload.zip_bytes', file.size);
@@ -361,6 +435,78 @@ async function uploadFolderZip(
       resumed: false,
     }),
   };
+}
+
+async function settlePrivateFolderZip(
+  archive: File,
+  name: string,
+  parentId: string | undefined,
+  progress: UploadProgressHandle | undefined,
+  sameSession: () => boolean
+): Promise<string | undefined> {
+  const assertCurrent = () => {
+    if (!sameSession()) throw new Error('Session changed during folder upload');
+  };
+  const releaseReloadHold = holdAutomaticReload();
+  const controller = new AbortController();
+  const unsubscribe = cacheSessionGeneration.onChanged(() =>
+    controller.abort()
+  );
+  try {
+    return await privateUploadSlot.runExclusive(async () => {
+      assertCurrent();
+      const timeout = setTimeout(() => controller.abort(), 35_000);
+      const outcome = await uploadPrivateFolder({
+        archive,
+        root: name,
+        parentId,
+        signal: controller.signal,
+        assertCurrent,
+        async createFolder(folderName, projectParentId) {
+          // After extraction each ordinary upload has its own deadline.
+          clearTimeout(timeout);
+          const result = await storageServiceClient.projects.create({
+            name: folderName,
+            projectParentId,
+          });
+          assertCurrent();
+          if (result.isErr()) throw new Error('Could not create the folder');
+          return result.value.id;
+        },
+        async uploadFile(file, projectId) {
+          await uploadWithProgress(
+            file,
+            filenameWithoutExtension(file.name) ?? file.name,
+            { projectId, skipAnalytics: true },
+            undefined,
+            assertCurrent
+          );
+        },
+        sending: () => progress?.sending(null),
+        processing: (fraction) => progress?.processing(fraction),
+      }).finally(() => clearTimeout(timeout));
+      if (outcome.failed) {
+        toast.alert(
+          `Created ${name}, but ${outcome.failed} of ${outcome.total} items could not be uploaded`
+        );
+      } else {
+        toast.success(`Uploaded ${name}`);
+      }
+      return outcome.projectId;
+    });
+  } catch (error) {
+    if (sameSession()) {
+      const message =
+        error instanceof Error && error.name === 'Error'
+          ? error.message
+          : 'Folder extraction failed';
+      toast.failure(message);
+    }
+    return undefined;
+  } finally {
+    unsubscribe();
+    releaseReloadHold();
+  }
 }
 
 /**

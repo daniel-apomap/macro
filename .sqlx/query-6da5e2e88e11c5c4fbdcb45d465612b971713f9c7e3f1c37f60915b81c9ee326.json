@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM entity_properties\nWHERE entity_id = $1 AND entity_type = 'DOCUMENT'\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6da5e2e88e11c5c4fbdcb45d465612b971713f9c7e3f1c37f60915b81c9ee326"
+}

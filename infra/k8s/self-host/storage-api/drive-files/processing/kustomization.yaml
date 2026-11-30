@@ -1,0 +1,33 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - network.yaml
+patches:
+  # Match the resource IDs so Kustomize fails if a required Deployment is
+  # missing, rather than adding routes with no parser behind them.
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-drive-preview}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: preview
+                env:
+                  - {name: WORKSPACE_DRIVE_PROCESSING, value: "true"}
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-storage}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - {name: DSS_PRIVATE_DRIVE_TEXT_ENABLED, value: "true"}
+configMapGenerator:
+  - name: workspace-meeting-routes
+    behavior: merge
+    files: [drive-processing.conf]

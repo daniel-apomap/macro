@@ -1,0 +1,26 @@
+# Add after the base data-workflows and sync components. Apply both runtime
+# roles' form-layout grants and roll all room replicas before routing requests.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configMapGenerator:
+  - name: workspace-gateway-nginx
+    behavior: merge
+    files: [data-workflows-form-layout.routes]
+  - name: workspace-meeting-routes
+    behavior: merge
+    files: [form-layout-token.conf]
+patches:
+  - target:
+      kind: Deployment
+      name: workspace-documents
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-documents}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - {name: WORKSPACE_FORM_ROOMS_ENABLED, value: "true"}

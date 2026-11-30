@@ -15,7 +15,10 @@ the overlay is at the top of a copy of `infra/k8s/`. Keep the pilot isolation
 policy. The dependencies have their own ingress allowlists and deny outbound
 connections. Before applying, check the worker capacity. Together the pods
 request 350m CPU, 768 MiB of memory, and 288 MiB of node ephemeral storage. This
-layer provisions no nodes, load balancers, or persistent volumes.
+base provisions no nodes, load balancers, or persistent volumes. For an
+existing pilot, use the [Kafka durability runbook](kafka-durable/README.md) to
+move Kafka state to a retained volume without losing the old Pod's data. The
+component is opt-in. Do not use a routine release apply for the first cutover.
 
 ## Workspace storage wiring
 
@@ -91,9 +94,10 @@ before reviewing the deployment diff.
 ## Pilot checks and limits
 
 Wait for both Deployments to roll out. Kafka auto-creates topics with
-replication factor 1, but storage fetches topic metadata at startup. Create
-the startup topics before starting storage, and repeat after Kafka Pod
-replacement. Run this from an operator shell:
+replication factor 1, but storage fetches topic metadata at startup. For a
+fresh, intentionally empty broker, create the startup topics before starting
+storage. Do not recreate topics to fix a missing topic after a durable broker
+restart or migration. Run this from an operator shell for a fresh broker:
 
 ```sh
 kubectl -n macro-pilot rollout status deployment/workspace-dragonfly
@@ -113,10 +117,10 @@ without relying on DNS being blocked. Remove the probe pods afterwards.
 Dragonfly writes no snapshots. Any Dragonfly process restart loses its
 keys, streams, and consumer groups. It rejects writes at its 256 MiB memory
 threshold rather than evicting keys. Kafka uses a 384 MiB JVM heap and a
-1 GiB node-local `emptyDir` for records, consumer offsets, and KRaft metadata.
-A Kafka container restart in the same Pod can reuse that directory. Replacing
-or evicting the Pod, rescheduling it to another node, or losing the node
-loses all Kafka state and undelivered events. Kafka's default user-topic
-retention is six hours or 32 MiB per partition. Segment deletion is
-asynchronous and does not cap total disk use. Monitor the disk budget even
-for short pilot runs. Neither dependency has replicas, failover, or backups.
+1 GiB node-local `emptyDir` in the legacy base. A container restart can reuse
+it, but loss of the Pod loses records, consumer offsets, and KRaft metadata.
+The optional retained Kafka claim preserves that state across Pod replacements.
+Kafka's default user-topic retention is six hours or 32 MiB per partition.
+Segment deletion is asynchronous and does not cap total disk use. Monitor the
+disk budget even for short pilot runs. Neither dependency has replicas or
+automatic failover. Retained storage is not a backup.

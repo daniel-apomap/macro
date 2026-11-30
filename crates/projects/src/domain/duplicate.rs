@@ -12,6 +12,9 @@
 #[cfg(test)]
 mod test;
 
+/// Atomic copy of a private folder-only tree.
+pub mod folders_only;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

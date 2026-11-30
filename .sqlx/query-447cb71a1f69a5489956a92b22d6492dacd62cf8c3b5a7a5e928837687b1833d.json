@@ -1,0 +1,111 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Start from the indexed team/visibility timeline. Named IDs already bound\n-- the read and can use the primary key instead of scanning for the IDs.\nWITH allowed AS MATERIALIZED (\n    -- Same current membership rule as member_access; the live role also\n    -- guards archived rows if the caller's receipt predates a downgrade.\n    SELECT 1 FROM team_user\n    WHERE team_id = $1 AND user_id = $12\n      AND (crm_access OR team_role <> 'member')\n      AND (NOT $2 OR team_role <> 'member')\n), scanned AS MATERIALIZED (\n    (\n        SELECT c.id, c.custom_name, c.email_sync, c.first_interaction, c.last_interaction\n        FROM crm_companies c\n        WHERE EXISTS (SELECT 1 FROM allowed)\n          AND cardinality($3::uuid[]) = 0 AND c.team_id = $1 AND c.hidden = $2\n          AND (c.last_interaction, c.id) < (\n              COALESCE($4::timestamptz, 'infinity'),\n              COALESCE($5::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff')\n          )\n        ORDER BY c.last_interaction DESC NULLS LAST, c.id DESC\n        LIMIT ($6::bigint + 1)\n    )\n    UNION ALL\n    SELECT c.id, c.custom_name, c.email_sync, c.first_interaction, c.last_interaction\n    FROM allowed CROSS JOIN unnest($3) AS wanted(id)\n    CROSS JOIN LATERAL (\n        SELECT c.id, c.custom_name, c.email_sync, c.first_interaction, c.last_interaction\n        FROM crm_companies c\n        WHERE c.id = wanted.id AND c.team_id = $1 AND c.hidden = $2\n          AND (c.last_interaction, c.id) < (\n              COALESCE($4::timestamptz, 'infinity'),\n              COALESCE($5::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff')\n          )\n        OFFSET 0\n    ) c\n), company_window AS MATERIALIZED (\n    SELECT * FROM scanned ORDER BY last_interaction DESC, id DESC LIMIT $6\n), domain_rows AS MATERIALIZED (\n    -- A company can collect multiple domains. Count a sentinel before\n    -- matching and hydrating; no company can turn the request into a scan.\n    SELECT c.id AS company_id, d.id AS domain_id, d.domain, d.created_at,\n           d.team_id, directory.name, directory.description\n    FROM company_window c\n    CROSS JOIN LATERAL (\n        SELECT id, team_id, domain, created_at\n        FROM crm_domains WHERE company_id = c.id\n        LIMIT $7\n    ) d\n    LEFT JOIN LATERAL (\n        SELECT name, description FROM crm_domain_directory\n        WHERE d.team_id = $1 AND lower(domain) = lower(d.domain)\n        OFFSET 0\n    ) directory ON true\n), domain_matches AS MATERIALIZED (\n    SELECT company_id, count(*) = $7 AS exhausted,\n           bool_or(team_id = $1 AND (domain ILIKE $8 OR name ILIKE $8)) AS matched,\n           bool_or(team_id = $1 AND (domain ILIKE ANY($9::text[]) OR name ILIKE ANY($9))) AS excluded\n    FROM domain_rows GROUP BY company_id\n), matched AS MATERIALIZED (\n    SELECT c.*\n    FROM company_window c LEFT JOIN domain_matches d ON d.company_id = c.id\n    WHERE (c.custom_name ILIKE $8 OR d.matched)\n      AND NOT COALESCE(c.custom_name ILIKE ANY($9::text[]), false)\n      AND NOT COALESCE(d.excluded, false)\n    ORDER BY c.last_interaction DESC, c.id DESC\n    LIMIT $11\n)\nSELECT\n    (SELECT count(*) FROM scanned) > $6 AS \"more_companies!\",\n    EXISTS (SELECT 1 FROM domain_matches WHERE exhausted) AS \"domain_budget_exhausted!\",\n    last.id AS \"last_scanned_id?\", last.last_interaction AS \"last_scanned_at?\",\n    c.id AS \"company_id?\", c.email_sync AS \"company_email_sync?\",\n    c.first_interaction AS \"company_created_at?\", c.last_interaction AS \"company_updated_at?\",\n    d.domain_id AS \"domain_id?\", d.domain AS \"domain?\", d.created_at AS \"domain_created_at?\",\n    coalesce(c.custom_name, d.name) AS \"display_name?\", d.description AS \"description?\",\n    regexp_replace(coalesce(c.custom_name, d.name, d.domain, ''), $10, '<macro_em>\\1</macro_em>', 'gi') AS \"name_highlighted?\"\nFROM (SELECT 1) AS anchor\nLEFT JOIN LATERAL (\n    SELECT id, last_interaction FROM company_window ORDER BY last_interaction, id LIMIT 1\n) last ON true\nLEFT JOIN matched c ON true\nLEFT JOIN domain_rows d ON d.company_id = c.id AND d.team_id = $1\nORDER BY c.last_interaction DESC, c.id DESC, d.created_at ASC NULLS LAST, d.domain_id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "more_companies!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 1,
+        "name": "domain_budget_exhausted!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "last_scanned_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "last_scanned_at?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "company_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "company_email_sync?",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "company_created_at?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "company_updated_at?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "domain_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "domain?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "domain_created_at?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "display_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "description?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
+        "name": "name_highlighted?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "UuidArray",
+        "Timestamptz",
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Text",
+        "TextArray",
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      false,
+      false,
+      null,
+      true,
+      null
+    ]
+  },
+  "hash": "447cb71a1f69a5489956a92b22d6492dacd62cf8c3b5a7a5e928837687b1833d"
+}

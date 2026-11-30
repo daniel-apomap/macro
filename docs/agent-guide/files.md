@@ -4,6 +4,19 @@ The `selfhost` build opens the standard Drive at `/app/drive` and uses the
 same folder composer under **New**. Listing files, creating folders and
 uploading files depend on the [self-hosted gateway](self-hosted.md).
 
+With the optional [Drive files component](../../infra/k8s/self-host/storage-api/drive-files/README.md),
+use **New → Upload files** to add a PDF, PNG, JPEG, GIF or WebP up to 25 MiB.
+New DOCX uploads require the full component with a qualified converter.
+PDF and previously converted DOCX open in the PDF viewer. **Download DOCX**
+returns the original Word file. Raster images open in the Image block.
+Selecting multiple files queues them in that tab. A failed upload does not
+cancel the rest of the selection.
+Drive checks direct and inherited folder grants each time it fetches preview
+bytes. A copied preview URL does not grant access. This profile does not
+enable access request submission or review, other file types or permanent file
+deletion by default. An installation can add [Drive processing](../../infra/k8s/self-host/storage-api/drive-files/processing/README.md)
+for bounded folder uploads and permission-checked text reads of PDFs and DOCX previews.
+
 ## Files — `/app/component/documents`
 
 Tabs `Owned` / `Shared` / `Attachments` / `Folders` / `All`; `New` menu; rows show title,
@@ -38,7 +51,11 @@ permanent deletion and team sharing also use these mutations. A denied or failed
 GraphQL write must not retry through REST or report success; mixed bulk actions
 retain successful siblings. A self-hosted storage API without a permanent
 cleanup backend refuses permanent file, task and folder deletion and folder
-duplication. The owner can still move, trash or restore those items.
+duplication. The owner can still move, trash or restore those items. The
+optional [private lifecycle backends](../../infra/k8s/self-host/storage-api/file-lifecycle/README.md)
+require a signed-in human session for Delete Forever on eligible, trashed
+private Drive uploads and for copying wholly owned folder trees. The selected
+copy mode determines which trees qualify. Neither backend enables folder deletion.
 Chats can't be duplicated: the copy action skips them,
 and a bulk copy that includes one fails before any write. Restore immediately after trash and confirm the row
 returns without waiting for retained deletion markers to expire, even if the
@@ -412,6 +429,15 @@ Native save/share dialogs require physical iOS/Android verification in addition
 to browser emulation.
 
 ## Uploading folders
+
+On a private installation with Drive processing enabled, **Upload folder**
+and folder drop import PDFs, DOCX, PNG, JPEG, GIF and WebP into the regular
+Drive folder tree. The limit is 25 MiB including ZIP overhead, 64 files and
+folders combined, and 12 path levels. Keep the tab open. Invalid archives
+create nothing. If a folder or file fails after extraction, Drive keeps the
+items that saved and reports the partial result. Picking a standalone `.zip`
+under **Upload files** does not extract it. The hosted flow below has different
+limits and can finish after a tab closes.
 
 Upload a folder with **Upload folders** in Cmd+K, Drive's **New** menu
 (**Upload folder**), or by dropping it on Drive or a folder. A folder may hold up

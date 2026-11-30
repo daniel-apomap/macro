@@ -26,6 +26,9 @@ viewer pattern), which apply to every type defined here.
   named channel the viewer can open, a public or team channel they never
   joined included, as the REST channel read does; `isParticipant` on the
   record says which. Joined-only lists must still filter on it.
+- `SoupItemLoader` leaves the Database row filter unset when the batch names
+  no rows. An ID literal, even the nil ID used to exclude other entity kinds,
+  opts into the Database and Form reads and requires their column grants.
 - `resolve_soup` runs a page with `channelReads: PRIMARY` on the
   `PrimaryChannelSoup` in the request data and errors when it is missing,
   never falling back to the replica service. It admits only channel directory

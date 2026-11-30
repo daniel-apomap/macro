@@ -1,0 +1,7 @@
+{
+  "query": "roadmap",
+  "match_type": "partial",
+  "search_on": "content",
+  "channel_ids": ["c0000000-0000-0000-0000-000000000001"],
+  "sort": "thread"
+}

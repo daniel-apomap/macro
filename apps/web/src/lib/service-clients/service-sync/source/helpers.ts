@@ -132,15 +132,17 @@ export const createSyncServiceSource = (
   source: LiveSyncSource;
   doInitialSync: () => ResultAsync<InitialSync, SyncError>;
 } => {
-  // Pick a transport for this source's lifetime. Later flag changes apply to
-  // newly created sources without interrupting an editor's active sync session.
-  const ws: SyncSocket = isFeatureEnabled(syncViaGateway)
-    ? syncRouterTransport().attach(
-        documentId,
-        authorization ? undefined : token,
-        authorization?.getToken ?? (() => refreshPermissionToken(documentId))
-      )
-    : createSyncServiceSocket(documentId, token, authorization, parentSpan);
+  // Self-host requires the room's cookie-bound socket. The DSS multiplex
+  // proxy does not bind the forwarded token to the browser session.
+  // Pick a transport once per source so a flag refresh won't interrupt edits.
+  const ws: SyncSocket =
+    import.meta.env.MODE !== 'selfhost' && isFeatureEnabled(syncViaGateway)
+      ? syncRouterTransport().attach(
+          documentId,
+          authorization ? undefined : token,
+          authorization?.getToken ?? (() => refreshPermissionToken(documentId))
+        )
+      : createSyncServiceSocket(documentId, token, authorization, parentSpan);
   const state = createWebsocketStateSignal(ws);
   const source = new SyncServiceSource(ws, documentId, {
     status: () => mapToSyncStatus(state()),

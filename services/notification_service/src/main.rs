@@ -40,10 +40,15 @@ mod model;
 mod notification;
 mod ping;
 mod wiring;
+mod workspace;
 
 #[tokio::main]
 pub async fn main() -> anyhow::Result<()> {
     MacroEntrypoint::default().init();
+
+    if macro_config::load::<config::RuntimeConfig>()?.workspace_in_app_notifications {
+        return workspace::serve(macro_config::load()?).await;
+    }
 
     // Parse our configuration from the environment.
     let config = Config::from_env().context("expected to be able to generate config")?;
@@ -134,8 +139,6 @@ pub async fn main() -> anyhow::Result<()> {
             );
         tokio::spawn(async move { event_worker.run().await });
     }
-
-    let sns_client = sns_client::SNS::new(aws_sdk_sns::Client::new(&aws_config));
 
     let jwt_args =
         JwtValidationArgs::new_with_secret_manager(config.environment, &secretsmanager_client)
@@ -402,25 +405,15 @@ pub async fn main() -> anyhow::Result<()> {
     });
 
     api::setup_and_serve(
-        ApiContext {
-            correlation: agent_correlation::inbound::CorrelationState::new(db.clone(), jwt_args),
-            item_preferences: ::notification::domain::item_preferences::ItemNotificationPreferenceService::new(
-                ::notification::outbound::item_preferences::PgItemNotificationPreferenceRepository(db.clone()),
-            ),
-            channel_settings: ::notification::domain::channel_settings::ChannelNotificationSettingsService::new(
-                ::notification::outbound::channel_settings::PgChannelNotificationSettingsRepository(db.clone()),
-            ),
-            section_settings: ::notification::domain::section_settings::SectionNotificationSettingsService::new(
-                ::notification::outbound::section_settings::PgSectionNotificationSettingsRepository(db.clone()),
-            ),
-            internal_api_key: config.internal_api_key.clone(),
+        ApiContext::new(
             db,
-            sns_client: Arc::new(sns_client),
-            config: Arc::new(config),
+            config.port,
+            config.environment,
+            jwt_args,
             authorization_state,
-        },
+        ),
         ingress_state,
-        ping_state,
+        Some(ping_state),
     )
     .await?;
 

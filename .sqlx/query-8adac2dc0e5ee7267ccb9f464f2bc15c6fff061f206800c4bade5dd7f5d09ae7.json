@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT nextval(CASE WHEN $1 THEN pg_get_serial_sequence('\"DocumentBom\"', 'id')\n                 ELSE pg_get_serial_sequence('\"DocumentInstance\"', 'id') END::regclass) AS \"version!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8adac2dc0e5ee7267ccb9f464f2bc15c6fff061f206800c4bade5dd7f5d09ae7"
+}

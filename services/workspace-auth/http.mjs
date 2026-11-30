@@ -13,6 +13,18 @@ export function reply(status, body, cookies = []) {
   return res;
 }
 
+// Same-origin browser GETs often omit Origin. Navigations and embeds also
+// send Lax cookies, so require affirmative fetch metadata, not just its absence.
+export function isSameOriginFetch(req, origin) {
+  const sentOrigin = req.headers.get('origin');
+  return (
+    (sentOrigin === null || sentOrigin === origin) &&
+    req.headers.get('sec-fetch-site') === 'same-origin' &&
+    ['cors', 'same-origin'].includes(req.headers.get('sec-fetch-mode')) &&
+    req.headers.get('sec-fetch-dest') === 'empty'
+  );
+}
+
 export function onlyFields(value, fields) {
   if (
     !value ||

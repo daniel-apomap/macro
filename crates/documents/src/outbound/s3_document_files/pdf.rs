@@ -6,14 +6,17 @@ use aws_sdk_s3::{
     error::SdkError,
     operation::get_object::{GetObjectError, GetObjectOutput},
 };
+#[cfg(feature = "document_create")]
+use model::document::FileType;
 
 use super::S3DocumentFiles;
-use crate::domain::pdf_read::{PDF_MEDIA_TYPE, PdfChunks, PdfObject, PdfObjectStore, PdfReadError};
+use crate::domain::pdf_read::{
+    PDF_HEADER_LENGTH, PDF_MEDIA_TYPE, PdfChunks, PdfObject, PdfObjectStore, PdfReadError,
+    is_pdf_header,
+};
 
 #[cfg(test)]
 mod test;
-
-const PDF_HEADER_LENGTH: usize = 9;
 
 impl PdfObjectStore for S3DocumentFiles {
     #[tracing::instrument(name = "pdf.inspect_object", skip_all, err(level = "debug"))]
@@ -56,10 +59,38 @@ impl PdfObjectStore for S3DocumentFiles {
 
         stream_response(get.send().await.map_err(read_error)?, object, range)
     }
+
+    #[cfg(feature = "document_create")]
+    #[tracing::instrument(name = "private_file.read_original", skip_all, err(level = "debug"))]
+    async fn stream_original(
+        &self,
+        key: &str,
+        file_type: FileType,
+    ) -> Result<(u64, PdfChunks), PdfReadError> {
+        let out = self
+            .s3
+            .get_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await
+            .map_err(read_error)?;
+        let length = out
+            .content_length()
+            .and_then(|length| u64::try_from(length).ok())
+            .filter(|length| {
+                (1..=crate::domain::private_file::MAX_UPLOAD_BYTES as u64).contains(length)
+            })
+            .ok_or(PdfReadError::Storage)?;
+        if !has_media_type(&out, file_type.mime_type()) || out.content_range().is_some() {
+            return Err(PdfReadError::NotFound);
+        }
+        Ok((length, chunks(out)))
+    }
 }
 
 async fn inspect_response(mut out: GetObjectOutput) -> Result<PdfObject, PdfReadError> {
-    if !pdf_media(&out) {
+    if !has_media_type(&out, PDF_MEDIA_TYPE) {
         return Err(PdfReadError::NotFound);
     }
     let last = PDF_HEADER_LENGTH - 1;
@@ -94,11 +125,7 @@ async fn inspect_response(mut out: GetObjectOutput) -> Result<PdfObject, PdfRead
     if offset != PDF_HEADER_LENGTH {
         return Err(PdfReadError::Storage);
     }
-    let version = &prefix[5..8];
-    if !prefix.starts_with(b"%PDF-")
-        || !matches!(version, [b'1', b'.', b'0'..=b'7'] | b"2.0")
-        || !matches!(prefix[8], b'\r' | b'\n')
-    {
+    if !is_pdf_header(&prefix) {
         return Err(PdfReadError::NotFound);
     }
     Ok(PdfObject { length, etag })
@@ -121,7 +148,7 @@ fn stream_response(
         ),
         None => (object.length, None),
     };
-    if !pdf_media(&out) || out.e_tag() != Some(object.etag.as_str()) {
+    if !has_media_type(&out, PDF_MEDIA_TYPE) || out.e_tag() != Some(object.etag.as_str()) {
         return Err(PdfReadError::Changed);
     }
     if out.content_range() != content_range.as_deref()
@@ -130,23 +157,24 @@ fn stream_response(
         return Err(PdfReadError::Storage);
     }
 
-    Ok(Box::pin(futures::stream::unfold(
-        out.body,
-        |mut body| async {
-            body.next().await.map(|chunk| {
-                let chunk = chunk.map_err(|_| {
-                    tracing::warn!("PDF storage stream ended with an error");
-                    anyhow::anyhow!("PDF storage stream failed")
-                });
-                (chunk, body)
-            })
-        },
-    )))
+    Ok(chunks(out))
 }
 
-fn pdf_media(out: &GetObjectOutput) -> bool {
+fn chunks(out: GetObjectOutput) -> PdfChunks {
+    Box::pin(futures::stream::unfold(out.body, |mut body| async {
+        body.next().await.map(|chunk| {
+            let chunk = chunk.map_err(|_| {
+                tracing::warn!("private document storage stream ended with an error");
+                anyhow::anyhow!("private document storage stream failed")
+            });
+            (chunk, body)
+        })
+    }))
+}
+
+fn has_media_type(out: &GetObjectOutput, media_type: &str) -> bool {
     out.content_type()
-        .is_some_and(|mime| mime.eq_ignore_ascii_case(PDF_MEDIA_TYPE))
+        .is_some_and(|mime| mime.eq_ignore_ascii_case(media_type))
         && out
             .content_encoding()
             .is_none_or(|encoding| encoding.eq_ignore_ascii_case("identity"))

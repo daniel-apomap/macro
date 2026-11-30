@@ -18,7 +18,7 @@ import {
   inviteToTeam,
 } from './invitations.mjs';
 import { createFirstTeam } from './team-bootstrap.mjs';
-import { getTeam, getUserTeams, patchTeam } from './team.mjs';
+import { getTeam, getUserTeams, patchTeam, removeTeamMember } from './team.mjs';
 
 async function getPermissionCatalog({ reader }) {
   const { rows } = await reader.query(
@@ -61,6 +61,16 @@ const inviteRoutes = new Map([
 export function settingsRoute(method, pathname) {
   const run = routes.get(`${method} ${pathname}`);
   if (run) return { pattern: pathname, run };
+
+  if (method === 'DELETE') {
+    const removal = /^\/auth\/team\/remove\/([^/]+)$/.exec(pathname);
+    if (removal) {
+      return {
+        pattern: '/auth/team/remove/{user_id}',
+        run: (ctx) => removeTeamMember({ ...ctx, targetId: removal[1] }),
+      };
+    }
+  }
 
   const match = /^\/auth\/team\/(invite|join)\/([^/]+)$/.exec(pathname);
   if (!match) return;

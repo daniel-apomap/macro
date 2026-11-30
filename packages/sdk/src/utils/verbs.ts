@@ -228,7 +228,7 @@ const methods: Record<string, Partial<Record<SdkVerb, string>>> = {
   },
   search: { searched: 'unifiedSearch' },
   storage: {
-    generated: 'renderCanvas',
+    generated: 'renderCanvas getChannelJoinLink',
     rejected: 'declineCall',
     read: `
       getAccountManagerGrant getDocumentAnchors getSelfBot getBot meetingLookup
@@ -246,7 +246,7 @@ const methods: Record<string, Partial<Record<SdkVerb, string>>> = {
       getGithubPullRequestChanges getGithubPullRequestChangesPatch getHarnessPairing getSelfHarness
       getInitiative entityMessageGetMessage entityMessageGetThread getProjectHandler
       getProjectUserAccessLevel getProjectPermissionsV2 getEmailFollowup getDocumentPermissionsV2
-      getWebhook whatsappAccount eventIcs getChannelJoinLink getCrmPipelineViewPositions
+      getWebhook whatsappAccount eventIcs getCrmPipelineViewPositions
       exportDocument streamEvents
       passwordsAgentDisclose passwordsAgentMyRequest passwordsAgentTotpCode
       exportCrmPipelineCsv getBatchCallRecordPreview getCallRecording getCrmPipelineCsv getDatabaseQuery getDocumentMarkdown getInitiativeActivity getInitiativeDescription getSavedViewDefinition readCanvasScene readDesign readIllustratorDocument readPhotoshopDocument readPresentation readSpreadsheet readWordDocument

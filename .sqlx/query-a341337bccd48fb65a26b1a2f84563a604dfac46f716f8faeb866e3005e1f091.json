@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO \"DocumentInstance\" (id, \"documentId\", sha, \"createdAt\", \"updatedAt\")\n               VALUES ($1, $2, $3, $4, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a341337bccd48fb65a26b1a2f84563a604dfac46f716f8faeb866e3005e1f091"
+}

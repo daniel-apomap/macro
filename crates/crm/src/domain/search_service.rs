@@ -6,7 +6,10 @@ use uuid::Uuid;
 use crate::domain::{
     auth::CrmTeamReceipt,
     model::{CrmCompanyForSoup, CrmError},
-    search_repo::{CrmCompanyNameMatch, CrmCompanySearchCursor, CrmSearchRepository},
+    search_repo::{
+        CrmCompanyNameMatch, CrmCompanyPage, CrmCompanyPageError, CrmCompanyPageQuery,
+        CrmCompanySearchCursor, CrmSearchRepository,
+    },
 };
 
 /// Read-only search over CRM records, backed by a [`CrmSearchRepository`].
@@ -70,6 +73,28 @@ where
     /// Creates a new CrmSearchServiceImpl.
     pub fn new(search_repository: SR) -> Self {
         Self { search_repository }
+    }
+
+    /// Read a bounded company-search page from the caller's current team.
+    /// A revoked member or a non-admin requesting hidden companies sees no
+    /// hits and no continuation. Requires a receipt tied to a current user.
+    #[tracing::instrument(name = "crm.search_company_page", skip_all, fields(team_id = %access.team_id(), search.term_len = query.term.len() as i64), err)]
+    pub async fn search_company_page(
+        &self,
+        access: &CrmTeamReceipt<MemberTeamRole>,
+        query: CrmCompanyPageQuery<'_>,
+    ) -> Result<CrmCompanyPage, CrmCompanyPageError> {
+        let Some(viewer) = access.receipt().acting_user_id() else {
+            return Ok(CrmCompanyPage::default());
+        };
+        if (query.hidden && !access.include_hidden()) || query.limit == 0 {
+            return Ok(CrmCompanyPage::default());
+        }
+        // The repository checks live membership, read permission and archive
+        // role in the snapshot that finds and hydrates the page.
+        self.search_repository
+            .search_company_page(access.team_id(), viewer.as_ref(), query)
+            .await
     }
 }
 

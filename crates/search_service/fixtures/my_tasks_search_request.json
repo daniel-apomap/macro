@@ -1,0 +1,24 @@
+{
+  "query": "roadmap",
+  "match_type": "partial",
+  "search_on": "name_content",
+  "filters": {
+    "calendar_event_filters": { "calendar_event_ids": ["00000000-0000-0000-0000-000000000000"] },
+    "call_filters": { "call_ids": ["00000000-0000-0000-0000-000000000000"] },
+    "channel_filters": { "channel_ids": ["00000000-0000-0000-0000-000000000000"] },
+    "channel_thread_filters": { "thread_ids": ["00000000-0000-0000-0000-000000000000"] },
+    "chat_filters": { "chat_ids": ["00000000-0000-0000-0000-000000000000"] },
+    "crm_company_filters": { "company_ids": ["00000000-0000-0000-0000-000000000000"] },
+    "document_filters": { "sub_types": ["task"] },
+    "email_filters": { "email_thread_ids": ["00000000-0000-0000-0000-000000000000"] },
+    "foreign_entity_filters": { "ids": ["00000000-0000-0000-0000-000000000000"] },
+    "project_filters": { "project_ids": ["00000000-0000-0000-0000-000000000000"] },
+    "property_filters": [
+      {
+        "property_definition_id": "00000001-0000-0000-0000-000000000001",
+        "entity_type": "TASK",
+        "entity_ids": ["macro|viewer@example.com"]
+      }
+    ]
+  }
+}

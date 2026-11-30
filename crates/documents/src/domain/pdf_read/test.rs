@@ -12,6 +12,75 @@ const STATIC_VERSION: i64 = 42;
 const REVISION: i64 = 43;
 const TAG: &str = "\"version-etag\"";
 
+struct ConvertedDocx;
+
+impl PdfObjectStore for ConvertedDocx {
+    async fn inspect_pdf(&self, key: &str) -> Result<PdfObject, PdfReadError> {
+        assert_eq!(key, format!("macro|owner@example.test/{ID}/converted.pdf"));
+        Ok(PdfObject {
+            length: 1024,
+            etag: TAG.into(),
+        })
+    }
+
+    async fn stream_pdf(
+        &self,
+        _: &str,
+        _: &PdfObject,
+        _: Option<&RangeInclusive<u64>>,
+    ) -> Result<PdfChunks, PdfReadError> {
+        panic!("location must not stream")
+    }
+
+    async fn stream_original(
+        &self,
+        key: &str,
+        kind: FileType,
+    ) -> Result<(u64, PdfChunks), PdfReadError> {
+        assert_eq!(kind, FileType::Docx);
+        assert_eq!(key, KEY);
+        Ok((
+            4,
+            futures::stream::iter([Ok(Bytes::from_static(b"docx"))]).boxed(),
+        ))
+    }
+}
+
+#[tokio::test]
+async fn usable_word_bom_selects_preview_and_original_at_distinct_keys() {
+    let mut repo = MockDocumentRepo::new();
+    repo.expect_get_persisted_document_content().returning(|_| {
+        Box::pin(std::future::ready(Ok(Some(DocumentContent::ready(
+            DocumentContentLocation::ConvertedPdf,
+        )))))
+    });
+    repo.expect_unedited_docx_version()
+        .returning(|_| Box::pin(std::future::ready(Ok(Some(STATIC_VERSION)))));
+    let mut document = document();
+    document.file_type = Some("docx".into());
+    let service = PrivatePdfService::new(repo, ConvertedDocx).with_private_uploads(true);
+    let receipt = view(viewer(), ID);
+    assert!(matches!(
+        service.locate(&receipt, &document, Some(REVISION)).await,
+        Err(PdfReadError::NotFound)
+    ));
+    let location = service
+        .locate(&receipt, &document, Some(STATIC_VERSION))
+        .await
+        .unwrap();
+    assert_eq!(
+        location.content_location,
+        DocumentContentLocation::ConvertedPdf
+    );
+    let (kind, size, mut original) = service
+        .original(&receipt, &document, STATIC_VERSION)
+        .await
+        .unwrap();
+    assert_eq!(size, 4);
+    assert_eq!(kind, FileType::Docx);
+    assert_eq!(original.next().await.unwrap().unwrap(), "docx");
+}
+
 fn document() -> DocumentBasic {
     DocumentBasic {
         document_id: ID.to_string(),
@@ -72,6 +141,20 @@ impl PdfObjectStore for PdfFixture {
         assert_eq!(range, self.expected_range.as_ref());
         Ok(futures::stream::iter([Ok(Bytes::from_static(b"test"))]).boxed())
     }
+
+    async fn stream_original(
+        &self,
+        key: &str,
+        kind: FileType,
+    ) -> Result<(u64, PdfChunks), PdfReadError> {
+        assert!(!self.forbid_read);
+        assert_eq!(kind, FileType::Png);
+        assert_eq!(key, KEY);
+        Ok((
+            8,
+            futures::stream::iter([Ok(Bytes::from_static(b"\x89PNG\r\n\x1a\n"))]).boxed(),
+        ))
+    }
 }
 
 fn repo_with_pdf(content: DocumentContent) -> MockDocumentRepo {
@@ -89,6 +172,53 @@ fn repo_with_pdf(content: DocumentContent) -> MockDocumentRepo {
             .returning(|_| Box::pin(std::future::ready(Ok((STATIC_VERSION, true)))));
     }
     repo
+}
+
+#[tokio::test]
+async fn image_block_reads_the_authorized_original_not_a_pdf_rendition() {
+    let mut document = document();
+    document.file_type = Some("png".into());
+    let service = PrivatePdfService::new(
+        repo_with_pdf(DocumentContent::ready(
+            DocumentContentLocation::ObjectStorage,
+        )),
+        PdfFixture {
+            expected_range: None,
+            forbid_read: false,
+        },
+    )
+    .with_private_uploads(true);
+    let receipt = view(viewer(), ID);
+    let location = service
+        .locate(&receipt, &document, Some(REVISION))
+        .await
+        .unwrap();
+    assert_eq!(location.original_image, Some(RasterImage::Png));
+    assert!(matches!(
+        service
+            .original(&view(viewer(), OTHER_ID), &document, REVISION)
+            .await,
+        Err(PdfReadError::Unauthorized)
+    ));
+    assert!(matches!(
+        service.original(&receipt, &document, STATIC_VERSION).await,
+        Err(PdfReadError::NotFound)
+    ));
+    assert!(matches!(
+        service
+            .download(&receipt, &document, REVISION, None, None, false)
+            .await,
+        Err(PdfReadError::NotFound)
+    ));
+    let (kind, size, mut bytes) = service
+        .original(&receipt, &document, REVISION)
+        .await
+        .unwrap();
+    assert_eq!((kind, size), (FileType::Png, 8));
+    assert_eq!(
+        bytes.next().await.unwrap().unwrap(),
+        b"\x89PNG\r\n\x1a\n"[..]
+    );
 }
 
 #[tokio::test]

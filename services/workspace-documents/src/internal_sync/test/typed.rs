@@ -1,6 +1,5 @@
 use super::*;
 use crate::store::kind::{RoomKind, test::add_rectangle};
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 const SHEET: &str = "018f0000-0000-7000-8000-000000000021";
 const SHEET_COPY: &str = "018f0000-0000-7000-8000-000000000022";
@@ -8,45 +7,23 @@ const CANVAS: &str = "018f0000-0000-7000-8000-000000000023";
 const CANVAS_COPY: &str = "018f0000-0000-7000-8000-000000000024";
 const LEGACY_CANVAS: &str = "018f0000-0000-7000-8000-000000000025";
 
-fn browser_cookie(user: &str, subject: &str) -> anyhow::Result<String> {
-    let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256);
-    header.kid = Some("workspace-session".to_owned());
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    let token = jsonwebtoken::encode(
-        &header,
-        &serde_json::json!({
-            "sub": subject,
-            "aud": "workspace-test",
-            "exp": now + 60,
-            "tid": "workspace-test",
-            "iss": "http://127.0.0.1",
-            "email": user.strip_prefix("macro|"),
-            "fusion_user_id": subject,
-            "macro_user_id": user,
-            "root_macro_id": subject,
-        }),
-        &jsonwebtoken::EncodingKey::from_secret(b"unused-cookie-key-for-loopback-test"),
-    )?;
-    let name = macro_auth::credential::access_token_cookie_name();
-    Ok(format!("{name}={token}"))
-}
-
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../fixtures", scripts("rooms", "typed_rooms"))
 )]
-async fn native_editors_share_history_but_never_enqueue_markdown(
+async fn native_editors_share_history_and_index_without_lexical(
     pool: PgPool,
 ) -> anyhow::Result<()> {
-    let app = workspace(pool.clone()).await?;
+    let owner_cookie = browser_cookie(OWNER, "018f0000-0000-7000-8000-000000000011")?;
+    let reader_cookie = browser_cookie(READER, "018f0000-0000-7000-8000-000000000012")?;
+    let verifier = Verifier::start(&[&owner_cookie, &reader_cookie]).await?;
+    let app = workspace_with_verifier(pool.clone(), false, verifier.client()?).await?;
     let private = Server::start(router(app.clone(), KEY)).await?;
-    let public = Server::start(crate::api::router(app)).await?;
+    let public = Server::start(crate::api::router(app.clone())).await?;
     let client = private.client()?;
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .build()?;
-    let owner_cookie = browser_cookie(OWNER, "018f0000-0000-7000-8000-000000000011")?;
-    let reader_cookie = browser_cookie(READER, "018f0000-0000-7000-8000-000000000012")?;
     let canvas_seed = RoomKind::Canvas.creation_seed().context("Canvas seed")?;
     assert!(
         client
@@ -78,16 +55,14 @@ async fn native_editors_share_history_but_never_enqueue_markdown(
 
         let direct = format!("http://{}/sync/document/{id}", public.address);
         assert_eq!(
-            http.head(format!("{direct}/exists"))
-                .header(header::COOKIE, &owner_cookie)
+            sessions::browser_read(http.head(format!("{direct}/exists")), &owner_cookie)
                 .send()
                 .await?
                 .status(),
             StatusCode::OK
         );
         assert_eq!(
-            http.head(format!("{direct}/exists"))
-                .header(header::COOKIE, &reader_cookie)
+            sessions::browser_read(http.head(format!("{direct}/exists")), &reader_cookie)
                 .send()
                 .await?
                 .status(),
@@ -102,36 +77,42 @@ async fn native_editors_share_history_but_never_enqueue_markdown(
             StatusCode::NOT_FOUND
         );
 
-        let token = encode_permission_token(
-            Some(OWNER.to_owned()),
-            id.into(),
-            AccessLevel::Edit,
-            SIGNING_KEY,
-            None,
-        )?;
-        let mut request = format!(
-            "ws://{}/sync/document/{id}/connect?token={}",
-            public.address,
-            token.as_str()
+        let token = sessions::mint_token(
+            &http,
+            &public,
+            &format!("/dss/documents/permissions_token/{id}"),
+            &owner_cookie,
         )
-        .into_client_request()?;
-        request
-            .headers_mut()
-            .insert(header::ORIGIN, HeaderValue::from_static("http://127.0.0.1"));
-        request
-            .headers_mut()
-            .insert(header::COOKIE, HeaderValue::from_str(&owner_cookie)?);
-        let (mut socket, _) = connect_async(request).await?;
+        .await?;
+        let (mut socket, _) =
+            connect_async(public.browser_socket(id, token.as_str(), &owner_cookie)?).await?;
         let doc = initial_sync(&mut socket).await?;
         let vv = doc.oplog_vv();
         doc.set_peer_id(57)?;
-        match kind {
-            RoomKind::Spreadsheet => doc
-                .get_map("spreadsheetValues")
-                .insert("A1", "=SUM(B1:B3)")?,
-            RoomKind::Canvas => add_rectangle(&doc)?,
+        let expected = match kind {
+            RoomKind::Spreadsheet => {
+                doc.get_map("spreadsheetValues")
+                    .insert("A1", "Shared workbook cell")?;
+                "Shared workbook cell"
+            }
+            RoomKind::Canvas => {
+                add_rectangle(&doc)?;
+                let scene = doc.get_tree("scene");
+                let node = scene
+                    .children(loro::TreeParentId::Root)
+                    .context("scene roots")?[0];
+                let label = scene.get_meta(node)?;
+                label.insert(
+                    "labelStyle",
+                    serde_json::from_value::<loro::LoroValue>(serde_json::json!({
+                        "fontSize": 16, "fontFamily": "sans", "height": 24
+                    }))?,
+                )?;
+                label.insert("textContent", r#"{"root":{"type":"root","version":1,"children":[{"type":"paragraph","version":1,"children":[{"type":"text","version":1,"text":"Shared Canvas label"}]}]}}"#)?;
+                "Shared Canvas label"
+            }
             RoomKind::Markdown => anyhow::bail!("expected a non-Markdown room"),
-        }
+        };
         doc.commit();
         send_update(&mut socket, &store::delta(&doc, &vv)?, "native-edit").await?;
         let Message::Binary(ack) = receive(&mut socket).await? else {
@@ -143,14 +124,13 @@ async fn native_editors_share_history_but_never_enqueue_markdown(
             FromRemote::RemoteUpdateAck { id: "native-edit" }
         ));
 
-        let snapshot = http
-            .get(format!("{direct}/snapshot"))
-            .header(header::COOKIE, &owner_cookie)
-            .send()
-            .await?
-            .error_for_status()?
-            .bytes()
-            .await?;
+        let snapshot =
+            sessions::browser_read(http.get(format!("{direct}/snapshot")), &owner_cookie)
+                .send()
+                .await?
+                .error_for_status()?
+                .bytes()
+                .await?;
         let loaded = LoroDoc::from_snapshot(&snapshot)?;
         assert_eq!(loaded.oplog_vv(), doc.oplog_vv());
         assert_eq!(loaded.get_deep_value(), doc.get_deep_value());
@@ -161,7 +141,23 @@ async fn native_editors_share_history_but_never_enqueue_markdown(
                 .iter()
                 .any(|peer| peer.peer_id == "57" && peer.user_id == OWNER)
         );
-        assert!(store::indexing_state(&pool, id).await.is_err());
+        let (revision, store::SearchContent::Native(text)) =
+            store::indexing_state(&pool, id).await?
+        else {
+            anyhow::bail!("native edit did not yield a native projection");
+        };
+        assert_eq!(revision, 1);
+        assert!(text.contains(expected));
+        // The fixture's Lexical URL is deliberately unreachable.
+        assert!(crate::search::index_one(&app).await?);
+        let indexed = sqlx::query!(
+            "SELECT wanted, indexed, body FROM workspace_sync.search_documents WHERE document_id = $1",
+            id,
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!((indexed.wanted, indexed.indexed), (revision, revision));
+        assert!(indexed.body.contains(expected));
         let version = if kind == RoomKind::Canvas {
             let frontier = doc
                 .state_frontiers()
@@ -176,6 +172,7 @@ async fn native_editors_share_history_but_never_enqueue_markdown(
             None
         };
         client.copy_document(id, copy, version).await?;
+        assert!(crate::search::index_one(&app).await?);
         let copied: serde_json::Value = serde_json::from_str(&client.get_raw(copy).await?)?;
         assert_eq!(
             copied,
@@ -207,7 +204,7 @@ async fn native_editors_share_history_but_never_enqueue_markdown(
         sqlx::query_scalar!(r#"SELECT count(*) AS "count!" FROM workspace_sync.search_documents"#)
             .fetch_one(&pool)
             .await?;
-    assert_eq!(jobs, 0);
+    assert_eq!(jobs, 4);
 
     sqlx::query!(r#"DELETE FROM "Document" WHERE id = $1"#, CANVAS)
         .execute(&pool)

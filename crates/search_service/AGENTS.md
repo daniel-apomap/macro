@@ -4,7 +4,8 @@
 
 Part of the Search feature. DSS mounts this crate's unified and per-entity
 search routes. OpenSearch is the default. The opt-in PostgreSQL backend
-supports a bounded document title search without an index worker.
+supports bounded Home, Drive, Tasks, workspace and CRM company search without
+OpenSearch.
 
 ## Start here
 
@@ -19,9 +20,9 @@ supports a bounded document title search without an index worker.
   every other type name-searches in OpenSearch. `simple_unified.rs` merges
   them and keeps one cursor slot per source.
 - `src/api/context.rs`: `SearchHandlerState`, the shared handler state.
-- `src/domain/document_titles.rs` and `src/outbound/document_titles.sql`: the
-  PostgreSQL title query and the live discovery-grant window. Both unified
-  handlers use the same adapter in `simple/simple_unified/postgres.rs`.
+- `src/domain/postgres.rs` and `src/outbound/postgres/`: PostgreSQL search
+  windows, live access and notification checks, and pagination. Both unified
+  handlers use `simple/simple_unified/postgres.rs`.
 - `src/outbound.rs` + `src/outbound/agent_session.rs`: the OpenSearch query
   builders.
 
@@ -52,48 +53,30 @@ supports a bounded document title search without an index worker.
 
 ## PostgreSQL mode
 
-Use `DSS_SEARCH_BACKEND=postgres` on all DSS replicas. In this mode the
-`OPENSEARCH_*` settings and an index worker are not required for this read
-path. Unset the setting or use `opensearch` to restore upstream search. Do not
-share pagination cursors between the two configurations.
+`POST /search` (the browser's `/dss/search`) and `POST /search/simple` share
+the self-hosted adapter. It accepts Home Signal, Drive folder and file-type
+scope, My Tasks and workspace channel text. Keep folder and property filters
+inside the window of live, authorized keys. Task hits include the properties
+the Tasks view uses to check its filters. `POST /search` also serves
+company-only search through CRM's primary search provider.
+Only human-session `/search` may consult the optional private Drive text
+projection. Pass only the live binary keys admitted in its primary window.
+See [self-hosted search](SELF_HOST_SEARCH.md) for the supported types, bounded
+queries, deployment grants and gaps. Do not pass PostgreSQL cursors to
+OpenSearch or reuse title-only cursors issued by an older DSS build.
+Read native room bodies only for already authorized document keys and only
+when the projection's indexed and wanted revisions both equal the room head.
+Grant DSS only the room document ID and head, not checkpoints or updates.
 
-`POST /search` (the browser's `/dss/search`) and `POST /search/simple` search
-uploaded document and task titles in `name` and `name_content` mode. The
-adapter looks up real metadata, including the document's subtype, without
-reading a private `workspace_sync` body index. `partial` tests case-insensitive
-literal substrings; `exact` tests case-sensitive substrings. Every term must
-match the title, quoted phrases stay together, and a minus excludes a match.
-Supported filters include document IDs, owners, searchable file types,
-subtypes and email attachment presence. `type:doc` and `type:task` work
-through the same operator parser as OpenSearch.
-
-Discovery requires a current `entity_access` grant to the caller, their team
-or an active channel they belong to. This includes grants inherited from
-folders. Public and team links by themselves do not make an item discoverable.
-The primary query reads memberships, grants, upload and trash state in one
-statement snapshot. No grants, membership results, or title hits are cached.
-
-The grant window covers at most 128 sources and reads up to 257 grants per
-source before deduplication. It probes at most 257 document IDs and has a two
-second database statement timeout. A page holds at most 100 results in
-ascending UUID order. In `/search`, follow `next_cursor` even when a page is
-empty, because the grant window can contain no matching titles. The simple
-response retains its existing cursorless shape. The service refuses a scope
-of more than 128 sources with 503, rather than silently discarding grants.
-
-This is not full-text or cross-entity search. Mixed requests return only the
-supported document-title portion. Content-only and non-document-only
-requests, channel endpoints, regex and DSL matches, and unsupported document
-operators and filters (folder scope, favorites, task properties, tags and
-notification state) return 501. The adapter does not return content excerpts,
-properties, relevance scores or view history. The older `workspace-documents`
-service still has its own search path and has not been changed.
+`/search/channel` has a separate PostgreSQL opt-in for the browser's Find bar.
+`outbound/channel_find/read.sql` admits only current members and refuses a
+history it cannot fully count; never substitute a unified-search window for
+this endpoint's exact count or thread-order cursor.
 
 ## Checks
 
-- `cargo test -p search_service` (`SQLX_OFFLINE` unset). The route test
-  `title_search_uses_live_grants_on_both_routes` needs a migrated MacroDB,
-  but no replica, private sync schema data, or OpenSearch process.
+- `cargo test -p search_service` (`SQLX_OFFLINE` unset). The PostgreSQL route
+  fixtures need migrated MacroDB, but no replica, hosted service or OpenSearch.
 - `simple_unified/test/delegated_inbox.rs` searches through both routes
   against Postgres and OpenSearch, so it is ignored: run it with
   `SEARCH_TEST_OPENSEARCH_URL` set to an OpenSearch with the search indices
@@ -149,8 +132,8 @@ service still has its own search path and has not been changed.
   `unavailable`), `search.rate_limit_remaining` (searches the account may
   still send at once) and `search.rate_limit_wait_ms`. App sessions,
   agents, routines, services, Macro API tokens and account-manager
-  credentials never draw on it, and neither does `/search/channel`, which
-  takes no lane turn either.
+  credentials never draw on it. PostgreSQL `/search/channel` takes an app
+  lane turn; the OpenSearch channel route does not use these lanes.
 - Search never returns an item in the Trash. The documents and chats indexes
   keep trashed items until a purge (projects leave the index on trash).
   Enrichment drops a document, chat or project hit whose row has `deletedAt`,

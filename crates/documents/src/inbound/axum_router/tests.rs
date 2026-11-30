@@ -57,6 +57,7 @@ use super::{
 mod design_files;
 #[cfg(feature = "ai_tools")]
 mod presentation;
+mod private_text;
 mod sync_content;
 mod upload_file;
 #[cfg(feature = "ai_tools")]
@@ -1157,6 +1158,9 @@ fn test_state(
         authorization_state: MacroAuthorizationState::new(Arc::new(authorization_service.clone())),
         pool,
         private_pdf_reads: None,
+        private_text_reads: None,
+        #[cfg(feature = "document_create")]
+        private_file_uploads: None,
         task_dedup_service,
         lexical_client,
         creator,

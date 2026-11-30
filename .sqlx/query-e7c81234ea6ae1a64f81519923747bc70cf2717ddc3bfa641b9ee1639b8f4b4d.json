@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.state, f.layout_draft_enabled,\n                  EXISTS (SELECT 1 FROM workspace_sync.form_rooms WHERE surface_id = $1)\n                      AS \"initialized!\"\n           FROM public.collab_surfaces s JOIN public.forms f ON f.id = s.id\n           WHERE s.id = $1 AND s.parent_entity_type = 'form' AND s.parent_entity_id = s.id\n             AND s.deleted_at IS NULL AND f.trashed_at IS NULL\n             AND NOT EXISTS (SELECT 1 FROM public.\"Document\" WHERE id = $1::uuid::text)\n           FOR SHARE OF s, f",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "layout_draft_enabled",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "initialized!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "e7c81234ea6ae1a64f81519923747bc70cf2717ddc3bfa641b9ee1639b8f4b4d"
+}

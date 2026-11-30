@@ -212,7 +212,12 @@ fresh passwordless signup. It must work without Stripe credentials.
 On a dedicated self-hosted workspace, only an operator designated in MacroDB
 can create the first team. They choose its name in the same **Create a team**
 dialog or onboarding step. Domain auto-join and billing stay off. Email invites
-can be sent separately after the team appears. See the [workspace auth setup](../../services/workspace-auth/README.md#first-team-bootstrap).
+can be sent separately after the team appears. A recipient must be enrolled
+and accept while signed in with the invited address before joining the roster.
+On an unbilled team, an owner or admin can remove another human from
+**Team → Members**. The owner and the caller cannot be removed. Removal ends
+team access and membership in that team's channels, but does not disable the
+person's sign-in. See the [workspace auth setup](../../services/workspace-auth/README.md#first-team-bootstrap).
 
 The invite dialog (**Invite Human** on **Team → Members**, or **Invite your team**)
 starts with the team's **Invite link**: **Create link** makes one and copies it,

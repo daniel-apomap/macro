@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (octet_length(r.checkpoint)::bigint + COALESCE((\n               SELECT sum(octet_length(delta)) FROM (\n                   SELECT delta FROM workspace_sync.updates\n                   WHERE document_id = $1 AND seq > $2 LIMIT 64\n               ) tail\n           ), 0)) <= $3 AND NOT EXISTS (\n               SELECT 1 FROM workspace_sync.updates WHERE document_id = $1 AND seq > $4\n           ) AS \"fits!\"\n           FROM workspace_sync.rooms r WHERE r.document_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "fits!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "023ef823d472e2d9b9a842200aed2f6a7677033cbcca938d6589edac595c4bcc"
+}

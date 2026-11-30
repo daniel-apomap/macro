@@ -40,11 +40,11 @@ impl<E: SoupEntityEdges> WorkFeedSubscriptionRoot<E> {
         let user = require_authenticated_user(ctx)?;
         let context = ctx.data::<WorkFeedGraphqlContext>()?.clone();
         let scope = scope.unwrap_or_default().into_scope();
-        let viewer = context.viewer(user.clone()).await?;
-        let triggers =
-            context
-                .triggers
-                .subscribe(user, CandidateKeying::ThreadScoped, scope.mode.own_work());
+        let triggers = context.triggers.subscribe(
+            user.clone(),
+            CandidateKeying::ThreadScoped,
+            scope.mode.own_work(),
+        );
 
         Ok(async_stream::stream! {
             let batches = coalesce(triggers, COALESCE_WINDOW);
@@ -54,7 +54,13 @@ impl<E: SoupEntityEdges> WorkFeedSubscriptionRoot<E> {
                     yield Ok(vec![GraphqlWorkFeedPatch::invalidated()]);
                     continue;
                 }
-                match context.service.recompute(viewer.clone(), scope.clone(), batch.keys).await {
+                // A connection does not keep the team receipt acquired when
+                // it started. Recompute with the same authority as a new page.
+                let viewer = match context.viewer(user.clone()).await {
+                    Ok(viewer) => viewer,
+                    Err(error) => { yield Err(error); return; }
+                };
+                match context.service.recompute(viewer, scope.clone(), batch.keys).await {
                     Ok(changes) if changes.is_empty() => {}
                     Ok(changes) => {
                         yield Ok(changes.into_iter().map(GraphqlWorkFeedPatch::from).collect());

@@ -387,6 +387,7 @@ async fn mutation_effects_share_non_nullable_hydration_and_omit_misses() {
     .data(entity_mutation::EntityMutationActor {
         user_id: MacroUserIdStr::parse_from_str(VALID_USER_ID).unwrap(),
         organization_id: None,
+        has_verified_human_session: false,
     })
     .finish();
     let query = format!(
@@ -431,6 +432,7 @@ async fn mutation_effects_omit_entities_soup_does_not_represent() {
         .data(entity_mutation::EntityMutationActor {
             user_id: MacroUserIdStr::parse_from_str(VALID_USER_ID).unwrap(),
             organization_id: None,
+            has_verified_human_session: false,
         })
         .finish();
         let response = schema

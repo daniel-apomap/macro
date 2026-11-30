@@ -25,12 +25,12 @@ pub(crate) mod swagger;
 pub async fn setup_and_serve<S: ::notification::domain::service::NotificationReader>(
     state: ApiContext,
     ingress_state: NotificationRouterState<S, AuthorizationService>,
-    ping_state: ping::PingState,
+    ping_state: Option<ping::PingState>,
 ) -> anyhow::Result<()> {
-    let port = state.config.port;
+    let port = state.port;
     let correlation = state.correlation.clone();
-    let env = state.config.environment;
-    let app = api_router(state.clone(), ingress_state, ping_state)
+    let env = state.environment;
+    let app = api_router(ingress_state, ping_state)
         .with_state(state)
         .layer(axum::middleware::from_fn_with_state(
             correlation,
@@ -56,7 +56,7 @@ pub async fn setup_and_serve<S: ::notification::domain::service::NotificationRea
 
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{}", port))
         .await
-        .unwrap();
+        .context("could not bind notification service")?;
     tracing::info!(
         "notification service is up and running with environment {:?} on port {}",
         &env,
@@ -77,9 +77,8 @@ fn swagger_ui() -> Router {
 }
 
 fn api_router<S: ::notification::domain::service::NotificationReader>(
-    _state: ApiContext,
     ingress_state: NotificationRouterState<S, AuthorizationService>,
-    ping_state: ping::PingState,
+    ping_state: Option<ping::PingState>,
 ) -> Router<ApiContext> {
     let middleware = {
         ServiceBuilder::new().layer(axum::middleware::from_fn(
@@ -87,15 +86,19 @@ fn api_router<S: ::notification::domain::service::NotificationReader>(
         ))
     };
 
-    let internal_router = Router::new()
-        .nest(
-            "/device",
-            ::notification::inbound::http::device::device_router::<S, AuthorizationService>(),
-        )
-        .nest(
-            "/user_notifications",
-            user_notification::router().merge(ping::router(ping_state)),
-        )
+    let user_notifications = user_notification::router();
+    let (routes, user_notifications) = match ping_state {
+        Some(ping_state) => (
+            Router::new().nest(
+                "/device",
+                ::notification::inbound::http::device::device_router::<S, AuthorizationService>(),
+            ),
+            user_notifications.merge(ping::router(ping_state)),
+        ),
+        None => (Router::new(), user_notifications),
+    };
+    let internal_router = routes
+        .nest("/user_notifications", user_notifications)
         .with_state(ingress_state)
         .nest("/unsubscribe", unsubscribe::router())
         .nest("/notification_settings", notification_settings::router())

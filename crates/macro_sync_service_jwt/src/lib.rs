@@ -3,6 +3,7 @@
 //! Legacy document consumers use [`encode`] and [`decode`]. Isolated surface
 //! sessions use the distinct identities, claims, and token helpers in [`session`].
 
+pub mod folder_copy;
 pub mod session;
 
 use jsonwebtoken::{

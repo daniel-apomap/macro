@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO \"DocumentBom\" (id, \"documentId\", \"createdAt\", \"updatedAt\")\n               VALUES ($1, $2, $3, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c30c0a34c2e0c791c33bbd82101db2c1e0878a2f1f0247ee60a84cdab2d1353d"
+}

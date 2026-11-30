@@ -443,6 +443,16 @@ pub async fn insert_new_document<B: BotFacts>(
     args: CreateDocumentRepoArgs,
     share_permission: &SharePermissionV2,
 ) -> Result<DocumentMetadata, DocumentError> {
+    insert_document_with_version(transaction, registrar, args, share_permission, None).await
+}
+
+pub(super) async fn insert_document_with_version<B: BotFacts>(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    registrar: &OwnedEntityRegistrar<B>,
+    args: CreateDocumentRepoArgs,
+    share_permission: &SharePermissionV2,
+    reserved_version: Option<i64>,
+) -> Result<DocumentMetadata, DocumentError> {
     let CreateDocumentRepoArgs { owner, document } = args;
     let NewDocument {
         id,
@@ -495,8 +505,13 @@ pub async fn insert_new_document<B: BotFacts>(
         allocate_team_task_number(transaction, team_id, &document_id).await?;
     }
 
-    let document_version =
-        set_document_version(transaction, &document_id, file_type, sha, created_at).await?;
+    let document_version = match reserved_version {
+        None => set_document_version(transaction, &document_id, file_type, sha, created_at).await?,
+        Some(id) => {
+            insert_reserved_version(transaction, &document_id, file_type, sha, created_at, id)
+                .await?
+        }
+    };
 
     set_share_permission(transaction, &document_id, share_permission).await?;
 
@@ -551,4 +566,44 @@ pub async fn insert_new_document<B: BotFacts>(
         document_version.updated_at,
         sub_type,
     ))
+}
+
+async fn insert_reserved_version(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    document_id: &uuid::Uuid,
+    file_type: Option<FileType>,
+    sha: String,
+    created_at: &chrono::DateTime<chrono::Utc>,
+    id: i64,
+) -> sqlx::Result<VersionIDWithTimeStamps> {
+    let document_id = document_id.to_string();
+    let date = created_at.naive_utc();
+    if file_type == Some(FileType::Docx) {
+        sqlx::query!(
+            r#"INSERT INTO "DocumentBom" (id, "documentId", "createdAt", "updatedAt")
+               VALUES ($1, $2, $3, $3)"#,
+            id,
+            document_id,
+            date,
+        )
+        .execute(tx.as_mut())
+        .await?;
+    } else {
+        sqlx::query!(
+            r#"INSERT INTO "DocumentInstance" (id, "documentId", sha, "createdAt", "updatedAt")
+               VALUES ($1, $2, $3, $4, $4)"#,
+            id,
+            document_id,
+            sha,
+            date,
+        )
+        .execute(tx.as_mut())
+        .await?;
+    }
+    Ok(VersionIDWithTimeStamps {
+        id,
+        sha,
+        created_at: Some(*created_at),
+        updated_at: Some(*created_at),
+    })
 }

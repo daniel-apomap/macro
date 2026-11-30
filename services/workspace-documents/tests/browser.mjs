@@ -71,6 +71,26 @@ export function request(page, path, method = 'GET', body) {
   );
 }
 
+export function waitForEditorSocket(page, id) {
+  return page.waitForEvent('websocket', {
+    predicate: (socket) => {
+      if (new URL(socket.url()).pathname !== `/sync/document/${id}/connect`) {
+        return false;
+      }
+      // Opening the editor can discard a speculative connection before the
+      // handshake finishes. Track the connection that received room state.
+      return socket
+        .waitForEvent('framereceived', {
+          predicate: ({ payload }) => Buffer.isBuffer(payload),
+        })
+        .then(
+          () => !socket.isClosed(),
+          () => false,
+        );
+    },
+  });
+}
+
 const editor = (page) =>
   page
     .locator('[contenteditable=true]')

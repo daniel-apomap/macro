@@ -2,7 +2,9 @@ import {
   jsonObject,
   languageChoice,
   onlyFields,
+  queryFields,
   RequestError,
+  uuidPattern,
 } from './http.mjs';
 import {
   assertPrimary,
@@ -10,8 +12,8 @@ import {
   requireWriter,
   transaction,
 } from './macrodb.mjs';
-import { primaryProfile } from './profile.mjs';
-import { tagTeam } from './telemetry.mjs';
+import { primaryProfile, profileKey } from './profile.mjs';
+import { phase, tagTeam } from './telemetry.mjs';
 
 const isAdmin = (role) => role === 'admin' || role === 'owner';
 
@@ -138,6 +140,48 @@ export async function lockAdminTeam(db, profile, expectedId) {
     throw new RequestError(409, 'Inconsistent team ownership');
   }
   return { team, role };
+}
+
+export async function removeTeamMember({ url, writer, profile, targetId }) {
+  const { team_id: teamId } = queryFields(url, ['team_id']);
+  if (!uuidPattern.test(teamId ?? ''))
+    throw new RequestError(400, 'Expected a team id');
+
+  let userId;
+  try {
+    userId = decodeURIComponent(targetId);
+  } catch {
+    throw new RequestError(400, 'Invalid member id');
+  }
+  if (
+    !/^macro\|[^@]+@[^@]+$/.test(userId) ||
+    userId.length > 320 ||
+    /[\p{Cc}\s]/u.test(userId)
+  ) {
+    throw new RequestError(400, 'Invalid member id');
+  }
+
+  const db = requireWriter(writer);
+  try {
+    await phase('workspace.team.remove', async () => {
+      await db.query(
+        'SELECT workspace_auth.remove_team_member($1, $2, $3, $4, $5)',
+        [...profileKey(profile), teamId, userId],
+      );
+      tagTeam(teamId.toLowerCase());
+    });
+  } catch (error) {
+    if (error.code === 'WA403')
+      throw new RequestError(403, 'Cannot remove this team member');
+    if (error.code === 'WA404')
+      throw new RequestError(404, 'Team member not found');
+    if (error.code === 'WA409')
+      throw new RequestError(409, 'Team membership or seat state has changed');
+    if (error.code === 'WA422')
+      throw new RequestError(422, 'Team removal requires an unbilled team');
+    throw error;
+  }
+  return [204];
 }
 
 export async function patchTeam({ req, writer, profile }) {

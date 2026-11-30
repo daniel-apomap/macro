@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workspace-kafka
+spec:
+  # A Deployment selector is immutable. Reject a normal apply over the
+  # legacy Deployment instead of letting Recreate delete its only disk.
+  selector:
+    matchLabels: {workspace-kafka-storage: durable}
+  template:
+    metadata:
+      labels: {workspace-kafka-storage: durable}
+    spec:
+      terminationGracePeriodSeconds: 90
+      containers:
+        - name: kafka
+          command: [/bin/sh, /workspace-kafka/disk.sh, start]
+          env:
+            - {name: KAFKA_LOG_DIRS, value: /kafka-disk/data}
+          volumeMounts:
+            - mountPath: /var/lib/kafka/data
+              $patch: delete
+            # Avoid Apache Kafka's image-defined volume at /var/lib/kafka/data.
+            - {name: data, mountPath: /kafka-disk}
+            - {name: disk-script, mountPath: /workspace-kafka, readOnly: true}
+      volumes:
+        - name: data
+          emptyDir: null
+          persistentVolumeClaim: {claimName: workspace-kafka-data}
+        - name: disk-script
+          configMap: {name: workspace-kafka-disk}

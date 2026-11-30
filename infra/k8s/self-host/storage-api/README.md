@@ -5,7 +5,8 @@ without changing the running document service. It adds `workspace-storage` as
 a Deployment and a TCP 8080 ClusterIP Service. Both select only
 `app: workspace-storage`; `app.kubernetes.io/instance: workspace-storage-candidate`
 marks the release but does not grant access. The Deployment starts at zero
-replicas with an invalid registry reference. No existing overlay includes it.
+replicas with an invalid registry reference. Installations opt in with a
+private overlay and a verified image digest.
 
 ## Installation boundary
 
@@ -19,8 +20,18 @@ below. An older upstream image will not become private just because it
 receives these variables.
 
 Before scaling to one replica, apply the MacroDB migrations as the migration
-owner. For the authenticated read check, use a dedicated candidate role with
-only the required reads, not the Step 2 writer role or a migration credential.
+owner. Include `self-host/storage-api/runtime` after this component and apply
+its [base runtime grants](runtime/grants.sql) to the service's dedicated
+non-owner login. Use the same grant file in development and production:
+it covers Home, Drive, and the Chat conversation list. Reapply it on
+upgrades before routing requests from a new web release. Add feature grants
+for the components you enable, such as the channel writer or the Passwords
+vault; do not use the migration owner's login for the application.
+Supply both verified-TLS DSNs in the private Secret
+`workspace-storage-runtime-db`. They can point to one writable MacroDB; a
+replica is not required. This uses the upstream project service, not a
+separate folder writer. The read-only folder probe is optional, not a
+prerequisite. Neither configuration grants access to Better Auth's database.
 Some background tasks attempt database writes even before a request arrives.
 `DSS_DB_POOL_PROFILE=pilot` starts two separate pools with 2 to 10 connections
 each, even when the two URLs match. A failed readonly connection falls back
@@ -51,7 +62,7 @@ zero. No route or existing document data needs to change.
   Preserve the existing clients of both policies and the DNS visibility
   Cilium needs for the FQDN rules. Do not add a general TCP 443, internet,
   metadata, or namespace-wide egress rule.
-- There is no NetworkPolicy allow from `workspace-gateway`, no gateway
+- In the base component there is no allow from `workspace-gateway`, no gateway
   egress rule to storage and no public route. Step 4 does not change `/dss/`,
   `/auth/`, `/sync/document/`, or the call and `/rtc` paths. Calls keep using
   the existing service. Do not open LiveKit TCP 7880 or copy its signing
@@ -106,7 +117,7 @@ both services when rotating the JWT key.
 | `workspace-storage-secrets` filename | File content |
 | --- | --- |
 | `MACRO_API_TOKEN_PUBLIC_KEY` | Installation-generated RSA public PEM. Do not retain or distribute a signing key for this unused issuer. |
-| `SYNC_SERVICE_AUTH_KEY` | Separate, random header-safe key. Use the same value on the private sync listener when enabled. |
+| `SYNC_SERVICE_AUTH_KEY` | Separate, random header-safe key of at least 32 bytes. The optional sync component passes this same Secret key to the private room listener. |
 | `AUTHENTICATION_SERVICE_SECRET_KEY`, `GITHUB_WEBHOOK_SECRET_KEY`, `CAL_WEBHOOK_SECRET_KEY` | Separate candidate-only random keys. The first is for an upstream mail-grant RPC, not Better Auth's login or JWT secret. |
 | `CAL_EVENT_TYPE_CONTENT_NAMES_KEY` | JSON object. Use `{}` without a booking integration. |
 | `GITHUB_SYNC_APP_PEM_SECRET_KEY`, `DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY` | Required loadable files for unused integrations. Generate isolated candidate-only values. Neither key is parsed at startup; do not import a hosted signer. Both CloudFront variable names in DSS and the shared AI context refer to the one CloudFront file. |
@@ -119,12 +130,16 @@ transcription, VoIP or OpenBao settings for this stage. The network policy
 is still required because some clients have hosted defaults. The S3 client
 uses path-style addressing and signs in `us-east-1`; use a private endpoint
 that accepts that region and whose HTTPS certificate the image trusts.
+The separate [Passwords component](passwords/README.md) supplies the private
+OpenBao configuration and vault-only database grants when needed. The base
+candidate does not enable Passwords.
 
 ### Startup and private read check
 
 - `ENVIRONMENT=prod` accepts the `macro-access-token` cookie issued by
-  `workspace-auth`. DSS validates the HS256 token locally; it does not call
-  an authentication service. `ENVIRONMENT=local` expects a different cookie,
+  `workspace-auth`. In the base private probe, DSS validates the HS256 token
+  locally without calling an authentication service. `ENVIRONMENT=local`
+  expects a different cookie,
   allows HTTP webhook endpoints and skips some rollout gates, including time
   tracking and contact list writes. Never build with `local` or `local_auth`
   or set `LOCAL_USER_ID` or `LOCAL_FUSION_USER_ID`. A local auth build can
@@ -136,20 +151,28 @@ that accepts that region and whose HTTPS certificate the image trusts.
   auto-creation to settle. The three consumers fetch metadata synchronously
   before HTTP binds and can fail on a missing partition. Redis must support
   streams and consumer groups at startup; a successful TCP dial is not enough.
+- The [optional channel Find component](channel-find/README.md) changes the
+  PostgreSQL backend selection and adds only `POST /dss/search/channel`.
+  Unified search works without this component.
 - `DSS_SQS_CONSUMERS_ENABLED=false` skips the reminder, calendar reminder,
-  webhook and document delete pollers and the background webhook and access
-  request dispatchers. It does not drain the queues or disable all producers.
-  Permanent deletion of documents, tasks and folders fails before changing
-  data. The REST routes return 503 and GraphQL returns `UNSUPPORTED_OPERATION`
-  for that item. Folder duplication also fails before creating a copy
-  because rollback needs permanent cleanup. Move, trash and restore are
-  still available. Keep the legacy `/internal/users/{user_id}` purge and its
-  aliases unexposed; it has a separate bulk-delete path.
+  webhook and document delete pollers and the hosted access-request dispatcher.
+  The [access-requests component](data-workflows/README.md#optional-workflow-extensions)
+  can run that dispatcher with private in-app notifications instead.
+  Disabling SQS does not drain its queues or disable all producers.
+  Without the opt-in [private file lifecycle backends](file-lifecycle/README.md),
+  permanent deletion of documents, tasks and folders fails before changing
+  data, and folder duplication fails before creating a copy. The REST routes
+  return 503 and GraphQL returns `UNSUPPORTED_OPERATION` for that item.
+  Move, trash and restore are still available. Keep the legacy
+  `/internal/users/{user_id}` purge and its aliases unexposed; it has a
+  separate bulk-delete path.
   The older calendar delivery flag alone still drains its queue. Without
   the new switch, most pollers retry and log errors, and the document delete
   loop can retry without a delay. SQS/SNS/DynamoDB-backed work remains
   unavailable. The candidate sets `BULK_UPLOAD_REQUEST_BACKEND=postgres`;
-  it does not connect to a DynamoDB table or accept new ZIP extraction jobs.
+  it does not connect to a DynamoDB table or accept new hosted ZIP extraction
+  jobs. The optional [Drive processing component](drive-files/processing/README.md)
+  handles small folder imports without that job path.
 - Over an RBAC-restricted operator port-forward, verify `GET /health` and
   POST the web client's [DriveFolders query](../../../../apps/web/src/lib/service-clients/service-storage/graphql/folders.graphql)
   to `/dss/items/soup/graphql` with an enrolled test account's real
@@ -164,6 +187,26 @@ that accepts that region and whose HTTPS certificate the image trusts.
   and offboarding. A locally verified session is not a fresh membership
   check like the one in `workspace-documents`.
 
+For the signed-in check, use two disposable folders owned by someone other
+than the enrolled test reader. Confirm both exist in the owner's Drive. Share
+one directly with the reader and leave the other unshared. Use a reader with
+no other grant on either folder. On the operator's own workstation, run:
+
+```sh
+kubectl -n macro-pilot port-forward --address=127.0.0.1 deploy/workspace-storage 18080:8080
+# In another terminal in the checkout, set WORKSPACE_ORIGIN to the real HTTPS origin:
+python3 infra/k8s/self-host/storage-api/check_drive.py "$WORKSPACE_ORIGIN" 18080
+```
+
+The check signs the reader in through the normal email-code endpoint. Enter
+the code only in the local prompt. No cookie file or signing key is needed.
+Revoke the direct grant from the owner's session when prompted. The check
+repeats the same query with the same reader and requires a successful result
+with neither folder. Finish within the five-minute access token lifetime;
+an expired token or a GraphQL error does not count as revocation. Stop the
+port-forward afterwards. This tests a private read, not employee gateway
+logout enforcement, Home queries or writes.
+
 ## Before switching the employee GraphQL endpoint
 
 `browser-graphql/` is a separate **cutover**, not part of the private read
@@ -175,43 +218,93 @@ first; let old tokens refresh. Verify an allowed and denied cross-user read,
 offboarding and individual logout. Confirm a real create/edit rollback path
 before switching a shared browser on the strength of a read test.
 
-The component forwards only `POST /dss/items/soup/graphql`, with no URL
-parameters, using a single checked session cookie. It never forwards the
-browser's Authorization, internal, acting-user or program headers. Mutations
+The component forwards `POST /dss/items/soup/graphql`, `POST /dss/projects`
+and the folder Share dialog's `GET /dss/projects/{uuid}/permissions` and
+`GET /dss/projects/{uuid}/access_level`. These routes accept no URL parameters
+and use a single checked session cookie. Drive's Recent tab uses the same
+checked POST at `/dss/items/soup/ast`, where only the optional page cursor
+is accepted. The reads need auth's private
+`/_workspace/session/check-read` verifier. DSS requires owner access for the
+share settings and view access for the caller's access level. The gateway
+refuses explicitly program-marked requests before forwarding the checked
+cookie. It never forwards Authorization, internal or acting-user headers. Mutations
 can use the same URL as reads: this is not an operation-level read allowlist.
-The WebSocket endpoint is deliberately **not** switched. If auth fails, Nginx
-does not fall back to the old service. To roll back, remove this component
-and restore the paired web digest and gateway configuration.
+If auth fails, Nginx does not fall back to the old service.
 
-## Optional private sync and Lexical
+The Chat sidebar also uses this checked GraphQL POST. The base runtime role
+can [read the conversation list](../connections/README.md#read-the-conversation-list-without-enabling-the-channel-writer)
+without the channel writer or a notification delivery service.
 
-For Step 6, add `self-host/storage-api/sync` after `self-host/storage-api`
-under `components:`. Use only with a `workspace-documents` image that
-implements the private 8081 sync listener. No public route or Deployment
-change to `workspace-documents` is included. Provision these keys first:
+The [Tasks and Projects candidate](tasks-projects/README.md) keeps initiative
+and saved-view operations on this GraphQL POST and adds only checked property
+catalog reads. Keep it off until the dedicated role and signed-in workflow
+checks pass.
 
-- Set `SYNC_SERVICE_AUTH_KEY` in `workspace-documents-config` to enable the
-  private listener. Match the file in `workspace-storage-secrets`. Management
-  requests use `x-internal-auth-key`; WebSocket connects validate a
-  document-scoped token signed with the same `DOCUMENT_PERMISSION_JWT` on
-  both services. Keep the `workspace-documents` DB grants unchanged.
-  When DSS purges a document, the database cascades its deletion to the
-  sync room. The private `/delete` handler checks that the room is gone.
-- Set the candidate's `INTERNAL_API_KEY` to the existing
-  `workspace-documents-config/LEXICAL_SERVICE_AUTH_KEY`, which the Lexical
-  sidecar reads as `INTERNAL_AUTH_KEY`. This is distinct from the sync key
-  and DSS's inbound service key. The sidecar's stateless `/snapshot/markdown`
-  path can seed content; conversions that fetch content through the legacy
-  sidecar sync URL are separate work.
+### Enable Home and Drive subscriptions separately
 
-The component lets `app: workspace-storage` reach `app: workspace-documents`
-only on TCP 8081 (the `workspace-sync` Service) and TCP 8096 (the
-`workspace-lexical` Service). It does not grant the reverse direction or
-port 8080 access. `OVERRIDE_SYNC_SERVICE_URL` is the bare HTTP origin
-`http://workspace-sync:8081`, with no `/sync` suffix. Keep `/document/`,
-`/surface/` and both private Services off the public gateway. The existing
-browser sync path still goes to the legacy listener. DSS awaits Markdown
-initialization with `DSS_AWAIT_MARKDOWN_INITIALIZATION=true`.
-`DSS_DEFAULT_DOCUMENT_LINK_SHARE_OFF=true` keeps link sharing off by default
-for new Markdown notes and task bodies. Changing the URLs does not enable
-writes or verify document and task creation end to end.
+Add `browser-graphql/websocket` after `browser-graphql` in the installation's
+`components:` only after qualifying the new DSS image. It routes the browser's
+exact `GET /dss/items/soup/graphql/ws` with `graphql-transport-ws` to DSS's
+private `/dss/items/soup/graphql/ws/workspace`. An older image cannot upgrade
+that path. The gateway does not expose the private path or the session
+verifier. It forwards only the single access cookie, original `Origin` and
+WebSocket handshake headers. Query strings, other methods, repeated access
+cookies and non-upgrade requests are refused. Better Auth cookies, bearer/API
+tokens and identity or internal headers never reach DSS on this route.
+
+DSS verifies the signed cookie and checks the exact Better Auth session and
+current MacroDB profile before `101`. The socket keeps its original JWT and
+`Origin` and checks them against the same private verifier every ten seconds,
+even when idle. The two-second verifier timeout bounds detection of logout,
+block-list changes and verifier failure. DSS pauses GraphQL while it checks.
+The signed expiry is a separate hard deadline; refreshing a cookie in another
+request never extends an open socket. A stale session closes with `4403`.
+Expiry (`1001`) or verifier unavailability (`1013`) lets the existing client
+refresh and reconnect. This is bounded revocation, not a push at the instant
+logout commits.
+
+The socket uses the upstream Soup, activity, work feed, notification, inbox
+and registered-work subscriptions. It does not execute queries, mutations or
+agent-session streams. DSS still authorizes entity reads through the upstream
+services. Soup rehydrates updates on the primary and Home refreshes its team
+receipt at recompute time. Live delivery does not replace the authorized
+`DriveFolders` query and does not erase data already delivered to a browser.
+
+**Release prerequisites:**
+
+1. Pin the new DSS image built without `local_auth` with production auth
+   enabled. Use the same issuer, audience and workspace JWT key as Better
+   Auth. All auth replicas must have the live, original-Origin verifier. Keep
+   `/dss/` and `/auth/` on the serving HTTPS origin and verify the ingress
+   preserves `Origin` and WebSocket upgrades. Allow DSS to reach only the
+   private auth Service on TCP 8080 for these checks; do not give DSS logins
+   for the Better Auth database.
+2. Qualify the existing MacroDB runtime role for the subscription reads and
+   activity ingestion. Verify local Kafka source topics (including
+   `macro.projects` for folders and `macro.documents` for documents) and
+   `macro.soup`, `macro.activity` and `macro.notifications` fan-out. A `101`
+   or `connection_ack` alone proves neither.
+   Check verifier load with the expected open sockets (one live check per
+   socket per ten seconds plus admission). No new database grant is made by
+   this component.
+3. In an isolated release environment, use the built self-host browser and
+   two enrolled users. Confirm Home `WorkFeedUpdates` and Drive `SoupUpdates`
+   from a committed change in the other session. Confirm the reader never
+   receives an unshared item. Revoke a direct and a team grant with the reader's
+   socket still open, write again, and require no subsequent protected payload
+   plus a fresh folder-list read without the revoked item. Also verify a real
+   access-cookie expiry reconnect, single-session logout, account offboarding
+   and verifier failure. Check those while a subscription is open. Do not log
+   cookies, tokens or payloads.
+
+Run the [gateway and DSS transport tests](browser-graphql/websocket/README.md)
+before this check. To roll back live updates only, remove `browser-graphql/websocket`
+and roll the gateway so upgraded connections drain. Leave `browser-graphql`
+in place for HTTP. To roll back that component too, restore its paired web
+digest and gateway configuration.
+
+## Optional native editor cutover
+
+See the [operator prerequisites and qualification](sync/README.md) for the
+private sync and Lexical wiring and the separate opt-in browser POST routes.
+Apply the [native editor grants](sync/grants.sql) after the base runtime grants.

@@ -95,17 +95,32 @@ pub enum SearchError {
     /// The configured PostgreSQL backend does not implement the requested search.
     #[error("{0} in PostgreSQL mode")]
     UnsupportedInPostgres(&'static str),
-    /// A PostgreSQL query with too much text for title search.
-    #[error("document title query is longer than {0} bytes")]
+    /// A PostgreSQL query with too much text.
+    #[error("PostgreSQL search query is longer than {0} bytes")]
     PostgresQueryTooLong(usize),
-    /// A malformed or oversized document title filter.
+    /// A malformed or oversized search filter.
     #[error(
-        "invalid document title filter: expected UUIDs for document_ids and at most 100 values per filter"
+        "invalid PostgreSQL search filter: expected UUIDs for IDs and at most 100 values per filter"
     )]
-    InvalidPostgresDocumentFilter,
+    InvalidPostgresFilter,
+    /// PostgreSQL text cannot contain a null character.
+    #[error("search query contains a null character")]
+    PostgresNullCharacter,
     /// The viewer has too many current discovery sources to search in one bounded request.
-    #[error("document title search access scope is too large")]
+    #[error("PostgreSQL search scope is too large")]
     PostgresAccessScopeTooLarge,
+    /// PostgreSQL channel Find is for browser sessions.
+    #[error("channel Find requires a personal session")]
+    ChannelFindSessionRequired,
+    /// The viewer cannot search this channel, whether it exists or not.
+    #[error("channel Find requires current channel membership")]
+    ChannelFindNotMember,
+    /// This channel cannot be counted exactly within the PostgreSQL Find budget.
+    #[error("channel Find is unavailable because this channel's history is too large")]
+    ChannelFindTooLarge,
+    /// PostgreSQL did not finish within the channel Find statement deadline.
+    #[error("channel Find did not complete in time")]
+    ChannelFindTimedOut,
     /// Opensearch error occurred
     #[error("unable to search")]
     Search(#[from] OpensearchClientError),
@@ -144,9 +159,15 @@ impl IntoResponse for SearchError {
             | SearchError::NoQueryOrTermsProvided
             | SearchError::NoChannelIds
             | SearchError::PostgresQueryTooLong(_)
-            | SearchError::InvalidPostgresDocumentFilter => StatusCode::BAD_REQUEST,
+            | SearchError::InvalidPostgresFilter
+            | SearchError::PostgresNullCharacter => StatusCode::BAD_REQUEST,
             SearchError::UnsupportedInPostgres(_) => StatusCode::NOT_IMPLEMENTED,
-            SearchError::PostgresAccessScopeTooLarge => StatusCode::SERVICE_UNAVAILABLE,
+            SearchError::ChannelFindSessionRequired | SearchError::ChannelFindNotMember => {
+                StatusCode::FORBIDDEN
+            }
+            SearchError::PostgresAccessScopeTooLarge
+            | SearchError::ChannelFindTooLarge
+            | SearchError::ChannelFindTimedOut => StatusCode::SERVICE_UNAVAILABLE,
             SearchError::NameSearch(NameSearchError::IncompatibleCursor) => StatusCode::BAD_REQUEST,
             SearchError::Busy | SearchError::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
             SearchError::Search(_) | SearchError::NameSearch(_) | SearchError::InternalError(_) => {

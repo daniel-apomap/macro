@@ -1,0 +1,9 @@
+# kubectl debug custom profile for the original Kafka Pod. The reader keeps
+# the existing emptyDir accessible while Kafka's own container is stopped.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: {drop: ["ALL"]}
+volumeMounts:
+  - {name: data, mountPath: /source, readOnly: true}
+  - {name: config, mountPath: /source-config}

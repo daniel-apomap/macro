@@ -4,7 +4,12 @@ use entity_registry::NonUserOwners;
 use macro_auth::InternalApiKey;
 pub use macro_env::Environment;
 use macro_env_var::{env_vars, maybe_env_vars};
+use passwords::{
+    domain::ports::SecretProvider,
+    outbound::openbao::{OpenBaoProvider, UnavailableProvider},
+};
 use secretsmanager_client::LocalOrRemoteSecret;
+use std::sync::Arc;
 
 #[cfg(test)]
 mod test;
@@ -19,6 +24,8 @@ pub const DEFAULT_PRESIGNED_URL_BROWSER_CACHE_EXPIRY_SECONDS: u64 = 840; // reme
 pub enum SearchBackend {
     OpenSearch,
     Postgres,
+    #[serde(rename = "postgres_with_channel_find")]
+    PostgresWithChannelFind,
 }
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
@@ -26,6 +33,13 @@ pub enum SearchBackend {
 pub enum DbPoolProfile {
     Standard,
     Pilot,
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum PasswordsRuntime {
+    Upstream,
+    Selfhost,
 }
 
 pub struct OpenSearchConfig<'a> {
@@ -47,7 +61,7 @@ impl SearchBackend {
                 username: username.context("missing required value: OPENSEARCH_USERNAME")?,
                 password: password.context("missing required value: OPENSEARCH_PASSWORD")?,
             })),
-            Self::Postgres => Ok(None),
+            Self::Postgres | Self::PostgresWithChannelFind => Ok(None),
         }
     }
 }
@@ -105,10 +119,14 @@ env_vars! {
 }
 
 maybe_env_vars! {
+    /// Separate outbound credential when the private Lexical service is installed.
+    pub struct LexicalServiceAuthKey;
     /// Dedicated evictable cache for published editor seeds. Unset keeps S3.
     pub struct SnapshotCacheUrl;
     /// Passwords vault endpoint; provision together with issuer and signing key.
     pub struct OpenbaoAddress;
+    /// Read-only CA bundle that the self-hosted OpenBao transport exclusively trusts.
+    pub struct OpenbaoCaCertFile;
     /// Issuer accepted by the namespace-scoped OpenBao JWT role.
     pub struct PasswordsJwtIssuer;
     /// PEM RSA key minting short-lived team-bound OpenBao service JWTs.
@@ -146,6 +164,32 @@ pub enum BulkUploadRequestBackend {
     Postgres,
 }
 
+/// Private file publication and cleanup through the MacroDB outbox.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PrivateFileCleanupMode {
+    /// Do not record new object versions or run cleanup.
+    Disabled,
+    /// Record new versions and drain old work, without accepting new deletes.
+    Drain,
+    /// Also admit supported deletes on the existing GraphQL mutation.
+    Postgres,
+}
+
+/// Private folder duplication backend.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrivateFolderDuplication {
+    /// Atomically copy folder names and hierarchy only; reject filed content.
+    FoldersOnly,
+    /// Copy eligible private binaries and run staging cleanup.
+    Binary,
+    /// Also allow one checked, media-free plain Markdown note in a tree.
+    BinaryAndMarkdown,
+    /// Keep cleaning abandoned binary copies while admitting folder-only copies.
+    BinaryDrain,
+}
+
 pub struct StorageBackends<'a> {
     pub opensearch: Option<OpenSearchConfig<'a>>,
     pub dynamodb_table: Option<&'a str>,
@@ -168,8 +212,12 @@ impl BulkUploadRequestBackend {
 pub struct Config {
     pub snapshot_cache_url: SnapshotCacheUrl,
     pub openbao_address: OpenbaoAddress,
+    pub openbao_ca_cert_file: OpenbaoCaCertFile,
     pub passwords_jwt_issuer: PasswordsJwtIssuer,
     pub passwords_jwt_signing_key: PasswordsJwtSigningKey,
+    /// Select private OpenBao TLS and a static human vault rollout only on self-hosted DSS.
+    #[macro_config_default(PasswordsRuntime::Upstream)]
+    pub(crate) dss_passwords_runtime: PasswordsRuntime,
     /// Required PostHog project key for backend feature flags.
     pub posthog_api_key: PosthogApiKey,
     /// PostHog host (optional)
@@ -238,6 +286,11 @@ pub struct Config {
     pub document_storage_service_auth_key: DocumentStorageServiceAuthKey,
     /// The internal api key
     pub internal_api_key: InternalApiKey,
+    pub lexical_service_auth_key: LexicalServiceAuthKey,
+
+    /// Resolve group and team memberships on the primary for each authorization check.
+    #[macro_config_default(false)]
+    pub dss_fresh_access_memberships: bool,
 
     /// The port to listen for HTTP requests on.
     #[macro_config_default(8080)]
@@ -255,6 +308,14 @@ pub struct Config {
     #[macro_config_default(true)]
     pub dss_sqs_consumers_enabled: bool,
 
+    /// Persist notifications in MacroDB and publish in-app only, without an SQS producer.
+    #[macro_config_default(false)]
+    pub dss_in_app_notifications_enabled: bool,
+
+    /// Consume the shared access-request outbox using private in-app notification delivery.
+    #[macro_config_default(false)]
+    pub dss_in_app_access_request_delivery: bool,
+
     /// Wait for sync-service to store initial Markdown content before returning.
     #[macro_config_default(false)]
     pub dss_await_markdown_initialization: bool,
@@ -266,6 +327,34 @@ pub struct Config {
     /// Deliver ready PDFs on the workspace origin instead of returning S3 URLs.
     #[macro_config_default(false)]
     pub dss_private_pdf_reads: bool,
+
+    /// Private Better Auth verifier endpoint for the self-hosted GraphQL socket.
+    /// Unset in hosted deployments, which keep their existing transport.
+    pub dss_workspace_graphql_session_check_url: Option<String>,
+
+    /// Select the private Drive upload transport without requiring a converter.
+    #[macro_config_default(false)]
+    pub dss_private_drive_uploads: bool,
+
+    /// Internal, credential-free converter origin for the private Drive file transport.
+    #[macro_config_default(None)]
+    pub dss_private_drive_converter_origin: Option<String>,
+
+    /// Extract attachment text on demand through the private Drive converter.
+    #[macro_config_default(false)]
+    pub dss_private_drive_text_enabled: bool,
+
+    /// Persist bounded PDF and converted DOCX text for private PostgreSQL search.
+    #[macro_config_default(false)]
+    pub dss_private_drive_search_enabled: bool,
+
+    /// Optional private object version journal and cleanup worker.
+    #[macro_config_default(PrivateFileCleanupMode::Disabled)]
+    pub dss_private_file_cleanup: PrivateFileCleanupMode,
+
+    /// Optional private folder duplication and copy cleanup backend.
+    #[macro_config_default(None)]
+    pub dss_private_folder_duplication: Option<PrivateFolderDuplication>,
 
     /// Whether calendar events participate in search. Off by default so a
     /// deployed environment can carry the code before its calendar index has
@@ -346,6 +435,89 @@ pub struct Config {
 }
 
 impl Config {
+    pub(crate) fn passwords_provider(&self) -> anyhow::Result<Arc<dyn SecretProvider>> {
+        let selfhost = matches!(self.dss_passwords_runtime, PasswordsRuntime::Selfhost);
+        let ca_file = self.openbao_ca_cert_file.value();
+        if selfhost {
+            anyhow::ensure!(
+                matches!(self.environment, Environment::Production)
+                    && !cfg!(feature = "local_auth"),
+                "DSS_PASSWORDS_RUNTIME=selfhost requires production authentication without local_auth"
+            );
+            anyhow::ensure!(
+                ca_file.is_some(),
+                "self-hosted Passwords requires OPENBAO_CA_CERT_FILE"
+            );
+        } else {
+            anyhow::ensure!(
+                ca_file.is_none(),
+                "OPENBAO_CA_CERT_FILE requires DSS_PASSWORDS_RUNTIME=selfhost"
+            );
+        }
+
+        match (
+            self.openbao_address.value(),
+            self.passwords_jwt_issuer.value(),
+            self.passwords_jwt_signing_key.value(),
+        ) {
+            (None, None, None) if !selfhost => Ok(Arc::new(UnavailableProvider)),
+            (Some(address), Some(issuer), Some(signing_key)) => {
+                let provider = if let Some(file) = ca_file {
+                    anyhow::ensure!(!issuer.trim().is_empty(), "PASSWORDS_JWT_ISSUER is empty");
+                    let ca = std::fs::read(file)
+                        .map_err(|_| anyhow::anyhow!("could not read OPENBAO_CA_CERT_FILE"))?;
+                    OpenBaoProvider::with_private_ca(address, issuer.to_owned(), signing_key, &ca)
+                } else {
+                    OpenBaoProvider::new(address.to_owned(), issuer.to_owned(), signing_key)
+                }
+                .map_err(|_| anyhow::anyhow!("invalid Passwords OpenBao configuration"))?;
+                Ok(Arc::new(provider))
+            }
+            _ => anyhow::bail!(
+                "Passwords requires OPENBAO_ADDRESS, PASSWORDS_JWT_ISSUER and PASSWORDS_JWT_SIGNING_KEY together"
+            ),
+        }
+    }
+
+    /// A configured converter also enables uploads for existing full-profile deployments.
+    pub fn private_drive_uploads_enabled(&self) -> bool {
+        self.dss_private_drive_uploads || self.dss_private_drive_converter_origin.is_some()
+    }
+
+    /// Validate either private upload profile before creating its adapters.
+    pub fn private_drive_converter_origin(&self) -> anyhow::Result<Option<reqwest::Url>> {
+        anyhow::ensure!(
+            !self.dss_private_drive_search_enabled
+                || (matches!(
+                    self.dss_search_backend,
+                    SearchBackend::Postgres | SearchBackend::PostgresWithChannelFind
+                ) && self.dss_private_drive_converter_origin.is_some()),
+            "DSS_PRIVATE_DRIVE_SEARCH_ENABLED requires PostgreSQL search and the private Drive converter"
+        );
+        anyhow::ensure!(
+            !self.private_drive_uploads_enabled()
+                || (self.dss_private_pdf_reads && !self.dss_sqs_consumers_enabled),
+            "private Drive uploads require private PDF reads and disabled SQS consumers"
+        );
+
+        let Some(value) = &self.dss_private_drive_converter_origin else {
+            return Ok(None);
+        };
+        let origin =
+            reqwest::Url::parse(value).context("invalid DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN")?;
+        anyhow::ensure!(
+            matches!(origin.scheme(), "http" | "https")
+                && origin.host().is_some()
+                && origin.username().is_empty()
+                && origin.password().is_none()
+                && origin.path() == "/"
+                && origin.query().is_none()
+                && origin.fragment().is_none(),
+            "DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN must be a bare internal HTTP(S) origin"
+        );
+        Ok(Some(origin))
+    }
+
     /// Refuse private PDF delivery without production auth and a private S3 origin.
     pub fn validate_private_pdf_reads(&self, s3_endpoint: Option<&str>) -> anyhow::Result<()> {
         if !self.dss_private_pdf_reads {
@@ -367,6 +539,48 @@ impl Config {
                 && endpoint.query().is_none()
                 && endpoint.fragment().is_none(),
             "DSS_PRIVATE_PDF_READS requires a private S3 HTTPS origin"
+        );
+        Ok(())
+    }
+
+    /// The private backends must never replace or run beside hosted cleanup.
+    pub fn validate_private_drive_lifecycle(&self) -> anyhow::Result<()> {
+        let file_cleanup = !matches!(
+            self.dss_private_file_cleanup,
+            PrivateFileCleanupMode::Disabled
+        );
+        if !file_cleanup && self.dss_private_folder_duplication.is_none() {
+            return Ok(());
+        }
+        anyhow::ensure!(
+            matches!(self.environment, Environment::Production)
+                && !cfg!(feature = "local_auth")
+                && !self.dss_sqs_consumers_enabled,
+            "private Drive lifecycle requires production authentication and disabled SQS consumers"
+        );
+        anyhow::ensure!(
+            !file_cleanup || self.dss_private_pdf_reads,
+            "private Drive cleanup requires the private PDF reads profile"
+        );
+        anyhow::ensure!(
+            !matches!(
+                self.dss_private_folder_duplication,
+                Some(
+                    PrivateFolderDuplication::Binary
+                        | PrivateFolderDuplication::BinaryAndMarkdown
+                        | PrivateFolderDuplication::BinaryDrain
+                )
+            ) || file_cleanup,
+            "binary folder copy and drain require the private file publication journal"
+        );
+        anyhow::ensure!(
+            !matches!(
+                self.dss_private_folder_duplication,
+                Some(
+                    PrivateFolderDuplication::Binary | PrivateFolderDuplication::BinaryAndMarkdown
+                )
+            ) || self.private_drive_uploads_enabled(),
+            "binary folder copy requires the Drive profile that can open the published files"
         );
         Ok(())
     }

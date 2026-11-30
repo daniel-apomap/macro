@@ -2,36 +2,65 @@
 use crate::{
     service::{SocketAccess, Workspace},
     store::{self, Replica, Writer},
+    workspace_session::CheckError,
 };
 use anyhow::{Context, ensure};
 use axum::{
     extract::{
         WebSocketUpgrade,
-        ws::{Message, WebSocket},
+        ws::{CloseFrame, Message, WebSocket},
     },
     response::Response,
 };
 use bebop::{Record, SliceWrapper};
-use entity_access::domain::models::{EntityAccessReceipt, ViewAccessLevel};
-use loro::{ExportMode, VersionVector, awareness::EphemeralStore};
+use entity_access::domain::models::{EditAccessLevel, EntityAccessReceipt, ViewAccessLevel};
+use loro::{ExportMode, LoroDoc, VersionVector, awareness::EphemeralStore};
+use macro_sync_service_jwt::session::SessionKind;
 use std::{
     borrow::Cow,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use sync_service_bebop_schema::{FromPeer, FromRemote};
+use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tracing::Instrument;
 use uuid::Uuid;
 
-async fn send(ws: &mut WebSocket, msg: FromRemote<'_>) -> anyhow::Result<()> {
+const SESSION_RECHECK_INTERVAL: Duration = Duration::from_secs(10);
+
+struct SessionWatch<'a> {
+    app: &'a Workspace,
+    access: &'a SocketAccess,
+    recheck_at: Instant,
+}
+
+impl SessionWatch<'_> {
+    /// Do not run the socket while a due check is in flight. This keeps an
+    /// unrelated auth outage from being mistaken for a valid editor session.
+    async fn check_due(&mut self) -> Result<(), CheckError> {
+        let started = Instant::now();
+        if started >= self.recheck_at {
+            self.app.recheck_editor_session(self.access).await?;
+            self.recheck_at = started + SESSION_RECHECK_INTERVAL;
+        }
+        Ok(())
+    }
+}
+
+async fn send(
+    ws: &mut WebSocket,
+    session: &mut SessionWatch<'_>,
+    msg: FromRemote<'_>,
+) -> anyhow::Result<()> {
     let mut bytes = Vec::new();
     msg.serialize(&mut bytes)?;
     let mut chunks = bytes.chunks(900_000).peekable();
     while let Some(chunk) = chunks.next() {
+        session.check_due().await?;
         let mut frame = Vec::with_capacity(chunk.len() + 1);
         frame.push(u8::from(chunks.peek().is_none()));
         frame.extend_from_slice(chunk);
-        tokio::time::timeout(
+        timeout(
             Duration::from_secs(5),
             ws.send(Message::Binary(frame.into())),
         )
@@ -58,51 +87,126 @@ pub(crate) fn upgrade(
     id: Uuid,
     access: SocketAccess,
 ) -> Response {
-    let span = tracing::info_span!("workspace_sync.socket", document.id = %id);
+    let span = match access.kind {
+        SessionKind::Document => tracing::info_span!("workspace_sync.socket", document.id = %id),
+        SessionKind::Surface => tracing::info_span!("workspace_sync.socket", form.id = %id),
+    };
     upgrade
         .max_message_size(store::MAX_UPDATE)
         .on_upgrade(move |ws| serve(ws, app, id, access).instrument(span))
 }
 
 async fn serve(mut ws: WebSocket, app: Arc<Workspace>, id: Uuid, access: SocketAccess) {
-    if let Err(error) = run(&mut ws, &app, id, &access).await {
-        tracing::debug!(%id,%error,"document socket closed");
-    }
-    let _ = ws.send(Message::Close(None)).await;
+    let deadline = UNIX_EPOCH
+        .checked_add(Duration::from_secs(access.grant.expires_at() as u64))
+        .and_then(|expires| expires.duration_since(SystemTime::now()).ok())
+        .and_then(|remaining| Instant::now().checked_add(remaining));
+    let close = match deadline {
+        Some(deadline) if Instant::now() < deadline => {
+            match timeout_at(deadline, run(&mut ws, &app, id, &access)).await {
+                Err(_) | Ok(Ok(())) => None,
+                Ok(Err(error)) => {
+                    tracing::debug!(%id,%error,"room socket closed");
+                    match error.downcast_ref::<CheckError>() {
+                        Some(CheckError::Rejected) => Some(CloseFrame {
+                            code: 4403,
+                            reason: "Workspace session rejected".into(),
+                        }),
+                        Some(CheckError::Unavailable) => Some(CloseFrame {
+                            code: 1013,
+                            reason: "Workspace session check unavailable".into(),
+                        }),
+                        None => None,
+                    }
+                }
+            }
+        }
+        _ => None,
+    };
+    let _ = timeout(Duration::from_secs(1), ws.send(Message::Close(close))).await;
 }
+
+enum Room {
+    Document(Replica),
+    Form(store::form::Replica),
+}
+
+enum Receipt {
+    Document(EntityAccessReceipt<ViewAccessLevel>),
+    Form(EntityAccessReceipt<EditAccessLevel>),
+}
+
+async fn receipt(app: &Workspace, id: Uuid, access: &SocketAccess) -> anyhow::Result<Receipt> {
+    Ok(match access.kind {
+        SessionKind::Document => Receipt::Document(app.socket_receipt(id, access).await?),
+        SessionKind::Surface => Receipt::Form(app.form_socket_receipt(id, access).await?),
+    })
+}
+
+impl Room {
+    fn doc(&self) -> &LoroDoc {
+        match self {
+            Self::Document(replica) => &replica.doc,
+            Self::Form(replica) => &replica.doc,
+        }
+    }
+
+    async fn refresh(&mut self, app: &Workspace, receipt: &Receipt) -> anyhow::Result<()> {
+        match (self, receipt) {
+            (Self::Document(replica), Receipt::Document(view)) => {
+                store::refresh(&app.pool, view, replica).await?;
+            }
+            (Self::Form(replica), Receipt::Form(edit)) => replica.refresh(&app.pool, edit).await?,
+            _ => anyhow::bail!("room receipt kind mismatch"),
+        }
+        Ok(())
+    }
+
+    fn wake_channel(&self) -> &'static str {
+        match self {
+            Self::Document(_) => store::WAKE_CHANNEL,
+            Self::Form(_) => store::form::WAKE_CHANNEL,
+        }
+    }
+}
+
 async fn run(
     ws: &mut WebSocket,
     app: &Workspace,
     id: Uuid,
     access: &SocketAccess,
 ) -> anyhow::Result<()> {
-    let expires = access.grant.expires_at() as u64;
-    let deadline = tokio::time::Instant::now()
-        + Duration::from_secs(
-            expires.saturating_sub(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()),
-        );
-    let mut notifications = app.wake.subscribe();
-    let mut local = Replica::new();
-    let view = app.socket_receipt(id, access).await?;
-    store::refresh(&app.pool, &view, &mut local).await?;
-    ensure!(
-        tokio::time::Instant::now() < deadline,
-        "expired document grant"
-    );
-    let mut sent = local.doc.oplog_vv();
-    let seed = local.doc.export(ExportMode::Snapshot)?;
+    let mut session = SessionWatch {
+        app,
+        access,
+        recheck_at: Instant::now(),
+    };
+    session.check_due().await?;
+    let (mut local, mut notifications) = match access.kind {
+        SessionKind::Document => (Room::Document(Replica::new()), app.wake.subscribe()),
+        SessionKind::Surface => (
+            Room::Form(store::form::Replica::default()),
+            app.form_wake.subscribe(),
+        ),
+    };
+    local.refresh(app, &receipt(app, id, access).await?).await?;
+    let mut sent = local.doc().oplog_vv();
+    let seed = local.doc().export(ExportMode::Snapshot)?;
     let empty = EphemeralStore::new(5000).encode_all();
     send(
         ws,
+        &mut session,
         FromRemote::RemoteInitialSync {
             snapshot: SliceWrapper::Raw(&seed),
             awareness: SliceWrapper::Raw(&empty),
         },
     )
     .await?;
-    if let (Some(cache), Some(key)) = (&app.seeds, local.seed_key(id)) {
-        let shallow = local.doc.export(ExportMode::ShallowSnapshot(Cow::Owned(
-            local.doc.state_frontiers(),
+    if let (Some(cache), Room::Document(replica)) = (&app.seeds, &local)
+        && let Some(key) = replica.seed_key(id)
+    {
+        let shallow = replica.doc.export(ExportMode::ShallowSnapshot(Cow::Owned(
+            replica.doc.state_frontiers(),
         )))?;
         if let Err(error) = cache.publish(&key, &shallow).await {
             tracing::debug!(%error,"optional seed was not published");
@@ -111,12 +215,18 @@ async fn run(
     let mut buffer = Vec::new();
     // NOTIFY is a latency optimization. Recheck the ACL and durable head on
     // the timer even after a dropped wakeup or database listener reconnect.
-    let mut tick = tokio::time::interval(Duration::from_secs(10));
+    let mut tick = tokio::time::interval_at(
+        Instant::now() + SESSION_RECHECK_INTERVAL,
+        SESSION_RECHECK_INTERVAL,
+    );
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         let awareness = tokio::select! {
             biased;
-            _=tokio::time::sleep_until(deadline)=>return Ok(()),
+            _=sleep_until(session.recheck_at)=>{
+                session.check_due().await?;
+                continue;
+            },
             _=tick.tick()=>None,
             event=notifications.recv()=>match event {
                 Ok((doc,_)) if doc!=id=>continue,
@@ -130,8 +240,9 @@ async fn run(
                     ensure!(last<=1 && buffer.len()+data.len()<=store::MAX_UPDATE,"frame limit");
                     buffer.extend_from_slice(data);
                     if last==1 {
-                        let view = app.socket_receipt(id, access).await?;
-                        process(ws,app,view,id,access,&mut local,decode(&buffer)?).await?;
+                        let grant = receipt(app, id, access).await?;
+                        session.check_due().await?;
+                        process(ws,&mut session,grant,id,&mut local,decode(&buffer)?).await?;
                         buffer.clear();
                     }
                     continue;
@@ -144,27 +255,29 @@ async fn run(
                 _=>return Ok(()),
             },
         };
-        let view = app.socket_receipt(id, access).await?;
+        let grant = receipt(app, id, access).await?;
         if let Some(bytes) = awareness {
             send(
                 ws,
+                &mut session,
                 FromRemote::RemoteAwareness {
                     awareness: SliceWrapper::Raw(&bytes),
                 },
             )
             .await?;
         } else {
-            store::refresh(&app.pool, &view, &mut local).await?;
-            if local.doc.oplog_vv() != sent {
-                let update = store::delta(&local.doc, &sent)?;
+            local.refresh(app, &grant).await?;
+            if local.doc().oplog_vv() != sent {
+                let update = store::delta(local.doc(), &sent)?;
                 send(
                     ws,
+                    &mut session,
                     FromRemote::RemoteUpdate {
                         update: SliceWrapper::Raw(&update),
                     },
                 )
                 .await?;
-                sent = local.doc.oplog_vv();
+                sent = local.doc().oplog_vv();
             }
         }
     }
@@ -172,13 +285,13 @@ async fn run(
 
 async fn process(
     ws: &mut WebSocket,
-    app: &Workspace,
-    view: EntityAccessReceipt<ViewAccessLevel>,
+    session: &mut SessionWatch<'_>,
+    grant: Receipt,
     id: Uuid,
-    access: &SocketAccess,
-    local: &mut Replica,
+    local: &mut Room,
     msg: FromPeer<'_>,
 ) -> anyhow::Result<()> {
+    let app = session.app;
     match msg {
         // Bind peers from accepted operations, not client assertions.
         FromPeer::PeerRegisterId { .. } => {}
@@ -188,16 +301,17 @@ async fn process(
                     .apply(&awareness)
                     .map_err(|_| anyhow::anyhow!("invalid presence"))?;
                 let payload = format!("{id}:{}", hex::encode(*awareness));
-                sqlx::query!("SELECT pg_notify($1,$2)", store::WAKE_CHANNEL, &payload)
+                sqlx::query!("SELECT pg_notify($1,$2)", local.wake_channel(), &payload)
                     .execute(&app.pool)
                     .await?;
             }
         }
         FromPeer::PeerRequestSince { vv } => {
-            store::refresh(&app.pool, &view, local).await?;
-            let delta = store::delta(&local.doc, &VersionVector::decode(&vv)?)?;
+            local.refresh(app, &grant).await?;
+            let delta = store::delta(local.doc(), &VersionVector::decode(&vv)?)?;
             send(
                 ws,
+                session,
                 FromRemote::RemoteUpdateSince {
                     update: SliceWrapper::Raw(&delta),
                     vv,
@@ -206,12 +320,12 @@ async fn process(
             .await?;
         }
         FromPeer::PeerRequestSnapshot {} => {
-            store::refresh(&app.pool, &view, local).await?;
-            let snapshot = local.doc.export(ExportMode::ShallowSnapshot(Cow::Owned(
-                local.doc.state_frontiers(),
-            )))?;
+            local.refresh(app, &grant).await?;
+            let doc = local.doc();
+            let snapshot = doc.export(ExportMode::shallow_snapshot(&doc.state_frontiers()))?;
             send(
                 ws,
+                session,
                 FromRemote::RemoteSnapshot {
                     snapshot: SliceWrapper::Raw(&snapshot),
                 },
@@ -227,14 +341,20 @@ async fn process(
             id: op,
         } => {
             ensure!(op.len() <= 256 && !op.is_empty(), "invalid operation id");
-            let writer = Writer::authorize(
-                view,
-                access.grant.ceiling(),
-                matches!(msg, FromPeer::PeerCommentUpdate { .. }),
-            )?;
+            let comment = matches!(msg, FromPeer::PeerCommentUpdate { .. });
             let updates: Vec<&[u8]> = updates.iter().map(|u| &u[..]).collect();
-            store::append(&app.pool, writer, local, &updates, &app.lexical).await?;
-            send(ws, FromRemote::RemoteUpdateAck { id: op }).await?;
+            match (local, grant) {
+                (Room::Document(replica), Receipt::Document(view)) => {
+                    let writer = Writer::authorize(view, session.access.grant.ceiling(), comment)?;
+                    store::append(&app.pool, writer, replica, &updates, &app.lexical).await?;
+                }
+                (Room::Form(_), Receipt::Form(edit)) => {
+                    ensure!(!comment, "form drafts do not support comments");
+                    store::form::write_editor(&app.pool, &edit, &updates).await?;
+                }
+                _ => anyhow::bail!("room receipt kind mismatch"),
+            }
+            send(ws, session, FromRemote::RemoteUpdateAck { id: op }).await?;
         }
         FromPeer::Unknown => anyhow::bail!("unsupported message"),
     }

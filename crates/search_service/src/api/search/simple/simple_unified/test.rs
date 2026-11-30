@@ -1049,7 +1049,7 @@ impl calendar_events::domain::ports::CalendarEventLabelReader for NoLabels {
 /// Handler state whose database and OpenSearch cannot be reached, so a
 /// search that gets past its turn waits 25 s for a connection, longer than a
 /// turn's longest wait, and then fails.
-fn unreachable_state(lanes: SearchLanes) -> SearchHandlerState {
+pub(in crate::api::search) fn unreachable_state(lanes: SearchLanes) -> SearchHandlerState {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .acquire_timeout(std::time::Duration::from_secs(25))
         .connect_lazy("postgres://user:password@127.0.0.1:1/unreachable")
@@ -1057,6 +1057,8 @@ fn unreachable_state(lanes: SearchLanes) -> SearchHandlerState {
     SearchHandlerState {
         db: readonly_pool::ReadOnlyPool(pool.clone()),
         crm_db: pool.clone(),
+        postgres_channel_find: false,
+        private_drive_search_store: None,
         opensearch_client: Some(std::sync::Arc::new(
             opensearch_client::OpensearchClient::new(
                 "http://127.0.0.1:1".to_string(),

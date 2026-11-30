@@ -208,6 +208,34 @@ test('OTP selects its own session and refresh signs the same row ID with the rea
   assert.equal((await check(token)).status, 204);
 });
 
+test('only a read subrequest accepts a same-origin fetch without Origin', async (t) => {
+  const { request, login, post } = await fixture(t);
+  const reader = await login();
+  const checkRead = '/_workspace/session/check-read';
+  const headers = {
+    [header]: reader.token,
+    'sec-fetch-site': 'same-origin',
+    'sec-fetch-mode': 'cors',
+    'sec-fetch-dest': 'empty',
+  };
+  assert.equal((await request(checkRead, 'GET', headers)).status, 204);
+  assert.equal((await request(path, 'GET', headers)).status, 401);
+  for (const extra of [
+    { origin: 'https://other.example.test' },
+    { origin: 'null' },
+    { 'sec-fetch-site': 'same-site' },
+    { 'sec-fetch-site': 'cross-site' },
+    { 'sec-fetch-mode': 'navigate' },
+    { 'sec-fetch-dest': 'image' },
+  ]) {
+    assert.equal((await request(checkRead, 'GET', { ...headers, ...extra })).status, 401);
+  }
+  assert.equal((await request(checkRead, 'GET', { [header]: reader.token })).status, 401);
+  assert.equal((await request(checkRead, 'POST', headers)).status, 404);
+  assert.equal((await post('/auth/logout', {}, reader.cookie)).status, 200);
+  assert.equal((await request(checkRead, 'GET', headers)).status, 401);
+});
+
 test('the verifier rejects both blocked sessions and revokes only the session that logs out', async (t) => {
   const { check, db, login, post } = await fixture(t);
   const first = await login();

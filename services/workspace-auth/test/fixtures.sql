@@ -34,7 +34,8 @@ CREATE TABLE team (
 CREATE TABLE team_user (
   user_id text UNIQUE NOT NULL REFERENCES "User"(id), team_id uuid NOT NULL REFERENCES team(id),
   team_role team_role NOT NULL, plan seat_plan NOT NULL DEFAULT 'premium',
-  crm_access boolean NOT NULL DEFAULT true, PRIMARY KEY (user_id, team_id)
+  crm_access boolean NOT NULL DEFAULT true, seat_included boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (user_id, team_id)
 );
 CREATE INDEX team_user_team_id_idx ON team_user (team_id);
 CREATE TABLE team_invite (
@@ -56,3 +57,5 @@ CREATE TABLE comms_channel_participants (
   role comms_participant_role NOT NULL, joined_at timestamptz NOT NULL DEFAULT now(),
   left_at timestamptz, PRIMARY KEY (channel_id, user_id)
 );
+CREATE INDEX idx_comms_cp_active_by_user_channel
+  ON comms_channel_participants (user_id, channel_id) WHERE left_at IS NULL;

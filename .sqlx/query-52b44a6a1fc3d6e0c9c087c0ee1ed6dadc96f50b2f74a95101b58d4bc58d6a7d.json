@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.revision,\n                  CASE WHEN $3 AND r.revision IS DISTINCT FROM $2 THEN r.snapshot END AS \"snapshot?\"\n           FROM workspace_sync.form_rooms r\n           JOIN public.collab_surfaces s ON s.id = r.surface_id\n           JOIN public.forms f ON f.id = r.surface_id\n           WHERE r.surface_id = $1 AND s.parent_entity_type = 'form' AND s.parent_entity_id = s.id\n             AND s.state = 'ready' AND s.deleted_at IS NULL AND f.trashed_at IS NULL\n             AND NOT EXISTS (SELECT 1 FROM public.\"Document\" WHERE id = $1::uuid::text)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revision",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "snapshot?",
+        "type_info": "Bytea"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "52b44a6a1fc3d6e0c9c087c0ee1ed6dadc96f50b2f74a95101b58d4bc58d6a7d"
+}

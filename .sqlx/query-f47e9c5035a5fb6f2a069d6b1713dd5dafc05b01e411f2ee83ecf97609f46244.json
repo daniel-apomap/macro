@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- The publisher has just written the canonical receipt in this transaction.\nINSERT INTO private_drive_search_text (\n    document_id, store_origin, bucket, document_version, original_version, preview_version\n)\nSELECT document_id, store_origin, bucket, document_version, original_version, preview_version\nFROM private_drive_file_versions\nWHERE document_id = $1 AND available_at IS NULL AND file_type IN ('pdf', 'docx')\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f47e9c5035a5fb6f2a069d6b1713dd5dafc05b01e411f2ee83ecf97609f46244"
+}

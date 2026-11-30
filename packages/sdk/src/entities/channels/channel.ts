@@ -484,9 +484,10 @@ export class Channel extends PropertiedEntity<ChannelDetail> {
   }
 
   /**
-   * A reusable code that lets a user join this channel.
+   * Get or create a reusable code that lets a user join this private channel.
    *
-   * @readonly
+   * @write
+   * @idempotent
    */
   async joinCode(): Promise<string> {
     const { join_code } = unwrap(

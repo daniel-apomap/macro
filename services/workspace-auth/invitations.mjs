@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  isSameOriginFetch,
   jsonObject,
   onlyFields,
   queryFields,
@@ -251,13 +252,7 @@ export async function acceptInvite({ req, origin, profile, writer, inviteId }) {
   // The existing client accepts by GET. Lax cookies also ride cross-site
   // navigations, so origin absence, links, embeds and missing Fetch Metadata
   // are not enough. Only the app's same-origin fetch may change membership.
-  const requestOrigin = req.headers.get('origin');
-  if (
-    (requestOrigin !== null && requestOrigin !== origin) ||
-    req.headers.get('sec-fetch-site') !== 'same-origin' ||
-    !['cors', 'same-origin'].includes(req.headers.get('sec-fetch-mode')) ||
-    req.headers.get('sec-fetch-dest') !== 'empty'
-  ) {
+  if (!isSameOriginFetch(req, origin)) {
     throw new RequestError(
       403,
       'Invitation acceptance requires a same-origin fetch',

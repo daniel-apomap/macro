@@ -1,4 +1,4 @@
-import { ok } from 'neverthrow';
+import { err, ok } from 'neverthrow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -7,9 +7,11 @@ const mocks = vi.hoisted(() => ({
   deleteDocument: vi.fn(),
   browserPut: vi.fn(),
   ready: vi.fn(),
+  createFolder: vi.fn(),
   createUploadZipRequest: vi.fn(),
   waitForFolderUpload: vi.fn(),
   folderZipSha256: vi.fn(),
+  privateFolderSession: vi.fn(),
   toastSuccess: vi.fn(),
   toastFailure: vi.fn(),
   toastAlert: vi.fn(),
@@ -37,6 +39,10 @@ vi.mock('@core/component/Toast/Toast', () => ({
 }));
 vi.mock('@core/client/zipWorkerClient', () => ({
   getFolderZipSha256: mocks.folderZipSha256,
+  getPrivateFolderSession: mocks.privateFolderSession,
+}));
+vi.mock('@graphql-cache/session-generation', () => ({
+  cacheSessionGeneration: { onChanged: () => () => {} },
 }));
 vi.mock('@core/component/UploadProgress/uploadProgress', () => ({
   trackUpload: mocks.trackUpload,
@@ -64,7 +70,10 @@ vi.mock('@service-storage/client', () => ({
   storageServiceClient: {
     createDocument: mocks.createDocument,
     deleteDocument: mocks.deleteDocument,
-    projects: { createUploadZipRequest: mocks.createUploadZipRequest },
+    projects: {
+      create: mocks.createFolder,
+      createUploadZipRequest: mocks.createUploadZipRequest,
+    },
   },
 }));
 vi.mock('@service-storage/util/uploadToPresignedUrl', () => ({
@@ -129,7 +138,72 @@ beforeEach(() => {
   );
   mocks.ready.mockResolvedValue({ content: { state: 'ready' } });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe('self-hosted batch uploads', () => {
+  beforeEach(() => {
+    vi.stubEnv('MODE', 'selfhost');
+    mocks.createDocument.mockResolvedValue(
+      ok({
+        metadata: { documentId: 'doc', documentVersionId: 1 },
+        presignedUrl: `${window.location.origin}/dss/documents/doc/private-upload`,
+        contentType: 'application/pdf',
+        fileType: 'pdf',
+      })
+    );
+  });
+
+  it('reserves the next file only after the first PUT finishes, even if it fails', async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    mocks.browserPut.mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      throw new Error('Write failed');
+    });
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 204 }));
+    const file = () =>
+      new File(['pdf'], 'selection.pdf', { type: 'application/pdf' });
+    const results = Promise.allSettled([
+      upload(file()),
+      upload(file()),
+      upload(file()),
+    ]);
+    await entered.promise;
+    expect(mocks.createDocument).toHaveBeenCalledTimes(1);
+    release.resolve();
+    expect((await results).map((result) => result.status)).toEqual([
+      'rejected',
+      'fulfilled',
+      'fulfilled',
+    ]);
+    expect(mocks.browserPut).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not reserve a queued file after switching accounts', async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    mocks.browserPut.mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return ok(undefined);
+    });
+    const file = new File(['pdf'], 'selection.pdf', {
+      type: 'application/pdf',
+    });
+    const first = upload(file);
+    await entered.promise;
+    const next = expect(upload(file)).rejects.toThrow('Account changed');
+    mocks.userInfo.mockReturnValue({ id: 'second-user' });
+    release.resolve();
+    await Promise.all([first, next]);
+    expect(mocks.createDocument).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('native shared document upload', () => {
   it('uses the staged checksum and streams native bytes without reading the JS placeholder', async () => {
     const result = await upload(stagedPdf(), { hideProgressIndicator: true });
@@ -294,6 +368,167 @@ describe('folder uploads', () => {
     });
     return file;
   }
+
+  function extracted(manifest: [string, number | null][], bytes: string) {
+    const encoder = new TextEncoder();
+    const json = encoder.encode(JSON.stringify(manifest));
+    const prefix = Uint8Array.of(0, 0, json.length >> 8, json.length & 255);
+    const raw = new Uint8Array([...prefix, ...json, ...encoder.encode(bytes)]);
+    return new Response(raw, {
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(raw.length),
+      },
+    });
+  }
+
+  it('imports privately with ordinary folder and file mutations only', async () => {
+    vi.stubEnv('MODE', 'selfhost');
+    mocks.folderZipSha256.mockReturnValue('ef'.repeat(32));
+    mocks.privateFolderSession.mockReturnValue(() => true);
+    mocks.createFolder
+      .mockResolvedValueOnce(ok({ id: 'root' }))
+      .mockResolvedValueOnce(ok({ id: 'child' }));
+    mocks.createDocument.mockResolvedValue(
+      ok({
+        metadata: { documentId: 'doc', documentVersionId: 1 },
+        presignedUrl: new URL('/upload', location.origin).href,
+        contentType: 'application/pdf',
+        fileType: 'pdf',
+      })
+    );
+    mocks.fetch.mockResolvedValue(
+      extracted(
+        [
+          ['Archive', null],
+          ['Archive/Sub', null],
+          ['Archive/Sub/Report.pdf', 7],
+        ],
+        'fixture'
+      )
+    );
+
+    const archive = folderZip();
+    const result = await upload(archive, {
+      unzipFolder: true,
+      projectId: 'destination',
+    });
+
+    if (result.type !== 'folder') throw new Error('expected a folder');
+    await expect(result.projectId).resolves.toBe('root');
+    expect(mocks.fetch).toHaveBeenCalledWith(
+      '/_workspace/drive/unpack',
+      expect.objectContaining({ body: archive, redirect: 'error' })
+    );
+    expect(mocks.createFolder.mock.calls).toEqual([
+      [{ name: 'Archive', projectParentId: 'destination' }],
+      [{ name: 'Sub', projectParentId: 'root' }],
+    ]);
+    expect(mocks.createDocument).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'child',
+        documentName: 'Report.pdf',
+      })
+    );
+    expect(mocks.browserPut).toHaveBeenCalledOnce();
+    expect(mocks.createUploadZipRequest).not.toHaveBeenCalled();
+    expect(readPendingFolderUploads(USER_ID)).toEqual([]);
+  });
+
+  it('cannot publish a folder if the reply is invalid or access to the destination is denied', async () => {
+    vi.stubEnv('MODE', 'selfhost');
+    mocks.folderZipSha256.mockReturnValue('ef'.repeat(32));
+    mocks.privateFolderSession.mockReturnValue(() => true);
+    mocks.fetch.mockResolvedValueOnce(
+      extracted(
+        [
+          ['Archive', null],
+          ['Archive/Report.pdf', 8],
+        ],
+        'short'
+      )
+    );
+    const malformed = await upload(folderZip(), { unzipFolder: true });
+    if (malformed.type !== 'folder') throw new Error('expected a folder');
+    await expect(malformed.projectId).resolves.toBeUndefined();
+    expect(mocks.createFolder).not.toHaveBeenCalled();
+
+    mocks.fetch.mockResolvedValueOnce(
+      extracted(
+        [
+          ['Archive', null],
+          ['Archive/Report.pdf', 7],
+        ],
+        'fixture'
+      )
+    );
+    mocks.createFolder.mockResolvedValue(err('denied'));
+    const denied = await upload(folderZip(), {
+      unzipFolder: true,
+      projectId: 'denied',
+    });
+    if (denied.type !== 'folder') throw new Error('expected a folder');
+    await expect(denied.projectId).resolves.toBeUndefined();
+    expect(mocks.createFolder).toHaveBeenCalledOnce();
+    expect(mocks.createDocument).not.toHaveBeenCalled();
+    expect(mocks.browserPut).not.toHaveBeenCalled();
+  });
+
+  it('discards extracted content if the folder session changes before publication', async () => {
+    vi.stubEnv('MODE', 'selfhost');
+    mocks.folderZipSha256.mockReturnValue('ef'.repeat(32));
+    let current = true;
+    mocks.privateFolderSession.mockReturnValue(() => current);
+    mocks.fetch.mockImplementation(async () => {
+      current = false;
+      return extracted(
+        [
+          ['Archive', null],
+          ['Archive/Report.pdf', 7],
+        ],
+        'fixture'
+      );
+    });
+    const result = await upload(folderZip(), { unzipFolder: true });
+    if (result.type !== 'folder') throw new Error('expected a folder');
+    await expect(result.projectId).resolves.toBeUndefined();
+    expect(mocks.createFolder).not.toHaveBeenCalled();
+    expect(mocks.toastFailure).not.toHaveBeenCalled();
+  });
+
+  it('retains successful siblings when one private folder entry fails', async () => {
+    vi.stubEnv('MODE', 'selfhost');
+    mocks.folderZipSha256.mockReturnValue('ef'.repeat(32));
+    mocks.privateFolderSession.mockReturnValue(() => true);
+    mocks.createFolder.mockResolvedValue(ok({ id: 'root' }));
+    mocks.createDocument.mockResolvedValueOnce(err('file rejected'));
+    mocks.createDocument.mockResolvedValueOnce(
+      ok({
+        metadata: { documentId: 'doc', documentVersionId: 1 },
+        presignedUrl: new URL('/upload', location.origin).href,
+        contentType: 'application/pdf',
+        fileType: 'pdf',
+      })
+    );
+    mocks.fetch.mockResolvedValue(
+      extracted(
+        [
+          ['Archive', null],
+          ['Archive/Rejected.pdf', 7],
+          ['Archive/Stored.pdf', 7],
+        ],
+        'fixturefixture'
+      )
+    );
+    const result = await upload(folderZip(), { unzipFolder: true });
+    if (result.type !== 'folder') throw new Error('expected a folder');
+    await expect(result.projectId).resolves.toBe('root');
+    expect(mocks.createDocument).toHaveBeenCalledTimes(2);
+    expect(mocks.browserPut).toHaveBeenCalledOnce();
+    expect(mocks.deleteDocument).not.toHaveBeenCalled();
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+    expect(mocks.toastAlert).toHaveBeenCalledOnce();
+  });
 
   it('sends the zip itself with the hash it was written with', async () => {
     const file = folderZip();

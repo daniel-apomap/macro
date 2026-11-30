@@ -6,7 +6,7 @@ resources:
   - network.yaml
 configMapGenerator:
   - name: workspace-meeting-routes
+    behavior: merge
     files: [rtc.conf]
 patches:
-  - path: gateway.yaml
   - path: api.yaml

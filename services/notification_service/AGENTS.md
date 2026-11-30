@@ -13,6 +13,10 @@ worker that sends email/mobile-push/websocket notifications.
   `NotificationWorker`, `NotificationEventsListener`, and the outbound adapters
   (`EmailAdapter`, `MobilePushAdapter`, `WebSocketGatewayAdapter`,
   `Kafka*RealtimePublisher`, `RedisRateLimitAdapter`) from `crates/notification`.
+- `src/workspace.rs`: the opt-in `WORKSPACE_IN_APP_NOTIFICATIONS=true`
+  runtime. It mounts the same notification state and preferences handlers,
+  but does not start hosted workers or mount device registration or pings.
+  DSS persists new notifications in this profile.
 - `src/api.rs` + `src/api/context.rs`: HTTP routes — `user_notification.rs`
   (list/read), `unsubscribe.rs` (single and atomic bulk item mute/snooze, and a
   channel's `mentions_only` level on the single route),

@@ -1,0 +1,29 @@
+{
+  "query": "roadmap",
+  "match_type": "partial",
+  "search_on": "name_content",
+  "filters": {
+    "agent_session_filters": { "include": true },
+    "calendar_event_filters": {},
+    "call_filters": { "call_ids": ["00000000-0000-0000-0000-000000000000"] },
+    "channel_filters": {
+      "is_participant": true,
+      "notification_filters": { "states": ["unseen", "seen"] }
+    },
+    "channel_thread_filters": { "participant_ids": ["macro|viewer@example.com"] },
+    "chat_filters": { "notification_filters": { "states": ["unseen", "seen"] } },
+    "crm_company_filters": { "company_ids": ["00000000-0000-0000-0000-000000000000"] },
+    "document_filters": { "notification_filters": { "states": ["unseen", "seen"] } },
+    "email_filters": { "shared": "exclude", "importance": true },
+    "foreign_entity_filters": {
+      "foreign_entity_sources": ["github_pull_request"],
+      "includes_me": true,
+      "notification_filters": { "states": ["unseen", "seen"] }
+    },
+    "project_filters": { "notification_filters": { "states": ["unseen", "seen"] } },
+    "initiative_filters": {
+      "include": true,
+      "notification_filters": { "states": ["unseen", "seen"] }
+    }
+  }
+}

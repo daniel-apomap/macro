@@ -21,12 +21,13 @@ endpoint before enabling; notification traffic still uses connection gateway.
 Verify two clients converge after concurrent edits, a large update, and a forced
 sync disconnect with pending edits. The historical flag name is unchanged. Local stacks can override with `VITE_SYNC_VIA_GATEWAY=true` or `false`.
 
-In self-host mode, set `VITE_SYNC_VIA_GATEWAY=false` and use the existing
-cookie-bound `/sync/document/{id}/connect` route. The private DSS sync adapter
-validates a document grant, but the DSS proxy does not yet bind that grant to
-the browser session's identity and expiry. Native Canvas also checks for a room
-with a cookie-authenticated `HEAD /sync/document/{id}/exists` before opening the
-socket. This probe does not initialize legacy Canvas files.
+Self-host always uses the cookie-bound `/sync/document/{id}/connect` route,
+regardless of the multiplex flag. The DSS proxy does not bind the forwarded
+grant to the browser session's identity and expiry. Native Canvas also checks
+for a room with a cookie-authenticated `HEAD /sync/document/{id}/exists`
+before opening the socket. This probe does not initialize legacy Canvas files.
+See the [editor cutover](../../infra/k8s/self-host/storage-api/sync/README.md)
+for the native creators and two-user qualification.
 
 The document header has separate Share, Copy Share Link, and Side Panel buttons.
 They are borderless with a soft rounded background on hover. Share opens the
@@ -452,6 +453,8 @@ Spreadsheets are available to everyone. Ordinary document permissions control
 access to each workbook.
 
 Choose **Create → Spreadsheet**, or **New → Spreadsheet** in Files or a folder.
+The browser uses the dedicated native spreadsheet creator; it does not request
+a presigned upload.
 From Files the new workbook opens inline in the open folder or tab
 (`/app/drive/.../spreadsheet/<uuid>`) without reloading Drive.
 `/app/spreadsheet/<uuid>` links redirect into Drive on desktop. Native workbooks

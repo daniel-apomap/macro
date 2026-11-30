@@ -1,0 +1,6 @@
+"~^PUT:/dss/entities/database/[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}/access-requests/mine$" write;
+"~^DELETE:/dss/entities/database/[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}/access-requests/mine\?revision=[1-9][0-9]{0,9}$" write;
+"~^POST:/dss/entities/database/[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}/access-requests/[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}/resolve$" write;
+# The shared path guard validates the encoded recipient. The proxy preserves
+# the original URI so Axum decodes it exactly once.
+"~^(?:PUT|DELETE):/dss/entities/database/[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}/direct-access/macro%7[Cc][^/?]+$" write;

@@ -1266,10 +1266,10 @@ export class Sdk extends HeyApiClient {
     }
 
     /**
-     * Handler for `GET /channels/{channel_id}/join-link`.
+     * Handler for `POST /channels/{channel_id}/join-link`.
      */
     public getChannelJoinLink<ThrowOnError extends boolean = false>(options: Options<GetChannelJoinLinkData, ThrowOnError>): RequestResult<GetChannelJoinLinkResponses, GetChannelJoinLinkErrors, ThrowOnError> {
-        return (options.client ?? this.client).get<GetChannelJoinLinkResponses, GetChannelJoinLinkErrors, ThrowOnError>({ url: '/channels/{channel_id}/join-link', ...options });
+        return (options.client ?? this.client).post<GetChannelJoinLinkResponses, GetChannelJoinLinkErrors, ThrowOnError>({ url: '/channels/{channel_id}/join-link', ...options });
     }
 
     /**

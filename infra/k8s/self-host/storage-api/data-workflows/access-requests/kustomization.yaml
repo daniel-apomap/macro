@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-storage}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - {name: DSS_IN_APP_ACCESS_REQUEST_DELIVERY, value: "true"}
+configMapGenerator:
+  - name: workspace-gateway-nginx
+    behavior: merge
+    files: [data-workflows-access-requests.routes, direct-recipient-database.types]

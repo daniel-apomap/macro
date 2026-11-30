@@ -385,18 +385,10 @@ export const StorageService = new Svc('Document++ Storage Service API')
   })
   .fn('createSpreadsheetDocument', {
     description: 'Create a native spreadsheet with content in sync-service.',
-    args: {
-      documentName: z.string(),
-      projectId: z.string().optional(),
-      sha: z.string(),
-    },
-    result: {
-      metadata:
-        schemas.createDocumentResponse.shape.data._def.left.shape
-          .documentMetadata,
-    },
+    args: schemas.createSpreadsheetBody.shape,
+    result: schemas.createSpreadsheetResponse.shape,
     modifies: true,
-    throws: withFetchErrors('INVALID_RESPONSE'),
+    throws: withFetchErrors(),
   })
   .fn('copyDocument', {
     description: schemas.copyDocumentResponse.description!,

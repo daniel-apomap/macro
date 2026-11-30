@@ -6925,7 +6925,7 @@ export const joinChannelParams = zod.object({
 });
 
 /**
- * @summary Handler for `GET /channels/{channel_id}/join-link`.
+ * @summary Handler for `POST /channels/{channel_id}/join-link`.
  */
 export const getChannelJoinLinkParams = zod.object({
   channel_id: zod.uuid().describe('Channel ID'),

@@ -21,6 +21,9 @@ reference the real `Document` identity. The room header, incremental
 updates, and retired room IDs must be backed up and restored as part of the
 same MacroDB snapshot. Never allow a retired room ID to be initialized again:
 replicas and snapshot caches use the ID and the room-local revision.
+`workspace_sync.form_rooms` stores private form drafts under their
+`collab_surfaces` ID. Back them up with the forms and bindings. Applying the
+table migration does not import or enable any drafts.
 
 - Owns: MacroDB's schema (`migrations/`) and the `sqlx::query!` call sites for
   the tables listed in `src/lib.rs`.
@@ -31,6 +34,24 @@ replicas and snapshot caches use the ID and the room-local revision.
 status for the projects adapter. Deleting an uploader cascades to their
 requests and document statuses. Folder and document IDs are historical results,
 not foreign keys. There is no backfill from DynamoDB.
+
+`private_drive_file_versions` pins versions at private upload publication and
+keeps them until exact-version cleanup succeeds. There is no document foreign
+key because queued rows must survive deletion of the document. Do not backfill
+from a bucket listing or copy the journal to a different endpoint.
+The optional document reference guards lock live `Document` rows when a
+discussion or attachment starts referencing them. Keep these triggers off by
+default and enable them together before admitting private permanent deletion.
+`private_drive_search_text` is an optional projection of verified PDF and DOCX
+versions. It cascades when the document or receipt is deleted. The source-proof
+function does not authorize a viewer; search must use current grants.
+`private_drive_copy_objects` tracks unpublished destination objects separately.
+It survives an interrupted publication. Remove its rows in the successful tree
+transaction or after the copy cleanup worker erases the exact staged version.
+`workspace_sync.folder_copy_tickets` holds bounded, reconstructed plain-note
+seeds. Only the room service stages and expires them. DSS consumes a ticket
+through the narrow install function in the folder publish transaction and
+never reads a seed or the raw source room.
 
 `activity_events.agent_verb` is nullable so older writers and historical rows remain valid during a rolling deploy.
 
@@ -76,6 +97,13 @@ first-team receipt. The migration and an insert trigger close bootstrap when a
 team exists. Keep the closed singleton after team deletion. The create function
 is private by default; `services/workspace-auth/grants.sql` verifies that only
 the dedicated writer can call it and neither runtime role can access the receipt.
+`workspace_auth.remove_team_member` also grants only execution to that writer.
+It locks the team and revokes the named human member's team and channel access
+without granting either runtime role `DELETE` on `team_user`.
+
+The direct-agent participant trigger uses the agent table owner's privileges
+for its indexed lookup. Keep it bound to `public.comms_channel_participants`
+and give neither workspace-auth runtime role direct access to agent rows.
 
 ## Boundaries
 
@@ -149,7 +177,9 @@ owner-only Notion mirror. No existing folders or import rows are backfilled.
   document storage drains it. A document already queued is updated, not
   skipped, so its row stays locked until the deleting transaction commits. It
   fires once per outer statement, cascades included. Write a moved link before
-  deleting the old one. `tests/released_email_attachment_documents.rs` covers it.
+  deleting the old one. An empty transition table returns before accessing the
+  queue so a cascade that removed no links needs no mail queue grants.
+  `tests/released_email_attachment_documents.rs` covers it.
 - `crm_email_rule_*` and `crm_email_policy_audit` hold private member/mailbox
   policy history. Selected consent uses its own grant bit and exact revision FK;
   legacy-write/version triggers and mailbox revocation must survive rollbacks.

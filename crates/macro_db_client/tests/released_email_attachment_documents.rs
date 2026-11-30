@@ -147,3 +147,28 @@ async fn purging_a_document_queues_nothing(pool: Pool<Postgres>) -> anyhow::Resu
 
     Ok(())
 }
+
+#[sqlx::test]
+async fn deleting_no_links_does_not_need_queue_grants(pool: Pool<Postgres>) -> anyhow::Result<()> {
+    let mut tx = pool.begin().await?;
+    let role = format!("fixture_attachment_noop_{}", uuid::Uuid::now_v7().simple());
+    // CREATE ROLE and SET ROLE take identifiers, not bind parameters. The
+    // generated name has only ASCII letters, digits, and underscores.
+    sqlx::raw_sql(&format!(
+        "CREATE ROLE {role} NOLOGIN;
+         GRANT USAGE ON SCHEMA public TO {role};
+         GRANT SELECT (document_id), DELETE ON document_email TO {role};
+         SET LOCAL ROLE {role};"
+    ))
+    .execute(tx.as_mut())
+    .await?;
+    let deleted = sqlx::query!(
+        "DELETE FROM document_email WHERE document_id = $1",
+        ONLY_ON_MESSAGE
+    )
+    .execute(tx.as_mut())
+    .await?;
+    assert_eq!(deleted.rows_affected(), 0);
+    tx.rollback().await?;
+    Ok(())
+}

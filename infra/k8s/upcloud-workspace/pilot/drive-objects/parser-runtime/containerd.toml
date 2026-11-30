@@ -1,0 +1,6 @@
+# Import only on a dedicated parser node using containerd 2.x config v3.
+# Add a named handler. Do not change the node's default runtime or CNI.
+version = 3
+
+[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.drive-parser]
+  runtime_type = "io.containerd.runsc.v1"

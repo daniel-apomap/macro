@@ -115,7 +115,7 @@ async fn save_seed(
         return Err(RoomError::InvalidSnapshot);
     }
 
-    match insert_seed(tx, id, bytes, seed, kind, source.map(|(id, _)| id)).await {
+    match insert_seed(tx, id, bytes, seed, source.map(|(id, _)| id)).await {
         Ok(true) => Ok(()),
         Ok(false) => Err(RoomError::Conflict),
         Err(error)

@@ -1,0 +1,23 @@
+# Add after browser-graphql, once the guarded DSS image and its role are ready.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - network.yaml
+configMapGenerator:
+  - name: workspace-meeting-routes
+    behavior: merge
+    files: [storage-websocket.conf]
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: workspace-storage
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - name: DSS_WORKSPACE_GRAPHQL_SESSION_CHECK_URL
+                    value: http://workspace-auth:8080/_workspace/session/check

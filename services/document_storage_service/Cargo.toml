@@ -109,6 +109,7 @@ connection_gateway_client = { path = "../../crates/connection_gateway_client" }
 contacts = { path = "../../crates/contacts", features = ["directory-names", "picture-fanout"] }
 channel_labels = { path = "../../crates/channel_labels", features = [
   "inbound",
+  "notification_sections",
   "postgres",
 ] }
 crm = { path = "../../crates/crm", features = ["merge"] }
@@ -142,6 +143,7 @@ entity_access = { path = "../../crates/entity_access", features = [
   "inbound",
   "schema",
 ] }
+entity_access_db_utils = { path = "../../crates/entity_access_db_utils" }
 entity_access_management = { path = "../../crates/entity_access_management" }
 entity_mutation = { path = "../../crates/entity_mutation" }
 entity_registry = { path = "../../crates/entity_registry/entity_registry" }

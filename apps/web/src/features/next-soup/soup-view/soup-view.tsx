@@ -1200,6 +1200,33 @@ const SoupViewListContent = (props: SoupViewListProps) => {
                     )}
                   </div>
                 </Match>
+                {/* Bounded search can return a cursor without any visible rows. */}
+                <Match
+                  when={
+                    currentView() === 'search' &&
+                    !forceEmptyState() &&
+                    !searchAwaitingInput() &&
+                    !!searchText() &&
+                    !source.error() &&
+                    !rows().length &&
+                    source.hasNextPage()
+                  }
+                >
+                  <div
+                    ref={setEmptyStateRef}
+                    class="flex flex-1 items-center justify-center touch:pb-(--mobile-content-inset-bottom)"
+                  >
+                    <Button
+                      variant="secondary"
+                      disabled={source.isFetching()}
+                      onClick={debouncedFetchMore}
+                    >
+                      {source.isFetching()
+                        ? t('searchResults.loadingMore')
+                        : t('searchResults.moreResults')}
+                    </Button>
+                  </div>
+                </Match>
                 <Match
                   when={
                     source.isFetching() && !rows().length && !isPullRefreshing()

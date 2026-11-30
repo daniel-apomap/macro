@@ -5,18 +5,36 @@ import {
 } from '@core/component/UploadProgress/uploadProgress';
 import { humanFileSize } from '@core/util/humanFileSize';
 import { holdAutomaticReload } from '@core/util/reloadForNewerBuild';
+import { cacheSessionGeneration } from '@graphql-cache/session-generation';
 import { Telemetry } from '@macro-inc/observability';
+import { cachedUserId } from '@queries/auth/cached-user-id';
 import { match } from 'ts-pattern';
 import type {
   ZipWorkerRequest,
   ZipWorkerResponse,
 } from '../../workers/folder-upload/zip-worker';
 import ZipWorker from '../../workers/folder-upload/zip-worker?worker';
+import {
+  PRIVATE_FOLDER_BYTES,
+  PRIVATE_FOLDER_ENTRIES,
+} from './folderUploadLimits';
 import { joinZipPath } from './folderUploadPaths';
 
-const MAX_FOLDER_FILE_COUNT = 10_000;
-// Folders are zipped without compression, so this is also the upload's size.
-const MAX_FOLDER_BYTE_SIZE = 3 * 1000 * 1000 * 1000; // 3GB
+const privateDrive = import.meta.env.MODE === 'selfhost';
+const MAX_FOLDER_FILE_COUNT = privateDrive ? PRIVATE_FOLDER_ENTRIES : 10_000;
+// Folders are zipped without compression. In private mode the ZIP headers
+// count toward the server's limit too, checked on the finished archive.
+const MAX_FOLDER_BYTE_SIZE = privateDrive
+  ? PRIVATE_FOLDER_BYTES
+  : 3 * 1000 * 1000 * 1000;
+const privateFolderSessions = new WeakMap<File, () => boolean>();
+
+/** A self-hosted folder can only be published by the session that picked it. */
+export function getPrivateFolderSession(
+  file: File
+): (() => boolean) | undefined {
+  return privateFolderSessions.get(file);
+}
 
 export class DirectoryFileCountExceededError extends Error {
   public limit: number;
@@ -205,10 +223,24 @@ async function prepareFolder(
   folderName: string,
   prepare: (progress: UploadProgressHandle) => Promise<File>
 ): Promise<File> {
+  const user = privateDrive ? cachedUserId() : undefined;
+  const generation = privateDrive
+    ? cacheSessionGeneration.capture()
+    : undefined;
   const progress = trackUpload(folderName, 0);
   const releaseReloadHold = holdAutomaticReload();
   try {
-    return await prepare(progress);
+    const file = await prepare(progress);
+    if (privateDrive) {
+      const isCurrent = () =>
+        !!user &&
+        cachedUserId() === user &&
+        cacheSessionGeneration.isCurrent(generation);
+      if (!isCurrent())
+        throw new Error('Session changed during folder preparation');
+      privateFolderSessions.set(file, isCurrent);
+    }
+    return file;
   } finally {
     progress.done();
     releaseReloadHold();
@@ -354,8 +386,11 @@ async function writeFolderZip(
   progress: UploadProgressHandle
 ): Promise<File> {
   // check file count
-  if (files.length > MAX_FOLDER_FILE_COUNT) {
-    throw new DirectoryFileCountExceededError(folderName, files.length);
+  const entryCount = privateDrive
+    ? files.length + folderPaths.length
+    : files.length;
+  if (entryCount > MAX_FOLDER_FILE_COUNT) {
+    throw new DirectoryFileCountExceededError(folderName, entryCount);
   }
 
   // check file size

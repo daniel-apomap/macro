@@ -5,12 +5,12 @@ use crate::api::context::{AuthorizationService, EntityAccessService};
 use axum::{
     Extension, Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use documents_hex::domain::docx_export::{DocxExport, export_docx};
 use entity_access::inbound::axum_extractors::DocumentAccessExtractor;
-use macro_authorization::{MacroAuthorizationExtractor, UserOrInternal};
+use macro_authorization::{MacroAuthorizationExtractor, UserOrInternal, is_program_run};
 use model::{
     document::{DocumentBasic, FileType, response::LocationResponseData},
     response::{ErrorResponse, GenericErrorResponse},
@@ -57,14 +57,47 @@ pub struct ExportDocumentResponse {
             (status = 500, body=GenericErrorResponse),
         )
     )]
-#[tracing::instrument(skip(state, user, access), fields(user_id=?user.authorization.user.macro_user_id))]
+#[tracing::instrument(skip_all, fields(document_id = %document_context.document_id))]
 pub async fn handler(
     access: DocumentAccessExtractor<ViewAccessLevel, EntityAccessService, AuthorizationService>,
     Path(Params { .. }): Path<Params>,
     State(state): State<ApiContext>,
     user: MacroAuthorizationExtractor<AuthorizationService, UserOrInternal>,
+    // Request-scoped metadata from ensure_document_exists.
+    // ast-grep-ignore: rust-no-axum-extension-param
     document_context: Extension<DocumentBasic>,
+    headers: HeaderMap,
 ) -> Result<Response, Response> {
+    if let Some(reader) = &state.documents_state.private_pdf_reads {
+        if !user.authorization.user.is_human_session()
+            || is_program_run(user.authorization.user.attribution(), &headers)
+            || access.entity_access_receipt.acting_user_id()
+                != Some(&user.authorization.user.macro_user_id)
+        {
+            return Err(StatusCode::UNAUTHORIZED.into_response());
+        }
+        let location = reader
+            .locate(&access.entity_access_receipt, &document_context, None)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        let path = match document_context.try_file_type() {
+            Some(FileType::Docx) => "private-source",
+            _ if location.original_image.is_some() => "private-source",
+            Some(FileType::Pdf) => "private-pdf",
+            _ => return Err(StatusCode::NOT_FOUND.into_response()),
+        };
+        return Ok((
+            [(header::CACHE_CONTROL, "private, no-store")],
+            Json(ExportDocumentResponse {
+                presigned_url: format!(
+                    "/dss/documents/{}/{path}/{}",
+                    location.document_id, location.version,
+                ),
+            }),
+        )
+            .into_response());
+    }
+
     tracing::info!("export document");
     if let Some(file_type) = document_context.file_type.as_deref() {
         let file_type = FileType::from_str(file_type).map_err(|e| {

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT d.\"contentState\"\n            FROM \"Document\" d\n            WHERE d.id = $1\n              AND d.owner = $2\n              AND d.\"fileType\" = $3\n              AND d.\"projectId\" IS NOT DISTINCT FROM $4\n              AND d.\"deletedAt\" IS NULL\n              AND d.\"contentLocation\" = $5\n              AND (d.\"projectId\" IS NULL OR EXISTS (\n                SELECT 1 FROM \"Project\" p\n                WHERE p.id = d.\"projectId\" AND p.\"deletedAt\" IS NULL AND NOT p.\"uploadPending\"\n                FOR SHARE OF p NOWAIT\n              ))\n              AND CASE WHEN d.\"fileType\" = 'docx' THEN EXISTS (\n                SELECT 1 FROM \"DocumentBom\" b\n                WHERE b.id = $6 AND b.\"documentId\" = d.id\n              ) ELSE EXISTS (\n                SELECT 1 FROM \"DocumentInstance\" i\n                WHERE i.id = $6 AND i.\"documentId\" = d.id AND i.sha = $7\n              ) END\n            FOR NO KEY UPDATE OF d NOWAIT\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "contentState",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "348947d456a896b9c3ad77caa5ace0f5d762459d256f6fff06204ddb2691df38"
+}

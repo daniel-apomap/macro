@@ -1,0 +1,11 @@
+# Requires meetings, storage-api, runtime, and browser-graphql (including
+# its shared live-session gates and gateway/storage network policies).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configMapGenerator:
+  - name: workspace-gateway-nginx
+    behavior: merge
+    files: [data-workflows-map.conf]
+  - name: workspace-meeting-routes
+    behavior: merge
+    files: [data-workflows.conf, data-workflows-upstream.inc]

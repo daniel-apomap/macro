@@ -1,6 +1,7 @@
 //! Use the existing MacroDB registration and sharing policies. A workspace
 //! session alone is never sufficient to read or change a document.
 use crate::store;
+use crate::workspace_session::WorkspaceSessionVerifier;
 use access_requests::{
     domain::{ports::SystemClock, service::AccessRequestService},
     outbound::postgres::PgRequestRepository,
@@ -14,7 +15,6 @@ use documents::{
             CreateDocumentRepoArgs, CreateMarkdownDocumentRequest, CreateMarkdownDocumentResponse,
             EMPTY_SHA256, NewDocument,
         },
-        permission_token::encode_receipt_permission_token,
         ports::DocumentRepo,
         response::{DocumentMetadataWithContent, GetDocumentResponseData},
     },
@@ -35,7 +35,7 @@ use entity_registry::OwnerGrantPolicy;
 use entity_registry_db_utils::OwnedEntityRegistrar;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use macro_auth::middleware::decode_jwt::MacroAccessToken;
-use macro_sync_service_jwt::session::SessionKind;
+use macro_sync_service_jwt::{ISSUER, session::SessionKind};
 use macro_user_id::user_id::MacroUserIdStr;
 use model::document::{DocumentPermissionsToken, FileType, response::DocumentResponseMetadata};
 use model_owner::Owner;
@@ -43,10 +43,17 @@ use models_permissions::share_permission::{
     InitialLinkShare, LinkShareState, SharePermissionV2, access_level::AccessLevel,
 };
 use sqlx::{PgPool, postgres::PgListener};
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 use tokio::sync::broadcast;
 use unicode_segmentation::UnicodeSegmentation;
 use uuid::Uuid;
+
+mod editor;
+mod folder_copy;
+pub(crate) use editor::EditorSession;
 
 pub(crate) type Access = EntityAccessServiceImpl<PgAccessRepository>;
 pub type User = MacroUserIdStr<'static>;
@@ -69,7 +76,22 @@ pub(crate) struct SocketGrant {
 
 pub(crate) struct SocketAccess {
     pub(crate) grant: SocketGrant,
-    subject: Uuid,
+    identity: SocketIdentity,
+    pub(crate) kind: SessionKind,
+}
+
+enum SocketIdentity {
+    Browser(EditorSession),
+    Service { subject: Uuid },
+}
+
+impl SocketIdentity {
+    fn subject(&self) -> Uuid {
+        match self {
+            Self::Browser(session) => session.subject,
+            Self::Service { subject } => *subject,
+        }
+    }
 }
 
 impl SocketGrant {
@@ -80,6 +102,10 @@ impl SocketGrant {
     pub(crate) fn ceiling(&self) -> AccessLevel {
         self.ceiling
     }
+}
+
+fn now_seconds() -> Result<usize, std::time::SystemTimeError> {
+    Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as usize)
 }
 
 pub struct Workspace {
@@ -95,14 +121,18 @@ pub struct Workspace {
     pub(crate) saved_views: crate::home_saved_views::Service,
     pub pool: PgPool,
     pub origin: String,
+    pub(crate) form_rooms_enabled: bool,
+    pub(crate) native_folder_copy_enabled: bool,
     cookie_key: DecodingKey,
     validation: Validation,
+    session_verifier: WorkspaceSessionVerifier,
     document_key: String,
     pub(crate) access: Arc<Access>,
     registrar: OwnedEntityRegistrar<PgBotsRepo>,
     pub repo: PgDocumentRepo<PgBotsRepo>,
     pub sharing: AccessRequestService<PgRequestRepository, Access>,
     pub wake: broadcast::Sender<(Uuid, Option<Arc<[u8]>>)>,
+    pub(crate) form_wake: broadcast::Sender<(Uuid, Option<Arc<[u8]>>)>,
     listener: tokio::task::JoinHandle<()>,
     pub lexical: Lexical,
 }
@@ -174,13 +204,14 @@ impl Lexical {
 }
 
 impl Workspace {
-    pub async fn new(
+    pub(crate) async fn new(
         pool: PgPool,
         origin: String,
         audience: String,
         key: String,
         document_key: String,
         lexical: Lexical,
+        session_verifier: WorkspaceSessionVerifier,
     ) -> anyhow::Result<Self> {
         let mut validation = Validation::new(Algorithm::HS256);
         validation.set_audience(&[audience]);
@@ -194,11 +225,14 @@ impl Workspace {
         ));
         let mut listener = PgListener::connect_with(&pool).await?;
         listener.listen(store::WAKE_CHANNEL).await?;
+        listener.listen(store::form::WAKE_CHANNEL).await?;
         listener.listen(crate::discussions::CHANGED).await?;
         let (discussion_events, _) = broadcast::channel(256);
         let discussion_sender = discussion_events.clone();
         let (wake, _) = broadcast::channel(1024);
         let sender = wake.clone();
+        let (form_wake, _) = broadcast::channel(1024);
+        let form_sender = form_wake.clone();
         let listener = tokio::spawn(async move {
             loop {
                 match listener.recv().await {
@@ -214,6 +248,11 @@ impl Workspace {
                             None => (message.payload(), None),
                         };
                         if let Ok(id) = id.parse() {
+                            let sender = if message.channel() == store::form::WAKE_CHANNEL {
+                                &form_sender
+                            } else {
+                                &sender
+                            };
                             let _ = sender.send((id, awareness));
                         }
                     }
@@ -246,12 +285,16 @@ impl Workspace {
             saved_views: crate::home_saved_views::configured(&pool),
             pool,
             origin,
+            form_rooms_enabled: false,
+            native_folder_copy_enabled: false,
             cookie_key: DecodingKey::from_secret(key.as_bytes()),
             validation,
+            session_verifier,
             document_key,
             access,
             registrar,
             wake,
+            form_wake,
             listener,
             lexical,
         })
@@ -324,52 +367,36 @@ impl Workspace {
             Err(AccessError::NotFound("No private document"))
         }
     }
-    pub fn token(&self, receipt: &EntityAccessReceipt<ViewAccessLevel>) -> anyhow::Result<String> {
-        let EntityPermission::AccessLevel { access_level } = receipt.entity_permission() else {
-            anyhow::bail!("invalid document permission")
-        };
-        Ok(
-            encode_receipt_permission_token(receipt, *access_level, &self.document_key)?
-                .into_inner(),
-        )
-    }
-    pub(crate) fn socket_grant(&self, token: &str, id: Uuid) -> Option<SocketGrant> {
+    fn document_claims(&self, token: &str, id: Uuid) -> Option<DocumentPermissionsToken> {
         let claims =
             macro_sync_service_jwt::decode::<SocketClaims>(token, &self.document_key).ok()?;
         let document = claims.document;
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()?
-            .as_secs();
-        (document.iss == macro_sync_service_jwt::ISSUER
-            && document.exp as u64 > now
+        (document.iss == ISSUER
+            && document.exp > now_seconds().ok()?
             && document.document_id == id.to_string()
             && claims.session_kind.unwrap_or(SessionKind::Document) == SessionKind::Document
             && claims.surface_id.is_none()
             && claims.actor.is_none()
             && claims.agent_correlation_id.is_none())
-        .then_some(SocketGrant {
+        .then_some(document)
+    }
+
+    pub(crate) fn socket_grant(&self, token: &str, id: Uuid) -> Option<SocketGrant> {
+        let document = self.document_claims(token, id)?;
+        Some(SocketGrant {
             user: document.user_id?,
             exp: document.exp,
             ceiling: document.access_level,
         })
     }
 
-    pub(crate) async fn browser_socket_access(
-        &self,
-        id: Uuid,
-        token: &str,
-        user: &User,
-        exp: usize,
-        subject: Uuid,
-    ) -> Result<SocketAccess, AccessError> {
-        let mut grant = self
-            .socket_grant(token, id)
-            .filter(|grant| &grant.user == user)
-            .ok_or(AccessError::Unauthorized)?;
-        grant.exp = grant.exp.min(exp);
-        self.receipt::<ViewAccessLevel>(user, id).await?;
-        Ok(SocketAccess { grant, subject })
+    /// DSS uses the existing legacy wire format for server-side form state.
+    /// These grants are never issued to browsers, and the route also requires
+    /// the internal key and a live private form binding.
+    pub(crate) fn form_service_level(&self, token: &str, id: Uuid) -> Option<AccessLevel> {
+        self.document_claims(token, id)
+            .filter(|claims| claims.user_id.is_none())
+            .map(|claims| claims.access_level)
     }
 
     pub(crate) async fn proxy_socket_access(
@@ -384,7 +411,11 @@ impl Workspace {
             .await?
             .ok_or(AccessError::Unauthorized)?;
         self.receipt::<ViewAccessLevel>(&grant.user, id).await?;
-        Ok(SocketAccess { grant, subject })
+        Ok(SocketAccess {
+            grant,
+            identity: SocketIdentity::Service { subject },
+            kind: SessionKind::Document,
+        })
     }
 
     pub(crate) async fn socket_receipt(
@@ -392,11 +423,45 @@ impl Workspace {
         id: Uuid,
         access: &SocketAccess,
     ) -> Result<EntityAccessReceipt<ViewAccessLevel>, AccessError> {
-        self.require_member(&access.grant.user, access.subject)
+        self.require_member(&access.grant.user, access.identity.subject())
             .await?;
         self.receipt::<ViewAccessLevel>(&access.grant.user, id)
             .await
     }
+
+    pub(crate) async fn form_receipt(
+        &self,
+        user: &User,
+        id: Uuid,
+    ) -> Result<EntityAccessReceipt<EditAccessLevel>, AccessError> {
+        let receipt = self
+            .access
+            .generate_entity_access_receipt::<EditAccessLevel>(
+                user,
+                None,
+                &id.to_string(),
+                EntityType::Form,
+            )
+            .await?;
+        if !store::form::exists(&self.pool, id)
+            .await
+            .map_err(|_| AccessError::internal("form room lookup failed"))?
+        {
+            return Err(AccessError::NotFound("No private form room"));
+        }
+        Ok(receipt)
+    }
+
+    pub(crate) async fn form_socket_receipt(
+        &self,
+        id: Uuid,
+        access: &SocketAccess,
+    ) -> Result<EntityAccessReceipt<EditAccessLevel>, AccessError> {
+        self.require_member(&access.grant.user, access.identity.subject())
+            .await?;
+        self.form_receipt(&access.grant.user, id).await
+    }
+
     pub async fn metadata(
         &self,
         receipt: EntityAccessReceipt<ViewAccessLevel>,

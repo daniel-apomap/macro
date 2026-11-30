@@ -1,6 +1,7 @@
 use crate::{
     constants::DEFAULT_TIMEOUT_THRESHOLD,
     context::{ApiContext, AppState, AuthorizationService},
+    service::entity_grants::eligible_connections,
 };
 use anyhow::Result;
 use axum::{
@@ -51,16 +52,12 @@ pub async fn get_entity_handler(
     Path(entity): Path<Entity<'static>>,
     Query(query_params): Query<QueryParams>,
 ) -> Result<JsonResponse<Vec<String>>, ErrorResponse> {
-    let entities = ctx
-        .connection_manager
-        .get_entries_by_entity(&entity)
-        .await
-        .map_err(|_| {
-            ErrorResponse::from((
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "unable to get entries by entity",
-            ))
-        })?;
+    let entities = eligible_connections(&ctx, &entity).await.map_err(|_| {
+        ErrorResponse::from((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "unable to get entries by entity",
+        ))
+    })?;
 
     let timeout_threshold = query_params
         .timeout_threshold

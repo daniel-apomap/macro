@@ -8,12 +8,13 @@ use entity_access::domain::models::{
 };
 use futures::{future::BoxFuture, stream::BoxStream};
 use model::document::{DocumentBasic, FileType};
-use s3_key::build_cloud_storage_bucket_document_key;
+use s3_key::{build_cloud_storage_bucket_document_key, build_docx_to_pdf_converted_document_key};
 use uuid::Uuid;
 
 use super::{
     content::{DocumentContent, DocumentContentLocation},
     ports::DocumentRepo,
+    raster_image::RasterImage,
 };
 
 #[cfg(test)]
@@ -21,6 +22,36 @@ mod test;
 
 /// The only media type served by the private PDF reader.
 pub const PDF_MEDIA_TYPE: &str = "application/pdf";
+
+/// Size of the prefix checked without running a PDF parser.
+pub(crate) const PDF_HEADER_LENGTH: usize = 9;
+
+pub(crate) fn is_pdf_header(bytes: &[u8]) -> bool {
+    matches!(
+        bytes.get(..PDF_HEADER_LENGTH),
+        Some([
+            b'%',
+            b'P',
+            b'D',
+            b'F',
+            b'-',
+            b'1',
+            b'.',
+            b'0'..=b'7',
+            b'\r' | b'\n'
+        ]) | Some([
+            b'%',
+            b'P',
+            b'D',
+            b'F',
+            b'-',
+            b'2',
+            b'.',
+            b'0',
+            b'\r' | b'\n'
+        ])
+    )
+}
 
 /// A single byte range. Multiple ranges are not supported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +110,10 @@ pub struct PdfLocation {
     pub document_id: Uuid,
     /// The current metadata revision, which need not have its own S3 object.
     pub version: i64,
+    /// Whether the PDF is the original or a converted Word document.
+    pub content_location: DocumentContentLocation,
+    /// When present, the Image block needs the original file rather than a PDF.
+    pub original_image: Option<RasterImage>,
 }
 
 /// Properties of an object whose PDF header and media type have been checked.
@@ -117,6 +152,15 @@ pub trait PdfObjectStore: Send + Sync + 'static {
         object: &PdfObject,
         range: Option<&RangeInclusive<u64>>,
     ) -> impl Future<Output = Result<PdfChunks, PdfReadError>> + Send;
+
+    /// Open original private upload bytes with the expected stored media type.
+    fn stream_original(
+        &self,
+        _key: &str,
+        _file_type: FileType,
+    ) -> impl Future<Output = Result<(u64, PdfChunks), PdfReadError>> + Send {
+        async { Err(PdfReadError::NotFound) }
+    }
 }
 
 /// Optional private PDF capability mounted by the host.
@@ -139,27 +183,46 @@ pub trait PrivatePdfReads: Send + Sync {
         if_range: Option<&'a str>,
         head_only: bool,
     ) -> BoxFuture<'a, Result<PdfDownload, PdfReadError>>;
+
+    /// Read an image or the raw Word upload as an attachment, never a converted PDF.
+    fn original<'a>(
+        &'a self,
+        access: &'a EntityAccessReceipt<ViewAccessLevel>,
+        document: &'a DocumentBasic,
+        version: i64,
+    ) -> BoxFuture<'a, Result<(FileType, u64, PdfChunks), PdfReadError>>;
 }
 
 /// PDF reads backed by the owning document repository and bucket.
 pub struct PrivatePdfService<R, O> {
     repo: R,
     objects: O,
+    private_uploads: bool,
 }
 
 impl<R: DocumentRepo, O: PdfObjectStore> PrivatePdfService<R, O> {
     /// Use the primary repository so reads recheck current document state.
     pub fn new(repo: R, objects: O) -> Self {
-        Self { repo, objects }
+        Self {
+            repo,
+            objects,
+            private_uploads: false,
+        }
     }
 
-    #[tracing::instrument(skip_all, fields(document_id = %document.document_id, version))]
-    async fn resolve(
+    /// Enable original image and DOCX reads for the private upload profile.
+    pub fn with_private_uploads(mut self, enabled: bool) -> Self {
+        self.private_uploads = enabled;
+        self
+    }
+
+    #[tracing::instrument(skip_all, fields(document_id = %document.document_id, version), err(level = "debug"))]
+    async fn resolve_keys(
         &self,
         access: &EntityAccessReceipt<ViewAccessLevel>,
         document: &DocumentBasic,
         version: Option<i64>,
-    ) -> Result<(PdfLocation, String, PdfObject), PdfReadError> {
+    ) -> Result<(PdfLocation, String, Option<String>), PdfReadError> {
         let document_id = &document.document_id;
         if access.entity().entity_type != EntityType::Document
             || access.entity().entity_id != *document_id
@@ -168,13 +231,22 @@ impl<R: DocumentRepo, O: PdfObjectStore> PrivatePdfService<R, O> {
             return Err(PdfReadError::Unauthorized);
         }
         let id = Uuid::parse_str(document_id).map_err(|_| PdfReadError::NotFound)?;
-        if document.try_file_type() != Some(FileType::Pdf)
-            || document.deleted_at.is_some()
+        if document.deleted_at.is_some()
             || id.to_string() != *document_id
             || document.owner.principal_id().contains(['/', '\\'])
         {
             return Err(PdfReadError::NotFound);
         }
+        let file_type = document.try_file_type();
+        let original_image = file_type.and_then(RasterImage::from_file_type);
+        let content_location = match file_type {
+            Some(FileType::Pdf) => DocumentContentLocation::ObjectStorage,
+            Some(FileType::Docx) if self.private_uploads => DocumentContentLocation::ConvertedPdf,
+            _ if self.private_uploads && original_image.is_some() => {
+                DocumentContentLocation::ObjectStorage
+            }
+            _ => return Err(PdfReadError::NotFound),
+        };
 
         let content = self
             .repo
@@ -184,12 +256,36 @@ impl<R: DocumentRepo, O: PdfObjectStore> PrivatePdfService<R, O> {
                 tracing::error!(?error, "could not read PDF content state");
                 PdfReadError::Metadata
             })?;
-        if content
-            != Some(DocumentContent::ready(
-                DocumentContentLocation::ObjectStorage,
-            ))
-        {
+        if content != Some(DocumentContent::ready(content_location)) {
             return Err(PdfReadError::NotFound);
+        }
+
+        if content_location == DocumentContentLocation::ConvertedPdf {
+            // Private Word uploads have one immutable BOM revision; the writer
+            // does not expose DOCX edits or serve per-BOM converted previews.
+            let bom = self
+                .repo
+                .unedited_docx_version(document_id)
+                .await
+                .map_err(|_| PdfReadError::Metadata)?
+                .ok_or(PdfReadError::NotFound)?;
+            if bom <= 0 || version.is_some_and(|version| version != bom) {
+                return Err(PdfReadError::NotFound);
+            }
+            return Ok((
+                PdfLocation {
+                    document_id: id,
+                    version: bom,
+                    content_location,
+                    original_image: None,
+                },
+                build_docx_to_pdf_converted_document_key(&document.owner, document_id),
+                Some(build_cloud_storage_bucket_document_key(
+                    &document.owner,
+                    document_id,
+                    bom,
+                )),
+            ));
         }
 
         // Drive passes the latest metadata revision, which may contain only
@@ -220,14 +316,15 @@ impl<R: DocumentRepo, O: PdfObjectStore> PrivatePdfService<R, O> {
         }
         let key =
             build_cloud_storage_bucket_document_key(&document.owner, document_id, static_version);
-        let object = self.objects.inspect_pdf(&key).await?;
         Ok((
             PdfLocation {
                 document_id: id,
                 version: revision,
+                content_location,
+                original_image,
             },
             key,
-            object,
+            None,
         ))
     }
 }
@@ -240,9 +337,11 @@ impl<R: DocumentRepo, O: PdfObjectStore> PrivatePdfReads for PrivatePdfService<R
         version: Option<i64>,
     ) -> BoxFuture<'a, Result<PdfLocation, PdfReadError>> {
         Box::pin(async move {
-            self.resolve(access, document, version)
-                .await
-                .map(|(id, _, _)| id)
+            let (location, key, _) = self.resolve_keys(access, document, version).await?;
+            if location.original_image.is_none() {
+                self.objects.inspect_pdf(&key).await?;
+            }
+            Ok(location)
         })
     }
 
@@ -256,7 +355,11 @@ impl<R: DocumentRepo, O: PdfObjectStore> PrivatePdfReads for PrivatePdfService<R
         head_only: bool,
     ) -> BoxFuture<'a, Result<PdfDownload, PdfReadError>> {
         Box::pin(async move {
-            let (_, key, object) = self.resolve(access, document, Some(version)).await?;
+            let (location, key, _) = self.resolve_keys(access, document, Some(version)).await?;
+            if location.original_image.is_some() {
+                return Err(PdfReadError::NotFound);
+            }
+            let object = self.objects.inspect_pdf(&key).await?;
             // An If-Range mismatch requires the full current representation.
             let range = if !head_only && if_range.is_none_or(|tag| tag == object.etag) {
                 range
@@ -279,6 +382,25 @@ impl<R: DocumentRepo, O: PdfObjectStore> PrivatePdfReads for PrivatePdfService<R
                 range,
                 chunks,
             })
+        })
+    }
+
+    fn original<'a>(
+        &'a self,
+        access: &'a EntityAccessReceipt<ViewAccessLevel>,
+        document: &'a DocumentBasic,
+        version: i64,
+    ) -> BoxFuture<'a, Result<(FileType, u64, PdfChunks), PdfReadError>> {
+        Box::pin(async move {
+            let (location, key, original) =
+                self.resolve_keys(access, document, Some(version)).await?;
+            let (kind, key) = match (location.original_image, original) {
+                (Some(image), None) => (image.file_type(), key),
+                (None, Some(source)) => (FileType::Docx, source),
+                _ => return Err(PdfReadError::NotFound),
+            };
+            let (length, bytes) = self.objects.stream_original(&key, kind).await?;
+            Ok((kind, length, bytes))
         })
     }
 }

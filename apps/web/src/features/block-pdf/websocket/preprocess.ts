@@ -16,6 +16,10 @@ export async function preprocess({
   documentId: string;
   documentVersionId: number;
 }) {
+  // Private Drive serves the PDF bytes to PDF.js. It has no hosted
+  // preprocessing worker or job WebSocket to wait for.
+  if (import.meta.env.MODE === 'selfhost') return undefined;
+
   try {
     const parseResult = await storageServiceClient.getDocumentProcessingResult({
       documentId,

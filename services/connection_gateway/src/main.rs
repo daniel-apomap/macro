@@ -42,6 +42,7 @@ use macro_tower_layers::MacroRequestIdAndTracingLayer;
 use service::{
     connection::ConnectionManager, dynamodb::create_dynamo_db_connection_manager,
     redis::poll_messages, redis_registry::RedisConnectionRepo,
+    workspace_sessions::WorkspaceSessions,
 };
 use sqlx::postgres::PgPoolOptions;
 use stream::outbound::redis_pg::{RedisPostgresStreamManager, RedisPostgresStreamRepo};
@@ -56,14 +57,28 @@ async fn main() -> Result<()> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     MacroEntrypoint::default().init();
 
+    let config = Config::from_env()?;
+    let workspace_sessions = config
+        .workspace_session_verifier_url
+        .as_deref()
+        .map(WorkspaceSessions::new)
+        .transpose()?;
+    if workspace_sessions.is_some() {
+        anyhow::ensure!(
+            matches!(config.environment, config::Environment::Production)
+                && matches!(config.connection_registry, ConnectionRegistry::Redis)
+                && macro_env_var::maybe_read_env("MACRO_SECRETS_DIRECTORY").is_some()
+                && !cfg!(feature = "local_auth"),
+            "workspace sessions require production auth, mounted secrets, and the Redis registry",
+        );
+    }
+
     let aws_config = macro_aws_config::get_macro_aws_config().await;
 
     let secretsmanager_client = secretsmanager_client::SecretsManager::new(
         aws_sdk_secretsmanager::Client::new(&aws_config),
     );
 
-    // Parse our configuration from the environment.
-    let config = Config::from_env()?;
     let environment = config.environment;
     let config = config
         .resolve_remote_secrets(environment, &secretsmanager_client)
@@ -128,11 +143,16 @@ async fn main() -> Result<()> {
     );
 
     let fanout_gateway_id: Arc<str> = Arc::from(uuid::Uuid::new_v4().to_string());
+    let access_repo = PgAccessRepository::new(pgpool.clone());
+    let access_repo = if workspace_sessions.is_some() {
+        access_repo.with_fresh_memberships()
+    } else {
+        access_repo
+    };
     let context = context::ApiContext {
         connection_manager,
-        entity_access: Arc::new(EntityAccessServiceImpl::new(PgAccessRepository::new(
-            pgpool.clone(),
-        ))),
+        entity_access: Arc::new(EntityAccessServiceImpl::new(access_repo)),
+        workspace_sessions,
         fanout_gateway_id: Arc::clone(&fanout_gateway_id),
         redis_client: Arc::clone(&redis_client),
         redis_connection,

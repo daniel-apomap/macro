@@ -5,8 +5,11 @@ pub mod exists;
 pub mod get_raw;
 pub mod initialize;
 pub mod metadata;
+mod stage_folder_copy;
 pub mod surface;
 pub mod wakeup;
+
+pub use stage_folder_copy::FolderCopyClient;
 
 pub(crate) static INTERNAL_ACCESS_HEADER: &str = "x-internal-auth-key";
 

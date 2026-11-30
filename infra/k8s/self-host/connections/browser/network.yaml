@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-gateway-collaboration-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-gateway}}
+  policyTypes: [Egress]
+  egress:
+    # Storage and auth are already admitted by the existing storage and auth layers.
+    - to:
+        - podSelector: {matchLabels: {app: workspace-connection-gateway}}
+        - podSelector: {matchLabels: {app: workspace-notification}}
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-collaboration-browser-ingress}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [workspace-connection-gateway, workspace-notification]}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-gateway}}}]
+      ports: [{protocol: TCP, port: 8080}]

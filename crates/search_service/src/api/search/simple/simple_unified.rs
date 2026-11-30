@@ -619,7 +619,7 @@ pub(in crate::api::search) async fn perform_unified_search(
 /// Wait for the caller's turn to search, recording on the current span which
 /// lane it waited in, how long, and whether it got a turn. Held until the
 /// search ends.
-async fn take_search_turn(
+pub(in crate::api::search) async fn take_search_turn(
     lanes: &SearchLanes,
     caller: SearchCaller,
 ) -> Result<LaneTurn, SearchError> {
@@ -1416,7 +1416,7 @@ pub async fn handler(
 ) -> Result<Json<SimpleSearchResponse>, SearchError> {
     let user = &authorization.authorization.user;
     if ctx.opensearch_client.is_none() {
-        let page = postgres::search(&ctx, user, query_params, req).await?;
+        let page = postgres::search(&ctx, user, query_params, req, None).await?;
         return Ok(Json(page.into_simple()));
     }
 
@@ -1437,4 +1437,4 @@ pub async fn handler(
 }
 
 #[cfg(test)]
-mod test;
+pub(in crate::api::search) mod test;

@@ -9,3 +9,7 @@ spec:
           env:
             - {name: OVERRIDE_SYNC_SERVICE_URL, value: "http://workspace-sync:8081"}
             - {name: OVERRIDE_LEXICAL_SERVICE_URL, value: "http://workspace-lexical:8096"}
+            - name: DOCUMENT_PERMISSION_JWT
+              valueFrom: {secretKeyRef: {name: workspace-documents-config, key: DOCUMENT_PERMISSION_JWT}}
+            - name: LEXICAL_SERVICE_AUTH_KEY
+              valueFrom: {secretKeyRef: {name: workspace-documents-config, key: LEXICAL_SERVICE_AUTH_KEY}}

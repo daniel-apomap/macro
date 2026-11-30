@@ -105,6 +105,12 @@ describe('meeting URL telemetry', () => {
     expect(telemetryUrl('/meet/new?source=sidebar')).toBe('/meet/new');
   });
 
+  it('does not record the email-based member ID or team query in a removal request', () => {
+    const id = encodeURIComponent('macro|member+alias@example.test');
+    const input = `/auth/team/remove/${id}?team_id=fixture`;
+    expect(telemetryUrl(input)).toBe('/auth/team/remove/:userId');
+  });
+
   it('redacts tokens included in serialized errors and exception messages', () => {
     const message =
       'Request to https://gateway.macro.com/dss/call/join/secret/leave failed';

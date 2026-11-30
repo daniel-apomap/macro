@@ -9,7 +9,8 @@ not a second way to authenticate.
   headers, or accept public sign-up. Keep the legacy hosted provider untouched.
 - `access-session.mjs` binds each workspace access JWT to the exact Better
   Auth session row. Keep its verifier off the public gateway and recheck
-  both databases without caching a successful result.
+  both databases without caching a successful result. Only the read verifier
+  accepts same-origin Fetch Metadata in place of an absent `Origin`.
 - `smtp.mjs` accepts implicit TLS or mandatory STARTTLS. Never allow a relay
   URL to override certificate verification or fall back to plaintext.
 - `profile.mjs` binds an operator-enrolled UUID and the current verified primary
@@ -18,6 +19,9 @@ not a second way to authenticate.
   Better Auth session and MacroDB binding, not the Macro access token.
   `account.mjs` scopes directory fields to the caller and current teammates.
   `team.mjs` resolves team authority from live membership and owner rows.
+- Team removal uses `workspace_auth.remove_team_member`, not a roster table
+  `DELETE` grant. Keep revocation and the seat change in the same transaction.
+  Team removal is not workspace offboarding.
 - `team-bootstrap.mjs` starts only the first unbilled team for a privately
   designated UUID. The existing browser session guard and the restricted
   MacroDB function both check the current binding. Any team permanently closes
@@ -25,7 +29,9 @@ not a second way to authenticate.
 - `invitations.mjs` uses existing MacroDB team invites and the verified TLS
   relay. Keep enrollment separate and don't add a membership unless the
   current verified recipient accepts. The web client's legacy GET accept
-  route requires same-origin Fetch Metadata, not navigations or embeds.
+  route requires same-origin Fetch Metadata, not navigations or embeds. Auto-join
+  runs the real participant trigger; do not grant the settings writer access
+  to `comms_channel_agents`.
 - `main.mjs` is the Kubernetes entrypoint and the operator CLI. Offboarding
   commits the MacroDB block before deleting the login and sessions. Never
   supply the operator connection to the serving pods. Follow [README.md](README.md)

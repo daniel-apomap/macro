@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.snapshot, r.peer_authors AS \"peer_authors!: Json<Authors>\"\n           FROM workspace_sync.form_rooms r\n           JOIN public.collab_surfaces s ON s.id = r.surface_id\n           JOIN public.forms f ON f.id = r.surface_id\n           WHERE r.surface_id = $1 AND s.parent_entity_type = 'form' AND s.parent_entity_id = s.id\n             AND s.state = 'ready' AND s.deleted_at IS NULL AND f.trashed_at IS NULL\n             AND NOT EXISTS (SELECT 1 FROM public.\"Document\" WHERE id = $1::uuid::text)\n           FOR UPDATE OF r FOR SHARE OF s, f",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "snapshot",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 1,
+        "name": "peer_authors!: Json<Authors>",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "73ec666209b7728e1c7232930ef8fe8f0e7b62f00b4fe1e15c5bbc18ff3b2c67"
+}

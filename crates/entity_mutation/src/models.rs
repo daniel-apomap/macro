@@ -11,6 +11,9 @@ pub struct EntityMutationActor {
     pub user_id: MacroUserIdStr<'static>,
     /// Organization id attached to the authenticated request, when present.
     pub organization_id: Option<i64>,
+    /// The inbound adapter verified the user's own session for this request.
+    /// An API credential or an acting-user identity is not a session.
+    pub has_verified_human_session: bool,
 }
 
 /// Request to update an entity's display name.

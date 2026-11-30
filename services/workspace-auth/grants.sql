@@ -53,10 +53,12 @@ GRANT SELECT (channel_id, user_id, role, left_at),
       INSERT (channel_id, user_id, role), UPDATE (role, joined_at, left_at)
   ON public.comms_channel_participants TO :"settings_role";
 
--- Only the settings writer may call the guarded, one-time bootstrap function.
--- Neither runtime role can inspect or modify the private designation/receipt.
+-- Only the settings writer may call guarded team operations. Neither runtime
+-- role can inspect the bootstrap receipt or delete team_user rows directly.
 GRANT USAGE ON SCHEMA workspace_auth TO :"settings_role";
 GRANT EXECUTE ON FUNCTION workspace_auth.create_first_team(UUID, TEXT, TEXT, UUID, TEXT)
+  TO :"settings_role";
+GRANT EXECUTE ON FUNCTION workspace_auth.remove_team_member(TEXT, UUID, TEXT, UUID, TEXT)
   TO :"settings_role";
 SELECT workspace_auth.assert_team_bootstrap_grants(
     quote_ident(:'profile_role')::regrole, quote_ident(:'settings_role')::regrole

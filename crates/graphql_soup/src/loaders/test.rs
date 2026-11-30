@@ -629,22 +629,22 @@ fn initiative_hydration_targets_exact_ids_and_disables_unrequested_initiatives()
 }
 
 #[test]
-fn database_row_hydration_targets_exact_ids_and_rules_rows_out_otherwise() {
-    use item_filters::ast::database_row::DatabaseRowLiteral;
+fn database_row_hydration_opts_in_only_when_the_batch_names_rows() {
+    use item_filters::ast::database_row::database_rows_requested;
+    let initiative = EntityType::Initiative.with_entity_string(Uuid::from_u128(42).to_string());
     let row = Uuid::from_u128(0x70000000_0000_0000_0000_000000000001);
 
-    let ast =
-        entity_filter_ast(&[EntityType::DatabaseRow.with_entity_string(row.to_string())]).unwrap();
+    let ast = entity_filter_ast(std::slice::from_ref(&initiative)).unwrap();
+    assert!(!database_rows_requested(ast.database_row_filter.as_deref()));
+
+    let ast = entity_filter_ast(&[
+        initiative,
+        EntityType::DatabaseRow.with_entity_string(row.to_string()),
+    ])
+    .unwrap();
     assert_eq!(
         ast.database_row_filter.as_deref(),
         Some(&Expr::val(DatabaseRowLiteral::Id(row)))
-    );
-
-    let ast =
-        entity_filter_ast(&[EntityType::Document.with_entity_string(row.to_string())]).unwrap();
-    assert_eq!(
-        ast.database_row_filter.as_deref(),
-        Some(&Expr::val(DatabaseRowLiteral::Id(Uuid::nil())))
     );
 }
 

@@ -1,4 +1,4 @@
-//! DSS's private document-sync transport. Never merge this into `api::router`.
+//! DSS's private sync transport. Never merge this into `api::router`.
 use std::sync::Arc;
 
 use axum::{
@@ -24,6 +24,8 @@ use crate::{
     store::{self, management::RoomError},
 };
 
+mod folder_copy;
+mod form;
 #[cfg(test)]
 mod test;
 
@@ -46,6 +48,8 @@ pub(crate) fn router(app: App, key: HeaderValue) -> Router {
         .route("/document/{id}/copy", post(copy))
         .route("/document/{id}/delete", delete(delete_room))
         .route("/document/{id}/wakeup", get(wakeup).post(wakeup))
+        .merge(folder_copy::routes())
+        .merge(form::routes())
         .route_layer(middleware::from_fn_with_state(key, require_key))
         // DSS's sync_router forwards only the scoped token. An internal key
         // alone cannot connect a socket.
@@ -88,22 +92,37 @@ async fn initialize(
     State(app): State<App>,
     Path(id): Path<Uuid>,
     body: Bytes,
-) -> Result<StatusCode, RoomError> {
+) -> Result<StatusCode, Response> {
     let request = InitializeFromSnapshotRequest::deserialize(&body)
-        .map_err(|_| RoomError::InvalidSnapshot)?;
+        .map_err(|_| RoomError::InvalidSnapshot.into_response())?;
     if request.snapshot.len() + SEED_ENVELOPE_SIZE != body.len() {
-        return Err(RoomError::InvalidSnapshot);
+        return Err(RoomError::InvalidSnapshot.into_response());
     }
-    store::management::initialize(&app.pool, &id.to_string(), &request.snapshot).await?;
+    match store::management::initialize(&app.pool, &id.to_string(), &request.snapshot).await {
+        Ok(()) => {}
+        Err(RoomError::NotFound) if app.form_rooms_enabled => {
+            store::form::initialize(&app.pool, id, &request.snapshot)
+                .await
+                .map_err(IntoResponse::into_response)?;
+        }
+        Err(error) => return Err(error.into_response()),
+    }
     Ok(StatusCode::OK)
 }
 
 #[tracing::instrument(skip_all, fields(document.id = %id), err)]
-async fn exists(State(app): State<App>, Path(id): Path<Uuid>) -> Result<StatusCode, RoomError> {
-    if !store::room_exists(&app.pool, &id.to_string()).await? {
-        return Err(RoomError::NotFound);
+async fn exists(State(app): State<App>, Path(id): Path<Uuid>) -> Result<StatusCode, StatusCode> {
+    if store::room_exists(&app.pool, &id.to_string())
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        || (app.form_rooms_enabled
+            && store::form::exists(&app.pool, id)
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?)
+    {
+        return Ok(StatusCode::OK);
     }
-    Ok(StatusCode::OK)
+    Err(StatusCode::NOT_FOUND)
 }
 
 async fn raw(State(app): State<App>, Path(id): Path<Uuid>) -> Result<impl IntoResponse, RoomError> {

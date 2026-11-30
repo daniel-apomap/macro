@@ -5,8 +5,8 @@ use crate::context::ApiContext;
 use crate::model::connection::StoredConnectionEntity;
 use crate::model::message::Message;
 use crate::model::sender::MessageReceipt;
-use crate::service::connection::SendOutcome;
 use crate::service::redis::MessageWithConnection;
+use crate::service::{connection::SendOutcome, entity_grants::eligible_connections};
 use anyhow::Result;
 use futures::future::join_all;
 use model_entity::Entity;
@@ -33,10 +33,7 @@ where
     let api_context: &ApiContext = ctx.as_ref();
 
     let instant = Instant::now();
-    let connections = api_context
-        .connection_manager
-        .get_entries_by_entity(entity)
-        .await?;
+    let connections = eligible_connections(api_context, entity).await?;
 
     tracing::trace!(
         "fetched {} connections in {:?}",
@@ -46,48 +43,32 @@ where
 
     tracing::trace!("sending message to {} connections", connections.len());
 
-    let local_connections: Vec<&StoredConnectionEntity> = connections
-        .iter()
-        .filter(|connection| {
-            api_context
-                .connection_manager
-                .has_connection(&connection.connection_id)
-        })
-        .collect();
-
-    let remote_connections: Vec<&StoredConnectionEntity> = connections
-        .iter()
-        .filter(|connection| {
-            !api_context
-                .connection_manager
-                .has_connection(&connection.connection_id)
-        })
-        .collect();
-
-    Ok(send_messages_to_connections(
-        api_context,
-        local_connections,
-        remote_connections,
-        message,
-        redis_connection,
-    )
-    .await)
+    Ok(send_messages_to_connections(api_context, &connections, message, redis_connection).await)
 }
 
 #[tracing::instrument(
     skip_all,
     fields(
-        local_connection_count = local_connections.len(),
-        remote_connection_count = remote_connections.len(),
+        local_connection_count = tracing::field::Empty,
+        remote_connection_count = tracing::field::Empty,
     )
 )]
-async fn send_messages_to_connections(
+pub(super) async fn send_messages_to_connections(
     api_context: &ApiContext,
-    local_connections: Vec<&StoredConnectionEntity>,
-    remote_connections: Vec<&StoredConnectionEntity>,
+    connections: &[StoredConnectionEntity],
     message: Message,
     redis_connection: ConnectionManager,
 ) -> Vec<MessageReceipt> {
+    let (local_connections, remote_connections): (Vec<_>, Vec<_>) =
+        connections.iter().partition(|connection| {
+            api_context
+                .connection_manager
+                .has_connection(&connection.connection_id)
+        });
+    let span = tracing::Span::current();
+    span.record("local_connection_count", local_connections.len());
+    span.record("remote_connection_count", remote_connections.len());
+
     let local_send_futures = local_connections.into_iter().map(|connection| {
         let message = message.clone();
 

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM private_drive_copy_objects\n               WHERE copy_id = $1 AND object_key = $2 AND attempt = $3 AND version_id IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "692279be3169cf7b151b1370021fef554039744eaad49f692ff00c06a01669a6"
+}

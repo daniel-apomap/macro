@@ -1,4 +1,5 @@
 use crate::api::context::{ApiContext, PropertiesHandlerState};
+use crate::outbound::workspace_session::WorkspaceSessionVerifier;
 use anyhow::Context;
 use axum::Router;
 use axum::extract::FromRef;
@@ -63,12 +64,25 @@ fn allows_compression(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extens
 }
 
 pub(crate) async fn setup_and_serve(state: ApiContext) -> anyhow::Result<()> {
+    let workspace_verifier = state
+        .config
+        .dss_workspace_graphql_session_check_url
+        .as_deref()
+        .map(|endpoint| {
+            anyhow::ensure!(
+                matches!(state.config.environment, macro_env::Environment::Production)
+                    && !cfg!(feature = "local_auth"),
+                "DSS_WORKSPACE_GRAPHQL_SESSION_CHECK_URL requires production auth without local_auth"
+            );
+            WorkspaceSessionVerifier::new(endpoint)
+        })
+        .transpose()?;
     let sync_sessions = state.sync_sessions.clone();
     let correlation = agent_correlation::inbound::CorrelationState::new(
         state.db.clone(),
         state.jwt_validation_args.clone(),
     );
-    let app = api_router(state.clone())
+    let app = api_router(state.clone(), workspace_verifier)
         .layer(axum::middleware::from_fn_with_state(
             correlation,
             agent_correlation::inbound::propagate,
@@ -131,12 +145,18 @@ pub(crate) async fn setup_and_serve(state: ApiContext) -> anyhow::Result<()> {
 /// Where [`items_router`] is mounted.
 pub(crate) const ITEMS_PATH: &str = "/items";
 
-fn items_router(state: ApiContext) -> Router<ApiContext> {
+fn items_router(
+    state: ApiContext,
+    workspace_verifier: Option<WorkspaceSessionVerifier>,
+) -> Router<ApiContext> {
     hide_sign_in_emails_from_programs(
         soup::inbound::axum_router::soup_router(state.soup_router_state.clone()),
         &state,
     )
-    .merge(refuse_programs(graphql_soup::router(), &state))
+    .merge(refuse_programs(
+        graphql_soup::router(workspace_verifier),
+        &state,
+    ))
 }
 
 /// GraphQL lets a client pick its fields and aliases, so no response
@@ -186,7 +206,7 @@ fn hide_sign_in_emails_from_programs<S: Clone + Send + Sync + 'static>(
     }))
 }
 
-fn api_router(state: ApiContext) -> Router {
+fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVerifier>) -> Router {
     let github_sync_service_router_state = GithubSyncRouterState {
         service: state.github_sync_service.clone(),
         entity_access_service: state.entity_access_service.clone(),
@@ -251,7 +271,7 @@ fn api_router(state: ApiContext) -> Router {
             ]),
         )
         .nest("/instructions", instructions::router())
-        .nest(ITEMS_PATH, items_router(state.clone()))
+        .nest(ITEMS_PATH, items_router(state.clone(), workspace_verifier))
         .nest(
             "/threads",
             threads::router(state.clone()).layer(axum::middleware::from_fn(

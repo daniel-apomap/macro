@@ -8,3 +8,4 @@ pub mod seen;
 pub mod sender;
 pub mod stream_event;
 pub mod tracker;
+pub mod workspace_sessions;

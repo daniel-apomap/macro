@@ -45,10 +45,14 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 /// The event type of a channel invite.
 const CHANNEL_INVITE_EVENT_TYPE: &str = "channel_invite";
 use uuid::Uuid;
+
+mod in_app;
+pub use in_app::{ChannelNotificationAudience, InAppNotificationIngress};
 
 /// Trait for sending notifications through the ingress service.
 pub trait NotificationIngress: Send + Sync + 'static {
@@ -187,12 +191,20 @@ pub trait NotificationReader: Send + Sync + 'static {
 /// Handles recipient filtering, DB persistence, and queue publishing.
 /// Does NOT handle delivery - that's done by [`super::NotificationEgressService`].
 pub struct NotificationIngressService<N, Q, S, M = NoChannelSections> {
-    repository: N,
+    admission: NotificationAdmission<N, M>,
     queue: Q,
     state_machine_driver: S,
+}
+
+struct NotificationAdmission<N, M> {
+    repository: N,
     /// Which Chat sections hold a channel, for section notification settings.
     channel_sections: M,
-    service_name: &'static str,
+}
+
+enum Publication<'a, T> {
+    Pending(Vec<UserNotificationRow<Arc<T>>>),
+    Finished(Option<NotificationResult<'a>>),
 }
 
 impl<N, Q, S, M> NotificationIngress for NotificationIngressService<N, Q, S, M>
@@ -222,11 +234,12 @@ where
     /// section notification settings never apply.
     pub fn new(repository: N, queue: Q, state_machine_driver: S) -> Self {
         Self {
-            repository,
+            admission: NotificationAdmission {
+                repository,
+                channel_sections: NoChannelSections,
+            },
             queue,
             state_machine_driver,
-            channel_sections: NoChannelSections,
-            service_name: std::env!("CARGO_PKG_NAME"),
         }
     }
 
@@ -237,11 +250,12 @@ where
         channel_sections: M,
     ) -> NotificationIngressService<N, Q, S, M> {
         NotificationIngressService {
-            repository: self.repository,
+            admission: NotificationAdmission {
+                repository: self.admission.repository,
+                channel_sections,
+            },
             queue: self.queue,
             state_machine_driver: self.state_machine_driver,
-            channel_sections,
-            service_name: self.service_name,
         }
     }
 }
@@ -269,65 +283,20 @@ where
         request: SendNotificationRequest<'a, T, U>,
     ) -> Result<Option<NotificationResult<'a>>, Report<SendNotificationError>> {
         let notification_id = request.uuid_to_write;
-        let mut request = self
-            .filter_recipients(request)
+        let (mut request, publication) = self
+            .admission
+            .prepare(request, None)
             .await
             .context(SendNotificationError::Other)?;
-
-        let apns_collapse_key = request
-            .build_apns
-            .as_ref()
-            .map(|apns| apns.attr.collapse_key.as_str());
-
-        // Create notification in DB (with collapse key if APNS was built)
-        let created = self
-            .repository
-            .create_notification(
-                request.req.clone(),
-                notification_id,
-                self.service_name,
-                apns_collapse_key,
-            )
-            .await
-            .context(SendNotificationError::Other)?;
-
-        // Completed publications and withdrawn notifications stay idempotent.
-        let Some(n) = created else {
-            if request.req.recipient_ids.is_empty() {
-                return Ok(None);
-            }
-            return Ok(Some(NotificationResult {
-                notification_id,
-                notified_recipients: HashSet::new(),
-            }));
+        let n = match publication {
+            Publication::Pending(rows) => rows,
+            Publication::Finished(result) => return Ok(result),
         };
-
-        // Do not alert again after a recipient has already acted on the stored notification.
-        let n: Vec<_> = n
-            .into_iter()
-            .filter(|row| {
-                row.state == crate::domain::models::NotificationState::Unseen
-                    && row.deleted_at.is_none()
-            })
-            .collect();
-        if n.is_empty() {
-            self.repository
-                .complete_notification_publication(notification_id)
-                .await
-                .context(SendNotificationError::Other)?;
-            return Ok(Some(NotificationResult {
-                notification_id,
-                notified_recipients: HashSet::new(),
-            }));
-        }
-        // A retry uses the original recipients, including when current filters changed.
-        request.req.recipient_ids = n.iter().map(|row| row.owner_id.clone()).collect();
         let notified_recipients = request.req.recipient_ids.clone();
         let (queue_messages, _) = self
             .build_queue_message(notification_id, &mut request)
             .await?;
 
-        // get the timestamp info back out of the db created values
         let first = n
             .first()
             .ok_or_else(|| rootcause::report!("create_notification returned empty Vec"))
@@ -350,16 +319,86 @@ where
             .await
             .context(SendNotificationError::Other)?;
 
-        self.repository
+        self.admission
+            .repository
             .complete_notification_publication(notification_id)
             .await
             .context(SendNotificationError::Other)?;
 
-        // Return result (delivery happens async)
         Ok(Some(NotificationResult {
             notification_id,
             notified_recipients,
         }))
+    }
+}
+
+impl<N: NotificationRepository, M: ChannelSectionMembershipReader> NotificationAdmission<N, M> {
+    async fn prepare<'a, T: Clone + Serialize + Send + Sync, U: Send + Sync>(
+        &self,
+        mut request: SendNotificationRequest<'a, T, U>,
+        channel_members: Option<&HashSet<MacroUserIdStr<'static>>>,
+    ) -> Result<(SendNotificationRequest<'a, T, U>, Publication<'a, T>), Report> {
+        if let Some(members) = channel_members {
+            request.req.recipient_ids.retain(|id| members.contains(id));
+            request
+                .mention_fallback_recipient_ids
+                .retain(|id| members.contains(id));
+        }
+
+        let notification_id = request.uuid_to_write;
+        let mut request = self.filter_recipients(request).await?;
+
+        let apns_collapse_key = request
+            .build_apns
+            .as_ref()
+            .map(|apns| apns.attr.collapse_key.as_str());
+
+        // Create notification in DB (with collapse key if APNS was built)
+        let created = self
+            .repository
+            .create_notification(
+                request.req.clone(),
+                notification_id,
+                env!("CARGO_PKG_NAME"),
+                apns_collapse_key,
+            )
+            .await?;
+
+        // Completed publications and withdrawn notifications stay idempotent.
+        let Some(rows) = created else {
+            let result = (!request.req.recipient_ids.is_empty()).then(|| NotificationResult {
+                notification_id,
+                notified_recipients: HashSet::new(),
+            });
+            return Ok((request, Publication::Finished(result)));
+        };
+
+        // Do not alert again after a recipient has already acted on the stored notification.
+        let rows: Vec<_> = rows
+            .into_iter()
+            .filter(|row| {
+                row.state == crate::domain::models::NotificationState::Unseen
+                    && row.deleted_at.is_none()
+                    && channel_members.is_none_or(|members| members.contains(&row.owner_id))
+            })
+            .collect();
+        if rows.is_empty() {
+            self.repository
+                .complete_notification_publication(notification_id)
+                .await?;
+            return Ok((
+                request,
+                Publication::Finished(Some(NotificationResult {
+                    notification_id,
+                    notified_recipients: HashSet::new(),
+                })),
+            ));
+        }
+
+        // A retry uses the original recipients, excluding anyone who lost channel
+        // membership in private mode.
+        request.req.recipient_ids = rows.iter().map(|row| row.owner_id.clone()).collect();
+        Ok((request, Publication::Pending(rows)))
     }
 
     /// Filter recipients based on:
@@ -522,7 +561,15 @@ where
 
         Ok(out)
     }
+}
 
+impl<N, Q, S, M> NotificationIngressService<N, Q, S, M>
+where
+    N: NotificationRepository,
+    Q: NotificationQueue,
+    S: BulkDigestStateMachine,
+    M: ChannelSectionMembershipReader,
+{
     /// Build queue messages for each delivery channel.
     ///
     /// - `send_conn_gateway`: Creates a single message for all recipients (1:M)
@@ -556,6 +603,7 @@ where
         if let Some(build_apns) = notification.build_apns.take() {
             let recipients_vec: Vec<_> = notification.req.recipient_ids.iter().cloned().collect();
             let device_endpoints = self
+                .admission
                 .repository
                 .get_device_endpoints(&recipients_vec)
                 .await
@@ -663,6 +711,17 @@ pub struct PlatformArnConfig {
     pub apns_voip_platform_arn: String,
 }
 
+impl PlatformArnConfig {
+    /// This process does not register devices or clear native pushes.
+    pub fn disabled() -> Self {
+        Self {
+            apns_platform_arn: String::new(),
+            fcm_platform_arn: String::new(),
+            apns_voip_platform_arn: String::new(),
+        }
+    }
+}
+
 /// Service for reading and updating notifications.
 ///
 /// Handles notification queries, status updates, and deletion.
@@ -734,7 +793,10 @@ where
             }
         }
 
-        if changed.is_empty() || !req.status.should_clear_push_notifs() {
+        if changed.is_empty()
+            || self.platform_config.apns_platform_arn.is_empty()
+            || !req.status.should_clear_push_notifs()
+        {
             return deserialize_updated_notifications(changed);
         }
 

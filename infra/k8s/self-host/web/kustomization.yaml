@@ -3,7 +3,11 @@ kind: Kustomization
 resources:
   - ../auth
   - documents.yaml
+  - documents-session-network.yaml
   - web.yaml
 configMapGenerator:
   - name: workspace-gateway-nginx
-    files: [default.conf]
+    files: [default.conf, request-path-map.conf]
+  # Kept under the existing name so component and installation merges still work.
+  - name: workspace-meeting-routes
+    files: [00-request-path.conf]

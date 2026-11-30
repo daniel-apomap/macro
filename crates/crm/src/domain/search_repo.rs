@@ -30,6 +30,50 @@ pub struct CrmCompanySearchCursor {
     pub last_id: Uuid,
 }
 
+/// A bounded request for live company names and domains.
+pub struct CrmCompanyPageQuery<'a> {
+    /// Literal, case-insensitive name or domain text.
+    pub term: &'a str,
+    /// Leave out companies matching any of these terms.
+    pub excluded_terms: &'a [String],
+    /// If nonempty, search only these company IDs in the authorized team.
+    pub company_ids: &'a [Uuid],
+    /// Search the archive instead of visible companies.
+    pub hidden: bool,
+    /// The maximum number of hits to emit.
+    pub limit: u32,
+    /// The previous page's scan or result key, scoped to its authorized team.
+    pub after: Option<CrmCompanySearchCursor>,
+}
+
+/// One company with its live directory metadata and search highlight.
+pub struct CrmCompanyPageHit {
+    /// Company and its domains, primary domain first.
+    pub company: CrmCompanyForSoup,
+    /// Display name with matching spans marked.
+    pub name_highlighted: String,
+}
+
+/// A page of company search results. Sparse windows can emit no hits.
+#[derive(Default)]
+pub struct CrmCompanyPage {
+    /// Matches in descending last-interaction and company-ID order.
+    pub hits: Vec<CrmCompanyPageHit>,
+    /// Continue scanning after this key, even when the page has no hits.
+    pub next: Option<CrmCompanySearchCursor>,
+}
+
+/// A bounded company search could not produce a complete page.
+#[derive(Debug, thiserror::Error)]
+pub enum CrmCompanyPageError {
+    /// An inspected company exceeded the maximum number of searchable domains.
+    #[error("company search domain scope is too large")]
+    TooManyDomains,
+    /// The underlying CRM read failed.
+    #[error(transparent)]
+    Read(#[from] CrmError),
+}
+
 /// Persistence port for CRM company search.
 pub trait CrmSearchRepository:
     Clone + Send + Sync + 'static + super::auth::CrmMemberAccess
@@ -56,6 +100,16 @@ pub trait CrmSearchRepository:
         limit: i64,
         cursor: Option<CrmCompanySearchCursor>,
     ) -> impl Future<Output = Result<Vec<CrmCompanyNameMatch>, CrmError>> + Send;
+
+    /// Match and hydrate one bounded window from a team's company timeline.
+    /// The read checks current access and hidden-company eligibility for
+    /// `viewer` in the same primary snapshot as the company rows.
+    fn search_company_page(
+        &self,
+        team_id: Uuid,
+        viewer: &str,
+        query: CrmCompanyPageQuery<'_>,
+    ) -> impl Future<Output = Result<CrmCompanyPage, CrmCompanyPageError>> + Send;
 
     /// Hydrate a set of matched company ids (scoped to `team_id`) into the
     /// full listing shape — directory display name/description from the

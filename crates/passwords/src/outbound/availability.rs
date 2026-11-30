@@ -61,16 +61,24 @@ impl<F: FeatureFlags> AgentAvailability for PasswordAvailability<F> {
     }
 }
 
-/// Explicit local-only development snapshot, selected at the composition root.
-pub struct LocalPasswordsFlags;
-impl FeatureFlags for LocalPasswordsFlags {
+/// Passwords rollout snapshots for deployments without a remote evaluator.
+pub enum StaticPasswordsFlags {
+    /// The local development stack exercises both vault flags.
+    Local,
+    /// A self-hosted deployment enables only the human vault.
+    SelfHosted,
+}
+impl FeatureFlags for StaticPasswordsFlags {
     async fn load(
         &self,
         _: &macro_user_id::user_id::MacroUserIdStr<'_>,
     ) -> Result<FlagSnapshot, rootcause::Report> {
         Ok(FlagSnapshot::new([
             (PASSWORDS_FLAG.into(), FlagValue::Boolean(true)),
-            (AGENT_VAULT_FLAG.into(), FlagValue::Boolean(true)),
+            (
+                AGENT_VAULT_FLAG.into(),
+                FlagValue::Boolean(matches!(self, Self::Local)),
+            ),
         ]))
     }
 }

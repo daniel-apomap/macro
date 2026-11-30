@@ -2042,7 +2042,11 @@ email, or role and clear the search to restore the list; scrolling a long member
 list must leave the bots section and participant controls visible.
 
 `Participants` tab:
-- `Copy invite link`, participant search box.
+- `Copy invite link` is available for private channels. The first click gets
+  or creates the channel's reusable code with `POST /dss/channels/{id}/join-link`.
+  Open the copied link in a separate signed-in browser and choose **Join Channel**
+  to check the resulting membership. This does not invite anyone to the workspace.
+- Participant search box.
 - Add: combobox `Add participants by name or email` + `Add Participant` button.
 - Dividers frame the Add Participant controls, not the scrolling list. Each row shows the display name above the
   email, both on a single truncated line without text tooltips, and a

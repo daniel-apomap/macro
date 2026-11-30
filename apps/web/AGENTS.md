@@ -10,6 +10,17 @@
   Keep the enrolled-member meeting route at `/app/meet/new` and the local
   Calendar Files preview. See the
   [self-hosted web guide](../../docs/agent-guide/self-hosted.md).
+- Private folder uploads keep the picker/drop session through extraction,
+  then use the regular checked folder and file writes. Do not send them to
+  the hosted status queue or treat a standalone ZIP as a picked folder.
+- A unified search page can have no visible rows and still return a cursor.
+  Keep the continuation action available even without a scrollable result list.
+- Channel Find displays an unavailable search separately from a zero count and
+  does not wrap navigation until it has loaded the last page.
+- For a self-hosted installation with the private channel routes,
+  `VITE_ENABLE_UPSTREAM_WORKSPACE_CHANNELS=true` uses the existing connection
+  gateway message subscription for channels only. Document discussions keep
+  their private event source. This changes transport, not the channel UI.
 - Use `bun` as the package manager and script runner (`bun run build`, `bunx tsc`).
 - Keep private Markdown history on the existing desktop timeline and full
   snapshot contract. A shallow editor seed cannot substitute for the edit log.
@@ -878,10 +889,12 @@ It checks the optimistic name, header identity, and persistence across reload.
 Document sync uses the `sync-via-gateway` PostHog flag in both deployed dev and
 production. Off or unknown flag values use direct sync sockets.
 Local stacks with the updated DSS can opt in with `VITE_SYNC_VIA_GATEWAY=true`;
-`false` forces direct sync. The choice is made when a sync source is created
-and stays fixed for its lifetime. PostHog can serve a cached value on reload;
-recreate document sessions after the client receives the updated flag to change
-transport. This is not an immediate kill switch for open sessions. Finish deploying the updated
+`false` forces direct sync. `MODE=selfhost` always uses the cookie-bound
+direct socket. Keep DSS multiplexing off that gateway. The choice is made
+when a sync source is created and stays fixed for its lifetime. PostHog can
+serve a cached value on reload. Recreate document sessions after the client
+receives the updated flag to change transport. This is not an immediate kill
+switch for open sessions. Finish deploying the updated
 DSS before enabling; the dedicated `/sync/ws` socket hosts routing independently
 of the connection-gateway notification socket. The PostHog key keeps its historical name.
 

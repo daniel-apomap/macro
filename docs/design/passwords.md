@@ -3,8 +3,8 @@
 Passwords is a Macro-managed **team vault**. Macro servers decrypt values to
 serve authorized humans. This is not a zero-knowledge personal password manager:
 the service, its operators, and its infrastructure are inside the trust boundary.
-The `enable-passwords-v1` PostHog flag controls discovery and backend admission; authorization remains
-mandatory regardless of the flag.
+The `enable-passwords-v1` flag controls discovery and backend admission.
+Authorization is mandatory regardless of the flag.
 
 ## Model and boundaries
 
@@ -105,11 +105,12 @@ the trusted internal team purge, independent of user rollout. Absent provider
 configuration or failed purge blocks ordinary team cleanup. Namespace erasure precedes metadata purge; incomplete
 erasure retains retry identities and the closed-team fence.
 
-Human admission evaluates `enable-passwords-v1` for the authenticated user through
-the shared strict feature_flags transport, matching frontend discovery. Disabled,
-missing or failed evaluations deny the request; provider configuration is still
-required. Local composition explicitly enables the user flag. No service identity
-is evaluated.
+Hosted human admission evaluates `enable-passwords-v1` for the authenticated
+user through the shared strict feature_flags transport. Disabled, missing or
+failed evaluations deny the request. Local composition enables the user flag.
+The opt-in [self-hosted backend](../../infra/k8s/self-host/storage-api/passwords/README.md)
+evaluates a static human-only snapshot, without PostHog. All modes still require
+provider configuration and authorization; no service identity is evaluated.
 
 The bounded explicit-item and TOTP cleanup jobs, reconciliation and trusted internal
 team purge run independently of flags. Empty maintenance passes do no provider work
@@ -214,6 +215,11 @@ bootstrap token. OpenBao DELETE begins
 asynchronous erasure, so the adapter confirms namespace disappearance before
 acknowledging success and removing vault metadata. Closed team identities remain
 fenced against delayed senders.
+
+Self-hosted DSS uses an installation-owned OpenBao and CA, with the same
+namespace and policy provisioning as local and hosted. The separate
+single-node profile is for new, manually unsealed vaults. It does not convert
+an existing vault or change its seal.
 
 Future work includes independently managed team envelopes/BYOK, end-to-end
 encrypted private items, provider adapters, and agent grants with explicit

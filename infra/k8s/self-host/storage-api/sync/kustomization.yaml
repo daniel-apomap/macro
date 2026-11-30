@@ -4,3 +4,15 @@ resources:
   - endpoints.yaml
 patches:
   - path: storage.yaml
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-documents}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - name: SYNC_SERVICE_AUTH_KEY
+                    valueFrom: {secretKeyRef: {name: workspace-storage-secrets, key: SYNC_SERVICE_AUTH_KEY}}

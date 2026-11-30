@@ -29,6 +29,8 @@ use opensearch_client::search::channels::{ChannelSearchArgs, ChannelSortMode};
 use opensearch_client::search::model::SearchGotoContent;
 use sqlx::types::Uuid;
 
+mod postgres;
+
 /// Fetches the per-user channel history info and message deletion states
 /// backing channel search enrichment. Channels without history info are the
 /// caller's signal to drop the hit (no access / channel gone).
@@ -403,12 +405,11 @@ pub async fn handler(
     extract::Query(query_params): extract::Query<SearchPaginationParams>,
     extract::Json(req): extract::Json<ChannelSearchRequest>,
 ) -> Result<Json<ChannelSearchResponse>, SearchError> {
-    let client = ctx
-        .opensearch_client
-        .as_deref()
-        .ok_or(SearchError::UnsupportedInPostgres(
-            "channel search is unavailable",
-        ))?;
+    let Some(client) = ctx.opensearch_client.as_deref() else {
+        return postgres::find(&ctx, &authorization.authorization.user, query_params, req)
+            .await
+            .map(Json);
+    };
     let user_id = authorization
         .authorization
         .user

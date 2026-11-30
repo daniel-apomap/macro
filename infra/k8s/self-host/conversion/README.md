@@ -24,6 +24,7 @@ Apply `isolation.yaml` before creating the Job, in a namespace with an
 enforcing CNI and no policies granting it additional network access.
 
 The example is an **operator Job for trusted imports**. It does not expose
-arbitrary employee uploads to a native parser or add an Office editor to
-Drive. Before accepting untrusted uploads, decide the quarantine/scanning
-policy and sandbox runtime, then qualify representative documents and fonts.
+arbitrary employee uploads or add an Office editor to Drive.
+The optional [private Drive preview worker](../storage-api/drive-files/README.md)
+reuses the file-only command inside a fresh sandbox for each DOCX. Do not use
+this trusted-import Job to process browser uploads.

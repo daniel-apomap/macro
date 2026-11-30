@@ -14,7 +14,8 @@ subscription.
   `GraphqlWorkFeedItem`, `GraphqlWorkFeedStack`, `GraphqlWorkFeedPatch`.
 - `src/mutations.rs`: mark-done / undo-done mutations.
 - `src/subscriptions.rs`: `WorkFeedSubscriptionRoot` — realtime patches,
-  batched by `attention_feed`'s `live::coalesce`.
+  batched by `attention_feed`'s `live::coalesce`. Resolve the viewer's team
+  receipt again for each recompute; a subscription does not retain it.
 - `src/context.rs`: `WorkFeedGraphqlContext`, built with the shared
   `FeedTriggers` and `FeedViewerResolver`.
 

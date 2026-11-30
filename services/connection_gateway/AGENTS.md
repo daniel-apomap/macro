@@ -18,6 +18,8 @@ the socket themselves.
   relay (Redis pub/sub) so a send reaches a connection on another instance.
 - `src/service/entity_grants.rs`: which entities a connection may subscribe
   to (`track_entity`, `stream_events`), checked through `entity_access`.
+- `src/service/workspace_sessions.rs`: cookie-only private WebSocket admission
+  and periodic verification of the original Better Auth session.
 - `src/service/seen.rs`: seen times for the activity check
   (`activity::UserActivity`). A connection made with a person's own session
   marks them on open and hourly; marks are written in a batch every 30 s, at
@@ -69,6 +71,10 @@ the socket themselves.
   Types it has no check for (`static_file`, `skill`, `channel_message`) are
   refused, so a new entity type clients track needs an access check first.
   Grants are cached per connection and rechecked every 5 minutes.
+  Private channel tracking additionally requires active participants. A
+  private presence publication and internal tracking read intersect Redis
+  entries with the live PostgreSQL roster before selecting recipients or
+  disclosing trackers. A departed member's lease is not a grant.
 - Presence (`user_tracking_change`) counts an entity row as active for 60s
   after its last `open` or `ping`, compared across instances' clocks. A `ping`
   for a row that is gone re-creates it, so a lost `open` heals on the next

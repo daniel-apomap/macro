@@ -13,7 +13,7 @@ use model::document::{DocumentBasic, FileType};
 use models_permissions::share_permission::access_level::ViewAccessLevel;
 
 use super::DocumentRouterState;
-use crate::domain::content::{DocumentContent, DocumentContentLocation, DocumentContentState};
+use crate::domain::content::{DocumentContent, DocumentContentState};
 use crate::domain::models::LocationQueryParams;
 use crate::domain::ports::DocumentService;
 use crate::domain::response::LocationResponseV3;
@@ -53,7 +53,11 @@ pub async fn get_location_v3_handler<
     Query(params): Query<LocationQueryParams>,
 ) -> Response {
     if let Some(reader) = &state.private_pdf_reads {
-        if document_context.try_file_type() != Some(FileType::Pdf) {
+        let file_type = document_context.try_file_type();
+        let private_docx =
+            params.get_converted_docx_url == Some(true) && file_type == Some(FileType::Docx);
+        let image = file_type.and_then(crate::domain::raster_image::RasterImage::from_file_type);
+        if file_type != Some(FileType::Pdf) && !private_docx && image.is_none() {
             return match state
                 .service
                 .get_native_document_location(&document_context, access.entity_access_receipt)
@@ -81,13 +85,18 @@ pub async fn get_location_v3_handler<
         };
         // Keep the browser's existing `presignedUrl` result shape. This
         // root-relative URL conveys no authority and goes to the same origin.
+        let transport = if location.original_image.is_some() {
+            "private-source"
+        } else {
+            "private-pdf"
+        };
         return Json(LocationResponseV3::PresignedUrl {
             presigned_url: format!(
-                "/dss/documents/{}/private-pdf/{}",
+                "/dss/documents/{}/{transport}/{}",
                 location.document_id, location.version,
             ),
             metadata: document_context,
-            content: DocumentContent::ready(DocumentContentLocation::ObjectStorage),
+            content: DocumentContent::ready(location.content_location),
         })
         .into_response();
     }
