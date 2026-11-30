@@ -181,7 +181,8 @@ fn graphql_query_context_data(
     viewer_id: Option<Uuid>,
     stream_page: Option<PageBudget>,
 ) -> async_graphql::Request {
-    let viewer = macro_user_id.map(|user_id| GraphqlViewer::for_stream_page(user_id, organization_id, viewer_id));
+    let viewer = macro_user_id
+        .map(|user_id| GraphqlViewer::for_stream_page(user_id, organization_id, viewer_id));
     insert_graphql_context_data(&mut req.data, state, viewer, stream_page);
     req
 }
