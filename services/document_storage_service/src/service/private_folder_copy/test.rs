@@ -5,7 +5,7 @@ use std::sync::{
 
 use axum::body::Bytes;
 use documents_hex::domain::private_file::RemovePrivateObjectVersion;
-use entity_access::domain::models::{AccessLevel, EntityPermission};
+use entity_access::domain::models::{AccessLevel, Entity, EntityPermission};
 use macro_event_broker::NoopMacroEventBroker;
 use model_entity::EntityType;
 
@@ -163,7 +163,10 @@ impl CopyCleanupQueue for Fixture {
 fn owner_receipt() -> EntityAccessReceipt<OwnerAccessLevel> {
     EntityAccessReceipt::try_new_authenticated_user(
         MacroUserIdStr::try_from_email("owner@example.test").unwrap(),
-        EntityType::Project.with_entity_string(FOLDER.to_string()),
+        Entity {
+            entity_id: FOLDER.to_string(),
+            entity_type: EntityType::Project,
+        },
         EntityPermission::AccessLevel {
             access_level: AccessLevel::Owner,
         },
