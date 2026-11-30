@@ -1,6 +1,7 @@
 import { useAnalytics } from '@app/lib/analytics/analytics-context';
 import { clearNativeDiagnostics } from '@app/observability/native-diagnostics';
 import { reloadApp } from '@app/observability/reload';
+import { toast } from '@core/component/Toast/Toast';
 import { SERVER_HOSTS } from '@core/constant/servers';
 import { clearPipedreamCallbacks } from '@core/pipedream/connect-callback';
 import { syncLoginStorage } from '@core/util/cookies';
@@ -159,8 +160,11 @@ export function useLogout() {
       // Better Auth owns the server-side session. Don't report sign-out or
       // navigate away if it couldn't be revoked; the user can retry.
       const result = await authServiceClient.logout();
-      if (result.isErr())
-        throw new Error('Could not sign out of the workspace');
+      if (result.isErr()) {
+        // Callers start sign-out from a click without awaiting it.
+        toast.failure('Could not sign out of the workspace');
+        return;
+      }
       await clearLocalAuthSession();
     } else {
       await Promise.all([clearLocalAuthSession(), authServiceClient.logout()]);
