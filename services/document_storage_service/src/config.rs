@@ -164,6 +164,15 @@ pub enum BulkUploadRequestBackend {
     Postgres,
 }
 
+/// Transport for the queues DSS both produces and consumes.
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QueueBackend {
+    Sqs,
+    /// `workspace_queue` in MacroDB, for installations without SQS.
+    Postgres,
+}
+
 /// Private file publication and cleanup through the MacroDB outbox.
 #[derive(Clone, Copy, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -307,6 +316,12 @@ pub struct Config {
     /// Permit SQS-backed workers and permanent deletion that depends on them.
     #[macro_config_default(true)]
     pub dss_sqs_consumers_enabled: bool,
+
+    /// Reminder, calendar reminder, webhook and document delete queues. With
+    /// `postgres` their dispatch and webhook workers run without SQS; the
+    /// document delete worker still follows `DSS_SQS_CONSUMERS_ENABLED`.
+    #[macro_config_default(QueueBackend::Sqs)]
+    pub dss_queue_backend: QueueBackend,
 
     /// Persist notifications in MacroDB and publish in-app only, without an SQS producer.
     #[macro_config_default(false)]

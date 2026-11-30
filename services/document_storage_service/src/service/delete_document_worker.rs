@@ -13,7 +13,7 @@ mod test;
 /// Context for the delete document worker, holding all clients needed to process deletions.
 #[derive(Clone)]
 pub struct DeleteDocumentWorkerContext {
-    pub worker: Arc<sqs_worker::SQSWorker>,
+    pub worker: Arc<crate::outbound::queues::DocumentDeleteConsumer>,
     pub db: sqlx::Pool<sqlx::Postgres>,
     pub s3_client: Arc<S3>,
     pub redis_client: Arc<Redis>,

@@ -80,8 +80,8 @@ pub async fn delete_user_items_handler(
         .collect();
 
     if let Err(e) = ctx
-        .sqs_client
-        .bulk_enqueue_document_delete_with_owner(document_ids_with_owner)
+        .document_deletes
+        .enqueue_with_owners(document_ids_with_owner)
         .await
     {
         tracing::error!(error=?e, "failed to enqueue document delete");

@@ -11,7 +11,7 @@ use crate::{
     },
     config::{
         self, CalEventTypeContentNamesKey, CalWebhookSecretKey, Config, Environment,
-        MetaAccessToken, MetaPixelId, MetaTestEventCode, PasswordsRuntime,
+        MetaAccessToken, MetaPixelId, MetaTestEventCode, PasswordsRuntime, QueueBackend,
     },
     db_pools, outbound,
     service::{self, s3::S3},
@@ -39,7 +39,6 @@ use calendar_events::domain::reminder_dispatch::CalendarReminderDispatchService;
 use calendar_events::inbound::axum_router::CalendarRouterState;
 use calendar_events::inbound::dispatch_worker::CalendarReminderDispatchWorker;
 use calendar_events::outbound::notification_notifier::NotificationCalendarReminderNotifier;
-use calendar_events::outbound::sqs_dispatch_queue::SqsCalendarDispatchQueue;
 use call::{
     domain::service::CallServiceImpl,
     inbound::axum_router::{CallRouterState, InternalCallRouterState, WebhookRouterState},
@@ -178,7 +177,6 @@ use reminders::{
     inbound::{axum_router::RemindersRouterState, dispatch_worker::DispatchWorker},
     outbound::{
         notification_notifier::NotificationReminderNotifier, pg_reminders_repo::PgRemindersRepo,
-        sqs_dispatch_queue::SqsDispatchQueue,
     },
 };
 use scheduled_action::domain::read_service::ScheduledActionReadServiceImpl;
@@ -278,6 +276,13 @@ async fn run_server() -> anyhow::Result<()> {
         tracing::info!("SQS-dependent consumers disabled by configuration");
     }
 
+    // PostgreSQL queues need no AWS, so their dispatch and webhook consumers
+    // always run. Hosted permanent deletion and its delete document worker
+    // keep their own switch: the private Drive backends refuse to run beside it.
+    let queue_backend = config.dss_queue_backend;
+    let queue_consumers_enabled =
+        sqs_consumers_enabled || matches!(queue_backend, QueueBackend::Postgres);
+
     tracing::trace!("initialized config");
 
     let primary_limits = db_pools::primary_limits(config.environment, config.dss_db_pool_profile);
@@ -370,6 +375,11 @@ async fn run_server() -> anyhow::Result<()> {
         .gmail_ops_queue(&gmail_ops_queue)
         .gmail_label_write_batches(config.gmail_label_write_batches_enabled)
         .email_scheduled_queue(&email_scheduled_queue);
+    let document_deletes = outbound::queues::DocumentDeleteQueue::new(
+        queue_backend,
+        Arc::new(sqs_client.clone()),
+        db.clone(),
+    );
 
     let contacts_ingress = Arc::new(contacts::domain::service::SqsContactsIngress {
         queue: contacts::outbound::ingress::SqsContactsQueue::new(
@@ -989,7 +999,13 @@ async fn run_server() -> anyhow::Result<()> {
             bulk_upload_requests,
             ShaCountAdapter::new(Redis::new(redis_client.clone())),
             entity_access_management_service.clone(),
-            SqsProjectSearchIndexer::new(Arc::new(sqs_client.clone()), macro_event_broker.clone()),
+            outbound::queues::QueueProjectSearchIndexer::new(
+                SqsProjectSearchIndexer::new(
+                    Arc::new(sqs_client.clone()),
+                    macro_event_broker.clone(),
+                ),
+                document_deletes.clone(),
+            ),
             crate::outbound::filed_items::FiledItemsUnfilerAdapter::new(db.clone()),
             if cfg!(feature = "local") {
                 Some(uuid::uuid!("d50676e2-0a12-4c62-bc07-4b1cb6d8e9bc"))
@@ -1530,13 +1546,14 @@ async fn run_server() -> anyhow::Result<()> {
         }
     });
 
-    if sqs_consumers_enabled {
-        let webhook_event_queue = webhook::outbound::SqsWebhookQueue::new(
+    if queue_consumers_enabled {
+        let webhook_event_queue = outbound::queues::WebhookQueue::new(
+            queue_backend,
             Arc::new(sqs_client.clone()),
-            macro_queues::WebhookEventQueue::new().to_string(),
+            db.clone(),
             config.webhook_queue_max_messages,
             config.webhook_queue_wait_time_seconds,
-        );
+        )?;
         let webhook_ingestion_service =
             webhook::domain::ingestion::WebhookEventIngestionServiceImpl::new(
                 entity_access_service.clone(),
@@ -2840,14 +2857,15 @@ async fn run_server() -> anyhow::Result<()> {
         ),
     );
 
-    if sqs_consumers_enabled {
+    if queue_consumers_enabled {
         // Reminder dispatch. An EventBridge rule drops a sweep tick on this queue
         // every minute; the sweep fans one message out per due firing, onto the
         // same queue, and every task in the pool delivers them in parallel.
         let reminder_dispatch_worker = {
-            let queue = SqsDispatchQueue::new(
+            let queue = outbound::queues::ReminderQueue::new(
+                queue_backend,
                 aws_sdk_sqs::Client::new(&aws_config),
-                macro_queues::ReminderDispatchQueue::new().to_string(),
+                db.clone(),
             );
             let dispatch_service = ReminderDispatchService::new(
                 PgRemindersRepo::new(db.clone()),
@@ -2876,9 +2894,10 @@ async fn run_server() -> anyhow::Result<()> {
         // on its own queue. Behind a master switch — when off, the worker drains
         // the minutely tick so the queue neither backs up nor dead-letters.
         let calendar_reminder_dispatch_worker = {
-            let queue = SqsCalendarDispatchQueue::new(
+            let queue = outbound::queues::CalendarReminderQueue::new(
+                queue_backend,
                 aws_sdk_sqs::Client::new(&aws_config),
-                macro_queues::CalendarReminderDispatchQueue::new().to_string(),
+                db.clone(),
             );
             let dispatch_service = CalendarReminderDispatchService::new(
                 calendar_events::outbound::pg::PgCalendarRepository::new(db.clone()),
@@ -2906,6 +2925,14 @@ async fn run_server() -> anyhow::Result<()> {
                 }
             }
         });
+
+        // Without EventBridge, every task schedules the shared minutely ticks.
+        if matches!(queue_backend, QueueBackend::Postgres) {
+            consumer_tracker.spawn(outbound::queues::run_sweep_schedule(
+                db.clone(),
+                consumer_cancellation_token.clone(),
+            ));
+        }
     }
 
     let api_key_search_buckets: Arc<dyn search_service::SearchTokenBuckets> =
@@ -2919,7 +2946,7 @@ async fn run_server() -> anyhow::Result<()> {
     let document_purger = Arc::new(
         documents_hex::domain::purge::DocumentPurger::new(
             documents_hex::outbound::document_purge::LegacyDocumentPurgeRepository::new(db.clone()),
-            documents_hex::outbound::document_purge::SqsDocumentPurgeQueue::new(sqs_client.clone()),
+            document_deletes.clone(),
             documents_hex::outbound::document_purge::RedisDocxPartReferences::new(
                 redis_sha_client.clone(),
             ),
@@ -2957,7 +2984,7 @@ async fn run_server() -> anyhow::Result<()> {
             Arc::new(outbound::entity_mutation::DssEntityLifecycleAdapter::new(
                 db.clone(),
                 redis_sha_client.clone(),
-                sqs_client.clone(),
+                document_deletes.clone(),
                 macro_event_broker.clone(),
             )),
             permanent_deletion,
@@ -3293,6 +3320,7 @@ async fn run_server() -> anyhow::Result<()> {
         s3_client: s3,
         macro_event_broker: macro_event_broker.clone(),
         sqs_client: sqs_client.clone(),
+        document_deletes,
         document_purger,
         notification_ingress_service: notification_ingress_service.clone(),
         conn_gateway_client: conn_gateway_client.clone(),
@@ -3415,12 +3443,14 @@ async fn run_server() -> anyhow::Result<()> {
 
     #[cfg(feature = "delete_document_worker")]
     if sqs_consumers_enabled {
-        let delete_document_worker = sqs_worker::SQSWorker::new(
+        let delete_document_worker = outbound::queues::DocumentDeleteConsumer::new(
+            queue_backend,
             aws_sdk_sqs::Client::new(&aws_config),
             document_delete_queue.to_string(),
+            db.clone(),
             api_context.config.queue_max_messages,
             api_context.config.queue_wait_time_seconds,
-        );
+        )?;
         let editing_worker_client = Arc::new(
             documents_hex::outbound::editing_worker_client::ReqwestEditingWorkerClient::from_url(
                 AiEditingWorkerUrl::new()?.to_string(),

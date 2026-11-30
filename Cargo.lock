@@ -7141,6 +7141,7 @@ dependencies = [
  "opentelemetry_sdk",
  "password_events",
  "passwords",
+ "pg_queue",
  "projects",
  "properties",
  "rate_limit",

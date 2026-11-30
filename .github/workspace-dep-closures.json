@@ -6339,6 +6339,7 @@
       "crates/password_events",
       "crates/password_import",
       "crates/passwords",
+      "crates/pg_queue",
       "crates/pinned_tls",
       "crates/pptx_engine",
       "crates/predicate_index",
@@ -14081,6 +14082,10 @@
       "crates/single_flight",
       "crates/system_properties",
       "crates/user_quota",
+      "crates/workspace-hack"
+    ],
+    "pg_queue": [
+      "crates/pg_queue",
       "crates/workspace-hack"
     ],
     "pinned_tls": [

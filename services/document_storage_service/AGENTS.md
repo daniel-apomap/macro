@@ -169,6 +169,12 @@ threads, pins, recents, notifications, folders, activity.
   publishers before creating the hosted ingress adapter. It requires
   production auth, disabled SQS consumers, and an explicit gateway URL.
   Keep the channel contacts SQS dispatcher off in this mode.
+- `src/outbound/queues.rs`: `DSS_QUEUE_BACKEND=postgres` moves the reminder,
+  calendar reminder, webhook and document delete queues to `pg_queue` and
+  schedules the minutely sweeps EventBridge sends on AWS. It starts the
+  dispatch and webhook workers regardless of `DSS_SQS_CONSUMERS_ENABLED`,
+  which still gates hosted permanent deletion and the delete document worker.
+  A new queue that DSS both produces and consumes gets a variant here.
 - `src/server.rs` also runs `bots::inbound::profile_consumer`, which pushes a
   changed bot's current profile to the people who see it (see
   `crates/bots/README.md`).
