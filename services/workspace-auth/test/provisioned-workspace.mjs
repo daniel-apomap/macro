@@ -23,6 +23,9 @@ const bootstrapMigration = migrationFiles.find((file) =>
 const removalMigration = migrationFiles.find((file) =>
   file.endsWith('_remove_workspace_team_member.sql')
 );
+const featureMigration = migrationFiles.find((file) =>
+  file.endsWith('_workspace_feature_flags.sql')
+);
 
 export async function addPrimary(db, email) {
   const subject = randomUUID();
@@ -52,6 +55,7 @@ export async function workspace(t, {
   assert.ok(connectionString, 'set TEST_DATABASE_URL to disposable PostgreSQL');
   assert.ok(bootstrapMigration, 'expected the MacroDB bootstrap migration');
   assert.ok(removalMigration, 'expected the MacroDB team removal migration');
+  assert.ok(featureMigration, 'expected the MacroDB feature flag migration');
   const testDatabase = `bootstrap_${randomBytes(6).toString('hex')}`;
   const readerRole = `${testDatabase}_reader`;
   const writerRole = `${testDatabase}_writer`;
@@ -122,6 +126,7 @@ export async function workspace(t, {
       'utf8'
     )
   );
+  await db.query(readFileSync(new URL(featureMigration, migrations), 'utf8'));
 
   function provision() {
     const cliUrl = new URL(url);

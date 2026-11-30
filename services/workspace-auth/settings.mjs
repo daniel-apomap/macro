@@ -8,6 +8,7 @@ import {
   putLanguage,
   putName,
 } from './account.mjs';
+import { getFeatures, putFeatures } from './features.mjs';
 import { RequestError, uuidPattern } from './http.mjs';
 import {
   acceptInvite,
@@ -51,6 +52,8 @@ const routes = new Map([
   ['GET /auth/team/user/invites', getUserInvites],
   ['GET /auth/team/invites', getTeamInvites],
   ['POST /auth/team/invite', inviteToTeam],
+  ['GET /auth/workspace/features', getFeatures],
+  ['PUT /auth/workspace/features', putFeatures],
 ]);
 const inviteRoutes = new Map([
   ['DELETE invite', cancelInvite],

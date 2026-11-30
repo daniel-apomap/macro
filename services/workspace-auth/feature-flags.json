@@ -1,0 +1,37 @@
+[
+  {
+    "key": "enable-gantt",
+    "label": "Gantt timeline",
+    "description": "Show tasks and projects on a timeline by their dates."
+  },
+  {
+    "key": "enable-recent-view",
+    "label": "Recent view",
+    "description": "Add a Recent view that lists what you changed last."
+  },
+  {
+    "key": "enable-history-component",
+    "label": "Document history",
+    "description": "Open earlier versions of a Markdown document from its menu on desktop."
+  },
+  {
+    "key": "enable-carousel-create-menu",
+    "label": "Carousel create menu",
+    "description": "Pick what to create from a carousel instead of the detailed list."
+  },
+  {
+    "key": "enable-chat-sidebar-sections",
+    "label": "Chat sections",
+    "description": "Group the Chat sidebar into Favorites, Direct messages and channels."
+  },
+  {
+    "key": "enable-chat-sidebar-section-resize",
+    "label": "Resizable Chat sections",
+    "description": "Drag to resize Chat sidebar sections when Chat sections are on."
+  },
+  {
+    "key": "enable-channel-threads-preview",
+    "label": "Chat threads tab",
+    "description": "Add a Threads tab to Chat that lists threads by conversation."
+  }
+]
