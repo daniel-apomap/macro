@@ -18,6 +18,7 @@ import { initializeGraphqlSoupCache } from '@service-storage/graphql-soup';
 import { initMonochromeIcons } from '@ui/utils/monochromeIcons';
 import { ErrorBoundary, render } from 'solid-js/web';
 import { FatalError } from './components/app/FatalError';
+import { applyWorkspaceFeatures } from './features/workspace-features/startup';
 import { interfaceLanguageReady } from './lib/i18n';
 import { prepareNotificationLaunch } from './lib/tauri/notification-launch';
 import { perfMark } from './observability/perf-marks';
@@ -98,7 +99,12 @@ async function main() {
   perfMark('boot.main');
   // A translated interface waits for its messages (already loading, cached
   // after the first visit) so the first screen isn't English for a moment.
-  await Promise.all([observabilityReady(), languageReady()]);
+  // A self-hosted workspace's admin-set feature flags apply before any read.
+  await Promise.all([
+    observabilityReady(),
+    languageReady(),
+    import.meta.env.MODE === 'selfhost' && applyWorkspaceFeatures(),
+  ]);
   // Install the shared host before login/request producers mount. Its local
   // handshake runs in the background; the first screen never waits for storage.
   fireAndForget(

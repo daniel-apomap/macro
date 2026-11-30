@@ -18,7 +18,8 @@ which Vite loads for `MODE=selfhost`, not in upstream source. Generate it from
 a hosted session's flags with `infra/k8s/self-host/web/selfhost-flags.py`, and
 regenerate it after an upstream merge adds or retires a flag. Keep the fork's
 own choices below its `# Fork pins` line, which regeneration preserves. Six
-remote flags have no `env` name and stay off.
+remote flags have no `env` name and stay off. Admins can change a curated set
+at runtime; see [workspace feature flags](#workspace-feature-flags).
 
 Before replacing an upstream dependency, trace the user action through its
 handlers, stored data, and event consumers. Use upstream tests or a disposable
@@ -53,6 +54,48 @@ channel messages, typing, and presence. The [in-app notification component](../.
 uses MacroDB for notifications and preferences without mobile push or email.
 These components do not by themselves enable the Home and Notifications
 GraphQL subscription.
+
+## Workspace feature flags
+
+**Settings → Team → Features** (`/app/settings/features`) lets the current
+team's owners and admins turn some remote flags on or off for the whole
+workspace. Only a `selfhost` build shows it. Each row has the flag's label,
+description and switch. **Reset** returns a flag to the build's value. The
+page says a reload applies the change. Phones open the same page from the
+settings sheet. The nav label is translated; the page and its rows, which come
+from the shared catalog, are English.
+
+Before rendering, `features/workspace-features/startup.ts` reads
+`GET /auth/workspace/features` (two-second limit) and sets `override` on the
+matching flags. Signed out, failed or slow, the build's `.env.selfhost`
+values stay. `useFeatureFlag` reads `override` once, so open windows keep
+their values until they reload. The
+[workspace auth service](../../services/workspace-auth/README.md#workspace-features)
+stores the values and checks the roles.
+
+`services/workspace-auth/feature-flags.json` is the catalog: the page and the
+server both read it. Add a flag only when all of these hold:
+
+- No module reads it while loading (top-level `isFeatureEnabled`, a
+  module-level value), since start-up sets `override` after modules load.
+- Every request it adds reaches a service the base install serves. Check the
+  gateway maps under `infra/k8s/self-host/`, the private `workspace-documents`
+  routes and the runtime grants, not only the route's existence upstream.
+- No server checks the same PostHog key; self-hosted servers see it as off.
+- It is not email, calendar sync, AI or agents, connectors, GitHub, billing,
+  telemetry or another hosted-only feature. If unsure, leave it out.
+
+The catalog offers Gantt timeline, Recent view, Document history, Carousel
+create menu, Chat sections, Resizable Chat sections and Chat threads tab.
+Flags left out for a backend the base install lacks include entity
+appearance (its routes are not served), task start date, source and templates
+(the private task API refuses them), Activity (the runtime grants omit
+activity payloads), channel tags and team tag sharing (no write grants), the
+Office and design editors (no simple save route), in-app tours, time tracking
+(server-side PostHog check), and anything needing the optional in-app
+notification component (unified notifications, channel notification settings
+and gutter, notified sort). Soup grouping is left out until grouping by
+project is checked without the Tasks and Projects grants.
 
 ## Native editor qualification
 

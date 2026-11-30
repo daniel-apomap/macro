@@ -100,6 +100,9 @@ the dedicated writer can call it and neither runtime role can access the receipt
 `workspace_auth.remove_team_member` also grants only execution to that writer.
 It locks the team and revokes the named human member's team and channel access
 without granting either runtime role `DELETE` on `team_user`.
+`workspace_auth.feature_flags` holds workspace-wide web feature flag values,
+keyed by the catalog in `services/workspace-auth/feature-flags.json`; no row
+means the web build's value. Only that writer gets grants on it.
 
 The direct-agent participant trigger uses the agent table owner's privileges
 for its indexed lookup. Keep it bound to `public.comms_channel_participants`

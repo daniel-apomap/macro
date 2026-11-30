@@ -56,6 +56,7 @@ repeats this check with the original `Origin` and JWT while connected.
 | `DELETE /auth/team/remove/{user_id}?team_id={team_id}` | A current owner or admin of the specified unbilled team removes a human teammate. The caller and the owner cannot be removed. Returns 204 once the membership, seat count, pending invite to that address and team-channel access have changed together. |
 | `POST /auth/team/invite`, `GET /auth/team/invites`, `DELETE /auth/team/invite/{id}` | Owners and admins send, list or cancel an invitation for their current team. Send and list accept an optional `team_id` to reject a stale team selection. |
 | `GET /auth/team/user/invites`, `GET` / `DELETE /auth/team/join/{id}` | The signed-in invited primary address lists, accepts or declines its own invitations. Accept adds `member` to the team and its auto-join channels, increments the seat count and consumes the invite in one transaction. |
+| `GET` / `PUT /auth/workspace/features` | Any signed-in member reads the workspace's web feature flag values as `{"flags":{"enable-gantt":true}}`; a key without a value is absent. Owners and admins of the caller's current team send `{"flags":{"enable-gantt":false,"enable-recent-view":null}}`, where `null` returns a key to the web build's value. Both answer with all current values. See [Workspace features](#workspace-features). |
 
 These routes reject browser writes without the configured `Origin`. Team
 authorization comes from current `team_user` and `team.owner_id` rows, not
@@ -138,14 +139,33 @@ direct shares, personal data and channel memberships outside the team.
 It does not block the enrolled account or end its Better Auth sessions. Use
 operator offboarding for workspace-wide sign-in revocation.
 
+## Workspace features
+
+[feature-flags.json](feature-flags.json) lists the web app's remote feature
+flags that a self-hosted workspace can switch, with the label and description
+**Settings → Team → Features** shows. It is the only catalog: the server
+rejects any other key with 400, and the web app imports the same file. A
+request applies all its changes or none. Values apply to the whole workspace
+and are stored in `workspace_auth.feature_flags` with the admin's
+`macro_user` ID. A row for a key the catalog no longer lists stays stored
+but is not returned.
+
+The self-hosted web build reads these values before it renders and keeps its
+own values if the request fails. Changes reach each browser on its next load.
+When upgrading, apply the MacroDB migrations and rerun `grants.sql` before
+rolling out this image. Until then the routes return 503 and browsers keep
+their build values.
+Before adding a key, follow the checks in the
+[self-hosted web guide](../../docs/agent-guide/self-hosted.md#workspace-feature-flags).
+
 ## Database access
 
 Keep `BETTER_AUTH_DATABASE_URL` in its own database. In MacroDB, keep
 `MACRO_PROFILE_DATABASE_URL` on the dedicated read-only role. For writes, set
 `MACRO_SETTINGS_DATABASE_URL` on the server to a different dedicated runtime
 role. Both connection strings must verify the server hostname against the
-trusted CA (`sslmode=verify-full`). Without the writer URL, reads and login
-still work and settings writes return 503.
+trusted CA (`sslmode=verify-full`). Without the writer URL, login and other
+reads still work; settings writes and workspace feature reads return 503.
 
 After applying the normal MacroDB migrations, use a MacroDB owner connection
 to run [grants.sql](grants.sql) with `psql -X -v profile_role=workspace_profile
@@ -154,7 +174,9 @@ provide their credentials separately. Neither role should own objects, inherit
 an operator role or have schema creation privileges. The script grants only
 the required columns and does not undo inherited or pre-existing grants.
 The writer gets narrowly scoped `EXECUTE` on the removal function, not `DELETE`
-on `team_user`. Only the settings service authenticates the caller's session;
+on `team_user`. It also reads and writes `workspace_auth.feature_flags`, so
+the feature routes return 503 without the writer URL; the reader has no
+access to that schema. Only the settings service authenticates the caller's session;
 the function rechecks that binding and team authority against current rows.
 Provisioning fails if either runtime role can delete or
 truncate `team_user`, if a named or PUBLIC grant exposes the private schema,

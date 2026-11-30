@@ -1,3 +1,5 @@
+import { WORKSPACE_FEATURES_TAB_ITEMS } from '@app/features/workspace-features/settings-tab';
+import { useWorkspaceFeaturesAvailable } from '@app/features/workspace-features/use-workspace-features-available';
 import { t } from '@app/lib/i18n';
 import settingsNavMessages from '@app/lib/i18n/locales/en/settings-nav';
 import BellIcon from '@icon/system/regular/bell-simple.svg';
@@ -165,6 +167,7 @@ export const SETTINGS_TAB_GROUPS: SettingsTabGroup[] = [
           'seats',
         ],
       }),
+      ...WORKSPACE_FEATURES_TAB_ITEMS,
     ],
   },
   {
@@ -363,6 +366,7 @@ const SETTINGS_TAB_SLUGS: Record<SettingsTab, string> = {
   Bots: 'bots',
   Team: 'team',
   'Team Members': 'team-members',
+  Features: 'features',
   Calendar: 'calendar',
   Tags: 'tags',
   CRM: 'crm',
@@ -414,6 +418,7 @@ export const settingsSlugToTab = (
  */
 export const useSettingsTabAvailable = () => {
   const hasAdminPanel = useHasPermission(PERMISSION_IDS.WRITE_ADMIN_PANEL);
+  const workspaceFeatures = useWorkspaceFeaturesAvailable();
 
   return (tab: SettingsTab): boolean => {
     switch (tab) {
@@ -466,6 +471,8 @@ export const useSettingsTabAvailable = () => {
         return isNativeMobilePlatform() && DEV_MODE_ENV;
       case 'Admin':
         return hasAdminPanel();
+      case 'Features':
+        return workspaceFeatures();
       default:
         return false;
     }

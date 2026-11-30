@@ -60,6 +60,11 @@ GRANT EXECUTE ON FUNCTION workspace_auth.create_first_team(UUID, TEXT, TEXT, UUI
   TO :"settings_role";
 GRANT EXECUTE ON FUNCTION workspace_auth.remove_team_member(TEXT, UUID, TEXT, UUID, TEXT)
   TO :"settings_role";
+-- Workspace feature values. The writer also serves their reads, because the
+-- reader has no usage on this schema.
+GRANT SELECT (key, enabled), INSERT (key, enabled, updated_by),
+      UPDATE (enabled, updated_by, updated_at), DELETE
+  ON workspace_auth.feature_flags TO :"settings_role";
 SELECT workspace_auth.assert_team_bootstrap_grants(
     quote_ident(:'profile_role')::regrole, quote_ident(:'settings_role')::regrole
 );

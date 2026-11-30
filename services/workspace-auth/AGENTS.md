@@ -32,6 +32,12 @@ not a second way to authenticate.
   route requires same-origin Fetch Metadata, not navigations or embeds. Auto-join
   runs the real participant trigger; do not grant the settings writer access
   to `comms_channel_agents`.
+- `features.mjs` stores workspace values for the web flags listed in
+  `feature-flags.json`, the one catalog the web app's Settings → Features
+  page also imports. Add a key only after the checks in the
+  [self-hosted web guide](../../docs/agent-guide/self-hosted.md#workspace-feature-flags);
+  the Dockerfile copies the file. Only the settings writer can reach
+  `workspace_auth.feature_flags`, for reads too.
 - `main.mjs` is the Kubernetes entrypoint and the operator CLI. Offboarding
   commits the MacroDB block before deleting the login and sessions. Never
   supply the operator connection to the serving pods. Follow [README.md](README.md)

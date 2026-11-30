@@ -29,6 +29,10 @@ const RoutineSettings = lazyNamed(
   () => import('../routines/routine-settings'),
   'RoutineSettings'
 );
+const WorkspaceFeatures = lazyNamed(
+  () => import('../workspace-features/workspace-features'),
+  'WorkspaceFeatures'
+);
 
 /**
  * Shared forms for desktop panels and mobile sheet detail pages. `phone` is
@@ -84,6 +88,9 @@ export function SettingsTabContent(props: {
       </Show>
       <Show when={isCurrentTab('Team Members')}>
         <TeamPage>{(team) => <TeamMembers team={team} />}</TeamPage>
+      </Show>
+      <Show when={isCurrentTab('Features')}>
+        <WorkspaceFeatures />
       </Show>
       <Show when={isCurrentTab('Tags')}>
         <Tags />
