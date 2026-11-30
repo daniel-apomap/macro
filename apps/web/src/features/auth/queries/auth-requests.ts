@@ -35,7 +35,7 @@ export async function sendEmailCode(input: {
   isAgent: boolean;
 }): Promise<SendCodeResult> {
   const { email, password, isAgent } = input;
-  if (import.meta.env.MODE !== 'selfhost' && (await isPasswordLogin(email))) {
+  if (await isPasswordLogin(email)) {
     if (!password) return { t: 'password-required' };
     const tokens = await authServiceClient.passwordLogin({ password, email });
     return tokens.isErr()

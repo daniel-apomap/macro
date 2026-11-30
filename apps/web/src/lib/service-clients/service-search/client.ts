@@ -65,32 +65,6 @@ const buildSearchQuery = (params: SearchParams) => {
 };
 
 export const searchClient = {
-  async workspaceFolders(
-    params: SearchParams,
-    signal: AbortSignal,
-    trash = false
-  ) {
-    const query = new URLSearchParams(buildSearchQuery(params));
-    if (trash) query.set('trash', 'true');
-    return searchServiceFetch<UnifiedSearchResponse>(
-      `/workspace/folders?${query}`,
-      { method: 'GET', signal }
-    );
-  },
-  async workspaceDocuments(
-    params: SearchParams,
-    signal: AbortSignal,
-    folder?: string,
-    tasks = false
-  ) {
-    const query = new URLSearchParams(buildSearchQuery(params));
-    if (folder) query.set('project_id', folder);
-    if (tasks) query.set('tasks', 'true');
-    return searchServiceFetch<UnifiedSearchResponse>(
-      `/workspace/documents?${query}`,
-      { method: 'GET', signal }
-    );
-  },
   /**
    * Dates typed into the search (`after:`, `newer_than:`) count days in the
    * person's time zone unless the request names another. A browser that

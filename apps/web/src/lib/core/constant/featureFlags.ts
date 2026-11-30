@@ -574,7 +574,7 @@ export const enableEmailFocus = defineFlag({
 export const enableHistoryComponent = defineFlag({
   key: 'enable-history-component',
   env: 'ENABLE_HISTORY_COMPONENT',
-  default: import.meta.env.MODE === 'selfhost' || onInDev,
+  default: onInDev,
 });
 
 // Continue with Microsoft on sign-up, sign-in and the onboarding work step,
