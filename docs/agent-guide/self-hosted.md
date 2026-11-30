@@ -57,7 +57,8 @@ team's owners and admins turn some remote flags on or off for the whole
 workspace. Only a `selfhost` build shows it. Each row has the flag's label,
 description and switch. **Reset** returns a flag to the build's value. The
 page says a reload applies the change. Phones open the same page from the
-settings sheet.
+settings sheet. The nav label is translated; the page and its rows, which come
+from the shared catalog, are English.
 
 Before rendering, `features/workspace-features/startup.ts` reads
 `GET /auth/workspace/features` (two-second limit) and sets `override` on the
