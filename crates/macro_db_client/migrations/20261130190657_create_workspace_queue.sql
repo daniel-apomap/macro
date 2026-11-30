@@ -18,7 +18,11 @@ CREATE TABLE workspace_queue.messages (
     enqueued_at timestamptz NOT NULL DEFAULT now(),
     visible_at timestamptz,
     CHECK (group_key IS NOT NULL OR visible_at IS NOT NULL)
-);
+)
+-- Every message is updated on receipt and then deleted, and each idle poll
+-- walks the dead index entries left in its queue's range until a vacuum
+-- removes them. Vacuum after a fixed number of dead rows, not a fraction.
+WITH (autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 1000);
 
 -- A receive claims one queue's oldest visible messages.
 CREATE INDEX messages_visible ON workspace_queue.messages (queue, visible_at, id);

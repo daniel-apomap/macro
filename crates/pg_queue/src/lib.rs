@@ -218,7 +218,6 @@ impl PgQueue {
 
     /// Claim up to `limit` visible messages without waiting. Messages already
     /// delivered `max_receives` times are dead-lettered instead of returned.
-    #[tracing::instrument(err, skip(self), fields(queue = self.name))]
     pub async fn claim(&self, limit: u16) -> Result<Vec<ReceivedMessage>, QueueError> {
         // Exhausted messages are claimed like any other, so finding them costs
         // no separate scan, and moved to the dead letters below.
@@ -270,7 +269,9 @@ impl PgQueue {
     }
 
     /// Claim up to `limit` messages, waiting up to `wait` for the first one
-    /// when none is visible, like an SQS long poll.
+    /// when none is visible, like an SQS long poll. One span per receive,
+    /// not per claim: an idle queue is claimed once a second.
+    #[tracing::instrument(err, skip(self), fields(queue = self.name, received = tracing::field::Empty))]
     pub async fn receive(
         &self,
         limit: u16,
@@ -282,6 +283,7 @@ impl PgQueue {
             let messages = self.claim(limit).await?;
             let now = tokio::time::Instant::now();
             if !messages.is_empty() || now >= deadline {
+                tracing::Span::current().record("received", messages.len());
                 return Ok(messages);
             }
 
@@ -347,6 +349,8 @@ impl PgQueue {
     /// Move claimed messages to the dead letters, recording the deliveries
     /// they had before this claim.
     async fn dead_letter(&self, ids: &[i64]) -> Result<(), QueueError> {
+        // The groups come from the deleted rows, not from the dead letters,
+        // which the service login may write but not read.
         let mut transaction = self.pool.begin().await?;
         let moved = sqlx::query!(
             r#"
@@ -354,12 +358,13 @@ impl PgQueue {
                 DELETE FROM workspace_queue.messages
                 WHERE id = ANY($1) AND queue = $2
                 RETURNING id, queue, body, group_key, deduplication_key, receive_count, enqueued_at
+            ), buried AS (
+                INSERT INTO workspace_queue.dead_letters
+                    (id, queue, body, group_key, deduplication_key, receive_count, enqueued_at)
+                SELECT id, queue, body, group_key, deduplication_key, receive_count - 1, enqueued_at
+                FROM exhausted
             )
-            INSERT INTO workspace_queue.dead_letters
-                (id, queue, body, group_key, deduplication_key, receive_count, enqueued_at)
-            SELECT id, queue, body, group_key, deduplication_key, receive_count - 1, enqueued_at
-            FROM exhausted
-            RETURNING group_key
+            SELECT group_key FROM exhausted
             "#,
             ids,
             self.name,
