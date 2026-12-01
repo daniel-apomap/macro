@@ -1,6 +1,5 @@
-# Build on Linux for the target architecture and a Bookworm-compatible libc.
-# Only the compiled binary enters this build context.
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+# The shared Rust release builder uses Trixie. Keep its glibc ABI at runtime.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 COPY workspace_documents /usr/local/bin/
 USER 1000:1000
 EXPOSE 8080
