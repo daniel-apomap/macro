@@ -9,20 +9,62 @@ Read first: [`README.md`](README.md) (pilot runbook),
 [`../../self-host/capabilities.md`](../../self-host/capabilities.md), and the
 repository's `CLAUDE.md` and `CODING.md`.
 
-## Combined release candidate (not deployed)
+## Combined pilot release
 
-The recovered work is committed on `selfhost/recovered-integration`.
-`fully-self-hosted-macro` remains the release branch. Only the dedicated
-recording node has been added to the pilot; this does not enable capture.
+The installed release uses the web and Rust builds from `1ea1d051d6c7`.
+`fully-self-hosted-macro` is the release branch. The installation-specific
+`pilot-release-overlay` ConfigMap records the applied components and digests.
+Keep the previous hashed gateway ConfigMaps for rollback.
 
-`selfhost/pilot-cloud-handoff` contains the combined source. Two candidate
-images built from `1ea1d051d6c7` are in `macro/build-handoff` in the pilot
-registry. Neither digest below is a live deployment reference.
+**Verified on the pilot:** all 948 previous MacroDB checksums matched;
+SQLx applied the eight new migrations and all 956 checksums matched after
+the run. Both gateway replicas served `2.5.0+1ea1d051`. Auth, rooms, DSS,
+LiveKit, static files, image proxy, unfurl, the harness and the Drive parser
+rolled out by digest. Signed-out requests to CRM, capture controls, agents
+and routines were denied. The LiveKit admin API and private webhook were
+not reachable at the public origin. A synthetic Mistral request from the
+harness pod succeeded (14 input and 2 output tokens); it was not a browser
+chat. The private recording and static-file buckets are provisioned.
+OpenTofu's post-apply locked plan showed no changes. All 17 Kubernetes
+Deployments matched their saved image digests and replica counts.
+
+The pilot recording worker encoded a synthetic camera in a dedicated room.
+DSS's object credential read an MP4 range from the private recording bucket.
+The test room and its MP4 were removed. The bucket lifecycle expires `calls/`
+objects after 30 days. The separate transcription worker registered on LiveKit.
+The packaged DSS separately passed member and guest RTC, chat, capture
+authorization, duplicate-start and revocation checks with disposable users.
+On that disposable database the archived call had a 30-day deadline.
+After advancing its receipt to expiry, the scheduled cleanup removed its
+transcript, summary and recording pointer. The recording test did not
+transcribe speech or verify a summary in the employee UI. No employee call
+or browser session was used.
+
+Both app nodes passed nine in-pod parser checks and the Service and pod
+network tests. DSS could read a synthetic object's older version on the
+pilot store. The packaged DSS, gateway and parser passed PDF, DOCX and PPTX
+extraction, conversion, original downloads, body-only search and immediate
+revocation using disposable users and storage. Public and member-only forms,
+Tasks/Projects, CRM merge and email-policy checks also used disposable data,
+not employee accounts. These were not signed-in pilot browser tests.
+
+The combined gateway checks (59 tests) and `bun run --cwd infra check`
+passed. The full diff against the previous release did not pass `just check`:
+Biome reported six frontend formatting/import errors, and the runner's
+Node 20.9.0 could not launch the Oxlint entry point.
+
+The following two live image references are in `macro/build-handoff` in the
+pilot registry:
 
 | Image | Manifest digest | Packaged check |
 | --- | --- | --- |
 | Web | `sha256:b90deaf140759b2bf554ea8f0d961bfcd3ae2ab2925ae3104354e39446d26c0a` | As UID 101 with a read-only root, Nginx served `/app/`, a Drive deep link and 59 assets and metadata files matching the build, including the six local call-background files. Bundle version `2.5.0+1ea1d051`. HTTP only; no signed-in browser or camera check. |
 | Agent harness | `sha256:6dfc756f2183171b7d3862d20dc305cf08afc192a4bbeb68d9b1b8781c060b17` | With a restricted database login, `/health` passed and an HTTP-created one-shot routine fired on schedule. Its history recorded Deno's result of 42 and no next run remained. No model request or browser delivery was tested on this digest. |
+
+### Earlier candidate evidence
+
+The matrix below records what had been checked before the combined rollout.
+Its last column lists the gates at that time, not the current deployment.
 
 | Area | Evidence on the integration tree | Before release |
 | --- | --- | --- |
@@ -52,8 +94,9 @@ were off. This measures the media server, not browser admission, 32 active
 cameras, concurrent rooms or recorded-call capacity.
 
 The pilot SFU runs on a shared two-vCPU app worker, not the four-vCPU
-recording worker. For a separate capacity test, a disposable eight-vCPU
-UpCloud VM ran LiveKit 1.13.11 on four CPUs and `lk` 2.20.1 on the other
+recording worker. For a separate capacity test, a disposable UpCloud
+`CLOUDNATIVE-8xCPU-16GB` VM in `de-fra1` ran Debian 12. It ran LiveKit
+1.13.11 on four CPUs and `lk` 2.20.1 on the other
 four. Traffic stayed between two network namespaces on that VM. Each
 45-second run used medium VP8, audio, a `3x3` layout and five joins per
 second. The roster reached the listed size in every run.
@@ -78,9 +121,8 @@ places each room on one node; more nodes add capacity for other rooms.
 All 956 migrations through `20261201154230` applied to a fresh PostgreSQL 18 database. The recovered
 951-migration tree completed root `just prepare_db`. The CRM view's new
 entry was generated by SQLx against the migrated database; rerun the full
-root prepare on the combined tree. The digests above cover only two images;
-the release still needs integrated checks. Do not apply this candidate to the pilot based
-on these local checks. The live release record below is separate.
+root prepare on the combined tree for a fresh SQLx cache check. The local
+checks in this section are separate from the pilot checks above.
 
 ## 1. Decisions that are settled
 

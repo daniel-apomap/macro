@@ -112,8 +112,11 @@ replace other lifecycle rules or apply this policy to the Drive bucket.
 
    ```sh
    umask 077
-   # The existing pilot owns its Drive bucket. Keep this in its saved inputs.
+   # Keep the existing pilot's storage resources and exact-version reads enabled.
    export TF_VAR_enable_drive_object_storage=true
+   export TF_VAR_enable_drive_object_version_reads=true
+   export TF_VAR_enable_static_file_storage=true
+   export TF_VAR_enable_call_recording_storage=true
    tofu init -lockfile=readonly -backend-config="endpoints={s3=\"$STATE_ENDPOINT\"}"
    tofu validate
    tofu plan -lock=true -out=pilot.tfplan
