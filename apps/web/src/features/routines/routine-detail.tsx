@@ -188,9 +188,7 @@ export function RoutineDetail(props: {
         }
         appearanceMenu={
           <Show
-            when={
-              appearanceEnabled() && ownedByViewer() && source.entity()
-            }
+            when={appearanceEnabled() && ownedByViewer() && source.entity()}
           >
             {(entity) => <EntityAppearanceMenu entity={entity()} />}
           </Show>

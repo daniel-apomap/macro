@@ -568,7 +568,9 @@ function SelectiveEmailPrivacy(
                   {t('crm.policyChange')}
                 </Button>
               </Show>
-              <Show when={policy()?.enabled && (props.source || policy()?.token)}>
+              <Show
+                when={policy()?.enabled && (props.source || policy()?.token)}
+              >
                 <Button
                   variant="secondary"
                   size="sm"
@@ -679,9 +681,7 @@ function SelectiveEmailPrivacy(
                 <Show when={source.query.isError}>
                   <Button
                     variant="ghost"
-                    onClick={() =>
-                      fireAndForget(source.query.refetch(), 'crm')
-                    }
+                    onClick={() => fireAndForget(source.query.refetch(), 'crm')}
                   >
                     {t('crm.privacyRetry')}
                   </Button>
@@ -728,7 +728,9 @@ export function CrmEmailPrivacySettings(props: PrivacySettingsProps) {
   const flag = useFeatureFlag(enableCrmSelectiveEmailContribution);
   const context = useCrmContext();
   const source =
-    import.meta.env.MODE === 'selfhost' ? undefined : context.createEmailPrivacy();
+    import.meta.env.MODE === 'selfhost'
+      ? undefined
+      : context.createEmailPrivacy();
   const policySource = context.createEmailPolicy();
   usePending('crm.email_policy.load', () => policySource.query.isLoading);
   const policy = () =>

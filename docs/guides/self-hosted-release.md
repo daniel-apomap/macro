@@ -15,6 +15,11 @@ How to change, build and ship the self-hosted pilot. Read
 
 ## Build (Windows laptop or Linux runner)
 
+- Use the repository's `nix develop` shell, or `nvm install && nvm use` at
+  the repository root, for Node 24 LTS. Bun remains the package manager;
+  the `oxlint` executable in `just check` runs under Node. Before publishing,
+  run `CHECK_BASE=<previous-release-commit> just check` so the check covers
+  the whole release even if the build host has a shallow clone.
 - Export sources with `git -c core.autocrlf=false archive`; plain `git archive`
   on a CRLF checkout breaks shell scripts and SQL checksums.
 - Never build from a working tree containing `.claude/worktrees/`.

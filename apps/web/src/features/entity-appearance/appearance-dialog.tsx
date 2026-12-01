@@ -43,14 +43,12 @@ const saveEntityAppearance = createSaveEntityAppearance({
 /** Load the editor and its production adapters together, only when opened. */
 export function AppearanceDialog(props: Omit<AppearanceEditorProps, 'save'>) {
   const flag = useFeatureFlag(enableEntityAppearance);
-  const enabled = () => flag().enabled && supportsAppearanceEditing(props.entity);
+  const enabled = () =>
+    flag().enabled && supportsAppearanceEditing(props.entity);
   createEffect(
-    on(
-      enabled,
-      (available) => {
-        if (!available) props.onOpenChange(false);
-      }
-    )
+    on(enabled, (available) => {
+      if (!available) props.onOpenChange(false);
+    })
   );
   return (
     <Show when={enabled()}>

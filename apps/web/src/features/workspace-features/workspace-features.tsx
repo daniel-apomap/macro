@@ -84,9 +84,11 @@ export function WorkspaceFeatures() {
       <Show when={values()}>
         {(stored) => (
           <SettingsCard>
-            <For each={WORKSPACE_FEATURES.filter((feature) =>
-              workspaceFeatureAvailable(feature, stored().available)
-            )}>
+            <For
+              each={WORKSPACE_FEATURES.filter((feature) =>
+                workspaceFeatureAvailable(feature, stored().available)
+              )}
+            >
               {(feature) => {
                 const value = () => stored().flags[feature.key];
                 return (

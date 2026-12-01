@@ -19,7 +19,9 @@ export function EntityAppearanceMenu(props: {
   const changeIcon = useChangeEntityIcon();
   return (
     <Show
-      when={flag().enabled && supportsAppearanceEditing(props.entity) && userId()}
+      when={
+        flag().enabled && supportsAppearanceEditing(props.entity) && userId()
+      }
       keyed
     >
       {(actor) => (
