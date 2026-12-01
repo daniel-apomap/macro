@@ -126,6 +126,7 @@ def check_features(fixture):
     def add_tag(definition, label, order):
         return graph(fixture, "owner", ADD_OPTION, input={
             "propertyDefinitionId": definition, "value": {"string": label}, "displayOrder": order,
+            "color": "#008080",
         })["addPropertyOption"]["id"]
 
     unique = add_tag(personal_tags, f"Shared {fixture.suffix}", 0)

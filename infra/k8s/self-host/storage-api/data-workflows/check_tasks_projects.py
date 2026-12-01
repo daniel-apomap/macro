@@ -182,7 +182,6 @@ def check(fixture):
         }}, error=error)
 
     create(name + " invalid", str(uuid4()), error="BAD_USER_INPUT")
-    create(name + " description", option, error="INTERNAL_SERVER_ERROR", description="Fixture description")
     assert project_items("owner") == set(), "rejected creation left a visible initiative"
     project_id = create(name, option)["createInitiative"]["id"]
 
@@ -199,8 +198,6 @@ def check(fixture):
     assert [item["value"]["optionIds"] for item in reopened["properties"]
             if item["propertyDefinitionId"] == STATUS] == [[option]]
     assert project_items("owner") == {project_id}
-    graph("owner", "EnsureInitiativeDescriptionSurface", {"initiativeId": project_id},
-          error="INTERNAL_SERVER_ERROR")
 
     def expect_access(user, access):
         current = project(user)
@@ -239,6 +236,8 @@ def check(fixture):
         BEGIN;
         INSERT INTO "Document" (id, name, owner, "fileType", uploaded)
         VALUES (:'task', :'title', :'owner', 'md', true);
+        INSERT INTO "DocumentInstance" ("documentId", sha)
+        VALUES (:'task', repeat('0', 64));
         INSERT INTO document_sub_type (document_id, sub_type) VALUES (:'task', 'task');
         INSERT INTO entity (id, entity_type, owner_type, owner_id)
         VALUES (:'task', 'document', 'user', :'owner');

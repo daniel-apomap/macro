@@ -68,8 +68,8 @@ with a non-default status, independent team, collaborator and channel
 grant/revoke on list and detail, and denial for a nonmember. For each view
 kind it checks definition access and matching-item access separately. A
 seeded task and its direct grant isolate the latter check from room setup.
-The fixture above tests the base profile with descriptions off. With them on,
-run `check_project_descriptions.py` as described in the profile. Neither
+The fixture works with or without description rooms. With rooms enabled,
+also run `check_project_descriptions.py` as described in the profile. Neither
 script drives the browser. In the packaged browser, repeat the
 core create, cold reopen, share and revoke paths in separate user contexts.
 
