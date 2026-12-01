@@ -80,6 +80,7 @@ fn room_composite_egress_uses_speaker_layout() {
     let Some(encoded_file_output::Output::S3(upload)) = &file.output else {
         panic!("expected S3 output");
     };
+    assert!(file.disable_manifest);
     assert_eq!(upload.endpoint, "https://storage.example.test");
     assert!(upload.force_path_style);
 }

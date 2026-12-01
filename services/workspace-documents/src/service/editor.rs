@@ -13,7 +13,8 @@ use reqwest::header::HeaderValue;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{SocketAccess, SocketGrant, SocketIdentity, User, Workspace, now_seconds};
+use super::{RoomType, SocketAccess, SocketGrant, SocketIdentity, User, Workspace, now_seconds};
+use crate::store::surface::Parent;
 use crate::workspace_session::{BrowserProof, CheckError};
 
 const BROWSER_GRANT_ISSUER: &str = "workspace_documents";
@@ -105,11 +106,17 @@ impl Workspace {
         let entity = receipt.entity();
         let kind = match entity.entity_type {
             EntityType::Document => SessionKind::Document,
-            EntityType::Form => SessionKind::Surface,
+            EntityType::Form | EntityType::Initiative => SessionKind::Surface,
             _ => anyhow::bail!("not an editor room receipt"),
         };
         let EntityPermission::AccessLevel { access_level } = receipt.entity_permission() else {
             anyhow::bail!("invalid editor permission");
+        };
+        // A surface has no comment mode, as on the hosted sync service: a
+        // project commenter reads the description.
+        let access_level = match (kind, *access_level) {
+            (SessionKind::Surface, AccessLevel::Comment) => &AccessLevel::View,
+            _ => access_level,
         };
         ensure!(
             receipt.get_authenticated_user()? == &session.user,
@@ -125,6 +132,31 @@ impl Workspace {
             access_level: *access_level,
         };
         Ok(macro_sync_service_jwt::encode(&grant, &self.document_key)?.into_inner())
+    }
+
+    /// Mint from the current parent receipt. Form drafts require Edit;
+    /// project description viewers and commenters can open a read-only room.
+    pub(crate) async fn surface_editor_token(
+        &self,
+        session: &EditorSession,
+        id: Uuid,
+    ) -> Result<String, AccessError> {
+        let token = match self
+            .enabled_surface_parent(id)
+            .await
+            .map_err(|_| AccessError::internal("surface lookup failed"))?
+        {
+            Some(Parent::Form) => {
+                let receipt = self.form_receipt(&session.user, id).await?;
+                self.editor_token(session, &receipt)
+            }
+            Some(Parent::Initiative) => {
+                let receipt = self.description_receipt(&session.user, id).await?;
+                self.editor_token(session, &receipt)
+            }
+            None => return Err(AccessError::NotFound("No private surface room")),
+        };
+        token.map_err(|_| AccessError::internal("surface grant could not be signed"))
     }
 
     pub(crate) async fn browser_socket_access(
@@ -144,17 +176,29 @@ impl Workspace {
         {
             return Err(AccessError::Unauthorized);
         }
-        match claims.session_kind {
+        let room = match claims.session_kind {
             SessionKind::Document => {
                 self.receipt::<ViewAccessLevel>(&session.user, id).await?;
+                RoomType::Document
             }
-            SessionKind::Surface
-                if self.form_rooms_enabled && claims.access_level >= AccessLevel::Edit =>
-            {
-                self.form_receipt(&session.user, id).await?;
+            SessionKind::Surface => {
+                match self
+                    .enabled_surface_parent(id)
+                    .await
+                    .map_err(|_| AccessError::internal("surface lookup failed"))?
+                {
+                    Some(Parent::Form) if claims.access_level >= AccessLevel::Edit => {
+                        self.form_receipt(&session.user, id).await?;
+                        RoomType::Form
+                    }
+                    Some(Parent::Initiative) => {
+                        self.description_receipt(&session.user, id).await?;
+                        RoomType::InitiativeDescription
+                    }
+                    _ => return Err(AccessError::Unauthorized),
+                }
             }
-            SessionKind::Surface => return Err(AccessError::Unauthorized),
-        }
+        };
         Ok(SocketAccess {
             grant: SocketGrant {
                 user: claims.user_id,
@@ -162,7 +206,7 @@ impl Workspace {
                 ceiling: claims.access_level,
             },
             identity: SocketIdentity::Browser(session),
-            kind: claims.session_kind,
+            room,
         })
     }
 }

@@ -519,8 +519,10 @@ Left nav (feature and platform gates still apply):
   `teammates`, and similar terms; results name their group, e.g.
   **Team · Members**. The team Slack export import and the GitHub App live in
   Integrations; `/app/settings/team-connections` opens Integrations. A
-  self-hosted build adds **Features** (`/app/settings/features`) for the team's
-  owners and admins; see [workspace feature flags](self-hosted.md#workspace-feature-flags).
+  self-hosted build adds **Features** (`/app/settings/features`) and **AI
+  models** (`/app/settings/ai-models`) for the team's owners and admins; see
+  [workspace feature flags](self-hosted.md#workspace-feature-flags) and
+  [AI models](self-hosted.md#ai-models).
 - **Blocks**: Email, Calendar, Agents, CRM. On touch devices, where the Agents
   sidebar can be collapsed, **Routines** (`/app/settings/routines`) follows Agents.
 - **Personal**: Account, Appearance, Notifications, Keyboard shortcuts, Usage, Billing, Downloads, then the native app page (**iOS App**, **Android App** or **Desktop App**) inside the native apps.
@@ -588,6 +590,10 @@ themes from the clipboard. The pencil beside a theme pill opens the inline theme
 editor under that row: a custom theme is edited in place, a default theme opens
 as a `<name> copy` fork. `features/settings/Appearance.test.tsx` covers opening
 it for both default themes, whose hex grays once crashed the editor's color pickers.
+
+The self-hosted web build adds workspace defaults at the top of each mode's
+theme picker. They apply when a browser has no saved choice for that mode.
+Existing selections and the built-in Macro themes remain available.
 
 The default Macro Dark theme uses a neutral `#0E0E0E` outer background and
 `#121212` inset content panels. The app rail follows the outer background;

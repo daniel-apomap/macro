@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT owner_id, content_type, content_length, s3_key, sha256, created_at\n            FROM workspace_static_files.files\n            WHERE file_id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "owner_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "content_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "content_length",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "s3_key",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "sha256",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "86fd9a55c8d4283ac65a32506ac97793b907475a80e516b3293678ad25b7ec72"
+}

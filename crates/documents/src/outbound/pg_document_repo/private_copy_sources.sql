@@ -32,7 +32,7 @@ LEFT JOIN LATERAL (
           AND NOT EXISTS (SELECT 1 FROM "BomPart" p WHERE p."documentBomId" = v.document_version)
           AND NOT EXISTS (SELECT 1 FROM "DocumentInstance" i WHERE i."documentId" = d.id)
       ELSE
-          d."contentLocation" = 'object_storage'
+          d."contentLocation" = CASE v.file_type WHEN 'pptx' THEN 'converted_pdf' ELSE 'object_storage' END
           AND (
               SELECT count(*) = 1 AND bool_and(i.id = v.document_version AND i.sha = v.sha)
               FROM (SELECT id, sha FROM "DocumentInstance" WHERE "documentId" = d.id LIMIT 2) i

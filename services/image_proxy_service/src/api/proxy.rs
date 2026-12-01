@@ -59,7 +59,11 @@ const UPSTREAM_USER_AGENT: &str = "Mozilla/5.0 (compatible; MacroImageProxy/1.0)
 /// Owning the client construction here keeps the mitigation inseparable from
 /// the handler that relies on it — callers can't accidentally hand in a
 /// redirect-following or unfiltered client.
-pub(crate) fn build_http_client() -> anyhow::Result<reqwest::Client> {
+pub(crate) fn build_http_client(public_only: bool) -> anyhow::Result<reqwest::Client> {
+    if public_only {
+        return crate::outbound::remote_image::build_http_client();
+    }
+
     let client = reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .connect_timeout(CONNECT_TIMEOUT)
@@ -173,26 +177,34 @@ pub struct ProxyParams {
 // fails to build is ours, and logs at ERROR where it happens.
 #[tracing::instrument(
     err(level = Level::WARN, Debug),
-    skip(user, http_client),
+    skip(user, context),
     fields(actor = %user.acting_entity())
 )]
 pub async fn proxy_request_handler(
     user: MacroAuthorizationExtractor<AuthorizationService, UserOrInternal>,
     Query(params): Query<ProxyParams>,
-    State(http_client): State<reqwest::Client>,
+    State(context): State<crate::api::context::ApiContext>,
     _ip: ClientIp,
 ) -> Result<Response, ProxyError> {
     let url = validate_url(&params.url)?;
+    let http_client = &context.http_client;
 
     // Primary attempt with a browser-like User-Agent — most hosts are fine
     // either way, but strict origins 403 a missing UA.
-    let (response, content_type) = match fetch_upstream(&http_client, url.clone(), true).await {
+    let (response, content_type) = match fetch_upstream(
+        http_client,
+        url.clone(),
+        true,
+        context.public_only,
+    )
+    .await
+    {
         Ok(ok) => ok,
         // A minority of hosts reject our browser UA or serve a non-image
         // challenge page. Retry once with no UA to cover them.
         Err(err) if err.is_retryable_without_ua() => {
             tracing::info!(url = %params.url, error = %err, "retrying upstream fetch without User-Agent");
-            fetch_upstream(&http_client, url, false).await?
+            fetch_upstream(http_client, url, false, context.public_only).await?
         }
         Err(err) => return Err(err),
     };
@@ -249,11 +261,12 @@ async fn fetch_upstream(
     http_client: &reqwest::Client,
     mut url: Url,
     send_user_agent: bool,
+    public_only: bool,
 ) -> Result<(reqwest::Response, String), ProxyError> {
     let mut redirects_remaining = MAX_REDIRECTS;
 
     let response = loop {
-        assert_not_internal(&url).await?;
+        assert_not_internal(&url, public_only).await?;
         let response = send_request(http_client, &url, send_user_agent).await?;
         let status = response.status();
 
@@ -294,7 +307,7 @@ fn validate_url(raw_url: &str) -> Result<Url, ProxyError> {
     Ok(url)
 }
 
-async fn assert_not_internal(url: &Url) -> Result<(), ProxyError> {
+async fn assert_not_internal(url: &Url, public_only: bool) -> Result<(), ProxyError> {
     let host = url.host_str().ok_or(ProxyError::MissingHost)?;
 
     let port = url.port_or_known_default().unwrap_or(80);
@@ -303,7 +316,12 @@ async fn assert_not_internal(url: &Url) -> Result<(), ProxyError> {
         .map_err(ProxyError::DnsLookupFailed)?;
 
     for addr in addrs {
-        if is_private_ip(&addr.ip()) {
+        let blocked = if public_only {
+            crate::outbound::remote_image::is_private_ip(&addr.ip())
+        } else {
+            is_private_ip(&addr.ip())
+        };
+        if blocked {
             tracing::warn!(host, ip = %addr.ip(), "blocked request to private/internal IP");
             return Err(ProxyError::PrivateIp);
         }

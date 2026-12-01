@@ -315,22 +315,32 @@ fn test_redirect_target_missing_location() {
 #[tokio::test]
 async fn test_assert_not_internal_blocks_loopback() {
     let url = Url::parse("http://127.0.0.1/secret").unwrap();
-    let result = assert_not_internal(&url).await;
+    let result = assert_not_internal(&url, false).await;
     assert!(matches!(result, Err(ProxyError::PrivateIp)));
 }
 
 #[tokio::test]
 async fn test_assert_not_internal_blocks_metadata_endpoint() {
     let url = Url::parse("http://169.254.169.254/latest/meta-data/").unwrap();
-    let result = assert_not_internal(&url).await;
+    let result = assert_not_internal(&url, false).await;
     assert!(matches!(result, Err(ProxyError::PrivateIp)));
 }
 
 #[tokio::test]
 async fn test_assert_not_internal_allows_public() {
     let url = Url::parse("https://example.com/image.png").unwrap();
-    let result = assert_not_internal(&url).await;
+    let result = assert_not_internal(&url, false).await;
     assert!(result.is_ok());
+}
+
+#[tokio::test]
+async fn workspace_proxy_checks_the_strict_guard_before_fetching() {
+    let client = build_http_client(true).unwrap();
+    for address in ["100.64.0.1", "198.18.0.1", "192.0.2.1"] {
+        let target = Url::parse(&format!("http://{address}/image.png")).unwrap();
+        let result = fetch_upstream(&client, target, true, true).await;
+        assert!(matches!(result, Err(ProxyError::PrivateIp)));
+    }
 }
 
 // These expectations come from the deployed generic proxy contract. Keep them

@@ -29,6 +29,9 @@ use models_permissions::share_permission::team_share::TeamShareFacts;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+mod capture;
+
+use crate::domain::capture::{CaptureAttempt, CaptureSelection, CaptureState};
 use crate::domain::meetings::{
     GuestId, Meeting, MeetingPreparation, MeetingToken, UpdateMeetingRequest,
 };
@@ -255,6 +258,56 @@ impl PgCallRepo {
 
 impl CallRepository for PgCallRepo {
     type Err = sqlx::Error;
+
+    async fn get_capture_attempt(
+        &self,
+        call_id: Uuid,
+    ) -> Result<Option<CaptureAttempt>, Self::Err> {
+        self.capture_attempt(call_id).await
+    }
+
+    async fn claim_capture(
+        &self,
+        call_id: Uuid,
+        actor: &str,
+        selection: CaptureSelection,
+    ) -> Result<bool, Self::Err> {
+        self.reserve_capture(call_id, actor, selection).await
+    }
+
+    async fn capture_participant_is_verified(
+        &self,
+        call_id: Uuid,
+        actor: &str,
+    ) -> Result<bool, Self::Err> {
+        self.verified_capture_participant(call_id, actor).await
+    }
+
+    async fn update_capture_state(
+        &self,
+        call_id: Uuid,
+        recording: bool,
+        expected: &[CaptureState],
+        next: CaptureState,
+    ) -> Result<bool, Self::Err> {
+        self.change_capture_state(call_id, recording, expected, next)
+            .await
+    }
+
+    async fn purge_expired_capture(&self) -> Result<(), Self::Err> {
+        self.purge_capture_batch().await
+    }
+
+    async fn has_retained_capture_transcript(&self, call_id: Uuid) -> Result<bool, Self::Err> {
+        Ok(sqlx::query!(
+            "SELECT call_id FROM workspace_call_capture
+             WHERE call_id = $1 AND transcription <> 0 AND expires_at > now()",
+            call_id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .is_some())
+    }
 
     async fn can_join_call(&self, call_id: &Uuid, user_id: &str) -> Result<bool, Self::Err> {
         sqlx::query_scalar!(
@@ -1155,7 +1208,13 @@ impl CallRepository for PgCallRepo {
     ) -> Result<(), Self::Err> {
         sqlx::query!(
             r#"
+            WITH receipt AS MATERIALIZED (
+                SELECT expires_at FROM workspace_call_capture WHERE call_id = $1 FOR UPDATE
+            )
             UPDATE call_records SET recording_key = $2 WHERE id = $1
+              AND NOT EXISTS (
+                  SELECT 1 FROM receipt WHERE expires_at <= clock_timestamp()
+              )
             "#,
             call_record_id,
             recording_key,
@@ -1491,6 +1550,7 @@ impl CallRepository for PgCallRepo {
         let Some(archived) = sqlx::query!(
             r#"
             SELECT cr.id, cr.channel_id, cr.room_name, cr.created_by, cr.started_at, cr.ended_at, cr.duration_ms, cr.egress_id, cr.recording_key, cr.preview_url, cr.recording_started_at, cr.custom_name, cr.summary,
+                   EXISTS (SELECT 1 FROM workspace_call_capture WHERE call_id = cr.id AND expires_at <= now()) AS "capture_expired!",
                    ce.discussion,
                    sp.team_share_access_level AS "team_share_access_level?: AccessLevel"
             FROM call_records cr
@@ -1548,7 +1608,10 @@ impl CallRepository for PgCallRepo {
         })
         .collect();
 
-        let transcript = sqlx::query!(
+        let transcript = if archived.capture_expired {
+            Vec::new()
+        } else {
+            sqlx::query!(
             r#"
             SELECT id, segment_id, speaker_id, diarized_speaker_id, custom_speaker, content, started_at, ended_at, sequence_num
             FROM call_record_transcripts
@@ -1570,7 +1633,8 @@ impl CallRepository for PgCallRepo {
             ended_at: row.ended_at,
             sequence_num: row.sequence_num,
         })
-        .collect();
+            .collect()
+        };
 
         tx.commit().await?;
         Ok(Some(CallRecord {
@@ -1587,15 +1651,17 @@ impl CallRepository for PgCallRepo {
             started_at: archived.started_at,
             ended_at: Some(archived.ended_at),
             duration_ms: Some(archived.duration_ms),
-            egress_id: archived.egress_id,
-            recording_started_at: archived.recording_started_at,
-            recording_key: archived.recording_key,
-            preview_key: archived.preview_url,
+            egress_id: archived.egress_id.filter(|_| !archived.capture_expired),
+            recording_started_at: archived
+                .recording_started_at
+                .filter(|_| !archived.capture_expired),
+            recording_key: archived.recording_key.filter(|_| !archived.capture_expired),
+            preview_key: archived.preview_url.filter(|_| !archived.capture_expired),
             recording_url: None,
             recording_preview_url: None,
             channel_name: None,
             custom_name: archived.custom_name,
-            summary: archived.summary,
+            summary: archived.summary.filter(|_| !archived.capture_expired),
             share_with_team: archived.team_share_access_level.is_some(),
             team_share_access_level: archived.team_share_access_level,
             is_active: false,
@@ -2001,7 +2067,13 @@ impl CallRepository for PgCallRepo {
         // Tolerate missing rows: summarization can race with record deletion.
         let result = sqlx::query!(
             r#"
+            WITH receipt AS MATERIALIZED (
+                SELECT expires_at FROM workspace_call_capture WHERE call_id = $1 FOR UPDATE
+            )
             UPDATE call_records SET summary = $2 WHERE id = $1
+              AND NOT EXISTS (
+                  SELECT 1 FROM receipt WHERE expires_at <= clock_timestamp()
+              )
             "#,
             call_id,
             summary,

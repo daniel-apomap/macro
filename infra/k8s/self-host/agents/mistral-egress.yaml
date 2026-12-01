@@ -1,0 +1,23 @@
+# The harness and DSS call the Mistral API, and nothing else outside the
+# cluster. The provider's addresses change, so this follows the DNS answer
+# (Cilium toFQDNs), as the Proton submission policy does. If you set
+# MISTRAL_API_BASE_URL to another host, change matchName to that host.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: workspace-agents-mistral-egress}
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [workspace-agents, workspace-storage]}
+  egress:
+    # Observe DNS responses for toFQDNs. Match the cluster's actual DNS labels
+    # if it uses a different CoreDNS setup.
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system}
+          matchExpressions:
+            - {key: "k8s:k8s-app", operator: In, values: [kube-dns, coredns]}
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+          rules: {dns: [{matchPattern: "*"}]}
+    - toFQDNs: [{matchName: api.mistral.ai}]
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]

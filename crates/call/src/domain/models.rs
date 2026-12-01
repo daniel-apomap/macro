@@ -921,6 +921,9 @@ pub enum CallError {
     /// The request body violates an API contract (e.g. exceeds a size cap).
     #[error("{0}")]
     InvalidRequest(String),
+    /// The requested range of a recording cannot be served.
+    #[error("recording byte range not satisfiable")]
+    RecordingRangeNotSatisfiable,
     /// The caller is authenticated but not allowed to perform this change
     /// (for example, only the call's creator may change team sharing).
     #[error("forbidden: {0}")]

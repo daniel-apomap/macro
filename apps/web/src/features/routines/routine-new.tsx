@@ -1,6 +1,5 @@
-import { useHasPaidAccess } from '@core/auth/license';
-import { defaultModelForPlan } from '@core/component/AI/constant';
 import { createSignal, onCleanup, Show } from 'solid-js';
+import { useDefaultAgentModel } from '../workspace-ai-models/use-default-agent-model';
 import type { RoutineDraftStorage } from './context/routine-sources';
 import type { ScheduleDraft } from './core/draft';
 import {
@@ -29,7 +28,7 @@ export function RoutineNew(props: {
   onCancel(): void;
 }) {
   const source = createRoutineCreatorSource();
-  const hasPaidAccess = useHasPaidAccess();
+  const defaultModel = useDefaultAgentModel();
   // Each start remounts the page, so its editors take the new draft.
   const [start, setStart] = createSignal<{ draft?: ScheduleDraft }>({});
   onCleanup(onRoutineDraftStarted((draft) => setStart({ draft })));
@@ -51,7 +50,7 @@ export function RoutineNew(props: {
           <RoutineNewView
             mobileHeader={(header) => <MobileRoutineEditorHeader {...header} />}
             source={source}
-            defaultModel={defaultModelForPlan(hasPaidAccess())}
+            defaultModel={defaultModel()}
             decisionsEnabled
             CreatedItem={RoutineCreatedItem}
             storage={storage}

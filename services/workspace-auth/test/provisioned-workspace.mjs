@@ -26,6 +26,9 @@ const removalMigration = migrationFiles.find((file) =>
 const featureMigration = migrationFiles.find((file) =>
   file.endsWith('_workspace_feature_flags.sql')
 );
+const aiModelMigration = migrationFiles.find((file) =>
+  file.endsWith('_workspace_ai_model_policy.sql')
+);
 
 export async function addPrimary(db, email) {
   const subject = randomUUID();
@@ -47,6 +50,7 @@ export async function addPrimary(db, email) {
 
 export async function workspace(t, {
   beforeMigration,
+  featureProfiles,
   deliverInvite = async () => {
     throw new Error('Relay unavailable');
   },
@@ -56,6 +60,7 @@ export async function workspace(t, {
   assert.ok(bootstrapMigration, 'expected the MacroDB bootstrap migration');
   assert.ok(removalMigration, 'expected the MacroDB team removal migration');
   assert.ok(featureMigration, 'expected the MacroDB feature flag migration');
+  assert.ok(aiModelMigration, 'expected the MacroDB AI model policy migration');
   const testDatabase = `bootstrap_${randomBytes(6).toString('hex')}`;
   const readerRole = `${testDatabase}_reader`;
   const writerRole = `${testDatabase}_writer`;
@@ -111,6 +116,8 @@ export async function workspace(t, {
   for (const file of [
     '20261001131042_channel_agents.sql',
     '20261001135138_direct_agent_membership_invariant.sql',
+    '20261201092945_create_static_file_metadata.sql',
+    '20261201133846_bind_workspace_static_file_access.sql',
   ]) {
     await db.query(readFileSync(new URL(file, migrations), 'utf8'));
   }
@@ -127,6 +134,7 @@ export async function workspace(t, {
     )
   );
   await db.query(readFileSync(new URL(featureMigration, migrations), 'utf8'));
+  await db.query(readFileSync(new URL(aiModelMigration, migrations), 'utf8'));
 
   function provision() {
     const cliUrl = new URL(url);
@@ -175,6 +183,7 @@ export async function workspace(t, {
     authDb,
     macroDb: reader,
     settingsDb: writer,
+    featureProfiles,
     tenant: 'workspace',
     audience: 'workspace-api',
     sessionSecret: randomBytes(32).toString('hex'),
@@ -259,4 +268,25 @@ export async function workspace(t, {
     readerRole,
     writerRole,
   };
+}
+
+// A provisioned workspace with one team whose signed-in owner, admin and
+// member route tests act as.
+export async function workspaceTeam(t, options) {
+  const provisioned = await workspace(t, options);
+  const { db, enrollPerson } = provisioned;
+  const owner = await enrollPerson('owner@example.test');
+  const admin = await enrollPerson('admin@example.test');
+  const member = await enrollPerson('member@example.test');
+  const teamId = randomUUID();
+  await db.query(
+    "INSERT INTO team (id, name, slug, owner_id, seat_count) VALUES ($1, 'Team', 'TEAM', $2, 3)",
+    [teamId, owner.id]
+  );
+  await db.query(
+    `INSERT INTO team_user (user_id, team_id, team_role)
+     VALUES ($1, $4, 'owner'), ($2, $4, 'admin'), ($3, $4, 'member')`,
+    [owner.id, admin.id, member.id, teamId]
+  );
+  return { ...provisioned, owner, admin, member };
 }

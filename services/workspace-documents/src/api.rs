@@ -138,7 +138,6 @@ fn internal(e: impl std::fmt::Display) -> StatusCode {
 pub fn router(app: App) -> Router {
     Router::new()
         .route("/health", get(|| async { StatusCode::OK }))
-        .merge(crate::meetings::routes())
         .merge(crate::notifications::routes())
         .merge(crate::home_saved_views::routes())
         .merge(crate::conversations::routes())
@@ -166,7 +165,7 @@ pub fn router(app: App) -> Router {
             "/dss/entities/{kind}/{id}/access-requests",
             get(share_state),
         )
-        .route("/dss/collab_surfaces/{id}/token", post(form_token))
+        .route("/dss/collab_surfaces/{id}/token", post(surface_token))
         .route("/sync/document/{id}/exists", head(room_exists))
         .route("/sync/document/{id}/connect", get(connect))
         .layer(DefaultBodyLimit::max(1024 * 1024))
@@ -387,20 +386,17 @@ pub(crate) struct Grant {
     pub(crate) token: String,
 }
 
-async fn form_token(
+async fn surface_token(
     State(app): State<App>,
     EditorMember(session): EditorMember,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    if !app.form_rooms_enabled {
-        return Err(StatusCode::NOT_FOUND);
-    }
-    let receipt = app
-        .form_receipt(&session.user, id)
+    let token = app
+        .surface_editor_token(&session, id)
         .await
         .map_err(access_error)?;
     Ok(Json(serde_json::json!({
-        "token": app.editor_token(&session, &receipt).map_err(internal)?,
+        "token": token,
     })))
 }
 

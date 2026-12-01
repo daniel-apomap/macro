@@ -3,35 +3,45 @@ import { jsonObject, onlyFields, queryFields, RequestError } from './http.mjs';
 import { requireWriter, transaction } from './macrodb.mjs';
 import { lockAdminTeam } from './team.mjs';
 
-// The web app's Settings → Features page reads the same file, so a key the
-// page offers is exactly a key this service accepts.
-const keys = catalog.map(({ key }) => key);
+// The web app reads the same catalog. Profiles only make a switch available;
+// they never automatically turn the switch on or authorize a request.
+export function workspaceFeatureKeys(profiles = []) {
+  const configured = new Set(profiles);
+  return {
+    base: catalog.filter(({ profile }) => !profile).map(({ key }) => key),
+    available: catalog
+      .filter(({ profile }) => configured.has(profile))
+      .map(({ key }) => key),
+  };
+}
 
 // The profile reader has no access to the private workspace_auth schema, so
 // reads use the settings writer too. Rows for keys the catalog has since
 // dropped stay stored but are not reported.
-async function featureValues(db) {
+async function featureValues(db, { base, available }) {
   const { rows } = await db.query(
     `SELECT key, enabled FROM workspace_auth.feature_flags
      WHERE key = ANY($1::text[])`,
-    [keys],
+    [[...base, ...available]],
   );
   const flags = {};
   for (const { key, enabled } of rows) flags[key] = enabled;
-  return { flags };
+  return available.length ? { flags, available } : { flags };
 }
 
-export async function getFeatures({ url, writer }) {
+export async function getFeatures({ url, writer, features }) {
   queryFields(url, []);
-  return [200, await featureValues(requireWriter(writer))];
+  return [200, await featureValues(requireWriter(writer), features)];
 }
 
 // `true` or `false` stores the workspace value; `null` returns the key to the
 // web build's own value. One request applies all its changes or none.
-export async function putFeatures({ req, url, writer, profile }) {
+export async function putFeatures({ req, url, writer, profile, features }) {
   queryFields(url, []);
   const { flags } = await jsonObject(req, ['flags']);
-  const changes = Object.entries(onlyFields(flags, keys));
+  const changes = Object.entries(
+    onlyFields(flags, [...features.base, ...features.available])
+  );
   if (!changes.length) throw new RequestError(400, 'Expected a feature value');
 
   const stored = [];
@@ -66,6 +76,6 @@ export async function putFeatures({ req, url, writer, profile }) {
         [reset],
       );
     }
-    return [200, await featureValues(db)];
+    return [200, await featureValues(db, features)];
   });
 }

@@ -1,6 +1,7 @@
 //! Static-file metadata adapter for channel picture authorization.
 
 use crate::domain::ports::{ChannelPictureFile, ChannelPictureFiles};
+use macro_user_id::user_id::MacroUserIdStr;
 use static_file_service_client::StaticFileServiceClient;
 use uuid::Uuid;
 
@@ -18,10 +19,14 @@ impl StaticFileChannelPictures {
 }
 
 impl ChannelPictureFiles for StaticFileChannelPictures {
-    async fn get_picture_file(&self, file_id: Uuid) -> anyhow::Result<Option<ChannelPictureFile>> {
+    async fn get_picture_file(
+        &self,
+        file_id: Uuid,
+        actor: &MacroUserIdStr<'_>,
+    ) -> anyhow::Result<Option<ChannelPictureFile>> {
         Ok(self
             .client
-            .get_file_metadata(&file_id.to_string())
+            .get_file_metadata_as(&file_id.to_string(), actor.as_ref())
             .await?
             .map(|file| ChannelPictureFile {
                 owner_id: file.owner_id,

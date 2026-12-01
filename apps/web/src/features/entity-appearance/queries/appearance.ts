@@ -25,7 +25,7 @@ import {
   type EntityAppearance,
   readEntityAppearance,
   sameAppearance,
-  supportsEntityAppearance,
+  supportsAppearanceEditing,
 } from '../core/appearance';
 import type { AppearanceEntity } from '../types';
 import {
@@ -157,7 +157,7 @@ export function createSaveEntityAppearance(sources: {
     return Telemetry.span('entity.appearance.apply', async (span) => {
       span.setAttr('entity.id', entity.id);
       span.setAttr('entity.type', entity.type);
-      if (!supportsEntityAppearance(entity) || !isCurrent())
+      if (!supportsAppearanceEditing(entity) || !isCurrent())
         return err(t('appearance.saveFailed'));
       const adapter = appearanceAdapter(
         sources.queryClient,

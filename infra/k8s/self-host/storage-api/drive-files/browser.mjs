@@ -22,11 +22,11 @@ let checks = requested;
 if (noConverter) {
   checks = ['pdf', 'png', 'batch'];
 } else if (!requested.length) {
-  checks = ['pdf', 'docx', 'png', 'batch'];
+  checks = ['pdf', 'docx', 'pptx', 'png', 'batch'];
 }
 assert.ok(
-  checks.every((check) => ['pdf', 'docx', 'png', 'batch'].includes(check)),
-  'Choose pdf, docx, png, batch, or the separate pdf-raster profile',
+  checks.every((check) => ['pdf', 'docx', 'pptx', 'png', 'batch'].includes(check)),
+  'Choose pdf, docx, pptx, png, batch, or the separate pdf-raster profile',
 );
 
 const browser = await chromium.launch({
@@ -126,7 +126,7 @@ try {
     const response = await rejection;
     assert.equal(response.status(), 400, 'reject new DOCX at reservation without a worker');
     const body = await response.json();
-    assert.match(body.message, /DOCX uploads are disabled/);
+    assert.match(body.message, /Office uploads are disabled/);
     assert.equal(body.data, undefined, 'do not return a pending document or a PUT URL');
     console.log('New DOCX was refused before reservation in the PDF/raster profile.');
   }
@@ -156,7 +156,9 @@ try {
     const mime = {
       pdf: 'application/pdf', png: 'image/png',
       docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     }[extension];
+    const converted = extension === 'docx' || extension === 'pptx';
     const source = await readFile(join(process.argv[2], `sample.${extension}`));
     const name = `preview-${extension}-${crypto.randomUUID()}`;
     const uploadName = `${name}.${extension}`;
@@ -171,7 +173,7 @@ try {
     const location = await request(a, locationPath);
     assert.equal(location.status, 200);
     assert.equal(location.data.type, 'presignedUrl');
-    assert.equal(location.data.content.location, extension === 'docx' ? 'converted_pdf' : 'object_storage');
+    assert.equal(location.data.content.location, converted ? 'converted_pdf' : 'object_storage');
     const path = `${metadataPath}/${extension === 'png' ? 'private-source' : 'private-pdf'}/${version}`;
     assert.equal(location.data.presignedUrl, path);
 
@@ -179,12 +181,12 @@ try {
     assert.equal(bytes.status, 200);
     assert.match(bytes.cache, /no-store/);
     if (extension !== 'png') assert.equal(Buffer.from(bytes.bytes).subarray(0, 5).toString(), '%PDF-');
-    if (extension !== 'docx') {
+    if (!converted) {
       assert.deepEqual(Buffer.from(bytes.bytes), source, 'original file remains unchanged');
     }
     const exported = await request(a, `${metadataPath}/export`);
     assert.equal(exported.status, 200);
-    assert.equal(exported.data.presigned_url, extension === 'docx' ? `${metadataPath}/private-source/${version}` : path);
+    assert.equal(exported.data.presigned_url, converted ? `${metadataPath}/private-source/${version}` : path);
     const original = await read(a, exported.data.presigned_url);
     assert.equal(original.status, 200);
     assert.deepEqual(Buffer.from(original.bytes), source, 'export returns the original bytes');
@@ -202,9 +204,9 @@ try {
     assert.equal((await read(a, path)).status, 200, 'late cancellation must preserve a ready file');
 
     await a.goto(`${origin}${folderPath}`, { waitUntil: 'domcontentloaded' });
-    // Drive displays the full filename for images, but just the title for PDFs and DOCX.
-    const title = extension === 'png' ? uploadName : name;
-    const rowTitle = a.getByRole('row').getByText(title, { exact: true });
+    const rowTitle = a.getByRole('row').getByText(
+      new RegExp(`^${name}(\\.${extension})?$`)
+    );
     await rowTitle.waitFor();
     const [preview] = await Promise.all([
       a.waitForResponse(
@@ -222,7 +224,11 @@ try {
         metadata.documentName,
       );
     } else {
-      const text = extension === 'docx' ? 'Private Drive preview fixture' : 'Private Drive PDF fixture';
+      const text = {
+        pdf: 'Private Drive PDF fixture',
+        docx: 'Private Drive preview fixture',
+        pptx: 'Private Drive presentation fixture',
+      }[extension];
       await a.locator('.pdfViewer .page .textLayer').filter({ hasText: text }).first().waitFor();
     }
 

@@ -20,6 +20,8 @@ The live call UI belongs to `features/channel/Call`, not this feature.
 ## Boundaries
 
 - Read records through `useCallRecordQuery`; keep storage and SDK contracts unchanged.
+- Playback and Download accept a relative, session-checked `recordingUrl` from
+  self-hosted DSS as well as a signed upstream URL.
 - Read discussion through `CallDiscussionHistory`'s source slot; preserve channel authorization and canonical call-chat roots.
 - Fullscreen the recording workspace to retain its video and transcript; scope the panel toggle to that fullscreen session, and keep native iOS fullscreen video-only.
 - Keep one media element across summary, transcript, chat and pinned controls; preserve idle-control visibility, menu focus and native volume state.

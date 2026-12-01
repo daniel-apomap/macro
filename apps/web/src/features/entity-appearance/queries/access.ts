@@ -4,7 +4,7 @@ import type { Accessor } from 'solid-js';
 import { match } from 'ts-pattern';
 import type { EntityData } from '../../entity/types/entity';
 import { useProjectIdentityQuery } from '../../projects/queries/project-identity';
-import { supportsEntityAppearance } from '../core/appearance';
+import { supportsAppearanceEditing } from '../core/appearance';
 
 /** Menu-owned access reads, never one permission request per rendered icon. */
 export function useAppearanceEditAccess(
@@ -13,7 +13,7 @@ export function useAppearanceEditAccess(
 ) {
   const target = () => {
     const current = entity();
-    return current && userId() && supportsEntityAppearance(current)
+    return current && userId() && supportsAppearanceEditing(current)
       ? current
       : undefined;
   };

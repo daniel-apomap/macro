@@ -1,0 +1,20 @@
+# Add after sync/browser, tasks-projects and data-workflows. Apply the
+# dedicated grants and qualify the workflows before offering the switches.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configMapGenerator:
+  - name: workspace-gateway-nginx
+    behavior: merge
+    files: [data-workflows-task-features.routes]
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-auth}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: auth
+                env:
+                  - {name: WORKSPACE_FEATURES_TASKS, value: "true"}

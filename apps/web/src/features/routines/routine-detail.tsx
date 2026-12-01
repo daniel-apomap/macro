@@ -6,9 +6,7 @@ import { useFeatureFlag } from '@app/lib/analytics/posthog';
 import { t } from '@app/lib/i18n';
 import { useSplitLayout } from '@components/app/split-layout/layout';
 import { useSplitPanelOrThrow } from '@components/app/split-layout/layoutUtils';
-import { useHasPaidAccess } from '@core/auth/license';
 import { useBlockId } from '@core/block';
-import { defaultModelForPlan } from '@core/component/AI/constant';
 import { chatAttachmentMentionToMarkdown } from '@core/component/AI/util/chatAttachmentMention';
 import { toast } from '@core/component/Toast/Toast';
 import {
@@ -22,6 +20,7 @@ import { fireAndForget } from '@core/util/fireAndForget';
 import { useSystemSkillsQuery } from '@queries/storage/system-skills';
 import { getOwner, type JSX, onMount, Show } from 'solid-js';
 import { EntityAppearanceTrigger } from '../entity-appearance/entity-appearance';
+import { useDefaultAgentModel } from '../workspace-ai-models/use-default-agent-model';
 import { getErrorMessage } from './core/routine-draft';
 import {
   createAgentHistoryMetadata,
@@ -71,9 +70,11 @@ export function RoutineDetail(props: {
   const layout = useSplitLayout();
   const panel = useSplitPanelOrThrow();
   const userId = useUserId();
-  const hasPaidAccess = useHasPaidAccess();
+  const defaultModel = useDefaultAgentModel();
   const sharing = useFeatureFlag(enableRoutineSharing);
   const appearanceFlag = useFeatureFlag(enableEntityAppearance);
+  const appearanceEnabled = () =>
+    import.meta.env.MODE !== 'selfhost' && appearanceFlag().enabled;
   const back = () => {
     if (props.onBack) props.onBack();
     else if (isTouchDevice() && panel.handle.canGoBack()) panel.handle.goBack();
@@ -181,20 +182,20 @@ export function RoutineDetail(props: {
         source={source}
         userId={userId}
         identityIcon={
-          appearanceFlag().enabled && ownedByViewer() && source.entity()
+          appearanceEnabled() && ownedByViewer() && source.entity()
             ? changeIcon
             : undefined
         }
         appearanceMenu={
           <Show
             when={
-              appearanceFlag().enabled && ownedByViewer() && source.entity()
+              appearanceEnabled() && ownedByViewer() && source.entity()
             }
           >
             {(entity) => <EntityAppearanceMenu entity={entity()} />}
           </Show>
         }
-        defaultModel={defaultModelForPlan(hasPaidAccess())}
+        defaultModel={defaultModel()}
         decisionsEnabled
         initialTab={props.initialTab}
         onBack={back}

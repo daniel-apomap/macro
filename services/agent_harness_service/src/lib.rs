@@ -52,6 +52,7 @@ mod solver_runs;
 mod speech_gateway;
 mod trigger;
 mod voice_gateway;
+mod workspace_models;
 
 #[cfg(test)]
 mod test;
@@ -279,6 +280,9 @@ pub async fn run() -> anyhow::Result<()> {
         .resolve_remote_secrets(Environment::new_or_prod(), &secrets)
         .await
         .context("failed to resolve agent harness service secrets")?;
+    // Strict model routing (a self-hosted deployment) fails here, naming
+    // what is missing, rather than on the first turn.
+    agent::self_hosted::check_model_routing().context("model routing is misconfigured")?;
     let computer_fleet = config.computer_fleet()?;
     let non_user_owners = config.non_user_owners()?;
     let bot_id = BotId::new_from_uuid(config.harness_bot_id);
@@ -833,32 +837,41 @@ pub async fn run() -> anyhow::Result<()> {
         }),
         None => None,
     };
-    let public_mcp_router = public_mcp::router(
-        &config,
-        &secrets,
-        tool_context.clone(),
-        pool.clone(),
-        aws_sdk_kms::Client::new(&aws_config),
-        macro_auth::middleware::decode_jwt::JwtValidationArgs::new_with_secret_manager(
-            config.environment,
+    // `PUBLIC_MCP=off` leaves public MCP and its OAuth broker unmounted: the
+    // broker resolves its identity provider in FusionAuth at startup, which a
+    // self-hosted install does not run.
+    let public_mcp_router = if macro_env_var::maybe_read_env("PUBLIC_MCP").as_deref() == Some("off")
+    {
+        tracing::warn!("PUBLIC_MCP=off: public MCP and its OAuth routes are not served");
+        axum::Router::new()
+    } else {
+        public_mcp::router(
+            &config,
             &secrets,
+            tool_context.clone(),
+            pool.clone(),
+            aws_sdk_kms::Client::new(&aws_config),
+            macro_auth::middleware::decode_jwt::JwtValidationArgs::new_with_secret_manager(
+                config.environment,
+                &secrets,
+            )
+            .await?,
+            event_broker_tracker.clone(),
+            service_shutdown.clone(),
+            public_code_mode,
+            feature_flags
+                .clone()
+                .map(|flags| {
+                    anthropic_gateway::brain::BrainRollout::new(
+                        agent_credentials::rollout::PgAgentCreators::new(pool.clone()),
+                        flags,
+                    )
+                })
+                .unwrap_or_default(),
         )
-        .await?,
-        event_broker_tracker.clone(),
-        service_shutdown.clone(),
-        public_code_mode,
-        feature_flags
-            .clone()
-            .map(|flags| {
-                anthropic_gateway::brain::BrainRollout::new(
-                    agent_credentials::rollout::PgAgentCreators::new(pool.clone()),
-                    flags,
-                )
-            })
-            .unwrap_or_default(),
-    )
-    .await
-    .context("failed to compose public MCP")?;
+        .await
+        .context("failed to compose public MCP")?
+    };
     // Session tasks are read as the owner through the same services Macro's own tools use.
     let task_directory = agent_harness::outbound::session_tasks::DocumentTaskDirectory::new(
         tool_context.document_tool_context.service.clone(),
@@ -1065,13 +1078,20 @@ pub async fn run() -> anyhow::Result<()> {
     // their model context from the same log every frame lands in.
     let frames = Arc::new(LogFrameSource::new(session_repo.clone()));
     let permissions_repo = roles_and_permissions::outbound::pgpool::MacroDB::new(pool.clone());
-    let inmem_model_access: Arc<dyn agent_inmem::domain::model_access::InMemModelAccess> = Arc::new(
-        agent_inmem::domain::model_access::PermissionModelAccess::new(
-            roles_and_permissions::domain::service::UserRolesAndPermissionsServiceImpl::new(
-                permissions_repo,
-            ),
-        ),
-    );
+    // A self-hosted workspace offers the models its owners and admins
+    // enabled, whatever anyone's plan; elsewhere the plan decides.
+    let inmem_model_access: Arc<dyn agent_inmem::domain::model_access::InMemModelAccess> =
+        if agent::self_hosted::strict_routing() {
+            Arc::new(workspace_models::PgWorkspaceModels::new(pool.clone()))
+        } else {
+            Arc::new(
+                agent_inmem::domain::model_access::PermissionModelAccess::new(
+                    roles_and_permissions::domain::service::UserRolesAndPermissionsServiceImpl::new(
+                        permissions_repo,
+                    ),
+                ),
+            )
+        };
     // Agents' own Anthropic and OpenAI keys, under the Cursor key's CMK this
     // role already decrypts with. Decrypt-only for the same reason as Cursor
     // keys: saving them is the authentication service's job. Only agents
@@ -1324,7 +1344,7 @@ pub async fn run() -> anyhow::Result<()> {
     )
     .with_macro_event_broker(broker.clone());
     let lexical = LexicalClient::new(
-        config.internal_api_key.clone(),
+        ai_tools::lexical_service_key(&config.internal_api_key),
         LexicalServiceUrl::new()?.to_string(),
     );
     let message_realtime = messages::outbound::connection_gateway::ConnectionGatewayMessages(

@@ -87,6 +87,12 @@ try {
         ...config,
         macroDb,
         settingsDb,
+        featureProfiles: [
+          ...(process.env.WORKSPACE_FEATURES_TASKS === 'true' ? ['tasks'] : []),
+          ...(process.env.WORKSPACE_FEATURES_CRM_MERGE === 'true'
+            ? ['crm_merge']
+            : []),
+        ],
         accessSecret,
         tenant: required('WORKSPACE_TENANT_ID'),
         audience: required('WORKSPACE_JWT_AUDIENCE'),

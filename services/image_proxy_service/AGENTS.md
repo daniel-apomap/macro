@@ -40,6 +40,9 @@ remote image URLs through an authenticated, SSRF-guarded fetch.
 - Keep the generic proxy client and resolver compatible with its deployed contract;
   construct the favicon client separately with the strict outbound DNS guard,
   disabled environment proxies, and trace propagation.
+- `IMAGE_PROXY_PUBLIC_ONLY=true` uses that strict DNS guard and disables
+  environment proxies for generic images too. The private workspace sets it
+  explicitly; the hosted default is unchanged.
 - Never bypass either DNS guard; both paths must reject internal addresses at
   connection time as well as before each redirect hop.
 - Serve only image types (`ALLOWED_MEDIA_TYPES`). Every `/proxy` response

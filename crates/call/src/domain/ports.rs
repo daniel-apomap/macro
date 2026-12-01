@@ -46,6 +46,45 @@ pub trait CallRepository: Send + Sync + 'static {
     /// The error type returned by repository operations.
     type Err: Into<anyhow::Error> + Send + Debug;
 
+    /// Fetch the durable start receipt for an active call.
+    fn get_capture_attempt(
+        &self,
+        call_id: Uuid,
+    ) -> impl Future<Output = Result<Option<super::capture::CaptureAttempt>, Self::Err>> + Send;
+
+    /// Check the exact call's active human attendance and verified account.
+    fn capture_participant_is_verified(
+        &self,
+        call_id: Uuid,
+        actor: &str,
+    ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
+
+    /// Claim the only capture start, provided the member still participates and qualifies.
+    fn claim_capture(
+        &self,
+        call_id: Uuid,
+        actor: &str,
+        selection: super::capture::CaptureSelection,
+    ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
+
+    /// Acknowledge one feature's state without overwriting a later acknowledgement.
+    fn update_capture_state(
+        &self,
+        call_id: Uuid,
+        recording: bool,
+        expected: &[super::capture::CaptureState],
+        next: super::capture::CaptureState,
+    ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
+
+    /// Remove due capture artifacts and keep their call records and discussions.
+    fn purge_expired_capture(&self) -> impl Future<Output = Result<(), Self::Err>> + Send;
+
+    /// An opted-in archived transcript can be used until its deadline.
+    fn has_retained_capture_transcript(
+        &self,
+        call_id: Uuid,
+    ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
+
     /// Whether this account may enter this live call as a participant.
     fn can_join_call(
         &self,
@@ -607,8 +646,10 @@ pub trait CallStartLimiter: Send + Sync {
 pub struct RecordingDownload {
     /// MIME type of the stored recording.
     pub content_type: String,
-    /// Size of the stored recording in bytes.
+    /// Size of the response in bytes.
     pub content_length: u64,
+    /// Content-Range returned by storage when a single byte range was served.
+    pub content_range: Option<String>,
     /// Bytes streamed from storage, without loading the full recording.
     pub chunks: BoxStream<'static, anyhow::Result<Vec<u8>>>,
 }
@@ -619,31 +660,33 @@ pub trait RecordingStorage: Send + Sync + 'static {
     fn open_recording(
         &self,
         recording_key: &str,
-    ) -> impl Future<Output = anyhow::Result<Option<RecordingDownload>>> + Send;
+        byte_range: Option<&str>,
+    ) -> impl Future<Output = Result<Option<RecordingDownload>, CallError>> + Send;
 
-    /// Generate a storage- or distribution-signed GET URL for a recording key.
+    /// Return the authorized playback path or a signed URL for a recording key.
     ///
     /// The key is in `UUID/TIMESTAMP.ext` format. Implementations must
     /// prepend the appropriate prefix (e.g. `calls/`) when constructing
     /// the full object key.
-    fn presign_recording_url(
+    fn recording_url(
         &self,
+        call_id: &Uuid,
         recording_key: &str,
     ) -> impl Future<Output = anyhow::Result<String>> + Send;
 
-    /// Generate a storage- or distribution-signed GET URL for a preview key.
+    /// Generate a signed GET URL for a preview, if the deployment serves one.
     ///
     /// The preview key/path is stored as a full storage object key, for example
     /// `calls/{room}/{recording_stem}/PREVIEW.jpg`.
     fn presign_recording_preview_url(
         &self,
         preview_key: &str,
-    ) -> impl Future<Output = anyhow::Result<String>> + Send;
+    ) -> impl Future<Output = anyhow::Result<Option<String>>> + Send;
 
     /// Delete the recording object identified by `recording_key`.
     ///
     /// Implementations must apply the same prefix as
-    /// [`presign_recording_url`](Self::presign_recording_url). Should be
+    /// [`recording_url`](Self::recording_url). Should be
     /// idempotent — succeed if the key no longer exists.
     fn delete_recording(
         &self,
@@ -664,21 +707,25 @@ impl<T: RecordingStorage> RecordingStorage for Option<T> {
     async fn open_recording(
         &self,
         recording_key: &str,
-    ) -> anyhow::Result<Option<RecordingDownload>> {
+        byte_range: Option<&str>,
+    ) -> Result<Option<RecordingDownload>, CallError> {
         match self {
-            Some(inner) => inner.open_recording(recording_key).await,
+            Some(inner) => inner.open_recording(recording_key, byte_range).await,
+            None => Err(anyhow::anyhow!("recording storage not configured").into()),
+        }
+    }
+
+    async fn recording_url(&self, call_id: &Uuid, recording_key: &str) -> anyhow::Result<String> {
+        match self {
+            Some(inner) => inner.recording_url(call_id, recording_key).await,
             None => anyhow::bail!("recording storage not configured"),
         }
     }
 
-    async fn presign_recording_url(&self, recording_key: &str) -> anyhow::Result<String> {
-        match self {
-            Some(inner) => inner.presign_recording_url(recording_key).await,
-            None => anyhow::bail!("recording storage not configured"),
-        }
-    }
-
-    async fn presign_recording_preview_url(&self, preview_key: &str) -> anyhow::Result<String> {
+    async fn presign_recording_preview_url(
+        &self,
+        preview_key: &str,
+    ) -> anyhow::Result<Option<String>> {
         match self {
             Some(inner) => inner.presign_recording_preview_url(preview_key).await,
             None => anyhow::bail!("recording storage not configured"),
@@ -884,6 +931,37 @@ pub trait CallRtcClient: Send + Sync + 'static {
 /// Service interface for call operations.
 #[cfg_attr(test, mockall::automock)]
 pub trait CallService: Send + Sync + 'static {
+    /// Read private capture state through call admission.
+    fn call_capture_status<'a>(
+        &self,
+        call_id: Uuid,
+        actor: MacroUserIdStr<'a>,
+        human_session: bool,
+    ) -> impl Future<Output = Result<super::capture::CaptureStatus, CallError>> + Send;
+
+    /// Read capture state through an authorized invitation without joining.
+    fn invitation_capture_status<'a>(
+        &self,
+        token: MeetingToken,
+        actor: Option<MacroUserIdStr<'a>>,
+    ) -> impl Future<Output = Result<super::capture::CaptureStatus, CallError>> + Send;
+
+    /// Record the organizer's opt-in and then start the selected features.
+    fn start_call_capture<'a>(
+        &self,
+        call_id: Uuid,
+        actor: MacroUserIdStr<'a>,
+        human_session: bool,
+        selection: super::capture::CaptureSelection,
+    ) -> impl Future<Output = Result<super::capture::CaptureStatus, CallError>> + Send;
+
+    /// Authorize transcriber startup and accept its end status via the internal credential.
+    fn acknowledge_transcriber(
+        &self,
+        room_name: Uuid,
+        status: super::capture::TranscriberStatus,
+    ) -> impl Future<Output = Result<(), CallError>> + Send;
+
     /// Whether explicit programmatic call routes are enabled for this caller.
     fn programmatic_calls_enabled<'a>(
         &self,
@@ -1144,6 +1222,7 @@ pub trait CallService: Send + Sync + 'static {
     fn get_call_recording(
         &self,
         receipt: EntityAccessReceipt<ViewAccessLevel>,
+        byte_range: Option<&str>,
     ) -> impl Future<Output = Result<RecordingDownload, CallError>> + Send;
 
     /// Delete a [`CallRecord`] the caller has channel-member access to.

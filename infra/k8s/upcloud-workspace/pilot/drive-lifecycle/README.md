@@ -8,7 +8,7 @@ exact-version deletion.
 
 ## What the record establishes
 
-The [pilot snapshot](../HANDOFF.md#3-cutover-checkpoints) records DSS and web
+An earlier [pilot snapshot](../HANDOFF.md#3-cutover-checkpoints) records DSS and web
 at `9f762ab`, both room replicas at `2abddcd`, and 938 successful migrations
 through `20261129133037`. Copying, receipt capture, permanent deletion and
 binary text search were off. The recorded pilot object probe proved synthetic
@@ -22,7 +22,9 @@ the pilot store.
 | `9f762ab` with `2abddcd` copied a nested PDF, PNG and plain Markdown note. A second user could read the originals, not the copies. The new note retained the committed text without the source history. | The check used a disposable store, not the pilot's storage identity or bucket. |
 | An owner permanently deleted a synthetic trashed PDF. The worker erased the recorded version and preserved a newer version at the same key. | It did not exercise pilot deletion admission, touch an employee file, or qualify recovery. |
 
-These are recorded results, not a new read of cluster state. Confirm the
+The later 948-migration release record already includes all five lifecycle
+migrations below and keeps the guards and grants off. These are recorded
+results, not a new read of cluster state. Confirm the
 actual saved overlay, serving digests, ledger and effective grants before
 using the sequence below. For a settings-only release, keep the verified
 serving DSS, web and room digests. Do not substitute a candidate image or
@@ -31,13 +33,14 @@ restore the old `1aa951b` overlay to turn off a mode.
 ## Migrations and activation
 
 The least-change release for folder-only copying uses the serving image and
-938-schema qualification: apply the folder lookup grants and select
+recorded 938-schema qualification: apply the folder lookup grants and select
 `folders_only`. It needs neither the journal nor any new S3 permission.
 
 For the combined lifecycle release, run the normal forward migration set
 before granting journal or ticket access. The 938-version set at `1aa951b` is a
 byte-identical subset of the 943-version set in the `9f762ab` source. These
-are the five expected pending files from the recorded ledger:
+are the five lifecycle files after that historical snapshot. Do not expect
+them to be pending on a ledger that already records the 948-version release:
 
 | Migration | Purpose |
 | --- | --- |
@@ -61,7 +64,9 @@ sqlx migrate run --dry-run --source "$migrations"
 
 Stop if the ledger is missing or the dry run detects a failed, unknown or
 checksum-mismatched version. Compare the reported pending set with the exact
-reviewed delta; the table above assumes no releases since the snapshot.
+reviewed delta. A settings-only activation does not require the separate
+PPTX candidate or its two receipt migrations. A future paired image rollout
+must use its own exact ledger comparison.
 Only after approval run `sqlx migrate run --source "$migrations"` and repeat
 the same dry run. It must succeed with nothing pending. Do not patch SQLx
 history, use `--ignore-missing`, or replay individual SQL files.
@@ -81,8 +86,8 @@ and `drive-files/grants.sql` in place, along with the live search grants
    this is the only step. This admits no filed files.
 2. **Record versions without admitting deletes.** In a quiet window apply
    [`file-deletion-grants.sql`](../../../self-host/storage-api/file-lifecycle/file-deletion-grants.sql)
-   after the base grants. The journal migration `20261129133037` is already
-   in the recorded ledger. The grant file also enables both reference guards
+   after the base grants. Verify the journal migration `20261129133037` is
+   in the ledger. The grant file also enables both reference guards
    in one transaction, with a short lock timeout on the two comms tables.
    The guards reject new references to missing or trashed documents even in
    `drain`. Set `DSS_PRIVATE_FILE_CLEANUP=drain` and wait for every DSS replica
@@ -119,6 +124,7 @@ and `drive-files/grants.sql` in place, along with the live search grants
    without explicit approval for employee deletion. After the disposable
    checks below and the read-only `deletion-guards` check, set
    `DSS_PRIVATE_FILE_CLEANUP=postgres` only for the approved release.
+   Change this setting alone. Keep the folder and room settings unchanged.
    Keep `DSS_PRIVATE_PDF_READS=true` and the serving upload/read profile. A
    successful mutation removes eligible trashed metadata and commits a cleanup
    job. It does not mean the worker has erased the recorded versions yet.
@@ -178,8 +184,9 @@ python3 infra/k8s/upcloud-workspace/pilot/drive-lifecycle/check_overlay.py \
   --folder folders_only --cleanup drain --room off
 ```
 
-This check rejects unrelated manifest or image changes and blocks skipping
-the drain settings. It cannot verify grants, a completed rollout,
+This check rejects unrelated manifest or image changes, blocks skipping the
+drain settings, and refuses to open deletion while changing copy settings.
+It cannot verify grants, a completed rollout,
 an empty journal or the contents of a Secret. Before an approved apply run
 the pilot's `kubectl diff`. Afterward verify every changed Deployment is
 Ready on the expected digest and settings, and all old pods have stopped.
@@ -236,8 +243,8 @@ uploads. The assembled rollout can therefore stay at `folders_only` and
   create a receipt. A qualifying plain Markdown source has no binary receipt
   prerequisite.
 - `drain` pins exact versions for **new** publications. It does not index
-  PDF or Word text. Later enabling `DSS_PRIVATE_DRIVE_SEARCH_ENABLED` also
-  queues only new PDF and converted DOCX publications (including eligible
+  attachment text. Later enabling `DSS_PRIVATE_DRIVE_SEARCH_ENABLED` also
+  queues only new PDF and converted Office publications (including eligible
   new copies under that setting); it does not sweep even previously
   receipted files. Title search stays available under the usual access
   rules. Raster files and the old download-only folder files are not
@@ -245,7 +252,7 @@ uploads. The assembled rollout can therefore stay at `folders_only` and
 - No supported binary backfill is shipped. Leave the optional search worker
   off until its [independent prerequisites](../../../self-host/storage-api/drive-files/processing/README.md#optional-attachment-search)
   are qualified. If history is approved later, start with receipted PDFs
-  and ready converted DOCX in that store. Use bounded resumable pages of
+  and ready Office renditions in that store. Use bounded resumable pages of
   receipts. Recheck ready metadata, the live original revision and the full
   store and version binding when enqueuing, and do not overwrite existing
   projections or leases. Reuse the worker's exact-version reads and

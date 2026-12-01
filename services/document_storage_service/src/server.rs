@@ -558,13 +558,18 @@ async fn run_server() -> anyhow::Result<()> {
     let crm_service = crm::domain::service::CrmServiceImpl::new(
         crm::outbound::companies_repo::CompaniesRepositoryImpl::new(db.clone()),
         crm::outbound::no_op_resolver::NoOpCompanyMetadataResolver,
-    )
-    .with_thread_exclusion_gate(Arc::new(
-        crm::outbound::thread_exclusions::FlaggedThreadExclusions(flags.clone()),
-    ))
-    .with_selective_email_gate(Arc::new(
-        crm::outbound::email_policy::FlaggedSelectiveEmail(flags.clone()),
-    ));
+    );
+    let crm_service = if config.dss_workspace_email_policy {
+        crm_service.with_email_policy_withdrawal_only()
+    } else {
+        crm_service
+            .with_thread_exclusion_gate(Arc::new(
+                crm::outbound::thread_exclusions::FlaggedThreadExclusions(flags.clone()),
+            ))
+            .with_selective_email_gate(Arc::new(
+                crm::outbound::email_policy::FlaggedSelectiveEmail(flags.clone()),
+            ))
+    };
     let access_repo = entity_access::outbound::PgAccessRepository::new(db.clone());
     let access_repo = if config.dss_fresh_access_memberships {
         access_repo.with_fresh_memberships()
@@ -1178,6 +1183,7 @@ async fn run_server() -> anyhow::Result<()> {
         "LIVEKIT_TRANSCRIPTION_AGENT_NAME is set but INTERNAL_CALL_SECRET is missing — \
          the transcription agent will not be able to submit transcripts"
     );
+    let transcription_available = transcription_agent_name.is_some();
     let livekit_rtc_client = LivekitRtcClient::new(
         config.livekit_server_url.as_ref(),
         config.livekit_api_key.as_ref(),
@@ -1233,16 +1239,32 @@ async fn run_server() -> anyhow::Result<()> {
         (*entity_access_service).clone(),
         (*notification_ingress_service).clone(),
         recording_storage,
-        config.livekit_server_url.as_ref(),
-    )
-    .with_summarizer(AiCallSummarizer::new(
-        ai_usage::pg_recorder_with_enforcement(db.clone(), config.enable_ai_usage_enforcement),
-    ));
+        config
+            .livekit_browser_url
+            .value()
+            .unwrap_or(config.livekit_server_url.as_ref()),
+    );
+    let usage_recorder =
+        || ai_usage::pg_recorder_with_enforcement(db.clone(), config.enable_ai_usage_enforcement);
+    let summarizer = match config.dss_call_summarizer {
+        config::CallSummarizerBackend::Disabled => None,
+        config::CallSummarizerBackend::Upstream => Some(AiCallSummarizer::new(usage_recorder())),
+        config::CallSummarizerBackend::Mistral => Some(
+            AiCallSummarizer::new_mistral_only(usage_recorder())
+                .context("DSS_CALL_SUMMARIZER=mistral requires the strict Mistral model router")?,
+        ),
+    };
+    if let Some(summarizer) = summarizer {
+        call_service_builder = call_service_builder.with_summarizer(summarizer);
+    }
     if let Some(secret) = internal_call_secret {
         call_service_builder = call_service_builder.with_internal_call_secret(secret);
     }
     if let Some(config) = egress_config {
         call_service_builder = call_service_builder.with_egress(config);
+    }
+    if config.dss_call_organizer_capture {
+        call_service_builder = call_service_builder.with_organizer_capture(transcription_available);
     }
     if let Some(base_url) = config::CallRingStatusBaseUrl::new() {
         call_service_builder =
@@ -2372,31 +2394,40 @@ async fn run_server() -> anyhow::Result<()> {
         ),
     ));
 
-    // Gated per user; the merge publishes the property rows it rewrote.
-    let merge_service = Arc::new(
-        crm::domain::record_merge::service::RecordMergeService::new(
-            crm::outbound::record_merge::PgRecordMergeRepository::new(
+    // The rollout gate does not replace the live CRM access or admin checks.
+    let merge_gate: Arc<dyn crm::domain::record_merge::service::MergeGate> =
+        if config.dss_workspace_crm_merge {
+            Arc::new(crate::outbound::workspace_merge_gate::WorkspaceMergeGate(
                 db.clone(),
-                databases_service.clone(),
-            ),
-        )
-        .with_gate(Arc::new(crm::outbound::record_merge::FlaggedMerge(
-            flags.clone(),
-        )))
-        .with_effects(Arc::new(crm::outbound::record_merge::PropertyMergeEffects(
-            macro_event_broker.clone(),
-        )))
-        .with_pipeline_access(Arc::new(crm::outbound::record_merge::PipelineGrants(
-            entity_access_service.clone(),
-        )))
-        .with_reference_access(Arc::new(crm::outbound::record_merge::ReferenceGrants::new(
+            ))
+        } else {
+            Arc::new(crm::outbound::record_merge::FlaggedMerge(flags.clone()))
+        };
+    let merge_service = crm::domain::record_merge::service::RecordMergeService::new(
+        crm::outbound::record_merge::PgRecordMergeRepository::new(
             db.clone(),
-            entity_access_service.clone(),
-        )))
-        .with_notices(Arc::new(crm::outbound::record_merge::SharingNotices(
-            notification_ingress_service.clone(),
-        ))),
-    );
+            databases_service.clone(),
+        ),
+    )
+    .with_gate(merge_gate)
+    .with_effects(Arc::new(crm::outbound::record_merge::PropertyMergeEffects(
+        macro_event_broker.clone(),
+    )))
+    .with_pipeline_access(Arc::new(crm::outbound::record_merge::PipelineGrants(
+        entity_access_service.clone(),
+    )))
+    .with_reference_access(Arc::new(crm::outbound::record_merge::ReferenceGrants::new(
+        db.clone(),
+        entity_access_service.clone(),
+    )))
+    .with_notices(Arc::new(crm::outbound::record_merge::SharingNotices(
+        notification_ingress_service.clone(),
+    )));
+    let merge_service = Arc::new(if config.dss_workspace_crm_merge {
+        merge_service.with_record_type(crm::domain::record_merge::MergeRecordType::Company)
+    } else {
+        merge_service
+    });
 
     let database_webhooks_service = Arc::new(database_webhooks::wiring::build_service(
         db.clone(),
@@ -3366,7 +3397,13 @@ async fn run_server() -> anyhow::Result<()> {
             spreadsheet_ai_edit: document_spreadsheet_ai_edit,
             presentations: Arc::new(
                 documents_hex::domain::presentation::PresentationService::new(
-                    document_files.clone(),
+                    if config.dss_private_pdf_reads {
+                        // Private presentations are preview-only. Do not send an uploaded
+                        // package to the in-process editor or publish an unconverted revision.
+                        Arc::new(documents_hex::domain::presentation::NoPresentationFiles)
+                    } else {
+                        document_files.clone()
+                    },
                 ),
             ),
             word_documents,

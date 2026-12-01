@@ -29,6 +29,20 @@ and usage metering.
   content policy (`src/telemetry.rs`).
 - `src/stream.rs`: `StreamPart`/`ChatCompletionStream`, the wire shape
   callers consume.
+- Strict routing (self-hosted fork): `MODEL_PROVIDERS` (e.g. `mistral`)
+  builds only the listed providers, each key required, and an unroutable id
+  is `AgentError::UnknownModel` instead of the Opus fallback
+  (`src/model/strict_routing.rs`). Upstream's hard-coded internal ids
+  (Haiku titles, Sonnet summaries, Fireworks/Gemini helpers) run on
+  `MODEL_TIER_FAST` / `MODEL_TIER_SMART` through `INTERNAL_MODEL_TIERS`;
+  add a new upstream constant there or it fails loudly. Mistral rides rig's
+  OpenAI Chat Completions client through `src/model/mistral.rs`
+  (`MistralWire`), which drops fields Mistral refuses (422 `extra_forbidden`)
+  and joins reasoning models' `thinking`/`text` chunk lists.
+  `self_hosted::catalog()` is `services/workspace-auth/ai-models.json`;
+  `self_hosted::check_model_routing()` builds the router at startup.
+  `check_mistral_only_model_routing()` also rejects any other provider list
+  for callers that require Mistral-only completion.
 - `src/completion.rs`: one-shot, non-looping completions (no tools).
 - `src/tool_result_limit.rs`: `ToolResultLimit` cuts tool results too long for
   the model (in the hook and on replay through `to_rig_messages_limited`) and
@@ -65,7 +79,9 @@ and usage metering.
 
 ## Checks
 
-- `cargo test -p agent` (`SQLX_OFFLINE` unset).
+- `cargo test -p agent` (`SQLX_OFFLINE` unset). With `MISTRAL_API_KEY` set,
+  `cargo test -p agent --lib mistral_live_contract -- --ignored` runs one
+  real tool-using turn per catalog model.
 
 ## Gotchas
 

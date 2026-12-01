@@ -3,6 +3,7 @@ import {
   enableGantt,
   enableHistoryComponent,
   enableRecentView,
+  enableTaskTemplates,
   type RemoteFlag,
 } from '@core/constant/featureFlags';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,7 @@ const flags: RemoteFlag[] = [
   enableRecentView,
   enableHistoryComponent,
   enableEmailFocus,
+  enableTaskTemplates,
 ];
 let built: (boolean | undefined)[] = [];
 const fetchMock = vi.fn<typeof fetch>();
@@ -44,6 +46,21 @@ afterEach(() => {
 });
 
 describe('applyWorkspaceFeatures', () => {
+  it('only enables optional flags named by an installed profile', async () => {
+    answer(200, {
+      flags: { 'enable-task-templates': true },
+    });
+    await applyWorkspaceFeatures();
+    expect(enableTaskTemplates.override).toBe(false);
+
+    answer(200, {
+      flags: { 'enable-task-templates': true },
+      available: ['enable-task-templates'],
+    });
+    await applyWorkspaceFeatures();
+    expect(enableTaskTemplates.override).toBe(true);
+  });
+
   it('applies the workspace values to catalog flags only', async () => {
     answer(200, {
       flags: {

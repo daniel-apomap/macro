@@ -13,6 +13,7 @@ pub(super) struct ChannelCallStartup<R, C, Cn, E, N, V, B> {
     pub server_url: String,
     pub ring_status_base_url: Option<String>,
     pub egress_s3_config: Option<EgressS3Config>,
+    pub automatic_media: bool,
     pub event_broker: B,
 }
 
@@ -35,10 +36,16 @@ impl<
         let span = tracing::info_span!("start_channel_call", call_id = %call.id, %channel_id);
         tokio::spawn(async move {
             let transcription = async {
-                self.rtc_client.dispatch_transcription_agent(&call.room_name).await
-                    .inspect_err(|error| tracing::error!(error=?error, "failed to dispatch transcription agent")).ok();
+                if self.automatic_media {
+                    self.rtc_client.dispatch_transcription_agent(&call.room_name).await
+                        .inspect_err(|error| tracing::error!(error=?error, "failed to dispatch transcription agent")).ok();
+                }
             };
-            let recording = meetings::start_meeting_recording(&self.repo, self.rtc_client.as_ref(), call.id, &call.room_name, self.egress_s3_config.as_ref());
+            let recording = async {
+                if self.automatic_media {
+                    meetings::start_meeting_recording(&self.repo, self.rtc_client.as_ref(), call.id, &call.room_name, self.egress_s3_config.as_ref()).await;
+                }
+            };
             let notifications = async {
                 self.notify(&call, &channel_id, user_id).await
                     .inspect_err(|error| tracing::error!(error=?error, "failed to send call started notification")).ok();

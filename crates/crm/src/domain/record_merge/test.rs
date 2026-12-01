@@ -599,6 +599,34 @@ mod service {
     }
 
     #[tokio::test]
+    async fn company_only_profile_refuses_contact_preview_and_commit_before_storage()
+    -> anyhow::Result<()> {
+        let repo = Arc::new(Repo::default());
+        let effects = Arc::new(Effects::default());
+        let service = service(&repo, true, &effects).with_record_type(MergeRecordType::Company);
+        let access = receipt(TeamRole::Owner);
+        let contact = MergeCommand {
+            targets: MergeTargets::new(
+                MergeRecordType::Contact,
+                Uuid::from_u128(1),
+                [Uuid::from_u128(2)],
+            )?,
+            ..command()
+        };
+        assert!(matches!(
+            service.preview(&access, &contact.targets).await,
+            Err(MergeError::Unavailable)
+        ));
+        assert!(matches!(
+            service.commit(&access, &contact).await,
+            Err(MergeError::Unavailable)
+        ));
+        assert!(repo.calls.lock().expect("fixture calls").is_empty());
+        assert_eq!(service.commit(&access, &command()).await?, outcome());
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn an_exact_retry_publishes_nothing() {
         let repo = Arc::new(Repo {
             replayed: true,

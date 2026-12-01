@@ -38,28 +38,25 @@ def render(node_hostname, image, pull_secret, *, processing=False, runtime_class
 import os
 import sys
 import unittest
-from pathlib import Path
 
-sys.path[:0] = ["/usr/local/lib", "/opt/probe"]
+sys.path[:0] = ["/usr/local/lib/drive-parser", "/opt/probe"]
 import preview
 
 # A valid pod manifest does not prove the installed handler enforced it.
-status = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines() if ":" in line)
-assert status["NoNewPrivs"].strip() == "1" and status["Seccomp"].strip() == "2"
-assert all(int(status[key], 16) == 0 for key in ("CapEff", "CapPrm", "CapBnd", "CapAmb"))
-assert os.getuid() == os.getgid() == 1000
-assert os.statvfs("/").f_flag & os.ST_RDONLY
-assert not Path("/var/run/secrets/kubernetes.io/serviceaccount/token").exists()
+preview.require_hardened_container(preview.SCRATCH)
+assert os.getuid() == os.getgid() == 10090
+preview.make_non_dumpable()
 
+os.environ["TMPDIR"] = str(preview.SCRATCH)
 os.environ["WORKSPACE_CONVERT_BINARY"] = preview.CONVERTER
 unittest.main(module=None, verbosity=2)
 """,
     ]
     container["args"] = ["test_preview"]
-    fixtures = ["test_preview.py"]
+    fixtures = ["test_preview.py", "make_fixtures.py"]
     if processing:
         container["args"].append("test_processing")
-        fixtures.extend(["test_processing.py", "make_fixtures.py"])
+        fixtures.append("test_processing.py")
 
     # One probe at a time per namespace. Use create, not apply, so an old or
     # concurrent Job cannot be mistaken for the image under test.

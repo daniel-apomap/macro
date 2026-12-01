@@ -102,6 +102,14 @@ impl PgCallRepo {
         .execute(tx.as_mut())
         .await?;
 
+        sqlx::query!(
+            "UPDATE workspace_call_capture SET expires_at = $2 WHERE call_id = $1 AND expires_at IS NULL",
+            call_id,
+            ended_at + chrono::TimeDelta::days(30)
+        )
+        .execute(tx.as_mut())
+        .await?;
+
         // Translate the live intent into canonical team sharing: View for the
         // creator's current team when the toggle was on, nothing otherwise.
         team_share::translate_live_share_with_team(&mut tx, call_id, share_with_team).await?;

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH due AS MATERIALIZED (\n                SELECT call_id FROM workspace_call_capture\n                WHERE expires_at <= now() AND purged_at IS NULL\n                ORDER BY expires_at, call_id LIMIT 8 FOR UPDATE SKIP LOCKED\n             ), transcripts AS (\n                DELETE FROM call_record_transcripts t USING (\n                    SELECT segment.id FROM due\n                    CROSS JOIN LATERAL (\n                        SELECT id FROM call_record_transcripts\n                        WHERE call_record_id = due.call_id LIMIT 1000\n                    ) segment\n                ) bounded WHERE t.id = bounded.id\n             ), records AS (\n                UPDATE call_records SET recording_key = NULL, preview_url = NULL,\n                    recording_started_at = NULL, summary = NULL, egress_id = NULL\n                WHERE id IN (SELECT call_id FROM due)\n             )\n             UPDATE workspace_call_capture SET purged_at = now()\n             WHERE call_id IN (SELECT call_id FROM due)\n               AND NOT EXISTS (\n                   SELECT 1 FROM call_record_transcripts\n                   WHERE call_record_id = workspace_call_capture.call_id OFFSET 1000 LIMIT 1\n               )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1cf6c38754f92fbd15cb4ab83fe928369b0409073c2026991499df3892bc051c"
+}

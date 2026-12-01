@@ -72,6 +72,9 @@ class DataWorkflowsGateway(unittest.TestCase):
             (ROOT / "data-workflows-map.conf").read_text().replace(
                 "/etc/nginx/conf.d/data-workflows-*.routes",
                 str(root / "data-workflows-*.routes"),
+            ).replace(
+                "/etc/nginx/conf.d/data-workflows-*.anonymous",
+                str(root / "data-workflows-*.anonymous"),
             )
         )
         (root / "upstream.inc").write_text(
@@ -82,7 +85,7 @@ class DataWorkflowsGateway(unittest.TestCase):
         routes = (ROOT / "data-workflows.conf").read_text().replace(
             "/etc/nginx/workspace-routes/data-workflows-upstream.inc",
             str(root / "upstream.inc"),
-        )
+        ).replace("workspace-storage:8080", f"127.0.0.1:{self.storage.server_port}")
         # These locations stand in for the two shared auth subrequests. This
         # test observes which verifier is chosen, not how Better Auth works.
         auth_locations = "\n".join(
@@ -133,7 +136,7 @@ class DataWorkflowsGateway(unittest.TestCase):
         subprocess.run(command, check=True)
         self.addCleanup(subprocess.run, [*command, "-s", "stop"], check=True)
 
-    def request(self, method, path, cookies=(f"other=1; {COOKIE}",), origin=ORIGIN):
+    def request(self, method, path, cookies=(f"other=1; {COOKIE}",), origin=ORIGIN, body=None):
         client = http.client.HTTPConnection("localhost", timeout=5)
         with socket.socket(socket.AF_UNIX) as sock:
             sock.settimeout(5)
@@ -151,7 +154,8 @@ class DataWorkflowsGateway(unittest.TestCase):
             client.putheader("X-Workspace-Session-Token", "unrelated")
             client.putheader("X-Macro-Crm-Access-Signal", "1")
             client.putheader("Traceparent", TRACE)
-            body = b"{}" if method in ("POST", "PUT", "PATCH") else b""
+            if body is None:
+                body = b"{}" if method in ("POST", "PUT", "PATCH") else b""
             if body:
                 client.putheader("Content-Type", "application/json")
                 client.putheader("Content-Length", str(len(body)))
@@ -425,6 +429,155 @@ class AccessRequestsProxyTest(DataWorkflowsGateway):
             self.assertEqual(self.request(method, path), 404)
         self.assertFalse(self.auth.seen)
         self.assertFalse(self.storage.seen)
+
+
+class PublicFormsProxyTest(DataWorkflowsGateway):
+    include_path_guard = True
+    route_extensions = (ROOT / "public-forms" / "data-workflows-public-forms.anonymous",)
+    form = f"/dss/forms/{ID}"
+    responses = f"/dss/forms/{ID}/responses"
+
+    def assert_anonymous_proxy(self, method, path, cookies=()):
+        self.assertEqual(self.request(method, path, cookies=cookies), 200)
+        actual_method, actual_path, headers, body = self.storage.seen.pop()
+        self.assertEqual((actual_method, actual_path), (method, path))
+        self.assertEqual(body, b"{}" if method == "POST" else b"")
+        if method == "POST":
+            self.assertEqual(headers["Content-Type"], "application/json")
+        self.assertEqual(headers["Traceparent"], TRACE)
+        for name in (
+            "Cookie",
+            "Origin",
+            "Authorization",
+            "X-Internal-Auth-Key",
+            "X-Document-Storage-Service-Auth-Key",
+            "X-Macro-Internal-Call",
+            "X-Workspace-Session-Token",
+            "X-Macro-CRM-Access-Signal",
+        ):
+            self.assertIsNone(headers.get(name))
+        self.assertFalse(self.auth.seen)
+        self.assertFalse(self.legacy.seen)
+        self.assertFalse(self.default.seen)
+
+    def test_signed_out_visitors_read_and_answer_without_a_session(self):
+        for cookies in ((), ("other=1",)):
+            with self.subTest(cookies=cookies):
+                self.assert_anonymous_proxy("GET", self.form, cookies)
+                self.assert_anonymous_proxy("POST", self.responses, cookies)
+
+    def test_a_session_keeps_the_checked_path(self):
+        for cookies in (
+            ("macro-access-token=",),
+            ("macro-access-token=not-a-jwt",),
+            ("other=1; macro-access-token; other=2",),
+            ("macro-access-token =broken",),
+            (COOKIE, COOKIE),
+        ):
+            with self.subTest(cookies=cookies):
+                self.assertEqual(self.request("POST", self.responses, cookies=cookies), 401)
+                self.assertEqual(self.request("GET", self.form, cookies=cookies), 401)
+                self.assertFalse(self.storage.seen)
+        self.assert_checked_proxy("GET", self.form, "/check-read")
+        self.assert_checked_proxy("POST", self.responses, "/check")
+        # An expired or revoked session is refused, not treated as anonymous.
+        self.auth.status = 401
+        self.assertEqual(self.request("POST", self.responses), 401)
+        self.assertEqual(self.request("GET", self.form), 401)
+        self.assertFalse(self.storage.seen)
+
+    def test_no_other_signed_out_route_opens(self):
+        for method, path in (
+            ("GET", f"{self.form}/responses/mine"),
+            ("PUT", f"{self.form}/responses/mine"),
+            ("GET", f"{self.form}/responses/summary"),
+            ("PATCH", self.form),
+            ("POST", "/dss/forms"),
+            ("GET", "/dss/forms/accessible"),
+            ("GET", f"/dss/forms?databaseId={ID}"),
+            ("GET", f"/dss/databases/{ID}"),
+            ("POST", f"/dss/databases/{ID}/ops"),
+        ):
+            with self.subTest(method=method, path=path):
+                self.assertEqual(self.request(method, path, cookies=()), 401)
+        # Unlisted pairs, query strings, other spellings and aliases use the
+        # session-gated DSS default or are refused, never the anonymous path.
+        for method, path in (
+            ("GET", f"{self.form}?audience=public"),
+            ("POST", f"{self.responses}?x=1"),
+            ("GET", f"{self.form}/tally"),
+            ("PUT", self.responses),
+            ("DELETE", self.form),
+            ("GET", f"{self.form}/"),
+            ("HEAD", self.form),
+        ):
+            with self.subTest(method=method, path=path):
+                self.assertEqual(self.request(method, path, cookies=()), 404)
+        for method, path in (
+            ("GET", f"/dss/v1/forms/{ID}"),
+            ("POST", f"/forms/{ID}/responses"),
+        ):
+            with self.subTest(method=method, path=path):
+                self.assertEqual(self.request(method, path, cookies=()), 404)
+        self.assertEqual(self.request("GET", self.form.replace("/forms/", "/%66orms/"), cookies=()), 400)
+        self.assertFalse(self.storage.seen)
+        self.assertFalse(self.auth.seen)
+
+    def test_signed_out_requests_are_bounded_and_rate_limited(self):
+        self.assertEqual(
+            self.request("POST", self.responses, cookies=(), body=b"x" * (3 * 1024 * 1024)),
+            413,
+        )
+        self.assertFalse(self.storage.seen)
+        statuses = [self.request("GET", self.form, cookies=()) for _ in range(30)]
+        self.assertIn(429, statuses)
+        self.assertLessEqual(len(self.storage.seen), 21)
+
+
+class PilotFeatureProfilesProxyTest(DataWorkflowsGateway):
+    route_extensions = (
+        ROOT / "crm-merge" / "data-workflows-crm-merge.routes",
+        ROOT / "crm-email-policy" / "data-workflows-crm-email-policy.routes",
+        ROOT.parent / "tasks-projects" / "features" / "data-workflows-task-features.routes",
+    )
+
+    def test_exact_profile_pairs_use_live_session_verifiers(self):
+        for method, path in (
+            ("POST", "/dss/crm/merges/preview"),
+            ("POST", "/dss/crm/merges"),
+            ("GET", "/dss/crm/email-privacy/policy"),
+            ("PUT", "/dss/crm/email-privacy/policy"),
+            ("GET", f"/dss/crm/email-privacy/policy/history?before={ID}"),
+            ("GET", "/dss/crm/email-privacy/policy/revisions/3"),
+            ("GET", f"/dss/task_templates?teamId={ID}"),
+            ("POST", "/dss/task_templates"),
+            ("PUT", f"/dss/task_templates/{ID}"),
+            ("DELETE", f"/dss/task_templates/{ID}?revision=2"),
+            ("PUT", f"/dss/documents/{ID}/appearance"),
+            ("PUT", f"/dss/forms/{ID}/appearance"),
+            ("PUT", f"/dss/databases/{ID}/appearance"),
+            ("PUT", f"/dss/saved_views/definitions/{ID}/appearance"),
+        ):
+            with self.subTest(method=method, path=path):
+                self.assertEqual(self.request(method, path, cookies=()), 401)
+                self.assertFalse(self.storage.seen)
+                self.assert_checked_proxy(method, path, "/check-read" if method == "GET" else "/check")
+
+    def test_mail_previews_legacy_writes_and_wrong_pairs_are_not_admitted(self):
+        for method, path in (
+            ("PUT", "/dss/crm/email-privacy"),
+            ("POST", "/dss/crm/email-privacy/policy/preview"),
+            ("GET", "/dss/crm/email-privacy/policy/preview"),
+            ("POST", "/dss/crm/email-privacy/policy/validate"),
+            ("POST", "/dss/crm/merges?extra=1"),
+            ("GET", "/dss/crm/merges/preview"),
+            ("PUT", f"/dss/initiatives/{ID}/appearance?extra=1"),
+            ("DELETE", f"/dss/task_templates/{ID}"),
+        ):
+            with self.subTest(method=method, path=path):
+                self.assertEqual(self.request(method, path), 404)
+        self.assertFalse(self.storage.seen)
+        self.assertFalse(self.auth.seen)
 
 
 if __name__ == "__main__":

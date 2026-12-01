@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT count(*) AS \"enabled!\"\n            FROM pg_catalog.pg_trigger\n            WHERE tgenabled IN ('O', 'A') AND (tgrelid, tgname) IN (\n                ('public.comms_attachments'::regclass, 'workspace_static_message_file'),\n                ('public.\"ChatAttachment\"'::regclass, 'workspace_static_legacy_chat_file'),\n                ('public.comms_channels'::regclass, 'workspace_static_channel_picture')\n            )\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "enabled!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "affc51143ca3aa65befc71cc030c2bd4e28d32a6d2ab038e21dabdb1b4effff4"
+}

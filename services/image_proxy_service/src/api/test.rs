@@ -39,7 +39,8 @@ fn test_context() -> ApiContext {
         )),
         authorization_state: MacroAuthorizationState::new(Arc::new(authorization_service)),
         environment: Environment::Production,
-        http_client: proxy::build_http_client().expect("test HTTP client should build"),
+        http_client: proxy::build_http_client(false).expect("test HTTP client should build"),
+        public_only: false,
         jwt_validation_args: JwtValidationArgs::new_testing(),
     }
 }

@@ -69,9 +69,7 @@ export function MeetingRouteContent(props: {
   const join = useJoinMeetingMutation();
   const update = useUpdateMeetingMutation();
   const record = useCallRecordQuery(() =>
-    import.meta.env.MODE !== 'selfhost' && authenticated() === true
-      ? (call.activeCallId() ?? '')
-      : ''
+    authenticated() === true ? (call.activeCallId() ?? '') : ''
   );
   const canRename = () =>
     authenticated() === true &&
@@ -168,11 +166,13 @@ export function MeetingRouteContent(props: {
           onLeave={onLeave}
           localName={name()}
           accessMode={authenticated() === true ? 'member' : 'guest'}
+          guestMeetingLink={
+            authenticated() === false ? props.shareToken : undefined
+          }
           footerLeading={copyButton}
           showChat={
-            import.meta.env.MODE !== 'selfhost' &&
-            (authenticated() === true ||
-              (authenticated() === false && !!credentials()))
+            authenticated() === true ||
+            (authenticated() === false && !!credentials())
           }
           showTeamSharing={canShareWithTeam()}
           sharedWithTeam={

@@ -1,0 +1,28 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: pilot-call-recording-object-egress}
+spec:
+  endpointSelector: {matchLabels: {app: workspace-livekit-egress}}
+  egress:
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system}
+          matchExpressions: [{key: "k8s:k8s-app", operator: In, values: [kube-dns, coredns]}]
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+          rules: {dns: [{matchPattern: "*"}]}
+    - toFQDNs: [{matchName: recording-objects.pilot.invalid}]
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+---
+# The pilot SFU advertises its relay's address, not the pod IP. Match only
+# those two advertised ports at the installation's relay, not all HTTPS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: pilot-call-processing-relay}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [workspace-livekit-egress, workspace-call-transcriber]}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ipBlock: {cidr: 192.0.2.1/32}}]
+      ports: [{port: 443, protocol: TCP}, {port: 3478, protocol: UDP}]

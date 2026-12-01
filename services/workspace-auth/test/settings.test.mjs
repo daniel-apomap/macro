@@ -6,6 +6,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import pg from 'pg';
 import { authOptions, workspaceAuth } from '../auth.mjs';
 import { enroll, offboard } from '../profile.mjs';
+import { addPrimary, workspace as provisionedWorkspace } from './provisioned-workspace.mjs';
 
 const origin = 'https://workspace.example.test';
 const fixtures = readFileSync(
@@ -321,34 +322,32 @@ test('offboarding invalidates a current session even when the Better Auth login 
 });
 
 test('profile directory does not disclose unrelated, blocked, linked or unverified profiles', async (t) => {
-  const { addUser, addTeam, db } = await workspace(t);
-  const owner = await addUser('directory-owner@example.test');
-  const peer = await addUser('directory-peer@example.test', { session: false });
-  const outside = await addUser('directory-outsider@example.test', {
-    session: false,
-  });
-  const blocked = await addUser('directory-blocked+alias@example.test', {
-    session: false,
-  });
-  const unverified = await addUser('directory-unverified@example.test', {
-    session: false,
-  });
-  const agent = await addUser('directory-agent@example.test', {
-    session: false,
-  });
+  const { enrollPerson, db } = await provisionedWorkspace(t);
+  const owner = await enrollPerson('directory-owner@example.test');
+  const peer = await addPrimary(db, 'directory-peer@example.test');
+  const outside = await addPrimary(db, 'directory-outsider@example.test');
+  const blocked = await addPrimary(db, 'directory-blocked+alias@example.test');
+  const unverified = await addPrimary(db, 'directory-unverified@example.test');
+  const agent = await addPrimary(db, 'directory-agent@example.test');
   const alias = 'macro|directory-peer-alias@example.test';
   await db.query(
     `INSERT INTO "User" (id, email, macro_user_id) VALUES ($1, $2, $3)`,
     [alias, 'directory-peer-alias@example.test', peer.subject],
   );
-  await addTeam(owner, [
-    [peer, 'member'],
-    [blocked, 'member'],
-    [agent, 'member'],
-    [unverified, 'member'],
-    [{ id: alias }, 'member'],
-  ]);
-  await addTeam(outside);
+  const ownTeam = randomUUID();
+  const otherTeam = randomUUID();
+  await db.query(
+    `INSERT INTO team (id, owner_id, name, slug) VALUES
+      ($1, $2, 'Directory team', 'DIRECTORY'), ($3, $4, 'Other team', 'OTHER');
+    `,
+    [ownTeam, owner.id, otherTeam, outside.id],
+  );
+  await db.query(
+    `INSERT INTO team_user (team_id, user_id, team_role)
+     VALUES ($1, $2, 'owner'), ($3, $4, 'owner'), ($1, $5, 'member'),
+            ($1, $6, 'member'), ($1, $7, 'member'), ($1, $8, 'member'), ($1, $9, 'member')`,
+    [ownTeam, owner.id, otherTeam, outside.id, peer.id, blocked.id, agent.id, unverified.id, alias],
+  );
   await db.query('INSERT INTO "BlockedEmail" VALUES ($1)', [
     'directory-blocked@example.test',
   ]);
@@ -357,12 +356,21 @@ test('profile directory does not disclose unrelated, blocked, linked or unverifi
     'UPDATE macro_user_email_verification SET is_verified=false WHERE macro_user_id=$1',
     [unverified.subject],
   );
+  const pictureId = '0190a3b4-1c2d-7e8f-9a0b-1c2d3e4f5a6b';
+  const pictureUrl = `${origin}/static-file/file/${pictureId}`;
+  await db.query(
+    `INSERT INTO workspace_static_files.files
+        (file_id, owner_id, content_type, file_name, s3_key, purpose, profile_subject, is_uploaded, sha256)
+     VALUES ($1, $2, 'image/png', 'avatar.png', 'file/' || $1::uuid,
+             'profile_picture', $3, true, decode(repeat('00', 32), 'hex'))`,
+    [pictureId, peer.id, peer.subject],
+  );
   await db.query(
     `INSERT INTO macro_user_info (macro_user_id, first_name, profile_picture, profile_picture_hash)
-     VALUES ($1, 'Visible', '/static-file/file/test-avatar', 'test-hash'),
+     VALUES ($1, 'Visible', $4, 'test-hash'),
             ($2, 'Private', '/static-file/file/not-visible', NULL),
             ($3, 'Self', 'https://external.example.test/avatar', NULL)`,
-    [peer.subject, outside.subject, owner.subject],
+    [peer.subject, outside.subject, owner.subject, pictureUrl],
   );
   const ids = [
     owner.id,
@@ -405,7 +413,7 @@ test('profile directory does not disclose unrelated, blocked, linked or unverifi
     pictures: [
       {
         id: peer.id,
-        url: `${origin}/static-file/file/test-avatar`,
+        url: pictureUrl,
         checksum: 'test-hash',
       },
     ],
@@ -556,6 +564,18 @@ test('missing writer configuration leaves reads and sign-in available and writes
   assert.equal((await request('/auth/user/language')).status, 200);
   assert.equal(
     (await request('/auth/user/language', 'PUT', { language: 'en' })).status,
+    503,
+  );
+  // The AI model policy is readable only through the writer.
+  const model = 'mistral/mistral-large-4-0';
+  assert.equal((await request('/auth/workspace/ai-models')).status, 503);
+  assert.equal(
+    (
+      await request('/auth/workspace/ai-models', 'PUT', {
+        allowed: [model],
+        default: model,
+      })
+    ).status,
     503,
   );
 });

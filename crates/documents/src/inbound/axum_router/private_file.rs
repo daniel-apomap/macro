@@ -272,7 +272,9 @@ impl IntoResponse for PrivateUploadError {
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::Stale => StatusCode::CONFLICT,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
-            Self::Invalid | Self::Rejected | Self::DocxDisabled => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Invalid | Self::Rejected | Self::ConversionDisabled => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         };
         (

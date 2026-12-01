@@ -1,0 +1,32 @@
+use super::*;
+use crate::model::types::Model;
+
+#[test]
+fn the_catalog_lists_routable_models_once() {
+    let models = catalog();
+    assert!(!models.is_empty());
+    for (index, model) in models.iter().enumerate() {
+        let parsed = Model::try_from(model.id.as_str()).unwrap();
+        assert_eq!(
+            parsed.provider(),
+            "mistral",
+            "{} is not a Mistral model",
+            model.id
+        );
+        assert!(!parsed.name().is_empty());
+        assert!(!model.label.is_empty() && !model.description.is_empty());
+        assert!(model.context_window > 0);
+        assert!(
+            models[..index].iter().all(|earlier| earlier.id != model.id),
+            "{} is listed twice",
+            model.id
+        );
+    }
+}
+
+#[test]
+fn catalog_lookups_find_listed_models_only() {
+    let first = &catalog()[0];
+    assert_eq!(catalog_model(&first.id), Some(first));
+    assert_eq!(catalog_model("anthropic/claude-sonnet-5-5"), None);
+}

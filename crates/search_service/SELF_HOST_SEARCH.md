@@ -13,7 +13,7 @@ return the supported kinds. OpenSearch mode and the legacy
 
 | Source | Available matches and filters | Omitted |
 | --- | --- | --- |
-| Documents and tasks | Uploaded, non-trashed titles, current private Markdown, Spreadsheet and Canvas room text, and optional text from version-pinned private PDFs and converted DOCX. Live direct, inherited, team and channel grants; exact viewer notification states; IDs, owners, file types, attachment presence, task subtype and direct folder scope. Task filters cover assignees, status, priority, project references and start/due dates. Task hits include those properties. Documents and tasks support explicit tag options (`any`/`all`). | Other body formats, jumps inside the editor, favorites and typed tag names. |
+| Documents and tasks | Uploaded, non-trashed titles, current private Markdown, Spreadsheet and Canvas room text, and optional text from version-pinned private PDF, DOCX and PPTX files. Live direct, inherited, team and channel grants; exact viewer notification states; IDs, owners, file types, attachment presence, task subtype and direct folder scope. Task filters cover assignees, status, priority, project references and start/due dates. Task hits include those properties. Documents and tasks support explicit tag options (`any`/`all`). | Other body formats, jumps inside the editor, favorites and typed tag names. |
 | Folders | Non-trashed projects that are not upload-pending. Title, owner, notification state and explicit tag options under live grants. `project_ids` matches immediate children; `include_root` also matches the selected folders. | Recursive search and other folder properties. |
 | Chats | Non-trashed granted chat names, chat IDs, owners and notification states. | Chat message text, role and folder filtering. |
 | Folded agent sessions | Granted, listed session names, IDs and owners. Home does not send a notification state for this source. | Hidden sessions and folded messages. |
@@ -258,7 +258,7 @@ by document ID and lease. These are local synthetic measurements.
 
 ## Providers still needed
 
-- Historical PDF and DOCX uploads without verified version receipts remain
+- Historical binary uploads without verified version receipts remain
   filename-only. Do not backfill them from `DocumentText` or the latest S3
   object: neither proves which bytes belong to the published revision.
 - Discussion messages under documents, initiatives and CRM records need

@@ -19,7 +19,7 @@ use uuid::Uuid;
 use super::{
     content::{DocumentContent, DocumentContentLocation, DocumentContentState},
     models::{DocumentError, NewDocument},
-    pdf_read::{PDF_MEDIA_TYPE, is_pdf_header},
+    pdf_read::{PDF_MEDIA_TYPE, is_pdf_header, private_original_media_type},
 };
 
 #[cfg(test)]
@@ -39,6 +39,8 @@ pub enum PrivateFileType {
     Pdf,
     /// Word Open XML. A separate sandbox produces the PDF preview.
     Docx,
+    /// PowerPoint Open XML. A separate sandbox produces the PDF preview.
+    Pptx,
     /// Original image displayed by the upstream Image block.
     Image(super::raster_image::RasterImage),
 }
@@ -49,6 +51,7 @@ impl PrivateFileType {
         match file_type {
             Some(FileType::Pdf) => Some(Self::Pdf),
             Some(FileType::Docx) => Some(Self::Docx),
+            Some(FileType::Pptx) => Some(Self::Pptx),
             image => image
                 .and_then(super::raster_image::RasterImage::from_file_type)
                 .map(Self::Image),
@@ -57,11 +60,7 @@ impl PrivateFileType {
 
     /// The media type the upstream upload client sends.
     pub fn media_type(self) -> &'static str {
-        match self {
-            Self::Pdf => PDF_MEDIA_TYPE,
-            Self::Docx => FileType::Docx.mime_type(),
-            Self::Image(image) => image.file_type().mime_type(),
-        }
+        private_original_media_type(self.file_type())
     }
 
     /// The canonical format persisted in the document record.
@@ -69,6 +68,7 @@ impl PrivateFileType {
         match self {
             Self::Pdf => FileType::Pdf,
             Self::Docx => FileType::Docx,
+            Self::Pptx => FileType::Pptx,
             Self::Image(image) => image.file_type(),
         }
     }
@@ -77,8 +77,13 @@ impl PrivateFileType {
     pub fn location(self) -> DocumentContentLocation {
         match self {
             Self::Pdf | Self::Image(_) => DocumentContentLocation::ObjectStorage,
-            Self::Docx => DocumentContentLocation::ConvertedPdf,
+            Self::Docx | Self::Pptx => DocumentContentLocation::ConvertedPdf,
         }
+    }
+
+    /// Whether to convert before storing the original and a rendition.
+    pub fn needs_preview(self) -> bool {
+        self.location() == DocumentContentLocation::ConvertedPdf
     }
 }
 
@@ -127,12 +132,12 @@ pub enum PrivateUploadError {
     /// The uploaded body exceeds the size limit.
     #[error("file exceeds the private upload size limit")]
     TooLarge,
-    /// The converter rejected an unsupported or invalid DOCX.
-    #[error("could not convert this DOCX")]
+    /// The converter rejected an unsupported or invalid Office file.
+    #[error("could not convert this Office file")]
     Rejected,
-    /// The installation has no converter for new DOCX uploads.
-    #[error("DOCX uploads are disabled on this workspace. Upload a PDF instead.")]
-    DocxDisabled,
+    /// The installation has no converter for new Office uploads.
+    #[error("Office uploads are disabled on this workspace. Upload a PDF instead.")]
+    ConversionDisabled,
     /// Storage, conversion, or metadata is temporarily unavailable.
     #[error("private upload unavailable")]
     Unavailable,
@@ -201,9 +206,10 @@ pub trait RemovePrivateObjectVersion: Send + Sync + 'static {
 
 /// Trusted transport to a separate, credential-free sandbox.
 pub trait PrivateOfficeConverter: Send + Sync + 'static {
-    /// Render untrusted DOCX bytes as PDF.
-    fn docx_to_pdf(
+    /// Render the reserved Office format as PDF.
+    fn to_pdf(
         &self,
+        kind: PrivateFileType,
         bytes: Bytes,
     ) -> impl Future<Output = Result<Bytes, PrivateUploadError>> + Send;
 }
@@ -368,9 +374,9 @@ impl<
         let kind = PrivateFileType::from_file_type(document.file_type).ok_or_else(|| {
             DocumentError::BadRequest("unsupported private Drive file type".into())
         })?;
-        if kind == PrivateFileType::Docx && self.converter.is_none() {
+        if kind.needs_preview() && self.converter.is_none() {
             return Err(DocumentError::BadRequest(
-                PrivateUploadError::DocxDisabled.to_string(),
+                PrivateUploadError::ConversionDisabled.to_string(),
             ));
         }
         if document.id.is_some()
@@ -408,12 +414,12 @@ impl<
                 .map_err(|_| PrivateUploadError::Unavailable)?;
             let preview = match content {
                 Some(content) if content == DocumentContent::pending_at(intent.kind.location()) => {
-                    if intent.kind == PrivateFileType::Docx {
+                    if intent.kind.needs_preview() {
                         let converter = self
                             .converter
                             .as_ref()
-                            .ok_or(PrivateUploadError::DocxDisabled)?;
-                        let preview = converter.docx_to_pdf(bytes.clone()).await?;
+                            .ok_or(PrivateUploadError::ConversionDisabled)?;
+                        let preview = converter.to_pdf(intent.kind, bytes.clone()).await?;
                         if preview.len() > MAX_PREVIEW_BYTES || !looks_like_pdf(&preview) {
                             return Err(PrivateUploadError::Rejected);
                         }
@@ -511,7 +517,7 @@ fn verify_upload_bytes(
     match intent.kind {
         PrivateFileType::Pdf if looks_like_pdf(bytes) => Ok(()),
         // Do not decompress or parse Office documents in DSS.
-        PrivateFileType::Docx if bytes.starts_with(b"PK\x03\x04") => Ok(()),
+        PrivateFileType::Docx | PrivateFileType::Pptx if bytes.starts_with(b"PK\x03\x04") => Ok(()),
         PrivateFileType::Image(image) if image.matches_header(bytes) => Ok(()),
         _ => Err(PrivateUploadError::Invalid),
     }

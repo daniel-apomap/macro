@@ -2,12 +2,28 @@
 
 ## Self-hosted meetings
 
-With the private meeting API and media server configured, choose **Call** in
-the **Create** menu or open `/app/meet/new`. Preview your devices, choose
-**Start call**, then copy the link. Recipients must sign in as enrolled
-members. Use **New call** in Calls, then **Manage call links**, to revoke
-future joins. This profile does not offer guest join, calendar scheduling,
-ringing or recording.
+With the [meetings profile](../../infra/k8s/self-host/meetings/README.md)
+installed, calls run in upstream storage as described below: Quick Calls,
+channel calls, call history, rename, team sharing, the invite picker, in-call
+chat, and guests on standalone links. Guests enter a name, use audio, video
+and screen sharing, and read and send in the call's chat. Channel-call links
+require sign-in and current membership for the roster and join. The base
+profile does not record, transcribe or summarize calls. If the installation
+makes recording or transcription available, the verified, connected initiator
+or a current workspace owner or admin in the call can start it from the
+in-call banner. Joining does not start either feature. The
+waiting room and live banner show both states. Transcription sends audio to
+Mistral. If a start cannot be confirmed, the banner says it may be active;
+hangup and the rest of the call still work. Where recording
+is enabled, an authorized member plays or downloads it on the workspace
+origin. The meeting link alone cannot open a saved recording. Capture
+artifacts expire 30 days after hangup. The call and chat remain. Calendar
+scheduling is off in this profile.
+
+Blur and uploaded backgrounds run in the browser. The self-hosted web bundle
+serves both the MediaPipe runtime and its model from the workspace origin; no
+CDN exception is needed. If processing fails, the camera stays off until the
+user retries or chooses **None**.
 
 ## Calls — `/app/calls`
 

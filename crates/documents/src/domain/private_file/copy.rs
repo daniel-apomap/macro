@@ -44,7 +44,7 @@ pub struct PrivateCopySource {
     pub sha: String,
     /// Exact original object version.
     pub original_version: String,
-    /// Exact DOCX rendition version.
+    /// Exact Office rendition version.
     pub preview_version: Option<String>,
 }
 
@@ -56,7 +56,7 @@ pub struct PrivateCopyDestination {
     pub revision: i64,
     /// New original, not the source version.
     pub original: WrittenVersion,
-    /// New DOCX rendition, when applicable.
+    /// New Office rendition, when applicable.
     pub preview: Option<WrittenVersion>,
 }
 

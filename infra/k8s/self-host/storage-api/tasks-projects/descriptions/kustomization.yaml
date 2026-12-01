@@ -1,0 +1,15 @@
+# Add after sync and tasks-projects and only after both roles have room grants.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-documents}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - {name: WORKSPACE_INITIATIVE_DESCRIPTION_ROOMS_ENABLED, value: "true"}

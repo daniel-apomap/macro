@@ -145,3 +145,35 @@ fn an_agents_key_replaces_the_plan_with_its_providers_models() {
         FREE_MODEL
     );
 }
+
+#[test]
+fn a_workspace_offers_only_its_enabled_models_whatever_the_agents_key() {
+    let large = "mistral/mistral-large-4-0";
+    let flash = "mistral/deepseek-v4-1-flash-1017";
+    let glm = "mistral/zai-glm-5-3-flash";
+    let supported = [large, flash, glm];
+    assert!(WorkspaceModels::new(vec![large.to_owned()], flash.to_owned()).is_none());
+    let workspace = ModelAccess::Workspace(Arc::new(
+        WorkspaceModels::new(vec![large.to_owned(), flash.to_owned()], flash.to_owned()).unwrap(),
+    ));
+
+    let session = SessionModels::new(
+        workspace,
+        Some(agent_api_keys::domain::ModelProvider::Anthropic),
+    );
+    assert_eq!(session.agent_key(), None);
+    assert_eq!(session.models(&supported), [large, flash]);
+    assert!(!session.allows(glm));
+    assert!(!session.allows("anthropic/claude-sonnet-5-5"));
+    assert_eq!(session.default_model(large, &supported), large);
+    assert_eq!(
+        session.default_model("anthropic/claude-sonnet-5-5", &supported),
+        flash,
+        "a session opened on a model the workspace did not enable starts on its default"
+    );
+    assert!(matches!(session.refusal(), ModelAccessError::NotEnabled));
+    assert!(matches!(
+        SessionModels::new(ModelAccess::Paid, None).refusal(),
+        ModelAccessError::Forbidden
+    ));
+}

@@ -104,13 +104,20 @@ pub async fn structured_completion(
 ) -> Result<Json<StructuredCompletionResponse>, StructuredCompletionError> {
     let ctx = Arc::new(state);
     // A caller that has not reloaded since a model retired still names it.
-    let model = chat::domain::models::current_model(&request.model).to_owned();
+    let mut model = chat::domain::models::current_model(&request.model).to_owned();
     if !model_access.has_access(&model) {
         return Err(StructuredCompletionError {
             error: format!("No access to model {model}"),
             status: StatusCode::FORBIDDEN,
             code: None,
         });
+    }
+    // Under strict model routing (a self-hosted workspace) the agent's
+    // GenerateObject tool and code-mode programs reach this route with a model
+    // of their choosing; run them on the fast internal model so they cannot
+    // pick a catalog model the workspace's admins disabled.
+    if agent::self_hosted::strict_routing() {
+        model = agent::PredefinedModel::Fast.to_string();
     }
     agent::structured_output::validate_schema(&request.output_schema).map_err(|error| {
         StructuredCompletionError {

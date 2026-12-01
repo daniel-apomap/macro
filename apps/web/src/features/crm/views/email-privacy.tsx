@@ -473,7 +473,7 @@ type PrivacySettingsProps = {
 
 function SelectiveEmailPrivacy(
   props: PrivacySettingsProps & {
-    source: PrivacySource;
+    source?: PrivacySource;
     policySource: EmailPolicySource;
   }
 ) {
@@ -492,7 +492,8 @@ function SelectiveEmailPrivacy(
   const policy = settings.policy;
   const mailbox = () => policy()?.mailbox_email;
   // Opt-in keys on the linked mailbox, so Connect email does too.
-  const needsMailbox = () => !policy()?.enabled && !policy()?.link_id;
+  const needsMailbox = () =>
+    !!props.source && !policy()?.enabled && !policy()?.link_id;
   const go = (next: EmailPolicyPage) => {
     if (settings.state.busy) return;
     if (next === 'editor' || next === 'preview' || next === 'all')
@@ -504,11 +505,21 @@ function SelectiveEmailPrivacy(
       fireAndForget(settings.loadHistory(), 'crm');
   };
   onMount(() => fireAndForget(settings.loadHistory(), 'crm'));
-  const stop = () =>
-    props.source.update.mutate(
-      { action: 'set_consent', enabled: false },
-      { onSuccess: () => setPage('stopped') }
+  const stop = () => {
+    if (props.source) {
+      props.source.update.mutate(
+        { action: 'set_consent', enabled: false },
+        { onSuccess: () => setPage('stopped') }
+      );
+      return;
+    }
+    fireAndForget(
+      settings.changeMode('withdraw').then((saved) => {
+        if (saved) setPage('stopped');
+      }),
+      'crm'
     );
+  };
   const attribution = () =>
     settings.state.history.find(
       (event) =>
@@ -530,7 +541,8 @@ function SelectiveEmailPrivacy(
           <SettingsRow
             label={
               <span class="wrap-anywhere">
-                {mailbox() ?? t('crm.privacyConnect')}
+                {mailbox() ??
+                  (props.source ? t('crm.privacyConnect') : t('crm.policyOff'))}
               </span>
             }
             description={
@@ -556,12 +568,12 @@ function SelectiveEmailPrivacy(
                   {t('crm.policyChange')}
                 </Button>
               </Show>
-              <Show when={policy()?.enabled}>
+              <Show when={policy()?.enabled && (props.source || policy()?.token)}>
                 <Button
                   variant="secondary"
                   size="sm"
                   disabled={
-                    props.source.update.isPending || settings.state.busy
+                    props.source?.update.isPending || settings.state.busy
                   }
                   onClick={stop}
                 >
@@ -656,34 +668,42 @@ function SelectiveEmailPrivacy(
           </div>
         </div>
       </SettingsSection>
-      <Show when={props.source.query.isPending || props.source.query.isError}>
-        <p class="text-sm text-ink-muted" role="status">
-          {props.source.query.isError
-            ? t('crm.privacyLoadFailed')
-            : t('crm.privacyLoading')}
-          <Show when={props.source.query.isError}>
-            <Button
-              variant="ghost"
-              onClick={() => fireAndForget(props.source.query.refetch(), 'crm')}
-            >
-              {t('crm.privacyRetry')}
-            </Button>
-          </Show>
-        </p>
-      </Show>
-      <Show when={!props.source.query.isPending && props.source.query.data}>
-        <DomainBlocklist
-          source={props.source}
-          scope="team"
-          onOpenCompany={props.onOpenCompany}
-        />
-        <DomainBlocklist source={props.source} scope="personal" />
-      </Show>
-      <Show when={exclusions().enabled}>
-        <ThreadExclusions
-          source={props.source}
-          onOpenThread={props.onOpenThread}
-        />
+      <Show when={props.source} keyed>
+        {(source) => (
+          <>
+            <Show when={source.query.isPending || source.query.isError}>
+              <p class="text-sm text-ink-muted" role="status">
+                {source.query.isError
+                  ? t('crm.privacyLoadFailed')
+                  : t('crm.privacyLoading')}
+                <Show when={source.query.isError}>
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      fireAndForget(source.query.refetch(), 'crm')
+                    }
+                  >
+                    {t('crm.privacyRetry')}
+                  </Button>
+                </Show>
+              </p>
+            </Show>
+            <Show when={!source.query.isPending && source.query.data}>
+              <DomainBlocklist
+                source={source}
+                scope="team"
+                onOpenCompany={props.onOpenCompany}
+              />
+              <DomainBlocklist source={source} scope="personal" />
+            </Show>
+            <Show when={exclusions().enabled}>
+              <ThreadExclusions
+                source={source}
+                onOpenThread={props.onOpenThread}
+              />
+            </Show>
+          </>
+        )}
       </Show>
     </>
   );
@@ -707,18 +727,20 @@ function SelectiveEmailPrivacy(
 export function CrmEmailPrivacySettings(props: PrivacySettingsProps) {
   const flag = useFeatureFlag(enableCrmSelectiveEmailContribution);
   const context = useCrmContext();
-  const source = context.createEmailPrivacy();
+  const source =
+    import.meta.env.MODE === 'selfhost' ? undefined : context.createEmailPrivacy();
   const policySource = context.createEmailPolicy();
   usePending('crm.email_policy.load', () => policySource.query.isLoading);
   const policy = () =>
     policySource.query.isPending ? undefined : policySource.query.data;
-  const legacy = () => (
-    <LegacyEmailPrivacySettings
-      {...props}
-      source={source}
-      policyUnavailable={policySource.query.isError && !policy()}
-    />
-  );
+  const legacy = () =>
+    source && (
+      <LegacyEmailPrivacySettings
+        {...props}
+        source={source}
+        policyUnavailable={policySource.query.isError && !policy()}
+      />
+    );
   const renderOverview = (content: JSX.Element) =>
     props.renderOverview ? props.renderOverview(content) : content;
   return (
@@ -751,7 +773,7 @@ export function CrmEmailPrivacySettings(props: PrivacySettingsProps) {
           </>
         )}
       </Match>
-      <Match when={!flag().enabled && policy()?.mode !== 'selected'}>
+      <Match when={source && !flag().enabled && policy()?.mode !== 'selected'}>
         {renderOverview(legacy())}
       </Match>
       <Match when={policySource.scope()}>

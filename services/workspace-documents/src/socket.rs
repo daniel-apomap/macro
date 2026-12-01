@@ -1,6 +1,6 @@
 //! Macro's existing framed Bebop protocol over a native WebSocket.
 use crate::{
-    service::{SocketAccess, Workspace},
+    service::{RoomType, SocketAccess, Workspace},
     store::{self, Replica, Writer},
     workspace_session::CheckError,
 };
@@ -13,9 +13,10 @@ use axum::{
     response::Response,
 };
 use bebop::{Record, SliceWrapper};
-use entity_access::domain::models::{EditAccessLevel, EntityAccessReceipt, ViewAccessLevel};
+use entity_access::domain::models::{
+    AccessLevel, EditAccessLevel, EntityAccessReceipt, EntityPermission, ViewAccessLevel,
+};
 use loro::{ExportMode, LoroDoc, VersionVector, awareness::EphemeralStore};
-use macro_sync_service_jwt::session::SessionKind;
 use std::{
     borrow::Cow,
     sync::Arc,
@@ -87,9 +88,12 @@ pub(crate) fn upgrade(
     id: Uuid,
     access: SocketAccess,
 ) -> Response {
-    let span = match access.kind {
-        SessionKind::Document => tracing::info_span!("workspace_sync.socket", document.id = %id),
-        SessionKind::Surface => tracing::info_span!("workspace_sync.socket", form.id = %id),
+    let span = match access.room {
+        RoomType::Document => tracing::info_span!("workspace_sync.socket", document.id = %id),
+        RoomType::Form => tracing::info_span!("workspace_sync.socket", form.id = %id),
+        RoomType::InitiativeDescription => {
+            tracing::info_span!("workspace_sync.socket", initiative.id = %id)
+        }
     };
     upgrade
         .max_message_size(store::MAX_UPDATE)
@@ -129,18 +133,39 @@ async fn serve(mut ws: WebSocket, app: Arc<Workspace>, id: Uuid, access: SocketA
 enum Room {
     Document(Replica),
     Form(store::form::Replica),
+    Description(store::description::Replica),
 }
 
 enum Receipt {
     Document(EntityAccessReceipt<ViewAccessLevel>),
     Form(EntityAccessReceipt<EditAccessLevel>),
+    Description(EntityAccessReceipt<ViewAccessLevel>),
 }
 
 async fn receipt(app: &Workspace, id: Uuid, access: &SocketAccess) -> anyhow::Result<Receipt> {
-    Ok(match access.kind {
-        SessionKind::Document => Receipt::Document(app.socket_receipt(id, access).await?),
-        SessionKind::Surface => Receipt::Form(app.form_socket_receipt(id, access).await?),
+    Ok(match access.room {
+        RoomType::Document => Receipt::Document(app.socket_receipt(id, access).await?),
+        RoomType::Form => Receipt::Form(app.form_socket_receipt(id, access).await?),
+        RoomType::InitiativeDescription => {
+            Receipt::Description(app.description_socket_receipt(id, access).await?)
+        }
     })
+}
+
+/// A description write needs Edit on the project now, within the grant's
+/// ceiling. Viewers and commenters only read.
+fn description_writer(
+    view: EntityAccessReceipt<ViewAccessLevel>,
+    ceiling: AccessLevel,
+) -> anyhow::Result<EntityAccessReceipt<EditAccessLevel>> {
+    let EntityPermission::AccessLevel { access_level } = view.entity_permission() else {
+        anyhow::bail!("not a project grant")
+    };
+    ensure!(
+        ceiling.min(*access_level) >= AccessLevel::Edit,
+        "read-only connection"
+    );
+    Ok(view.try_into_requirement()?)
 }
 
 impl Room {
@@ -148,6 +173,7 @@ impl Room {
         match self {
             Self::Document(replica) => &replica.doc,
             Self::Form(replica) => &replica.doc,
+            Self::Description(replica) => &replica.doc,
         }
     }
 
@@ -157,6 +183,10 @@ impl Room {
                 store::refresh(&app.pool, view, replica).await?;
             }
             (Self::Form(replica), Receipt::Form(edit)) => replica.refresh(&app.pool, edit).await?,
+            (Self::Description(replica), Receipt::Description(view)) => {
+                let id = view.entity().entity_id.parse()?;
+                replica.refresh(&app.pool, id).await?;
+            }
             _ => anyhow::bail!("room receipt kind mismatch"),
         }
         Ok(())
@@ -166,6 +196,7 @@ impl Room {
         match self {
             Self::Document(_) => store::WAKE_CHANNEL,
             Self::Form(_) => store::form::WAKE_CHANNEL,
+            Self::Description(_) => store::description::WAKE_CHANNEL,
         }
     }
 }
@@ -182,11 +213,15 @@ async fn run(
         recheck_at: Instant::now(),
     };
     session.check_due().await?;
-    let (mut local, mut notifications) = match access.kind {
-        SessionKind::Document => (Room::Document(Replica::new()), app.wake.subscribe()),
-        SessionKind::Surface => (
+    let (mut local, mut notifications) = match access.room {
+        RoomType::Document => (Room::Document(Replica::new()), app.wake.subscribe()),
+        RoomType::Form => (
             Room::Form(store::form::Replica::default()),
-            app.form_wake.subscribe(),
+            app.surface_wake.subscribe(),
+        ),
+        RoomType::InitiativeDescription => (
+            Room::Description(store::description::Replica::default()),
+            app.surface_wake.subscribe(),
         ),
     };
     local.refresh(app, &receipt(app, id, access).await?).await?;
@@ -351,6 +386,11 @@ async fn process(
                 (Room::Form(_), Receipt::Form(edit)) => {
                     ensure!(!comment, "form drafts do not support comments");
                     store::form::write_editor(&app.pool, &edit, &updates).await?;
+                }
+                (Room::Description(_), Receipt::Description(view)) => {
+                    ensure!(!comment, "project descriptions do not support comments");
+                    let edit = description_writer(view, session.access.grant.ceiling())?;
+                    store::description::write_editor(&app.pool, &edit, &updates).await?;
                 }
                 _ => anyhow::bail!("room receipt kind mismatch"),
             }

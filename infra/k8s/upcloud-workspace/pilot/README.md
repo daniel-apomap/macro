@@ -68,6 +68,27 @@ the relay address or update TURN DNS, and do not bypass `prevent_destroy`.
 
 ## State and apply
 
+The `macro-pilot-recording` group reserves one private Starter worker with
+4 vCPUs and 8 GB for LiveKit room-composite MP4 encoding. It is not a
+requirement for joining a call. Its `NoSchedule` taint keeps ordinary app
+pods off it. Use the `pilot/recording` component only after qualifying
+per-call opt-in and participant notices. Starting capture requires a
+participating internal call initiator, workspace owner or administrator,
+never a guest. Provisioning the node does not enable capture. Set
+`enable_call_recording_storage=true` alongside `enable_drive_object_storage`
+to provision the dedicated private bucket and its write-only identity.
+DSS reads and deletes recordings using its existing object identity.
+Replace `recording-objects.pilot.invalid` with that object's private
+HTTPS hostname and the documentation `/32` in `pilot-call-processing-relay`
+with the exact media relay IPv4. Verify those two egress rules in the
+rendered installation; do not broaden them to the Internet or the subnet.
+For the recording bucket only, apply
+[`recording/lifecycle.json`](recording/lifecycle.json) through the S3
+administrative endpoint and read the policy back before enabling capture.
+The rule expires `calls/` objects after 30 days. Use an unversioned private
+bucket for recordings so expiry does not retain previous copies. Do not
+replace other lifecycle rules or apply this policy to the Drive bucket.
+
 1. Bootstrap `macro-pilot-recovery` separately from this root. Enable service
    termination protection. Create the private `macro-pilot-state` bucket and
    enable S3 versioning. Do not store the only state copy on a runner. Files
@@ -136,12 +157,12 @@ the relay address or update TURN DNS, and do not bypass `prevent_destroy`.
   client and the runtime clients. Enable and verify versioning on **both** app
   buckets with an operator key before uploads. Use a separate app key for
   `private-files/*` and `private-documents/*`.
-- For upstream DSS PDF and DOCX uploads, opt in to the
+- For upstream DSS Drive uploads, opt in to the
   [separate Drive bucket, identity and egress component](drive-objects/).
   Do not reuse the folder-file and media writer's access key.
-  PDF and raster uploads do not need a dedicated worker. For Word, ZIP and
-  text extraction, see the [parser group and qualification gates](drive-objects/README.md#uks-node-options)
-  before provisioning a node.
+  PDF and raster uploads do not need a parser. For DOCX, PPTX, ZIP and text
+  extraction, use the [current worker and CNI checks](drive-objects/worker-qualification.md).
+  Retain the worker-free profile until those gates pass.
 - For folder copying or permanent deletion on the worker-free profile, use
   the [Drive lifecycle release](drive-lifecycle/README.md). These are separate
   opt-ins; neither requires provisioning a parser.
@@ -184,11 +205,11 @@ the relay address or update TURN DNS, and do not bypass `prevent_destroy`.
   does not supply the private key for TURN. Provision a renewable certificate
   with the TURN hostname in its SAN and install the full chain and matching
   key in the `workspace-turn-tls` TLS Secret. Until then, leave LiveKit at
-  zero replicas and omit its connection settings from the document API.
-  Remove both overrides in the release overlay after installing the Secret.
-  Keep the LiveKit admin API private. Run the [three-party and TURN-only
-  checks](../../self-host/meetings/README.md#acceptance-check) before claiming
-  that calls work.
+  zero replicas and leave the `meetings/storage` component out of the
+  overlay. Remove the override and add the component after installing the
+  Secret. Keep the LiveKit admin API private. Run the [meeting
+  checks](../../self-host/meetings/README.md#checks) before claiming that
+  calls work.
 - Keep the restore copy separate from live data. A second service in the
   same zone protects against some operator mistakes, **not** loss of the
   zone. Before employee use, rehearse the [coordinated restore](../../self-host/upgrade/README.md)
@@ -204,15 +225,15 @@ IPv4 address. The meeting server then binds UDP 3478 and TCP 443, which the
 relay already forwards, and advertises that address for media. Media stays
 DTLS-SRTP encrypted end to end with the server; signaling keeps using the
 workspace HTTPS origin. Embedded TURN is off, so no `workspace-turn-tls`
-Secret, certificate or renewal is needed. Remove the zero-replica and
-connection-setting overrides in the same change.
+Secret, certificate or renewal is needed. Remove the zero-replica override
+and add the `meetings/storage` component in the same change.
 
 A network that only permits TLS on port 443 (a TLS-inspecting proxy) cannot
 use the TCP fallback, which is ICE over plain TCP; such a site needs the
 certificate path below instead. When the relay address changes, update
-`media-address` and restart the meeting server. Run the three-party check
-from the meetings guide, once over UDP and once with UDP blocked, before
-relying on calls.
+`media-address` and restart the meeting server. Run the [meeting
+checks](../../self-host/meetings/README.md#checks), once over UDP and once with
+UDP blocked, before relying on calls.
 
 ### Issue a TURN certificate without an existing key
 

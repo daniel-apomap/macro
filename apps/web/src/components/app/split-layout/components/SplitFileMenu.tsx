@@ -1,7 +1,7 @@
 import { openBulkEditModal } from '@app/features/entity/bulk-edit/BulkEditEntityModal';
 import { toastMovedToFolder } from '@app/features/entity/bulk-edit/moved-to-folder-toast';
 import { EntityAppearanceMenu } from '@app/features/entity-appearance/appearance-menu';
-import { supportsEntityAppearance } from '@app/features/entity-appearance/core/appearance';
+import { supportsAppearanceEditing } from '@app/features/entity-appearance/core/appearance';
 import { useChangeEntityIcon } from '@app/features/entity-appearance/entity-appearance';
 import {
   makeAddTagAction,
@@ -673,7 +673,7 @@ export function SplitFileMenu(props: SplitFileMenuProps) {
     if (
       !appearanceFlag().enabled ||
       !entity ||
-      !supportsEntityAppearance(entity)
+      !supportsAppearanceEditing(entity)
     )
       return;
     if (

@@ -1,0 +1,41 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-call-transcriber-ingress}
+spec:
+  podSelector:
+    matchExpressions: [{key: app, operator: In, values: [workspace-livekit, workspace-storage]}]
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-call-transcriber}}}]
+      ports: [{port: 7880, protocol: TCP}, {port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-call-transcriber}
+spec:
+  podSelector: {matchLabels: {app: workspace-call-transcriber}}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-livekit}}}]
+      ports:
+        - {port: 7880, protocol: TCP}
+        - {port: 7881, protocol: TCP}
+        - {port: 7882, protocol: UDP}
+    - to: [{podSelector: {matchLabels: {app: workspace-storage}}}]
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: workspace-call-transcriber-mistral}
+spec:
+  endpointSelector: {matchLabels: {app: workspace-call-transcriber}}
+  egress:
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system}
+          matchExpressions:
+            - {key: "k8s:k8s-app", operator: In, values: [kube-dns, coredns]}
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+          rules: {dns: [{matchPattern: "*"}]}
+    - toFQDNs: [{matchName: api.mistral.ai}]
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]

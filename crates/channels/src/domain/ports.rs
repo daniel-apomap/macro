@@ -985,6 +985,7 @@ pub trait ChannelPictureFiles: Send + Sync + 'static {
     fn get_picture_file(
         &self,
         file_id: Uuid,
+        actor: &MacroUserIdStr<'_>,
     ) -> impl Future<Output = anyhow::Result<Option<ChannelPictureFile>>> + Send;
 }
 

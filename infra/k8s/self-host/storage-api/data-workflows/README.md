@@ -7,12 +7,11 @@ DSS still checks database grants, form access and CRM team eligibility.
 
 ## What the component owns
 
-All paths below start with `/dss` and require an employee session. The router
-matches the original method and URI. Encoded paths, extra query parameters and
-trailing slashes aren't alternatives. Requests outside the allowlist under
-`/databases`, `/entities/database`, `/forms` and `/crm` return 404 and aren't
-sent to either backend. Bare and versioned DSS aliases don't reach
-`workspace-storage` through this component.
+All paths below start with `/dss` and require an employee session unless
+the public form component applies. The router matches the original method
+and URI. Unlisted pairs are subject to the checked `route-all` fallback,
+not the component's allowlist. CRM merge and email-privacy paths, including
+versioned aliases, are explicitly blocked from fallback.
 
 | Workflow | Requests sent to `workspace-storage` |
 | --- | --- |
@@ -20,9 +19,11 @@ sent to either backend. Bare and versioned DSS aliases don't reach
 | Forms | `POST /forms`; `GET /forms?databaseId={id}` and `/forms/accessible`; `GET`, `PATCH /forms/{id}`; `POST /forms/{id}/responses`; `GET`, `PUT /forms/{id}/responses/mine`; `GET /forms/{id}/responses/summary`. |
 | CRM pipelines | `GET /crm/member-access`; `GET`, `POST /crm/pipelines`; `GET /crm/pipelines/{id}`, `/{id}/table` and `/{id}/stage-requirements` under the same prefix; `POST /crm/pipelines/{id}/rows` and `/{id}/ops`; `PUT /crm/pipelines/{id}/name`, `/{id}/sharing` and `/{id}/trash`. |
 
-The private form routes always require a live employee session, even when an
-owner sets the audience to `public`. DSS honors the upstream public-link rule
-only among signed-in users. The form's **Anonymous responses** setting hides
+Without the optional [`public-forms`](public-forms/README.md) component, the
+form routes always require a live employee session, even when an owner sets
+the audience to `public`. With it, a signed-out visitor can read and answer a
+public form through exactly `GET /forms/{id}` and `POST /forms/{id}/responses`,
+rate-limited at the gateway. The form's **Anonymous responses** setting hides
 respondent identity from the answer row and response ledger. It keeps a separate
 participation receipt to prevent duplicate submissions; it does not allow
 signed-out access.
@@ -46,7 +47,10 @@ their additional grants, if required, before adding their routes.
 | `crm-pipelines` | `GET /crm/pipelines/{id}/rows` with optional `after`, `/{id}/views/{view}/positions`, and `/{id}/permissions`; `PUT /crm/pipelines/{id}/stage-requirements`; `PATCH /crm/pipelines/{id}/permissions`. | [Pipeline grants](crm-pipelines/grants.sql) for replacing stage rules. |
 | `crm-records` | `POST /crm/companies`, `/crm/contacts`, and `/crm/previews`; `GET /crm/companies/{id}`, `/crm/contacts/{id}`, `/crm/companies/by-domain`, `/crm/contacts/by-email`, `/crm/contacts` (search), and `/crm/companies/{id}/contacts` or `/contacts/page`; `POST /crm/companies/{id}/contacts`; `PUT /crm/companies/{id}/name` and `/crm/contacts/{id}/name`. | [Manual records grants](crm-records/grants.sql). PostgreSQL needs column-level `UPDATE` on `team.language` even though this workflow only locks the team row. No route edits team settings, company sync or mailbox consent. |
 | `crm-archive` | `PUT /crm/companies/{id}/hidden` for company Archive and Restore. Requires `crm-records`. | [Company archive grants](crm-archive/grants.sql) for the existing visibility transaction. |
+| `crm-merge` | Exact POST review and commit for [company merge](crm-merge/README.md). | The separate gate and transaction grants. |
+| `crm-email-policy` | Inspect and withdraw one's own [initialized email policy](crm-email-policy/README.md), no activation or ingestion. | The separate read and withdrawal grants. |
 | `form-sharing` | `GET` and `PATCH /forms/{id}/permissions` for an owner's channel grants. | None. |
+| `public-forms` | Signed-out `GET /forms/{id}` and `POST /forms/{id}/responses`, for public forms only, with no cookie forwarded and a gateway rate limit. | None. |
 
 Database **Share** uses the upstream owner-only permissions handlers. Channel
 and team grants control Database detail, listing and row reads. A copied URL
@@ -87,8 +91,10 @@ already saved. If rolling back access as well as routing, clear the channel and
 team shares through the upstream dialog first. Retire the additional ACLs
 separately and preserve any that other enabled profiles still need.
 
-The CRM extensions do not open individual contact archive, company or contact
-merge, email contribution, provider import, or company metadata enrichment.
+The CRM extensions do not open individual contact archive, contact merge,
+email contribution, provider import, or company metadata enrichment.
+The company merge and policy profiles require the matched image and their
+own grants. Neither makes a mailbox send, fetch or share mail.
 DSS uses its existing no-op metadata resolver. A company may have a pending
 directory entry and a manually supplied name without contacting an outside
 provider. The browser's full Sales workspace also depends on shared Soup,
@@ -206,7 +212,9 @@ separately, without revoking grants needed by other enabled components.
    records unchanged, another team's records stay private, and restore leaves
    email sync off. The form sharing fixture checks signed-in anonymous
    responses, channel grant revocation and signed-out denial even when the
-   form's audience is `public`.
+   form's audience is `public`; run it without `public-forms`. With
+   `public-forms`, run [`check_public_forms.py`](check_public_forms.py) instead
+   to check the real answer row and members-only denial.
 
    `test_proxy.py` uses Nginx with observable fixture upstreams.
    `check_grants.sql` checks the effective PostgreSQL ACLs as the login.
@@ -230,6 +238,21 @@ separately, without revoking grants needed by other enabled components.
    response count unchanged. A GraphQL HTTP 200 only counts if its row data
    or denial is correct.
 
+4. With the optional company merge, CRM email policy and Tasks Features
+   profiles together, run the preflight against the actual non-owner DSS
+   login and each fixture with synthetic sessions. Use a fresh database for
+   these runs; the CRM checks may reset fixture state.
+
+   ```sh
+   component=infra/k8s/self-host/storage-api/data-workflows
+   psql -X -h "$PGSOCKET" -p "$PGPORT" -d feature_macro -U "$DSS_ROLE" \
+     -f "$component/check_pilot_feature_grants.sql"
+   for test in check_crm_merge.py check_crm_email_policy.py check_task_features.py; do
+     python3 "$component/$test" "$GATEWAY_PORT" "$PGSOCKET" "$PGPORT" \
+       < "$FIXTURE_COOKIE_FILE"
+   done
+   ```
+
 Database sharing passed on the `54588e3` DSS image with 937 migrations and a
 dedicated non-owner login. Nginx and the live session verifiers admitted the
 owner's changes. The recipient could read the row after each share and lost
@@ -244,10 +267,6 @@ The extensions passed with a fresh, non-owner login using the checked-in
 grants. The checks didn't rebuild DSS, exercise OTP sign-in or run the
 shared web UI.
 
-## Export limits
+## Export
 
-The upstream Database export writes a CSV of cell values, not a bundle of
-attachment contents. Qualify CSV on the combined private browser before
-claiming it works. An attachment-inclusive export still needs authorized reads
-of the exact private file versions and a restore check. Do not enable public
-file links or the SQL routes to fill this gap.
+The upstream Database export writes a CSV of the table's cell values.

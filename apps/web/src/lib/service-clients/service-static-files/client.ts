@@ -63,9 +63,10 @@ export const staticFileClient = {
       { signal: options.signal }
     );
   },
-  async makePresignedUrl(args: PutFileRequest) {
+  async makePresignedUrl(args: PutFileRequest, purpose?: 'profile_picture') {
+    const query = purpose ? `?purpose=${purpose}` : '';
     return (
-      await staticFetch<PutFileResponse>('/api/file', {
+      await staticFetch<PutFileResponse>(`/api/file${query}`, {
         method: 'PUT',
         body: JSON.stringify(args),
       })

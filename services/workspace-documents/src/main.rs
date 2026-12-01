@@ -1,6 +1,7 @@
 //! Private workspace composition root. No cloud clients or hosted URL defaults.
 mod api;
 mod conversations;
+mod delivery;
 mod discussions;
 mod files;
 mod filing;
@@ -10,7 +11,6 @@ mod home_saved_views;
 mod inference;
 mod internal_sync;
 mod media;
-mod meetings;
 mod notifications;
 mod search;
 mod service;
@@ -80,6 +80,16 @@ async fn main() -> anyhow::Result<()> {
         !form_rooms_enabled || sync_key.is_some(),
         "form rooms require the private sync listener"
     );
+    let description_rooms_enabled =
+        macro_env_var::optional_read_env_var("WORKSPACE_INITIATIVE_DESCRIPTION_ROOMS_ENABLED")?
+            .map(|value| value.parse::<bool>())
+            .transpose()
+            .context("invalid WORKSPACE_INITIATIVE_DESCRIPTION_ROOMS_ENABLED")?
+            .unwrap_or_default();
+    ensure!(
+        !description_rooms_enabled || sync_key.is_some(),
+        "project description rooms require the private sync listener"
+    );
     let native_folder_copy_enabled =
         macro_env_var::optional_read_env_var("WORKSPACE_NATIVE_FOLDER_COPY_ENABLED")?
             .map(|value| value.parse::<bool>())
@@ -101,15 +111,12 @@ async fn main() -> anyhow::Result<()> {
     )
     .await?;
     workspace.form_rooms_enabled = form_rooms_enabled;
+    workspace.description_rooms_enabled = description_rooms_enabled;
     workspace.native_folder_copy_enabled = native_folder_copy_enabled;
     let state = Arc::new(workspace);
     let indexer = tokio::spawn(search::run_indexer(state.clone()));
     let copy_expiry = native_folder_copy_enabled
         .then(|| tokio::spawn(store::folder_copy::run_expiry(state.pool.clone())));
-    if let Some(calls) = &state.calls {
-        use call::inbound::stale_call_sweeper::{SWEEP_INTERVAL, run_stale_call_sweeper};
-        tokio::spawn(run_stale_call_sweeper(calls.clone(), SWEEP_INTERVAL));
-    }
     let port = macro_env_var::maybe_read_env("PORT").unwrap_or_else(|| "8080".into());
     let listener = TcpListener::bind(("0.0.0.0", port.parse::<u16>()?)).await?;
     let sync = if let Some(key) = sync_key {

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workspace_call_capture\n             SET recording = CASE WHEN $2 THEN $4 ELSE recording END,\n                 transcription = CASE WHEN $2 THEN transcription ELSE $4 END\n             WHERE call_id = $1 AND expires_at IS NULL\n               AND (CASE WHEN $2 THEN recording ELSE transcription END) = ANY($3::smallint[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Int2Array",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "039827bbcda256a3fb108e5fb9e5a6b4533f96bded3b2a7cba7ed5fb5d0ef305"
+}

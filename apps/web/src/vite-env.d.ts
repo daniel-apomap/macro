@@ -5,6 +5,8 @@ interface ImportMetaEnv {
   readonly __APP_BUILD_TIME__?: number;
   readonly __LOCAL_JWT__: string;
   readonly __GIT_BRANCH__: string;
+  /** Fileset packaged by the self-hosted web build. */
+  readonly __SELFHOST_BACKGROUND_ASSET_DIR__: string;
 
   readonly VITE_SEGMENT_WRITE_KEY: string;
   readonly VITE_POSTHOG_API_KEY: string;

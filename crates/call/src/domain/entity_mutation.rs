@@ -35,7 +35,9 @@ impl From<CallError> for EntityMutationErrorCode {
             error @ (CallError::Auth | CallError::NotInCall) => {
                 Self::forbidden(rootcause::report!(error))
             }
-            error @ CallError::InvalidRequest(_) => Self::invalid(rootcause::report!(error)),
+            error @ (CallError::InvalidRequest(_) | CallError::RecordingRangeNotSatisfiable) => {
+                Self::invalid(rootcause::report!(error))
+            }
             error @ CallError::Forbidden(_) => Self::forbidden(rootcause::report!(error)),
             error @ (CallError::AlreadyInCall(_)
             | CallError::InOtherCall

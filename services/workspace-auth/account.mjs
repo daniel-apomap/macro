@@ -45,6 +45,42 @@ export async function putName({ writer, profile, url }) {
   return [200, {}];
 }
 
+const pictureIdPattern = '[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}';
+const pictureFile = new RegExp(
+  `^/static-file/file/(${pictureIdPattern})$`,
+);
+
+export async function putPicture({ writer, profile, url, origin }) {
+  const { url: value } = queryFields(url, ['url']);
+  if (value === undefined) throw new RequestError(400, 'Expected a url');
+  let fileId = null;
+  if (value !== '') {
+    const path = URL.parse(value)?.pathname;
+    const id = pictureFile.exec(path)?.[1];
+    if (!id || value !== `${origin}${path}`) {
+      throw new RequestError(400, 'Expected a workspace file URL');
+    }
+    fileId = id;
+  }
+  // The upload purpose cannot be changed here. A private attachment cannot
+  // become a workspace-visible picture, even when the caller uploaded it.
+  const { rowCount } = await requireWriter(writer).query(
+    `INSERT INTO macro_user_info (macro_user_id, profile_picture, profile_picture_hash)
+     SELECT m.id, $4, '000' ${boundProfile}
+       AND ($5::uuid IS NULL OR EXISTS (
+         SELECT 1 FROM workspace_static_files.files f
+         WHERE f.file_id = $5 AND f.owner_id = u.id
+           AND f.purpose = 'profile_picture' AND f.profile_subject = m.id AND f.is_uploaded
+       ))
+     ON CONFLICT (macro_user_id) DO UPDATE SET
+       profile_picture = EXCLUDED.profile_picture,
+       profile_picture_hash = EXCLUDED.profile_picture_hash`,
+    [...profileKey(profile), value, fileId],
+  );
+  if (rowCount !== 1) throw new RequestError(409, 'Picture was not saved');
+  return [200, {}];
+}
+
 export async function getLanguage({ reader, profile }) {
   const {
     rows: [language],
@@ -155,21 +191,20 @@ export const getPictures = directory(
   'user_id_list',
   `SELECT visible.id, info.profile_picture AS url, info.profile_picture_hash AS checksum
    FROM visible JOIN macro_user_info info ON info.macro_user_id = visible.subject
-   WHERE info.profile_picture IS NOT NULL`,
+   JOIN workspace_static_files.files f
+     ON f.file_id = substring(info.profile_picture FROM '/static-file/file/(${pictureIdPattern})$')::uuid
+     AND f.owner_id = visible.id AND f.profile_subject = visible.subject
+     AND f.purpose = 'profile_picture' AND f.is_uploaded`,
   (rows, origin) => {
     const pictures = [];
     for (const { id, url, checksum } of rows) {
-      const picture = URL.parse(url, origin);
+      const picture = URL.parse(url);
       // Do not turn imported external picture URLs into tracking requests, or
       // return links to arbitrary same-origin APIs.
       if (
         picture?.origin === origin &&
-        url &&
-        !picture.username &&
-        !picture.password &&
-        !picture.search &&
-        !picture.hash &&
-        /^\/static-file\/file\/[a-zA-Z0-9_-]{1,128}$/.test(picture.pathname)
+        url === `${origin}${picture.pathname}` &&
+        pictureFile.test(picture.pathname)
       ) {
         pictures.push({ id, url: picture.href, checksum });
       }

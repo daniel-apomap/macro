@@ -1,0 +1,250 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workspace-agents
+  labels: {app: workspace-agents}
+spec:
+  # The installation sets 1 after pinning a verified image digest. One replica
+  # is enough for a pilot; replicas coordinate through Postgres and Redis, so a
+  # rollout briefly runs two.
+  replicas: 0
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
+  selector: {matchLabels: {app: workspace-agents}}
+  template:
+    metadata:
+      labels: {app: workspace-agents}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Shutdown drains sessions and running Deno and git children.
+      terminationGracePeriodSeconds: 120
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: harness
+          # The installation must replace this reference with a verified digest.
+          image: registry.invalid/workspace-agents:build-required
+          imagePullPolicy: Always
+          env:
+            - {name: PORT, value: "8101"}
+            - {name: ENVIRONMENT, value: prod}
+            - {name: KAFKA_TRANSPORT, value: plaintext}
+            - {name: KAFKA_BROKERS, value: "workspace-kafka:9092"}
+            # Command forwarding, session log streams and MCP OAuth state.
+            - {name: REDIS_URI, value: "redis://workspace-dragonfly:6379"}
+            # Cognition's stream and connector state; must answer at startup.
+            - {name: REDIS_HOST, value: "redis://workspace-dragonfly:6379"}
+            # Read the browser connections the connection gateway registers in
+            # Redis (it runs with the same setting), not a DynamoDB table.
+            - {name: CONNECTION_REGISTRY, value: redis}
+            # Public MCP's OAuth broker needs FusionAuth at startup; leave it unmounted.
+            - {name: PUBLIC_MCP, value: "off"}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /trust/ca.crt}
+            # Pilot budget; the process adds a few dedicated lock connections.
+            - {name: DATABASE_MAX_CONNECTIONS, value: "10"}
+            - {name: MACRO_SECRETS_DIRECTORY, value: /run/workspace-agents/secrets}
+
+            # Models: Mistral only. An id whose provider is not listed is an
+            # error, never a fallback to another provider.
+            - {name: MODEL_PROVIDERS, value: mistral}
+            - name: MISTRAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-ai-provider, key: MISTRAL_API_KEY}}
+            - {name: MODEL_TIER_FAST, value: mistral/deepseek-v4-1-flash-1017}
+            - {name: MODEL_TIER_SMART, value: mistral/mistral-large-4-0}
+            # INMEM_MODEL stays unset: its upstream default is never an allowed
+            # model, so every new chat starts on the workspace's default.
+            # User chat turns are refused without code-mode tools.
+            - {name: DENO_BINARY, value: /usr/local/bin/deno}
+
+            # Identity: the same issuer, audience and signing key as workspace-auth.
+            - name: ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
+            - name: AUDIENCE
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: WORKSPACE_JWT_AUDIENCE}}
+            # Browser links and the preview origin check; a canonical https origin.
+            - {name: OVERRIDE_APP_SERVICE_URL, value: "$(ISSUER)"}
+
+            # This login's own MacroDB DSN and keys only the harness holds.
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: workspace-agents-config, key: DATABASE_URL}}
+            - name: DOCUMENT_PERMISSION_JWT
+              valueFrom: {secretKeyRef: {name: workspace-agents-config, key: DOCUMENT_PERMISSION_JWT}}
+            - name: PREVIEW_SSH_HOST_KEY
+              valueFrom: {secretKeyRef: {name: workspace-agents-config, key: PREVIEW_SSH_HOST_KEY}}
+            # Shared with DSS: DSS calls the harness with INTERNAL_API_KEY, the
+            # harness calls DSS with DOCUMENT_STORAGE_SERVICE_AUTH_KEY and the
+            # connection gateway with INTERNAL_API_KEY. Code-mode tokens the
+            # harness signs must carry the issuer DSS verifies.
+            - name: INTERNAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
+            - name: DOCUMENT_STORAGE_SERVICE_AUTH_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: DOCUMENT_STORAGE_SERVICE_AUTH_KEY}}
+            - name: MACRO_API_TOKEN_ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
+            # Lexical composes every prompt. The private Lexical checks this key.
+            - name: LEXICAL_SERVICE_AUTH_KEY
+              valueFrom: {secretKeyRef: {name: workspace-documents-config, key: LEXICAL_SERVICE_AUTH_KEY}}
+
+            # These values are filenames in the Secret volume, not credentials.
+            - {name: JWT_SECRET_KEY, value: JWT_SECRET_KEY}
+            - {name: MACRO_API_TOKEN_PUBLIC_KEY, value: MACRO_API_TOKEN_PUBLIC_KEY}
+            - {name: MACRO_API_TOKEN_PRIVATE_SECRET_KEY, value: MACRO_API_TOKEN_PRIVATE_KEY}
+            - {name: SYNC_SERVICE_AUTH_KEY, value: SYNC_SERVICE_AUTH_KEY}
+            - {name: MCP_CREDENTIALS_KEY_SECRET_NAME, value: MCP_CREDENTIALS_KEY}
+            - {name: AUTHENTICATION_SERVICE_SECRET_KEY, value: AUTHENTICATION_SERVICE_SECRET_KEY}
+            - {name: GITHUB_SYNC_APP_PEM_SECRET_KEY, value: GITHUB_SYNC_APP_PEM_SECRET_KEY}
+            - {name: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY, value: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY}
+            - {name: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY_SECRET_NAME, value: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY}
+            - {name: FUSIONAUTH_API_KEY_SECRET_KEY, value: FUSIONAUTH_API_KEY}
+            - {name: FUSIONAUTH_CLIENT_SECRET_KEY, value: FUSIONAUTH_CLIENT_SECRET}
+            - {name: GOOGLE_CLIENT_SECRET_KEY, value: GOOGLE_CLIENT_SECRET}
+
+            # Private services this pod talks to.
+            - {name: OVERRIDE_DOCUMENT_STORAGE_SERVICE_URL, value: "http://workspace-storage:8080/dss"}
+            - {name: OVERRIDE_CONNECTION_GATEWAY_URL, value: "http://workspace-connection-gateway:8080"}
+            - {name: OVERRIDE_SYNC_SERVICE_URL, value: "http://workspace-sync:8081"}
+            - {name: OVERRIDE_LEXICAL_SERVICE_URL, value: "http://workspace-lexical:8096"}
+            # Its own APIs, which code-mode programs and routines call, over loopback.
+            - {name: OVERRIDE_AGENT_HARNESS_SERVICE_URL, value: "http://127.0.0.1:8101/agent-harness"}
+            - {name: OVERRIDE_DOCUMENT_COGNITION_SERVICE_URL, value: "http://127.0.0.1:8101/cognition"}
+            - {name: OVERRIDE_SCHEDULED_ACTION_SERVICE_URL, value: "http://127.0.0.1:8101/scheduled-action"}
+
+            # Required by the binary, unused here. Each is safe because nothing
+            # reachable checks it: egress allows only the services above and
+            # the Mistral API, and every AWS client points at a closed port.
+            # Metering would need pricing rows for the Mistral models; keep off.
+            - {name: ENABLE_AI_USAGE_ENFORCEMENT, value: "false"}
+            - {name: ENABLE_AI_USAGE_BILLING, value: "false"}
+            - {name: HARNESS_BOT_ID, value: "00000000-0000-0000-0000-00000000a9e7"} # upstream's sandboxed @coder; with no Daytona key it cannot spawn
+            - {name: AI_USAGE_FREE_INCLUDED_ALLOWANCE_CENTS, value: "0"} # only validated while enforcement and billing are off
+            - {name: AI_USAGE_INCLUDED_ALLOWANCE_CENTS, value: "0"}
+            - {name: AI_USAGE_BUSINESS_INCLUDED_ALLOWANCE_CENTS, value: "0"}
+            - {name: AI_USAGE_MAX_INCLUDED_ALLOWANCE_CENTS, value: "0"}
+            - {name: AI_USAGE_OVERAGE_MARKUP_PERCENT, value: "0"}
+            - {name: FUSIONAUTH_BASE_URL, value: "http://127.0.0.1:1"} # public MCP OAuth broker; no FusionAuth exists
+            - {name: FUSIONAUTH_CLIENT_ID, value: unused}
+            - {name: GOOGLE_CLIENT_ID, value: unused} # MCP sign-in with Google; no route reaches it
+            - {name: OPENAI_DOMAIN_VERIFICATION_TOKEN, value: unused} # ChatGPT app directory; the route is not exposed
+            - {name: MCP_OAUTH_KMS_KEY_ID, value: unused} # KMS calls go to the closed AWS endpoint
+            - {name: GITHUB_SYNC_APP_CLIENT_ID, value: unused} # GitHub app; api.github.com is not reachable
+            - {name: SLACK_MCP_CLIENT_ID, value: unused} # pre-registered connector apps; connectors stay off
+            - {name: SLACK_MCP_CLIENT_SECRET, value: unused}
+            - {name: GITHUB_CLIENT_ID, value: unused}
+            - {name: GITHUB_CLIENT_SECRET, value: unused}
+            - {name: LIVEKIT_API_KEY, value: unused} # speech gateway; only on the unreachable egress listener
+            - {name: LIVEKIT_API_SECRET, value: unused}
+            - {name: CONNECTION_GATEWAY_TABLE, value: unused} # DynamoDB registry, replaced by CONNECTION_REGISTRY
+            - {name: AGENT_SESSION_CHANGES_BUCKET, value: unused-agent-session-changes} # S3 calls go to the closed endpoint
+            - {name: GITHUB_PULL_REQUEST_PATCH_BUCKET, value: unused-github-pull-request-patches}
+            - {name: DOCUMENT_STORAGE_BUCKET, value: unused-document-storage}
+            - {name: DOCX_DOCUMENT_UPLOAD_BUCKET, value: unused-docx-uploads}
+            - {name: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_DISTRIBUTION_URL, value: "http://127.0.0.1:1"}
+            - {name: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PUBLIC_KEY_ID, value: unused}
+            - {name: PREVIEW_DOMAIN, value: preview.invalid} # preview listeners are not reachable
+            - {name: PREVIEW_SSH_HOST, value: ssh.preview.invalid}
+            # Agent teammates' git repos (off); the directory must exist.
+            - {name: REPO_STORAGE_ROOT, value: /data/agent-git}
+            - {name: MAX_REPO_SIZE_BYTES, value: "524288000"}
+            - {name: PUSHES_PER_MINUTE, value: "30"}
+
+            # Keep unported integrations off the network even if a client is constructed.
+            - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
+            - {name: AWS_ENDPOINT_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_AUTH_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_CONVERT_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_SEARCH_PROCESSING_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_CONNECTION_GATEWAY_WEBSOCKET_URL, value: "ws://127.0.0.1:1"}
+            - {name: OVERRIDE_NOTIFICATION_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_STATIC_FILE_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_STATIC_FILE_PUBLIC_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_API_GATEWAY_URL, value: "http://127.0.0.1:1"}
+            # In-process only: the in-memory agent calls the egress service directly.
+            - {name: OVERRIDE_AGENT_HARNESS_EGRESS_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_TELEMETRY_INTAKE_URL, value: "http://127.0.0.1:1"}
+            # The egress refuses a cleartext MCP upstream outside local stacks.
+            - {name: OVERRIDE_MCP_SERVICE_URL, value: "https://127.0.0.1:1"}
+            - {name: OVERRIDE_PREVIEW_GATEWAY_URL, value: "https://127.0.0.1:1/preview"}
+            - {name: OVERRIDE_MCP_PUBLIC_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_MCP_CHATGPT_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_COGNITION_PUBLIC_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_CONNECT_API_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_UNFURL_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_CONTACTS_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_EMAIL_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_CALENDAR_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_AGENT_GIT_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_IMAGE_PROXY_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_AI_EDITING_WORKER_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_CAPSOLVER_API_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_GMAIL_API_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_GOOGLE_CALENDAR_API_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_GOOGLE_PEOPLE_API_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_TYPESAFE_API_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_GOOGLE_GENERATIVE_AI_API_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_MICROSOFT_GRAPH_URL, value: "http://127.0.0.1:1"}
+            - {name: CURSOR_API_BASE_URL, value: "http://127.0.0.1:1"}
+          ports: [{name: http, containerPort: 8101}]
+          # /health answers 503 until the runtime command bus is subscribed.
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 2
+          # Shared by the service and up to sixteen Deno children (type checks
+          # take about 250 MiB each).
+          resources:
+            requests: {cpu: 500m, memory: 1Gi, ephemeral-storage: 256Mi}
+            limits: {cpu: "2", memory: 3Gi, ephemeral-storage: 2Gi}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: ca, mountPath: /trust, readOnly: true}
+            - {name: secrets, mountPath: /run/workspace-agents/secrets, readOnly: true}
+            # Deno scratch, type-check cache and per-run directories.
+            - {name: tmp, mountPath: /tmp}
+            - {name: agent-git, mountPath: /data/agent-git}
+      volumes:
+        - name: ca
+          configMap:
+            name: workspace-ca
+            items: [{key: ca.crt, path: ca.crt}]
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: workspace-auth-config
+                  items: [{key: WORKSPACE_JWT_SECRET, path: JWT_SECRET_KEY}]
+              # DSS's verification key and its unused candidate-only files.
+              - secret:
+                  name: workspace-storage-secrets
+                  items:
+                    - {key: MACRO_API_TOKEN_PUBLIC_KEY, path: MACRO_API_TOKEN_PUBLIC_KEY}
+                    - {key: SYNC_SERVICE_AUTH_KEY, path: SYNC_SERVICE_AUTH_KEY}
+                    - {key: AUTHENTICATION_SERVICE_SECRET_KEY, path: AUTHENTICATION_SERVICE_SECRET_KEY}
+                    - {key: GITHUB_SYNC_APP_PEM_SECRET_KEY, path: GITHUB_SYNC_APP_PEM_SECRET_KEY}
+                    - {key: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY, path: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY}
+              - secret:
+                  name: workspace-agents-secrets
+                  items:
+                    - {key: MACRO_API_TOKEN_PRIVATE_KEY, path: MACRO_API_TOKEN_PRIVATE_KEY}
+                    - {key: MCP_CREDENTIALS_KEY, path: MCP_CREDENTIALS_KEY}
+                    - {key: FUSIONAUTH_API_KEY, path: FUSIONAUTH_API_KEY}
+                    - {key: FUSIONAUTH_CLIENT_SECRET, path: FUSIONAUTH_CLIENT_SECRET}
+                    - {key: GOOGLE_CLIENT_SECRET, path: GOOGLE_CLIENT_SECRET}
+        - {name: tmp, emptyDir: {sizeLimit: 2Gi}}
+        - {name: agent-git, emptyDir: {sizeLimit: 256Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: workspace-agents
+  labels: {app: workspace-agents}
+spec:
+  type: ClusterIP
+  selector: {app: workspace-agents}
+  # Only the API. The egress (8102) and preview (8111, 2222) listeners stay unexposed.
+  ports: [{name: http, port: 8101, targetPort: http}]

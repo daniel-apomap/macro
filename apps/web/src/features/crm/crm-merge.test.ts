@@ -1,5 +1,5 @@
 import type { EntityData } from '@entity';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   mergeActionLabel,
   mergeCandidates,
@@ -35,6 +35,16 @@ const person = (id: string, hidden = false, email: string | null = null) =>
 beforeEach(() => {
   access.allowed = true;
   recordMerge.close();
+});
+
+afterEach(() => vi.unstubAllEnvs());
+
+it('offers only company merge in the self-hosted application', () => {
+  vi.stubEnv('MODE', 'selfhost');
+  expect(mergeCandidates([company('a'), company('b')])?.recordType).toBe(
+    'company'
+  );
+  expect(mergeCandidates([person('a'), person('b')])).toBeUndefined();
 });
 
 it('offers a merge only for companies, all live, at most eleven', () => {

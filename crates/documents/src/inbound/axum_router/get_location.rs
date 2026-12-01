@@ -57,7 +57,10 @@ pub async fn get_location_v3_handler<
         let private_docx =
             params.get_converted_docx_url == Some(true) && file_type == Some(FileType::Docx);
         let image = file_type.and_then(crate::domain::raster_image::RasterImage::from_file_type);
-        if file_type != Some(FileType::Pdf) && !private_docx && image.is_none() {
+        if !matches!(file_type, Some(FileType::Pdf | FileType::Pptx))
+            && !private_docx
+            && image.is_none()
+        {
             return match state
                 .service
                 .get_native_document_location(&document_context, access.entity_access_receipt)

@@ -1,5 +1,7 @@
 use super::*;
 use crate::config::{Environment, StaticFileServiceDynamodbTableName, StaticStorageBucket};
+use crate::service::dynamodb::client::DynamodbClient;
+use crate::service::metadata::{MetadataBackend, MetadataClient};
 use axum::{
     body::Body,
     http::{Request, StatusCode},
@@ -34,9 +36,10 @@ fn service() -> Router {
         ),
         static_storage_bucket: StaticStorageBucket::new_testing("bucket"),
         internal_api_key: InternalApiKey::Comptime("internal"),
+        static_file_metadata_backend: MetadataBackend::DynamoDb,
     };
     let state = AppState {
-        metadata_client: DynamodbClient::new(&aws, "files".to_owned()),
+        metadata_client: MetadataClient::DynamoDb(DynamodbClient::new(&aws, "files".to_owned())),
         storage_client: Arc::new(S3Client::new(
             aws_sdk_s3::Client::new(&aws),
             "bucket".to_owned(),
@@ -53,6 +56,8 @@ fn service() -> Router {
             macro_authorization::NoBotAuthorizer,
             macro_authorization::NoUserApiKeyAuthorizer,
         ))),
+        upload_target: same_origin::UploadTarget::Presigned,
+        private_reads: None,
     };
     app(state, jwt)
 }

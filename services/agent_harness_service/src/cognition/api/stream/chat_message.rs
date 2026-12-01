@@ -189,6 +189,16 @@ async fn send_chat_message_inner(
     // Enforce the user's entitlement here: free users get the free model;
     // professional users get everything.
     let model = chat::domain::models::current_model(&request.model).to_owned();
+    // A self-hosted workspace (strict model routing) chats through the agent,
+    // which applies its model policy; this stream checks only plans.
+    if agent::self_hosted::strict_routing() {
+        return Err(ChatMessageError {
+            error: "the legacy chat stream is not available in this workspace".to_owned(),
+            stream_id: Some(stream_id.clone()),
+            status: Some(StatusCode::NOT_FOUND),
+            code: None,
+        });
+    }
     if !model_access.has_access(&model) {
         return Err(ChatMessageError {
             error: format!("No access to model {model}"),

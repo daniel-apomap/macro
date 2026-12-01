@@ -24,7 +24,7 @@ pub trait LiveMarkdownReader: Send + Sync {
 #[derive(serde::Serialize)]
 #[cfg_attr(feature = "axum", derive(utoipa::ToSchema))]
 pub struct DocumentTextContent {
-    /// Current Markdown, or extracted PDF/Word text. Null means use file export.
+    /// Current Markdown or extracted file text. Null means use file export.
     #[cfg_attr(feature = "axum", schema(required))]
     pub text: Option<String>,
 }
@@ -39,6 +39,7 @@ enum TextSource {
 fn source(
     access: &EntityAccessReceipt<ViewAccessLevel>,
     document: &DocumentBasic,
+    private_drive: bool,
 ) -> Result<TextSource, DocumentError> {
     if access.entity().entity_type != EntityType::Document
         || access.entity().entity_id != document.document_id
@@ -48,6 +49,7 @@ fn source(
     Ok(match document.file_type.as_deref() {
         Some("md") => TextSource::Markdown,
         Some("pdf" | "docx") => TextSource::Extracted,
+        Some("pptx") if private_drive => TextSource::Extracted,
         _ => TextSource::Export,
     })
 }
@@ -60,7 +62,8 @@ pub async fn read_text<D: DocumentService, M: LiveMarkdownReader>(
     access: EntityAccessReceipt<ViewAccessLevel>,
     document: &DocumentBasic,
 ) -> Result<DocumentTextContent, DocumentError> {
-    read_from_sources(markdown, access, document, |access| async move {
+    let source = source(&access, document, false)?;
+    read_from_sources(markdown, access, document, source, |access| async move {
         documents.get_document_text(access).await.map(Some)
     })
     .await
@@ -70,12 +73,13 @@ async fn read_from_sources<M: LiveMarkdownReader, F>(
     markdown: &M,
     access: EntityAccessReceipt<ViewAccessLevel>,
     document: &DocumentBasic,
+    source: TextSource,
     extract: impl FnOnce(EntityAccessReceipt<ViewAccessLevel>) -> F,
 ) -> Result<DocumentTextContent, DocumentError>
 where
     F: Future<Output = Result<Option<String>, DocumentError>>,
 {
-    let text = match source(&access, document)? {
+    let text = match source {
         TextSource::Markdown => Some(markdown.markdown(&document.document_id).await?),
         TextSource::Extracted => extract(access).await?,
         TextSource::Export => None,

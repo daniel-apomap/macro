@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workspace_sync.initiative_description_rooms\n               (surface_id, snapshot, peer_authors)\n           VALUES ($1, $2, $3) ON CONFLICT (surface_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0e9939389509b8edcdac64cf39f73ce9c68633e230c87232ca47ba01c695eaae"
+}

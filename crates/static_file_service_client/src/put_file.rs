@@ -232,12 +232,25 @@ impl StaticFileServiceClient {
 
         // Without the explicit length an empty file goes out with no
         // Content-Length at all, which storage refuses with 411.
-        let upload_response = self
+        let mut upload = self
             .client
             .put(&presigned_url)
             .header(CONTENT_TYPE, content_type)
-            .header(CONTENT_LENGTH, bytes.len())
-            .body(bytes.to_vec())
+            .header(CONTENT_LENGTH, bytes.len());
+        // Forward the acting user only to the same storage-service listener.
+        // A hosted presigned URL points to a different service.
+        let same_origin_upload = format!(
+            "{}/upload/{}",
+            self.url.trim_end_matches('/'),
+            put_file_data.id
+        );
+        if presigned_url == same_origin_upload
+            && let Some(owner_id) = owner_id
+        {
+            upload = upload.header(crate::INTERNAL_MACRO_USER_ID_HEADER, owner_id);
+        }
+        let upload_response = upload
+            .body(bytes)
             .send()
             .await
             .map_err(reqwest::Error::without_url)?;

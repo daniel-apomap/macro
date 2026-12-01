@@ -1,0 +1,107 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.file_id, f.owner_id, f.content_type, f.file_name, f.extension_data, f.s3_key,\n       f.is_uploaded, f.last_accessed,\n       f.purpose, f.source_kind, f.profile_subject,\n       (f.purpose = 'profile_picture' AND f.is_uploaded AND EXISTS (\n           SELECT 1\n           FROM LATERAL (\n               SELECT u.email, u.macro_user_id\n               FROM public.\"User\" u\n               WHERE u.id = f.owner_id AND u.id = 'macro|' || u.email AND NOT u.\"isAgent\"\n               OFFSET 0\n           ) AS u\n           JOIN public.macro_user m ON m.id = u.macro_user_id AND m.email = u.email\n           JOIN public.macro_user_email_verification ev\n             ON ev.macro_user_id = m.id AND ev.email = u.email AND ev.is_verified\n           JOIN public.macro_user_info info ON info.macro_user_id = m.id\n           WHERE m.id = f.profile_subject\n             AND info.profile_picture = $2::text || '/file/' || f.file_id::text\n             AND NOT EXISTS (\n                 SELECT 1 FROM public.\"BlockedEmail\" b\n                 WHERE b.email IN (u.email, regexp_replace(u.email, '[+][^@]*@', '@'))\n             )\n       )) AS \"current_picture?\",\n       CASE\n           WHEN f.source_kind = 'channel_picture' AND c.profile_picture_id = f.file_id\n               THEN 'channel'\n           WHEN f.source_kind = 'legacy_chat' AND legacy.id IS NOT NULL\n               THEN 'chat'\n           WHEN f.source_kind = 'message' AND message.parent_entity_type IN ('channel', 'document')\n               THEN message.parent_entity_type\n       END AS parent_kind,\n       CASE\n           WHEN f.source_kind = 'channel_picture' AND c.profile_picture_id = f.file_id\n               THEN c.id::text\n           WHEN f.source_kind = 'legacy_chat'\n               THEN legacy.id\n           WHEN f.source_kind = 'message'\n               THEN message.parent_entity_id\n       END AS parent_id,\n       (f.source_kind IS NULL\n           AND NOT EXISTS (\n               SELECT 1 FROM public.comms_attachments a\n               WHERE a.entity_type IN ('static/image', 'static/video', 'static/audio')\n                 AND a.entity_id = f.file_id::text\n           )\n           AND NOT EXISTS (\n               SELECT 1 FROM public.\"ChatAttachment\" a\n               WHERE a.entity_type = 'static_file' AND a.entity_id = f.file_id\n           )) AS \"unattached!\"\nFROM workspace_static_files.files f\nLEFT JOIN public.comms_channels c\n    ON c.id = CASE WHEN f.source_kind = 'channel_picture' THEN f.source_id::uuid END\nLEFT JOIN LATERAL (\n    SELECT m.parent_entity_type, m.parent_entity_id\n    FROM public.comms_messages m\n    JOIN public.comms_message_threads t ON t.root_id = COALESCE(m.thread_id, m.id)\n    WHERE m.id = CASE WHEN f.source_kind = 'message' THEN f.source_id::uuid END\n      AND m.deleted_at IS NULL AND t.deleted_at IS NULL\n      AND EXISTS (\n          SELECT 1 FROM public.comms_attachments a\n          WHERE a.message_id = m.id AND a.entity_id = f.file_id::text\n            AND a.entity_type IN ('static/image', 'static/video', 'static/audio')\n      )\n      AND (m.parent_entity_type <> 'document' OR EXISTS (\n          SELECT 1 FROM public.\"Document\" d WHERE d.id = m.parent_entity_id AND d.\"deletedAt\" IS NULL\n          OFFSET 0\n      ))\n    OFFSET 0\n) AS message ON true\nLEFT JOIN LATERAL (\n    SELECT chat.id\n    FROM LATERAL (\n        SELECT a.\"chatId\", a.\"messageId\", a.entity_type, a.entity_id\n        FROM public.\"ChatAttachment\" a\n        WHERE a.id = f.source_id\n        OFFSET 0\n    ) AS a\n    JOIN public.\"Chat\" chat ON chat.id = a.\"chatId\" AND chat.\"deletedAt\" IS NULL\n    JOIN public.\"ChatMessage\" msg ON msg.id = a.\"messageId\" AND msg.\"chatId\" = chat.id\n    WHERE f.source_kind = 'legacy_chat' AND a.entity_type = 'static_file' AND a.entity_id = f.file_id\n    OFFSET 0\n) AS legacy ON true\nWHERE f.file_id = $1\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "file_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "owner_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "content_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "file_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "extension_data",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 5,
+        "name": "s3_key",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "is_uploaded",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "last_accessed",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "purpose",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "source_kind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "profile_subject",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 11,
+        "name": "current_picture?",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 12,
+        "name": "parent_kind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
+        "name": "parent_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "unattached!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "b8bf71f393fd1bc5b5d06a9d148f56c09905b91d9fc4ec67a3dcecbf59db3e26"
+}

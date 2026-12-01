@@ -33,6 +33,10 @@ const WorkspaceFeatures = lazyNamed(
   () => import('../workspace-features/workspace-features'),
   'WorkspaceFeatures'
 );
+const WorkspaceAiModels = lazyNamed(
+  () => import('../workspace-ai-models/workspace-ai-models'),
+  'WorkspaceAiModels'
+);
 
 /**
  * Shared forms for desktop panels and mobile sheet detail pages. `phone` is
@@ -91,6 +95,9 @@ export function SettingsTabContent(props: {
       </Show>
       <Show when={isCurrentTab('Features')}>
         <WorkspaceFeatures />
+      </Show>
+      <Show when={isCurrentTab('AI Models')}>
+        <WorkspaceAiModels />
       </Show>
       <Show when={isCurrentTab('Tags')}>
         <Tags />

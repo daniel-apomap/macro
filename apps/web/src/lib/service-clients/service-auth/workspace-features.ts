@@ -12,16 +12,17 @@ import { z } from 'zod';
 // (services/workspace-auth/features.mjs), which has no generated schema.
 const workspaceFeaturesSchema = z.object({
   flags: z.record(z.string(), z.boolean()),
+  available: z.array(z.string()).optional(),
 });
 
-/** The values a workspace admin set, by feature flag key; unset keys are absent. */
-export type WorkspaceFeatureValues = Record<string, boolean>;
+/** Saved values and the optional switches the installation supports. */
+export type WorkspaceFeaturesState = z.infer<typeof workspaceFeaturesSchema>;
 
 /** `null` returns a key to the build's own value. */
 export type WorkspaceFeatureChanges = Record<string, boolean | null>;
 
 type WorkspaceFeaturesResult = Result<
-  WorkspaceFeatureValues,
+  WorkspaceFeaturesState,
   ResultError<BaseFetchErrorCode>[]
 >;
 
@@ -34,7 +35,7 @@ async function request(init: SafeFetchInit): Promise<WorkspaceFeaturesResult> {
   });
   return result.andThen((body) => {
     const parsed = workspaceFeaturesSchema.safeParse(body);
-    if (parsed.success) return ok(parsed.data.flags);
+    if (parsed.success) return ok(parsed.data);
     return err([
       {
         code: 'INVALID_JSON' as const,

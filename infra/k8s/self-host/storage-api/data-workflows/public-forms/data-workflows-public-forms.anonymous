@@ -1,0 +1,3 @@
+# DSS still checks the form audience on both routes.
+"~^absent\|GET:/dss/forms/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$" 1;
+"~^absent\|POST:/dss/forms/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/responses$" 1;

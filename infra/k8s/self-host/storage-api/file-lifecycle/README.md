@@ -28,10 +28,11 @@ or unversioned deletion. `DSS_PRIVATE_PDF_READS=true` must remain set.
 - `DSS_PRIVATE_FILE_CLEANUP=drain` records new uploads' version receipts and
   drains committed cleanup jobs. It refuses new delete requests.
 - `DSS_PRIVATE_FILE_CLEANUP=postgres` also admits `deleteEntitiesPermanently`
-  for a trashed PDF, PNG, JPG, JPEG, GIF, WebP or DOCX owned by the signed-in user.
+  for a trashed PDF, PNG, JPG, JPEG, GIF, WebP, DOCX or PPTX owned by the signed-in user.
   The file needs its original ready revision and a receipt for this bucket and
-  endpoint. DOCX needs one BOM with no editable parts and a recorded PDF
-  rendition version. Files with attached mail, conversation attachments,
+  endpoint. DOCX needs one BOM with no editable parts. PPTX needs its single
+  original `DocumentInstance`. Both need a recorded PDF rendition version and
+  PPTX requires the forward receipt migrations. Files with attached mail, conversation attachments,
   any discussion messages (including deleted messages), a native room or
   additional revisions are not eligible.
 - Unset or `disabled` stops the cleanup worker and capture for cleanup.
@@ -90,7 +91,7 @@ Apply the `create_private_drive_copy_objects` migration and
 [binary copy grants](binary-copy-grants.sql). Set
 `DSS_PRIVATE_FOLDER_DUPLICATION=binary` with `DSS_PRIVATE_FILE_CLEANUP=drain`
 or `postgres` and enable the browser or full Drive upload profile. That profile
-must serve all copied formats, including previously published DOCX originals
+must serve all copied formats, including previously published Office originals
 and previews. Draining expired staging alone does not require upload admission.
 The canonical private bucket needs versioning, version-qualified
 reads and exact-version deletion. Set `enable_drive_object_version_reads=true`
@@ -104,8 +105,8 @@ This mode also copies empty trees. A single operation can copy no more than
 eight documents, 64 MiB of original and rendition bytes, and 100 combined
 subfolders and files. Each process runs one binary copy at a time for at most
 45 seconds. Supported content is an owned, live PDF, PNG, JPG, JPEG, GIF, WebP
-or unedited DOCX with a current receipt in the canonical bucket. DOCX copies
-its original and the recorded PDF preview without running a converter.
+or unedited DOCX or PPTX with a current receipt in the canonical bucket.
+Office files copy the original and the recorded PDF without running a converter.
 
 The service rechecks the source owner, each document's access and immutable
 receipt, and the human recipient. It creates no destination metadata while
@@ -184,7 +185,7 @@ enabling receipt capture. Try Delete Forever before trashing and as a user with
 the highest non-owner access the file supports (Comment for a PDF); neither
 attempt should enqueue. Then trash and delete as owner.
 Use an independent fixture identity to check that only the recorded versions
-are removed, including both DOCX objects. Interrupt the worker after one
+are removed, including both objects for an Office file. Interrupt the worker after one
 object disappears, restart it after the lease expires, and verify the remaining
 job drains. Do not run this check against an employee or production bucket.
 

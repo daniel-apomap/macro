@@ -1,0 +1,13 @@
+# Requires the web gateway, storage-api/browser-graphql (session token and
+# verifiers) and a workspace-auth image with the read verifier.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+components:
+  - ../media-session
+resources:
+  - previews.yaml
+  - network.yaml
+configMapGenerator:
+  - name: workspace-meeting-routes
+    behavior: merge
+    files: [link-previews.conf, link-preview-proxy.inc]

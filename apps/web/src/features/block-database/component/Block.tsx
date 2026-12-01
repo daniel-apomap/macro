@@ -191,11 +191,17 @@ const Block: Component = () => {
     const canUseDatabaseModel = modelsForPlan(hasPaidAccess()).includes(
       DATABASE_MODEL
     );
+    // A self-hosted workspace runs only the models its admins allow, so the
+    // chat starts on the workspace default the server picks.
+    const model =
+      canUseDatabaseModel && import.meta.env.MODE !== 'selfhost'
+        ? DATABASE_MODEL
+        : undefined;
     const chat = databaseChat(toQuerySchema(current, activeTableId()));
     try {
       await openChatWithInput(chat.input, {
         instructions: chat.instructions,
-        ...(canUseDatabaseModel ? { model: DATABASE_MODEL } : {}),
+        ...(model ? { model } : {}),
       });
       if (!canUseDatabaseModel) showPaywall(PaywallKey.O1_LIMIT);
     } finally {

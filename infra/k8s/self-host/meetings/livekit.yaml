@@ -25,9 +25,11 @@ spec:
             - name: SIGNING_SECRET
               valueFrom: {secretKeyRef: {name: workspace-livekit-auth, key: api-secret}}
             - {name: LIVEKIT_KEYS, value: "$(SIGNING_KEY): $(SIGNING_SECRET)"}
+            - {name: LIVEKIT_REDIS_CONFIG, value: ""}
             - name: LIVEKIT_CONFIG
               value: |
                 port: 7880
+                $(LIVEKIT_REDIS_CONFIG)
                 rtc:
                   node_ip: "$(POD_IP)"
                   use_external_ip: false
@@ -48,6 +50,10 @@ spec:
                 room:
                   auto_create: false
                   max_participants: 32
+                # Signed with this key; storage verifies it with the same pair.
+                webhook:
+                  api_key: "$(SIGNING_KEY)"
+                  urls: ["http://workspace-storage:8080/call/webhook"]
           ports:
             - {name: signal, containerPort: 7880}
             - {name: ice-tcp, containerPort: 7881}

@@ -9,14 +9,13 @@ import {
 import { useSplitLayout } from '@components/app/split-layout/layout';
 import { useSplitPanelOrThrow } from '@components/app/split-layout/layoutUtils';
 import { openInNewTab } from '@components/app/tab-layout/open-in-new-tab';
-import { useHasPaidAccess } from '@core/auth/license';
-import { defaultModelForPlan } from '@core/component/AI/constant';
 import { toast } from '@core/component/Toast/Toast';
 import { enableRoutineStarterTemplates } from '@core/constant/featureFlags';
 import { useUserId } from '@core/context/user';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { Show, Suspense } from 'solid-js';
 import { useRoutinesDiscover } from '../routine-suggestions/routine-suggestions';
+import { useDefaultAgentModel } from '../workspace-ai-models/use-default-agent-model';
 import { getErrorMessage } from './core/routine-draft';
 import {
   featuredTemplates,
@@ -71,7 +70,7 @@ function RoutinesContent() {
     openInNewTab: (id) => openInNewTab(() => open(id)),
   });
   const starterTemplates = useFeatureFlag(enableRoutineStarterTemplates);
-  const hasPaidAccess = useHasPaidAccess();
+  const defaultModel = useDefaultAgentModel();
   const catalog = useRoutineCatalog();
   const discover = useRoutinesDiscover();
   /** New routine: describe it, pick a template, or start fresh. */
@@ -86,7 +85,7 @@ function RoutinesContent() {
   function startFrom(template: RoutineTemplate) {
     startRoutineDraft(
       newRoutineDraft(template, {
-        defaultModel: defaultModelForPlan(hasPaidAccess()),
+        defaultModel: defaultModel(),
         codeSteps: true,
       })
     );

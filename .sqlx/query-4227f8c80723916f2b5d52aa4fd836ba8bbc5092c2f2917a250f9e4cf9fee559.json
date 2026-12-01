@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT requested_at, recording, transcription FROM workspace_call_capture WHERE call_id = $1 AND expires_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "requested_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 1,
+        "name": "recording",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 2,
+        "name": "transcription",
+        "type_info": "Int2"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4227f8c80723916f2b5d52aa4fd836ba8bbc5092c2f2917a250f9e4cf9fee559"
+}

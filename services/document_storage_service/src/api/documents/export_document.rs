@@ -81,7 +81,7 @@ pub async fn handler(
             .await
             .map_err(IntoResponse::into_response)?;
         let path = match document_context.try_file_type() {
-            Some(FileType::Docx) => "private-source",
+            Some(FileType::Docx | FileType::Pptx) => "private-source",
             _ if location.original_image.is_some() => "private-source",
             Some(FileType::Pdf) => "private-pdf",
             _ => return Err(StatusCode::NOT_FOUND.into_response()),

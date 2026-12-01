@@ -24,6 +24,9 @@ GRANT SELECT ("roleId", "permissionId") ON public."RolesOnPermissions" TO :"prof
 GRANT SELECT (id, description) ON public."Permission" TO :"profile_role";
 GRANT SELECT (macro_user_id, first_name, last_name, profile_picture, profile_picture_hash)
   ON public.macro_user_info TO :"profile_role";
+GRANT USAGE ON SCHEMA workspace_static_files TO :"profile_role", :"settings_role";
+GRANT SELECT (file_id, owner_id, purpose, profile_subject, is_uploaded) ON workspace_static_files.files
+  TO :"profile_role", :"settings_role";
 
 GRANT SELECT (id, name, slug, owner_id, enterprise, default_link_share, language)
   ON public.team TO :"profile_role", :"settings_role";
@@ -33,8 +36,10 @@ GRANT SELECT (plan, crm_access) ON public.team_user TO :"profile_role";
 
 GRANT UPDATE (language, "tutorialComplete", "aiDataConsent")
   ON public."User" TO :"settings_role";
-GRANT SELECT (macro_user_id, first_name, last_name),
-      INSERT (macro_user_id, first_name, last_name), UPDATE (first_name, last_name)
+-- The picture upsert reads EXCLUDED values, which needs SELECT on them.
+GRANT SELECT (macro_user_id, first_name, last_name, profile_picture, profile_picture_hash),
+      INSERT (macro_user_id, first_name, last_name, profile_picture, profile_picture_hash),
+      UPDATE (first_name, last_name, profile_picture, profile_picture_hash)
   ON public.macro_user_info TO :"settings_role";
 GRANT SELECT (paying, subscription_id, seat_count),
       UPDATE (name, slug, language, default_link_share, seat_count)
@@ -65,6 +70,14 @@ GRANT EXECUTE ON FUNCTION workspace_auth.remove_team_member(TEXT, UUID, TEXT, UU
 GRANT SELECT (key, enabled), INSERT (key, enabled, updated_by),
       UPDATE (enabled, updated_by, updated_at), DELETE
   ON workspace_auth.feature_flags TO :"settings_role";
+-- The workspace AI model policy, which the chat agent's own login also reads.
+-- As with feature values, the writer serves reads and the reader gets nothing.
+-- The singleton upsert needs SELECT on its conflict column.
+GRANT USAGE ON SCHEMA workspace_ai TO :"settings_role";
+GRANT SELECT (singleton, allowed_models, default_model),
+      INSERT (allowed_models, default_model, updated_by),
+      UPDATE (allowed_models, default_model, updated_by, updated_at)
+  ON workspace_ai.model_policy TO :"settings_role";
 SELECT workspace_auth.assert_team_bootstrap_grants(
     quote_ident(:'profile_role')::regrole, quote_ident(:'settings_role')::regrole
 );

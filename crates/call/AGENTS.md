@@ -33,8 +33,13 @@ in-call chat.
 - `src/outbound/ai_call_summarizer.rs`, `src/outbound/s3_recording_storage.rs`:
   call recording/summarization.
 - Recording downloads use the call record's view-access receipt and stream S3 chunks through `RecordingStorage`.
-- With `AWS_ENDPOINT_URL_S3`, recording egress uses path-style uploads to that
-  origin, and recording and preview links use S3 signatures instead of CloudFront.
+- With `AWS_ENDPOINT_URL_S3`, recording egress uploads only the MP4 using
+  path-style S3. Playback and downloads use the same checked, range-capable
+  DSS route. The private profile does not serve remote preview links.
+- `domain/service/capture.rs` owns private capture consent. Archive stamps the
+  30-day deadline on `workspace_call_capture`; the stale-call sweeper removes
+  due artifacts and preserves ordinary history. Never use an RTC token as
+  authority to start recording or send audio to the speech provider.
 
 ## Scope
 
@@ -99,6 +104,9 @@ in-call chat.
   `POST /call/record/{call_id}/join`; the latter never creates a call.
 - A view grant alone does not admit a user to a live call. Channel membership,
   standalone ownership, attendance, or an explicit invite is required.
+- A channel call link grants neither a roster preview nor admission. Both use
+  the join-by-ID membership check against the pinned call, including after a
+  member leaves the channel. Standalone links still admit guests.
 - Every authenticated token-producing HTTP route refuses a program
   (`macro_authorization::is_program_run`: a credential signed for an agent or a
   routine run, or `x-macro-code-execution`), because tokens reach the model,

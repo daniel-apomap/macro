@@ -135,6 +135,9 @@ maybe_env_vars! {
     pub struct EnableNonUserOwners;
     /// Optional name of the LiveKit agent to dispatch for call transcription.
     pub struct LivekitTranscriptionAgentName;
+    /// Server URL given to browsers when it differs from `LIVEKIT_SERVER_URL`,
+    /// e.g. a self-hosted SFU whose API stays on a private address.
+    pub struct LivekitBrowserUrl;
     /// Shared secret for internal call endpoints (e.g. transcript ingestion from the agent).
     pub struct InternalCallSecret;
     /// Public base URL of this service (e.g. `https://gateway.macro.com/dss`),
@@ -171,6 +174,18 @@ pub enum QueueBackend {
     Sqs,
     /// `workspace_queue` in MacroDB, for installations without SQS.
     Postgres,
+}
+
+/// Select who can process call transcripts for summaries and titles.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CallSummarizerBackend {
+    /// Keep the upstream model routing.
+    Upstream,
+    /// Do not send transcripts to a model.
+    Disabled,
+    /// Require the same strict Mistral-only routing as the self-hosted harness.
+    Mistral,
 }
 
 /// Private file publication and cleanup through the MacroDB outbox.
@@ -301,6 +316,15 @@ pub struct Config {
     #[macro_config_default(false)]
     pub dss_fresh_access_memberships: bool,
 
+    /// Gate CRM merges on the workspace's Settings → Features value instead of PostHog.
+    #[macro_config_default(false)]
+    pub dss_workspace_crm_merge: bool,
+
+    /// Use the self-hosted email policy profile, which cannot activate new
+    /// contributions or queue count previews without the mailbox workers.
+    #[macro_config_default(false)]
+    pub dss_workspace_email_policy: bool,
+
     /// The port to listen for HTTP requests on.
     #[macro_config_default(8080)]
     pub port: usize,
@@ -322,6 +346,14 @@ pub struct Config {
     /// document delete worker still follows `DSS_SQS_CONSUMERS_ENABLED`.
     #[macro_config_default(QueueBackend::Sqs)]
     pub dss_queue_backend: QueueBackend,
+
+    /// Call transcript completion backend. Independent of RTC, recording and STT.
+    #[macro_config_default(CallSummarizerBackend::Upstream)]
+    pub dss_call_summarizer: CallSummarizerBackend,
+
+    /// Require explicit per-call consent from a verified initiator or workspace admin.
+    #[macro_config_default(false)]
+    pub dss_call_organizer_capture: bool,
 
     /// Persist notifications in MacroDB and publish in-app only, without an SQS producer.
     #[macro_config_default(false)]
@@ -440,6 +472,7 @@ pub struct Config {
     pub document_permission_jwt: DocumentPermissionJwt,
 
     pub livekit_transcription_agent_name: LivekitTranscriptionAgentName,
+    pub livekit_browser_url: LivekitBrowserUrl,
     pub internal_call_secret: InternalCallSecret,
     pub call_ring_status_base_url: CallRingStatusBaseUrl,
     pub call_recording_s3_bucket: CallRecordingS3Bucket,

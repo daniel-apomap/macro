@@ -1,0 +1,21 @@
+# DSS reaches the harness for cognition completions, coding agent and routine
+# tools, and makes its own model calls through the same Mistral-only router.
+# Call summaries still require the separate meetings/summaries component.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-storage}
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            # The harness mounts its routers under these gateway prefixes.
+            - {name: OVERRIDE_AGENT_HARNESS_SERVICE_URL, value: "http://workspace-agents:8101/agent-harness"}
+            - {name: OVERRIDE_DOCUMENT_COGNITION_SERVICE_URL, value: "http://workspace-agents:8101/cognition"}
+            - {name: OVERRIDE_SCHEDULED_ACTION_SERVICE_URL, value: "http://workspace-agents:8101/scheduled-action"}
+            - {name: MODEL_PROVIDERS, value: mistral}
+            - name: MISTRAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-ai-provider, key: MISTRAL_API_KEY}}
+            - {name: MODEL_TIER_FAST, value: mistral/deepseek-v4-1-flash-1017}
+            - {name: MODEL_TIER_SMART, value: mistral/mistral-large-4-0}

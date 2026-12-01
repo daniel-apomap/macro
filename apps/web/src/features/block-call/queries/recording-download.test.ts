@@ -4,6 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock('@core/util/platformFetch', () => ({ platformFetch: mocks.fetch }));
+// Filename extension parsing doesn't use the app's block registry.
+vi.mock('@core/constant/allBlocks', () => ({ fileTypeToBlockName: vi.fn() }));
+vi.mock('@core/util/webOrigin', () => ({
+  getWebOrigin: () => 'https://workspace.example.test',
+}));
 
 import { callRecordingDownloadSource } from './recording-download';
 
@@ -35,19 +40,20 @@ describe('call recording download', () => {
     );
   });
 
-  it("saves the recording under the call's name and the recording's extension", async () => {
+  it.each([
+    'https://recordings.example/calls/call-1/1730000000.mp4?sig=a.b',
+    '/dss/call/record/call-1/recording',
+  ])('downloads %s as an MP4 named after the call', async (url) => {
     mocks.fetch.mockResolvedValue(
       new Response('video', { headers: { 'Content-Type': 'video/mp4' } })
     );
-    const source = callRecordingDownloadSource(
-      record('https://recordings.example/calls/call-1/1730000000.mp4?sig=a.b'),
-      'Weekly sync'
-    );
+    const source = callRecordingDownloadSource(record(url), 'Weekly sync');
 
     const result = await source?.load(loadOptions());
 
-    expect(mocks.fetch.mock.calls[0][0]).toBe(
-      'https://recordings.example/calls/call-1/1730000000.mp4?sig=a.b'
+    expect(mocks.fetch).toHaveBeenCalledWith(
+      url,
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
     expect(result?._unsafeUnwrap().name).toBe('Weekly sync.mp4');
     expect(result?._unsafeUnwrap().blob.size).toBe(5);

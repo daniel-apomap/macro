@@ -3,7 +3,9 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use cloudfront_sign::{SignedOptions, get_signed_url};
+use uuid::Uuid;
 
+use crate::domain::models::CallError;
 use crate::domain::ports::{RecordingDownload, RecordingStorage};
 
 /// CloudFront settings used to sign recording GET URLs.
@@ -18,11 +20,12 @@ pub struct RecordingCloudFrontConfig {
     pub presigned_url_expiry_seconds: u64,
 }
 
-/// S3-backed recording storage that serves production GETs through CloudFront.
+/// S3-backed recordings. Private stores serve playback through DSS, not CloudFront.
 pub struct S3RecordingStorage {
     client: aws_sdk_s3::Client,
     bucket: String,
     cloudfront_config: RecordingCloudFrontConfig,
+    workspace_playback: bool,
 }
 
 impl S3RecordingStorage {
@@ -33,6 +36,7 @@ impl S3RecordingStorage {
             client,
             bucket,
             cloudfront_config,
+            workspace_playback: macro_aws_config::s3_endpoint().is_some(),
         }
     }
 
@@ -108,15 +112,18 @@ fn cloudfront_signed_url(
 }
 
 impl RecordingStorage for S3RecordingStorage {
+    #[tracing::instrument(skip_all, err)]
     async fn open_recording(
         &self,
         recording_key: &str,
-    ) -> anyhow::Result<Option<RecordingDownload>> {
+        byte_range: Option<&str>,
+    ) -> Result<Option<RecordingDownload>, CallError> {
         let response = match self
             .client
             .get_object()
             .bucket(&self.bucket)
             .key(recording_object_key(recording_key))
+            .set_range(byte_range.map(str::to_owned))
             .send()
             .await
         {
@@ -128,14 +135,27 @@ impl RecordingStorage for S3RecordingStorage {
             {
                 return Ok(None);
             }
-            Err(error) => return Err(error.into()),
+            Err(error)
+                if error
+                    .raw_response()
+                    .is_some_and(|r| r.status().as_u16() == 416) =>
+            {
+                return Err(CallError::RecordingRangeNotSatisfiable);
+            }
+            Err(error) => return Err(anyhow::Error::from(error).into()),
         };
 
         let content_length = response
             .content_length()
             .and_then(|length| u64::try_from(length).ok())
             .ok_or_else(|| anyhow::anyhow!("recording has no valid content length"))?;
-        let content_type = response.content_type().unwrap_or("video/mp4").to_owned();
+        let content_type = if self.workspace_playback {
+            // Treat only the expected MP4 type as inline content on our origin.
+            "video/mp4".to_owned()
+        } else {
+            response.content_type().unwrap_or("video/mp4").to_owned()
+        };
+        let content_range = response.content_range().map(str::to_owned);
         let chunks = futures::stream::unfold(response.body, |mut body| async move {
             body.next().await.map(|part| {
                 (
@@ -149,26 +169,39 @@ impl RecordingStorage for S3RecordingStorage {
         Ok(Some(RecordingDownload {
             content_type,
             content_length,
+            content_range,
             chunks: Box::pin(chunks),
         }))
     }
 
-    async fn presign_recording_url(&self, recording_key: &str) -> anyhow::Result<String> {
+    async fn recording_url(&self, call_id: &Uuid, recording_key: &str) -> anyhow::Result<String> {
+        if self.workspace_playback {
+            return Ok(format!("/dss/call/record/{call_id}/recording"));
+        }
+
         let object_key = recording_object_key(recording_key);
-        if macro_aws_config::is_local_aws() || macro_aws_config::s3_endpoint().is_some() {
+        if macro_aws_config::is_local_aws() {
             self.presign_s3_url(&object_key).await
         } else {
             self.presign_get_url(&object_key)
         }
     }
 
-    async fn presign_recording_preview_url(&self, preview_key: &str) -> anyhow::Result<String> {
-        let object_key = preview_object_key(preview_key);
-        if macro_aws_config::is_local_aws() || macro_aws_config::s3_endpoint().is_some() {
-            self.presign_s3_url(object_key).await
-        } else {
-            self.presign_get_url(object_key)
+    async fn presign_recording_preview_url(
+        &self,
+        preview_key: &str,
+    ) -> anyhow::Result<Option<String>> {
+        if self.workspace_playback {
+            return Ok(None);
         }
+
+        let object_key = preview_object_key(preview_key);
+        let url = if macro_aws_config::is_local_aws() {
+            self.presign_s3_url(object_key).await?
+        } else {
+            self.presign_get_url(object_key)?
+        };
+        Ok(Some(url))
     }
 
     async fn delete_recording(&self, recording_key: &str) -> anyhow::Result<()> {

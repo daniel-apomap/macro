@@ -77,7 +77,16 @@ pub(crate) struct SocketGrant {
 pub(crate) struct SocketAccess {
     pub(crate) grant: SocketGrant,
     identity: SocketIdentity,
-    pub(crate) kind: SessionKind,
+    pub(crate) room: RoomType,
+}
+
+/// The private room a socket opened. Browser grants name only the session
+/// kind; a surface's parent decides which room and access rule apply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RoomType {
+    Document,
+    Form,
+    InitiativeDescription,
 }
 
 enum SocketIdentity {
@@ -114,7 +123,6 @@ pub struct Workspace {
     pub properties: crate::tasks::Properties,
     pub discussion_events: broadcast::Sender<Option<Uuid>>,
     pub folders: crate::folders::Folders,
-    pub calls: Option<Arc<crate::meetings::Calls>>,
     pub media: Option<crate::media::Objects>,
     pub files: Option<crate::files::Files>,
     pub seeds: Option<documents::outbound::s3_upload_url::SnapshotCache>,
@@ -122,6 +130,7 @@ pub struct Workspace {
     pub pool: PgPool,
     pub origin: String,
     pub(crate) form_rooms_enabled: bool,
+    pub(crate) description_rooms_enabled: bool,
     pub(crate) native_folder_copy_enabled: bool,
     cookie_key: DecodingKey,
     validation: Validation,
@@ -132,7 +141,7 @@ pub struct Workspace {
     pub repo: PgDocumentRepo<PgBotsRepo>,
     pub sharing: AccessRequestService<PgRequestRepository, Access>,
     pub wake: broadcast::Sender<(Uuid, Option<Arc<[u8]>>)>,
-    pub(crate) form_wake: broadcast::Sender<(Uuid, Option<Arc<[u8]>>)>,
+    pub(crate) surface_wake: broadcast::Sender<(Uuid, Option<Arc<[u8]>>)>,
     listener: tokio::task::JoinHandle<()>,
     pub lexical: Lexical,
 }
@@ -226,13 +235,14 @@ impl Workspace {
         let mut listener = PgListener::connect_with(&pool).await?;
         listener.listen(store::WAKE_CHANNEL).await?;
         listener.listen(store::form::WAKE_CHANNEL).await?;
+        listener.listen(store::description::WAKE_CHANNEL).await?;
         listener.listen(crate::discussions::CHANGED).await?;
         let (discussion_events, _) = broadcast::channel(256);
         let discussion_sender = discussion_events.clone();
         let (wake, _) = broadcast::channel(1024);
         let sender = wake.clone();
-        let (form_wake, _) = broadcast::channel(1024);
-        let form_sender = form_wake.clone();
+        let (surface_wake, _) = broadcast::channel(1024);
+        let surface_sender = surface_wake.clone();
         let listener = tokio::spawn(async move {
             loop {
                 match listener.recv().await {
@@ -248,11 +258,12 @@ impl Workspace {
                             None => (message.payload(), None),
                         };
                         if let Ok(id) = id.parse() {
-                            let sender = if message.channel() == store::form::WAKE_CHANNEL {
-                                &form_sender
-                            } else {
-                                &sender
-                            };
+                            // Surface IDs are their parents' IDs, never document
+                            // IDs, so forms and descriptions share one stream.
+                            let surface =
+                                [store::form::WAKE_CHANNEL, store::description::WAKE_CHANNEL]
+                                    .contains(&message.channel());
+                            let sender = if surface { &surface_sender } else { &sender };
                             let _ = sender.send((id, awareness));
                         }
                     }
@@ -270,7 +281,6 @@ impl Workspace {
             inference: crate::inference::Inference::configured()?,
             properties: crate::tasks::configured(&pool, access.clone()),
             folders: crate::folders::configured(&pool, registrar.clone()),
-            calls: crate::meetings::configured(&pool, &origin)?,
             media: crate::media::Objects::configured().await?,
             files: crate::files::configured(&pool).await?,
             seeds: macro_env_var::maybe_read_env("SNAPSHOT_CACHE_URL")
@@ -286,6 +296,7 @@ impl Workspace {
             pool,
             origin,
             form_rooms_enabled: false,
+            description_rooms_enabled: false,
             native_folder_copy_enabled: false,
             cookie_key: DecodingKey::from_secret(key.as_bytes()),
             validation,
@@ -294,7 +305,7 @@ impl Workspace {
             access,
             registrar,
             wake,
-            form_wake,
+            surface_wake,
             listener,
             lexical,
         })
@@ -414,7 +425,7 @@ impl Workspace {
         Ok(SocketAccess {
             grant,
             identity: SocketIdentity::Service { subject },
-            kind: SessionKind::Document,
+            room: RoomType::Document,
         })
     }
 
@@ -460,6 +471,59 @@ impl Workspace {
         self.require_member(&access.grant.user, access.identity.subject())
             .await?;
         self.form_receipt(&access.grant.user, id).await
+    }
+
+    /// A project description opens for anyone who can view the project. The
+    /// socket applies the receipt's level to each write.
+    pub(crate) async fn description_receipt(
+        &self,
+        user: &User,
+        id: Uuid,
+    ) -> Result<EntityAccessReceipt<ViewAccessLevel>, AccessError> {
+        let receipt = self
+            .access
+            .generate_entity_access_receipt::<ViewAccessLevel>(
+                user,
+                None,
+                &id.to_string(),
+                EntityType::Initiative,
+            )
+            .await?;
+        if !store::description::exists(&self.pool, id)
+            .await
+            .map_err(|_| AccessError::internal("description room lookup failed"))?
+        {
+            return Err(AccessError::NotFound("No private description room"));
+        }
+        Ok(receipt)
+    }
+
+    pub(crate) async fn description_socket_receipt(
+        &self,
+        id: Uuid,
+        access: &SocketAccess,
+    ) -> Result<EntityAccessReceipt<ViewAccessLevel>, AccessError> {
+        self.require_member(&access.grant.user, access.identity.subject())
+            .await?;
+        self.description_receipt(&access.grant.user, id).await
+    }
+
+    /// Resolve only the installed room types. With neither installed, the
+    /// native editor never needs to query collab_surfaces.
+    pub(crate) async fn enabled_surface_parent(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<store::surface::Parent>, sqlx::Error> {
+        use store::surface::Parent;
+        if !self.form_rooms_enabled && !self.description_rooms_enabled {
+            return Ok(None);
+        }
+        Ok(store::surface::parent(&self.pool, id)
+            .await?
+            .filter(|parent| match parent {
+                Parent::Form => self.form_rooms_enabled,
+                Parent::Initiative => self.description_rooms_enabled,
+            }))
     }
 
     pub async fn metadata(

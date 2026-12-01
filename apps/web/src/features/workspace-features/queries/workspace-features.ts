@@ -4,7 +4,7 @@ import {
   getWorkspaceFeatures,
   putWorkspaceFeatures,
   type WorkspaceFeatureChanges,
-  type WorkspaceFeatureValues,
+  type WorkspaceFeaturesState,
 } from '@service-auth/workspace-features';
 import { queryOptions, useMutation, useQuery } from '@tanstack/solid-query';
 import { workspaceFeatureKeys } from './keys';
@@ -38,7 +38,7 @@ function cancelWorkspaceFeatureReads() {
 
 // The server answers with every stored value, so the page shows exactly what
 // it saved, including another admin's changes since the page loaded.
-function showSavedValues(values: WorkspaceFeatureValues) {
+function showSavedValues(values: WorkspaceFeaturesState) {
   queryClient.setQueryData(workspaceFeatureKeys.values.queryKey, values);
 }
 

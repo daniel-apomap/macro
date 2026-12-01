@@ -62,6 +62,10 @@ class OverlayCheckTest(unittest.TestCase):
             ),
             ({"cleanup": "postgres"}, {}, ("off", "disabled", False), "switch cleanup to drain"),
             (
+                {"cleanup": "drain"}, {"cleanup": "postgres", "folder": "binary"},
+                ("binary", "postgres", False), "in a separate settings change",
+            ),
+            (
                 {"folder": "binary", "cleanup": "drain"}, {"cleanup": "drain"},
                 ("off", "drain", False), "switch copying to binary_drain",
             ),

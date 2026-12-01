@@ -1,0 +1,17 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-storage}
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            - name: CALL_RECORDING_S3_BUCKET
+              valueFrom: {secretKeyRef: {name: workspace-call-recording, key: bucket}}
+            - name: CALL_RECORDING_S3_REGION
+              valueFrom: {secretKeyRef: {name: workspace-call-recording, key: region}}
+            - name: CALL_RECORDING_S3_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: workspace-call-recording, key: access-key}}
+            - name: CALL_RECORDING_S3_SECRET
+              valueFrom: {secretKeyRef: {name: workspace-call-recording, key: secret-key}}

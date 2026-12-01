@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { workspace } from './provisioned-workspace.mjs';
+import { workspaceTeam } from './provisioned-workspace.mjs';
 
 const path = '/auth/workspace/features';
 const migrations = new URL(
@@ -10,30 +9,12 @@ const migrations = new URL(
   import.meta.url,
 );
 
-async function team(t) {
-  const { db, enrollPerson, ...rest } = await workspace(t);
-  const owner = await enrollPerson('owner@example.test');
-  const admin = await enrollPerson('admin@example.test');
-  const member = await enrollPerson('member@example.test');
-  const teamId = randomUUID();
-  await db.query(
-    "INSERT INTO team (id, name, slug, owner_id, seat_count) VALUES ($1, 'Team', 'TEAM', $2, 3)",
-    [teamId, owner.id],
-  );
-  await db.query(
-    `INSERT INTO team_user (user_id, team_id, team_role)
-     VALUES ($1, $4, 'owner'), ($2, $4, 'admin'), ($3, $4, 'member')`,
-    [owner.id, admin.id, member.id, teamId],
-  );
-  return { ...rest, db, enrollPerson, owner, admin, member };
-}
-
 async function put(client, flags, headers) {
   return client.request(path, 'PUT', { flags }, headers);
 }
 
 test('members read the workspace values that only a team owner or admin changes', async (t) => {
-  const { db, enrollPerson, owner, admin, member } = await team(t);
+  const { db, enrollPerson, owner, admin, member } = await workspaceTeam(t);
   const outsider = await enrollPerson('outsider@example.test');
   assert.deepEqual(await (await member.request(path)).json(), { flags: {} });
 
@@ -75,7 +56,7 @@ test('members read the workspace values that only a team owner or admin changes'
 });
 
 test('feature writes need the exact origin, catalog keys and true, false or null', async (t) => {
-  const { browser, db, admin } = await team(t);
+  const { browser, db, admin } = await workspaceTeam(t);
   const refused = [
     await put(
       admin,
@@ -92,6 +73,8 @@ test('feature writes need the exact origin, catalog keys and true, false or null
   const invalid = [
     await put(admin, { 'enable-email-focus': true }),
     await put(admin, { 'enable-gantt': true, 'enable-email-focus': true }),
+    await put(admin, { 'enable-task-templates': true }),
+    await put(admin, { 'enable-crm-merge': true }),
     await put(admin, { 'enable-gantt': 'true' }),
     await put(admin, {}),
     await admin.request(path, 'PUT', {
@@ -101,7 +84,7 @@ test('feature writes need the exact origin, catalog keys and true, false or null
   ];
   assert.deepEqual(
     invalid.map(({ status }) => status),
-    [400, 400, 400, 400, 400],
+    [400, 400, 400, 400, 400, 400, 400],
   );
   assert.equal(
     (await db.query('SELECT 1 FROM workspace_auth.feature_flags')).rowCount,
@@ -111,8 +94,39 @@ test('feature writes need the exact origin, catalog keys and true, false or null
   assert.equal((await browser().request(path)).status, 401);
 });
 
+test('only installed profiles offer optional switches, and do not turn them on', async (t) => {
+  const { db, owner, member } = await workspaceTeam(t, {
+    featureProfiles: ['tasks'],
+  });
+  const available = [
+    'enable-task-start-date',
+    'enable-task-templates',
+    'enable-entity-appearance',
+    'enable-activity-feed',
+    'enable-tag-team-sharing',
+  ];
+  await db.query(
+    "INSERT INTO workspace_auth.feature_flags (key, enabled, updated_by) VALUES ('enable-crm-merge', true, $1)",
+    [owner.subject]
+  );
+  assert.deepEqual(await (await member.request(path)).json(), {
+    flags: {},
+    available,
+  });
+  assert.equal((await put(member, { 'enable-task-templates': true })).status, 403);
+  assert.equal((await put(owner, { 'enable-crm-merge': true })).status, 400);
+  assert.deepEqual(await (await put(owner, { 'enable-task-templates': true })).json(), {
+    flags: { 'enable-task-templates': true },
+    available,
+  });
+  assert.deepEqual(await (await put(owner, { 'enable-task-templates': null })).json(), {
+    flags: {},
+    available,
+  });
+});
+
 test('only the settings writer can reach stored values, and the migration rejects other grants', async (t) => {
-  const { db, reader, readerRole } = await team(t);
+  const { db, reader, readerRole } = await workspaceTeam(t);
   await assert.rejects(
     reader.query('SELECT key FROM workspace_auth.feature_flags'),
     { code: '42501' },

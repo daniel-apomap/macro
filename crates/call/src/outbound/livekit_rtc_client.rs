@@ -99,6 +99,8 @@ fn build_room_composite_egress_request(
     let output = EgressOutput::File(EncodedFileOutput {
         file_type: EncodedFileType::Mp4 as i32,
         filepath: format!("calls/{room_name}/{{time}}"),
+        // The private profile retains only the MP4 that DSS tracks and deletes.
+        disable_manifest: s3_config.endpoint.is_some(),
         output: Some(encoded_file_output::Output::S3(S3Upload {
             endpoint: s3_config.endpoint.clone().unwrap_or_default(),
             force_path_style: s3_config.endpoint.is_some(),
@@ -578,7 +580,13 @@ impl CallRtcClient for LivekitRtcClient {
             guest_identity,
             event: event.event,
             id: event.id,
-            room_name: event.room.map(|r| r.name),
+            room_name: event.room.map(|r| r.name).or_else(|| {
+                event
+                    .egress_info
+                    .as_ref()
+                    .map(|info| info.room_name.clone())
+                    .filter(|name| !name.is_empty())
+            }),
             participant_identity: event.participant.and_then(|p| {
                 match MacroUserIdStr::parse_from_str(&p.identity) {
                     Ok(id) => Some(id.into_owned()),

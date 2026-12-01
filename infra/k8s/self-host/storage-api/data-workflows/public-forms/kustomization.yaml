@@ -1,0 +1,8 @@
+# Add after the parent data-workflows component. No additional SQL grants.
+# Lets signed-out visitors read and answer forms whose audience is public.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configMapGenerator:
+  - name: workspace-gateway-nginx
+    behavior: merge
+    files: [data-workflows-public-forms.anonymous]

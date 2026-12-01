@@ -339,14 +339,18 @@ impl HttpPrivateOfficeConverter {
 }
 
 impl PrivateOfficeConverter for HttpPrivateOfficeConverter {
-    #[tracing::instrument(name = "private_file.convert_docx", skip_all, fields(bytes = bytes.len() as i64), err(level = "debug"))]
-    async fn docx_to_pdf(&self, bytes: Bytes) -> Result<Bytes, PrivateUploadError> {
+    #[tracing::instrument(name = "private_file.convert_office", skip_all, fields(format = kind.file_type().as_str(), bytes = bytes.len() as i64), err(level = "debug"))]
+    async fn to_pdf(
+        &self,
+        kind: PrivateFileType,
+        bytes: Bytes,
+    ) -> Result<Bytes, PrivateUploadError> {
         let mut headers = reqwest::header::HeaderMap::new();
         #[cfg(feature = "ai_tools")]
         macro_tower_layers::inject_trace_headers(&mut headers);
         headers.insert(
             reqwest::header::CONTENT_TYPE,
-            reqwest::header::HeaderValue::from_static(PrivateFileType::Docx.media_type()),
+            reqwest::header::HeaderValue::from_static(kind.media_type()),
         );
         let mut response = self
             .client

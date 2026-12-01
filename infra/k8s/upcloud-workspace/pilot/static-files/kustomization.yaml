@@ -1,0 +1,20 @@
+# Pilot wiring for self-host/static-files: the private database and object
+# endpoints, and the managed registry pull secret.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+components:
+  - ../../../self-host/static-files
+resources:
+  - egress.yaml
+patches:
+  # Reuse the installation's private database hostname, port and DNS proxy rule.
+  - target: {kind: CiliumNetworkPolicy, name: pilot-database-egress}
+    patch: |
+      - op: add
+        path: /spec/endpointSelector/matchExpressions/0/values/-
+        value: workspace-static-files
+  - target: {group: apps, version: v1, kind: Deployment, name: workspace-static-files}
+    patch: |
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value: [{name: pilot-managed-registry-pull}]

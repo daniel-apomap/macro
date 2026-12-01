@@ -8,6 +8,7 @@ export type WorkspaceFeature = {
   key: string;
   label: string;
   description: string;
+  profile?: string;
   flag: RemoteFlag;
   /** The value this build gives the flag when the workspace sets none. */
   buildDefault: boolean;
@@ -42,3 +43,12 @@ export const WORKSPACE_FEATURES: WorkspaceFeature[] = catalog.flatMap(
     return [{ ...entry, flag, buildDefault: flag.override ?? false }];
   }
 );
+
+export function workspaceFeatureAvailable(
+  feature: WorkspaceFeature,
+  available: readonly string[] | undefined
+): boolean {
+  return (
+    feature.profile === undefined || available?.includes(feature.key) === true
+  );
+}

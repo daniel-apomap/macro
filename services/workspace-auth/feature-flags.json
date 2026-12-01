@@ -33,5 +33,41 @@
     "key": "enable-channel-threads-preview",
     "label": "Chat threads tab",
     "description": "Add a Threads tab to Chat that lists threads by conversation."
+  },
+  {
+    "key": "enable-task-start-date",
+    "label": "Start dates",
+    "description": "Set a start date for tasks and projects.",
+    "profile": "tasks"
+  },
+  {
+    "key": "enable-task-templates",
+    "label": "Task templates",
+    "description": "Save and reuse personal and team templates in the task composer.",
+    "profile": "tasks"
+  },
+  {
+    "key": "enable-entity-appearance",
+    "label": "Colors and icons",
+    "description": "Customize Markdown notes, projects, saved views, Forms and Databases.",
+    "profile": "tasks"
+  },
+  {
+    "key": "enable-activity-feed",
+    "label": "Activity feed",
+    "description": "Open your recent activity and see activity you can access.",
+    "profile": "tasks"
+  },
+  {
+    "key": "enable-tag-team-sharing",
+    "label": "Team tag sharing",
+    "description": "Move a personal tag into the team set or merge it into an existing team tag.",
+    "profile": "tasks"
+  },
+  {
+    "key": "enable-crm-merge",
+    "label": "CRM company merge",
+    "description": "Allow CRM admins and owners to merge duplicate companies.",
+    "profile": "crm_merge"
   }
 ]

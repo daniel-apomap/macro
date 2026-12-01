@@ -686,6 +686,7 @@ where
     thread_exclusion_gate: Option<std::sync::Arc<dyn super::email_privacy::ThreadExclusionGate>>,
     /// Absent or failed evaluation refuses new policy grants.
     selective_email_gate: Option<std::sync::Arc<dyn super::email_policy_api::SelectiveEmailGate>>,
+    email_policy_withdrawal_only: bool,
 }
 
 impl<CR, R> Clone for CrmServiceImpl<CR, R>
@@ -699,6 +700,7 @@ where
             metadata_resolver: self.metadata_resolver.clone(),
             thread_exclusion_gate: self.thread_exclusion_gate.clone(),
             selective_email_gate: self.selective_email_gate.clone(),
+            email_policy_withdrawal_only: self.email_policy_withdrawal_only,
         }
     }
 }
@@ -715,6 +717,7 @@ where
             metadata_resolver,
             thread_exclusion_gate: None,
             selective_email_gate: None,
+            email_policy_withdrawal_only: false,
         }
     }
 
@@ -724,6 +727,14 @@ where
         gate: std::sync::Arc<dyn super::email_policy_api::SelectiveEmailGate>,
     ) -> Self {
         self.selective_email_gate = Some(gate);
+        self
+    }
+
+    /// Keep own-policy inspection and revocation without admitting any new
+    /// contribution or count-preview work. Only initialized consent can be
+    /// withdrawn in this profile.
+    pub fn with_email_policy_withdrawal_only(mut self) -> Self {
+        self.email_policy_withdrawal_only = true;
         self
     }
 

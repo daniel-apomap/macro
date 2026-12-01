@@ -79,7 +79,7 @@ use super::ports::{
     TaskPropertiesPort,
 };
 #[cfg(feature = "document_create")]
-use super::private_file::PrivateFileReservation;
+use super::private_file::{PrivateFileReservation, PrivateFileType};
 use super::response::{
     CreateDocumentResponseData, DocumentMetadataWithContent, DocumentResponse,
     DocumentResponseMetadataWithContent, GetDocumentResponseData, LocationResponseV3,
@@ -183,7 +183,7 @@ enum UploadDestination {
         job_id: Option<String>,
     },
     #[cfg(feature = "document_create")]
-    PrivateBrowser,
+    PrivateBrowser(PrivateFileType),
 }
 
 fn validate_document_name(name: &str) -> Result<(), DocumentError> {
@@ -858,7 +858,17 @@ impl<
     ) -> Result<CreateDocumentResponseData, DocumentError> {
         let document_id = document_metadata.document_id.clone();
 
-        let mut initial_content = pending_content_for_file_type(file_type);
+        #[cfg(feature = "document_create")]
+        let private_kind = match &destination {
+            UploadDestination::PrivateBrowser(kind) => Some(*kind),
+            UploadDestination::Hosted { .. } => None,
+        };
+        let initial_content = pending_content_for_file_type(file_type);
+        #[cfg(feature = "document_create")]
+        let initial_content = private_kind
+            .map(|kind| DocumentContent::pending_at(kind.location()))
+            .unwrap_or(initial_content);
+        let mut initial_content = initial_content;
         if let Err(e) = self
             .repo
             .set_document_content(&document_id, initial_content.clone())
@@ -887,13 +897,15 @@ impl<
             _ => file_type.into(),
         };
 
-        let mime_type = content_type.mime_type().to_string();
+        let mime_type = content_type.mime_type();
+        #[cfg(feature = "document_create")]
+        let mime_type = private_kind.map_or(mime_type, PrivateFileType::media_type);
 
         #[cfg(feature = "document_create")]
-        let private_file = matches!(&destination, UploadDestination::PrivateBrowser);
+        let private_file = private_kind.is_some();
         let presigned_url = match (destination, file_type) {
             #[cfg(feature = "document_create")]
-            (UploadDestination::PrivateBrowser, _) => Ok(None),
+            (UploadDestination::PrivateBrowser(_), _) => Ok(None),
             (UploadDestination::Hosted { .. }, Some(FileType::Spreadsheet)) => {
                 if let Err(error) = self
                     .sync_service_client
@@ -1018,7 +1030,7 @@ impl<
                 .with_team_task_metadata(team_task_metadata),
                 presigned_url,
             },
-            content_type: mime_type,
+            content_type: mime_type.to_string(),
             file_type: file_type.map(|f| f.to_string()),
         })
     }
@@ -1845,6 +1857,7 @@ impl<
         folder: Option<EntityAccessReceipt<EditAccessLevel>>,
         reservation: PrivateFileReservation,
     ) -> Result<CreateDocumentResponseData, DocumentError> {
+        let kind = reservation.kind();
         let document = reservation.into_document();
         validate_document_name(&document.document_name)?;
         match (document.project_id, folder) {
@@ -1870,7 +1883,7 @@ impl<
             project_id,
             None,
             Attribution::from(&CreationPrincipal::User(user.clone())),
-            UploadDestination::PrivateBrowser,
+            UploadDestination::PrivateBrowser(kind),
         )
         .await
     }
@@ -2135,17 +2148,26 @@ impl<
             .as_deref()
             .and_then(|f| FileType::from_str(f).ok());
 
-        let native_canvas = if file_type == Some(FileType::Canvas) {
+        let persisted_location = if matches!(file_type, Some(FileType::Canvas | FileType::Pptx)) {
             self.repo
                 .get_persisted_document_content(&original_metadata.document_id)
                 .await
                 .map_err(|error| DocumentError::Internal(error.into()))?
-                .is_some_and(|content| {
-                    content.location == Some(DocumentContentLocation::SyncService)
-                })
+                .and_then(|content| content.location)
         } else {
-            false
+            None
         };
+        let native_canvas = file_type == Some(FileType::Canvas)
+            && persisted_location == Some(DocumentContentLocation::SyncService);
+        if file_type == Some(FileType::Pptx)
+            && persisted_location == Some(DocumentContentLocation::ConvertedPdf)
+        {
+            // The generic copy does not carry the rendition or its version
+            // receipt. Only the private binary folder copy can publish both.
+            return Err(DocumentError::BadRequest(
+                "copy a converted presentation with its folder".to_string(),
+            ));
+        }
 
         // Validate DOCX has BOM
         if file_type == Some(FileType::Docx) && original_metadata.document_bom.is_none() {

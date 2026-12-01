@@ -40,6 +40,20 @@ export function supportsEntityAppearance<
   return APPEARANCE_ENTITY_TYPES.some((type) => type === entity.type);
 }
 
+/** Self-hosted appearance writes use DSS, not the scheduled-action service. */
+export function supportsAppearanceEditing<
+  T extends {
+    type: string;
+    fileType?: string | null;
+    subType?: { type: string } | null;
+  },
+>(entity: T): entity is T & { type: AppearanceEntityType } {
+  return (
+    supportsEntityAppearance(entity) &&
+    (import.meta.env.MODE !== 'selfhost' || entity.type !== 'routine')
+  );
+}
+
 export function defaultAppearance(): EntityAppearance {
   return { icon: null, color: null };
 }

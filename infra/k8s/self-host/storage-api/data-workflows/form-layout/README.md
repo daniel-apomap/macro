@@ -37,7 +37,9 @@ never receives an unpublished draft, even on a public-link form.
 4. Upgrade every `workspace-documents` replica and enable
    `WORKSPACE_FORM_ROOMS_ENABLED=true` on each API container before opening
    the gateway routes. The `data-workflows/form-layout` component sets the
-   environment variable and supplies the gateway fragments. Stage the rollout
+   environment variable and adds the layout management paths. `storage-api/sync`
+   owns the shared surface token location; there must be exactly one rule
+   even when project descriptions are installed too. Stage the rollout
    so there are no old sockets or replicas when authoring first opens.
    Render the combined overlay with `kubectl kustomize` before applying it.
 
@@ -49,7 +51,8 @@ never receives an unpublished draft, even on a public-link form.
 - `POST /dss/collab_surfaces/{id}/token` uses that same live session gate. The
   room service mints a browser grant bound to that exact Better Auth session
   and the **surface** room kind. It requires Form Edit and a ready private room
-  whose live parent is the form with the same ID. No other surface API is opened.
+  whose live parent is the form with the same ID. Project descriptions only
+  work with their own opt-in.
 - The original `/sync/document/{id}/connect` browser URL accepts the typed
   surface grant and checks the same live session and current Form Edit.
   Neither a document token nor a View or Comment grant can connect to a
@@ -77,7 +80,7 @@ refresh the respondent projection too.
    can use to create and migrate test databases, then run:
 
    ```sh
-   SQLX_OFFLINE=true cargo test -p workspace_documents --locked internal_sync::test
+   cargo test -p workspace_documents --locked internal_sync::test
    ```
 
    The form fixture uses two room replicas and the upstream sync HTTP client.

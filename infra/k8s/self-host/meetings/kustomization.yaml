@@ -8,5 +8,3 @@ configMapGenerator:
   - name: workspace-meeting-routes
     behavior: merge
     files: [rtc.conf]
-patches:
-  - path: api.yaml

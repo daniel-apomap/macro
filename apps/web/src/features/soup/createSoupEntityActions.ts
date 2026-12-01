@@ -93,7 +93,7 @@ import { useChannelNotificationSettings } from '@notifications/primitives/create
 import { SYSTEM_PROPERTY_IDS } from '@property/constants';
 import { useIsTeamAdmin } from '@queries/team/teams';
 import { type Component, createComponent, type JSX } from 'solid-js';
-import { supportsEntityAppearance } from '../entity-appearance/core/appearance';
+import { supportsAppearanceEditing } from '../entity-appearance/core/appearance';
 import { useChangeEntityIcon } from '../entity-appearance/entity-appearance';
 import { useAppearanceEditAccess } from '../entity-appearance/queries/access';
 
@@ -448,7 +448,7 @@ export function createSoupEntityActions(
     if (
       appearanceFlag().enabled &&
       entity &&
-      supportsEntityAppearance(entity) &&
+      supportsAppearanceEditing(entity) &&
       (entity.ownerId === userId() ||
         (selectedEntity()?.id === entity.id && canEditIcon()))
     ) {

@@ -82,7 +82,11 @@ impl PdfObjectStore for S3DocumentFiles {
                 (1..=crate::domain::private_file::MAX_UPLOAD_BYTES as u64).contains(length)
             })
             .ok_or(PdfReadError::Storage)?;
-        if !has_media_type(&out, file_type.mime_type()) || out.content_range().is_some() {
+        if !has_media_type(
+            &out,
+            crate::domain::pdf_read::private_original_media_type(file_type),
+        ) || out.content_range().is_some()
+        {
             return Err(PdfReadError::NotFound);
         }
         Ok((length, chunks(out)))

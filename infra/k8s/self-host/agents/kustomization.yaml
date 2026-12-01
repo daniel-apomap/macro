@@ -1,0 +1,19 @@
+# Opt-in agent harness (chat, cognition and routines) on Mistral only.
+# Include it with storage-api, storage-api/browser-graphql (session verifiers
+# and the checked-cookie map), storage-api/sync (private sync and Lexical),
+# storage-deps and connections in the same overlay.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - harness.yaml
+  - network.yaml
+  - mistral-egress.yaml
+patches:
+  - path: storage.yaml
+configMapGenerator:
+  - name: workspace-gateway-nginx
+    behavior: merge
+    files: [agents-http.conf]
+  - name: workspace-meeting-routes
+    behavior: merge
+    files: [agents.conf, agents-route.inc, agents-proxy.inc]

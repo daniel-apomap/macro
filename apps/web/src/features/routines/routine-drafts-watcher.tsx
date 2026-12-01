@@ -1,8 +1,6 @@
 import { openAgentsPage } from '@app/features/agents-view/primitives/open-page';
 import { t } from '@app/lib/i18n';
 import { useSplitLayout } from '@components/app/split-layout/layout';
-import { useHasPaidAccess } from '@core/auth/license';
-import { defaultModelForPlan } from '@core/component/AI/constant';
 import {
   type BackgroundWorkSummary,
   showBackgroundWork,
@@ -14,6 +12,7 @@ import ExclamationIcon from '@icon/system/regular/exclamation-mark.svg';
 import type { DraftJob } from '@service-scheduled-action/generated/schemas';
 import { onCleanup } from 'solid-js';
 import { match } from 'ts-pattern';
+import { useDefaultAgentModel } from '../workspace-ai-models/use-default-agent-model';
 import { useDraftsOnScreen } from './context/drafts-on-screen';
 import { type DraftActivity, draftActivity } from './core/draft-progress';
 import { openDraftJob } from './open-draft-job';
@@ -54,7 +53,7 @@ export function RoutineDraftsWatcher() {
   const drafts = useDraftJobs(() => true);
   const onScreen = useDraftsOnScreen();
   const layout = useSplitLayout();
-  const hasPaidAccess = useHasPaidAccess();
+  const defaultModel = useDefaultAgentModel();
   const offScreen = (job: DraftJob) => !onScreen.isShown(job.id);
   const openCreator = () =>
     layout.popoverSplit({ type: 'component', id: 'routine-compose' });
@@ -81,7 +80,7 @@ export function RoutineDraftsWatcher() {
 
   const review = (job: ReadyDraftJob) => {
     const error = openDraftJob(job, {
-      defaultModel: defaultModelForPlan(hasPaidAccess()),
+      defaultModel: defaultModel(),
       from: 'toast',
       open: () => openAgentsPage(layout, 'routines', { routineId: 'new' }),
     });

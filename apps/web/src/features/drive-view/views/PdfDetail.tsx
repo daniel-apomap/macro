@@ -17,7 +17,7 @@ import {
 import { useHasModificationData } from '@block-pdf/signal/save';
 import { useHasComments } from '@block-pdf/store/comments/commentStore';
 import {
-  downloadDocxDocument,
+  downloadOfficeDocument,
   downloadPdfDocument,
   printPdfDocument,
 } from '@block-pdf/util/pdf-file-actions';
@@ -56,6 +56,9 @@ function PdfDetailContent(props: {
   const hasComments = useHasComments();
   const fileName =
     props.data.documentMetadata.documentName ?? 'Unknown Filename';
+  const fileType = props.data.documentMetadata.fileType;
+  const officeType =
+    fileType === 'docx' || fileType === 'pptx' ? fileType : undefined;
   const auth = () => ({
     isAuthenticated: !!isAuth(),
     openLogin: openLoginModal,
@@ -97,18 +100,19 @@ function PdfDetailContent(props: {
         fireAndForget(download(), 'pdf-file-actions');
       },
     },
-    ...(props.data.documentMetadata.fileType === 'docx'
+    ...(officeType
       ? [
           {
             group: 'file' as const,
-            label: 'Download DOCX',
+            label: officeType === 'docx' ? 'Download DOCX' : 'Download PPTX',
             icon: DownloadIcon,
             action: () => {
               fireAndForget(
-                downloadDocxDocument({
+                downloadOfficeDocument({
                   ...auth(),
                   documentId: pdf.documentId(),
                   fileName,
+                  fileType: officeType,
                 }),
                 'pdf-file-actions'
               );
@@ -189,7 +193,9 @@ export function PdfDetailDocument(props: {
         portalScope="split"
         permissions={{
           canComment: hasPermissions(permissions(), Permissions.CAN_COMMENT),
-          canEdit: hasPermissions(permissions(), Permissions.CAN_EDIT),
+          canEdit:
+            props.data.documentMetadata.fileType !== 'pptx' &&
+            hasPermissions(permissions(), Permissions.CAN_EDIT),
           isOwner: props.data.userAccessLevel === 'owner',
         }}
         locationParams={getLocationParams(searchParams)}

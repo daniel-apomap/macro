@@ -198,6 +198,13 @@ export function fileTypeToBlockName(
     if (isFeatureEnabled(enableDocxEditor)) return 'write';
     if (ENABLE_DOCX_TO_PDF) return icon ? 'write' : 'pdf';
   }
+  if (
+    blockOrFiletype === 'pptx' &&
+    import.meta.env.MODE === 'selfhost' &&
+    !icon
+  ) {
+    return 'pdf';
+  }
 
   if (isBlockAlias(blockOrFiletype)) {
     return blockOrFiletype;

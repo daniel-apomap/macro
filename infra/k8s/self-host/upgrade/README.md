@@ -164,8 +164,8 @@ migrations, RustFS bytes, application behavior, or whether images can roll.
    create a backup or check editor permissions.
 3. Review migration locks/order and data backfills. Run SQLx as the migration
    owner, Better Auth's `migrate` command against its separate DB, then
-   reapply the [runtime SQL grants](../web/documents-grants.sql) and any
-   [meeting grants](../meetings/grants.sql). Do not grant the application
+   reapply the [runtime SQL grants](../web/documents-grants.sql) and the
+   installed components' grant files. Do not grant the application
    migration-owner privileges. Operators must also review obsolete grants.
 4. When old and new binaries can coexist, make additive changes first, roll
    readers/writers, backfill with restartable checkpoints and verify counts.

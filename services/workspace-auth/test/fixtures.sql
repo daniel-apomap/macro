@@ -49,7 +49,8 @@ CREATE INDEX team_invite_team_id_idx ON team_invite (team_id);
 
 CREATE TYPE comms_participant_role AS ENUM ('owner', 'admin', 'member');
 CREATE TABLE comms_channels (
-  id uuid PRIMARY KEY, team_id uuid REFERENCES team(id), auto_join_team boolean NOT NULL DEFAULT false
+  id uuid PRIMARY KEY, team_id uuid REFERENCES team(id), auto_join_team boolean NOT NULL DEFAULT false,
+  profile_picture_id uuid, owner_id text
 );
 CREATE INDEX idx_comms_channels_team_id ON comms_channels (team_id) WHERE team_id IS NOT NULL;
 CREATE TABLE comms_channel_participants (
@@ -59,3 +60,7 @@ CREATE TABLE comms_channel_participants (
 );
 CREATE INDEX idx_comms_cp_active_by_user_channel
   ON comms_channel_participants (user_id, channel_id) WHERE left_at IS NULL;
+
+-- Only the columns needed to install the disabled static file binding triggers.
+CREATE TABLE comms_attachments (entity_type text, entity_id text, message_id uuid);
+CREATE TABLE "ChatAttachment" (entity_type text, entity_id uuid, "chatId" text, "messageId" text);

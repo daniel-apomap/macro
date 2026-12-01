@@ -1,0 +1,118 @@
+# Upstream unfurl_service and image_proxy_service. Neither stores files:
+# both fetch what a signed-in member names, through their own SSRF
+# guards, and the network policy only lets them reach public addresses.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workspace-unfurl
+  labels: {app: workspace-unfurl, macro-public-fetch: "true"}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: workspace-unfurl}}
+  template:
+    metadata:
+      labels: {app: workspace-unfurl, macro-public-fetch: "true"}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: api
+          # The installation must replace this reference with a verified digest.
+          image: registry.invalid/workspace-unfurl:build-required
+          imagePullPolicy: Always
+          env:
+            - {name: PORT, value: "8080"}
+            - {name: ENVIRONMENT, value: prod}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 2
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: workspace-unfurl
+  labels: {app: workspace-unfurl}
+spec:
+  type: ClusterIP
+  selector: {app: workspace-unfurl}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workspace-image-proxy
+  labels: {app: workspace-image-proxy, macro-public-fetch: "true"}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: workspace-image-proxy}}
+  template:
+    metadata:
+      labels: {app: workspace-image-proxy, macro-public-fetch: "true"}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: api
+          # The installation must replace this reference with a verified digest.
+          image: registry.invalid/workspace-image-proxy:build-required
+          imagePullPolicy: Always
+          env:
+            - {name: PORT, value: "8080"}
+            - {name: ENVIRONMENT, value: prod}
+            - {name: MACRO_SECRETS_DIRECTORY, value: /run/workspace-image-proxy/secrets}
+            - {name: IMAGE_PROXY_PUBLIC_ONLY, value: "true"}
+            - name: ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
+            - name: AUDIENCE
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: WORKSPACE_JWT_AUDIENCE}}
+            - name: MACRO_API_TOKEN_ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
+            # Required by the service; no other service calls it here.
+            - name: INTERNAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
+            # These values are filenames in the Secret volume, not credentials.
+            - {name: JWT_SECRET_KEY, value: JWT_SECRET_KEY}
+            - {name: MACRO_API_TOKEN_PUBLIC_KEY, value: MACRO_API_TOKEN_PUBLIC_KEY}
+            # Secrets come from the volume; never call AWS.
+            - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
+            - {name: AWS_ENDPOINT_URL, value: "http://127.0.0.1:1"}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 2
+          resources:
+            requests: {cpu: 20m, memory: 48Mi}
+            limits: {cpu: 500m, memory: 192Mi}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: secrets, mountPath: /run/workspace-image-proxy/secrets, readOnly: true}
+      volumes:
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: workspace-auth-config
+                  items: [{key: WORKSPACE_JWT_SECRET, path: JWT_SECRET_KEY}]
+              - secret:
+                  name: workspace-storage-secrets
+                  items: [{key: MACRO_API_TOKEN_PUBLIC_KEY, path: MACRO_API_TOKEN_PUBLIC_KEY}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: workspace-image-proxy
+  labels: {app: workspace-image-proxy}
+spec:
+  type: ClusterIP
+  selector: {app: workspace-image-proxy}
+  ports: [{name: http, port: 8080, targetPort: http}]

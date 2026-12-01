@@ -54,7 +54,11 @@ pub struct ChannelServiceImpl<
 pub struct UnavailableChannelPictureFiles;
 
 impl ChannelPictureFiles for UnavailableChannelPictureFiles {
-    async fn get_picture_file(&self, _file_id: Uuid) -> anyhow::Result<Option<ChannelPictureFile>> {
+    async fn get_picture_file(
+        &self,
+        _file_id: Uuid,
+        _actor: &MacroUserIdStr<'_>,
+    ) -> anyhow::Result<Option<ChannelPictureFile>> {
         anyhow::bail!("channel picture uploads are not configured")
     }
 }
@@ -957,7 +961,7 @@ where
         if let Some(picture_id) = picture_id {
             let file = self
                 .picture_files
-                .get_picture_file(picture_id)
+                .get_picture_file(picture_id, actor)
                 .await
                 .map_err(ChannelMutationErr::Repo)?
                 .ok_or_else(|| ChannelMutationErr::BadRequest("picture is unavailable".into()))?;

@@ -18,6 +18,8 @@ not a second way to authenticate.
 - `settings.mjs` allowlists same-origin browser settings. Use the current
   Better Auth session and MacroDB binding, not the Macro access token.
   `account.mjs` scopes directory fields to the caller and current teammates.
+  Only a complete profile-picture reservation with the same verified owner
+  UUID can be published. Never promote a general static upload.
   `team.mjs` resolves team authority from live membership and owner rows.
 - Team removal uses `workspace_auth.remove_team_member`, not a roster table
   `DELETE` grant. Keep revocation and the seat change in the same transaction.
@@ -37,7 +39,14 @@ not a second way to authenticate.
   page also imports. Add a key only after the checks in the
   [self-hosted web guide](../../docs/agent-guide/self-hosted.md#workspace-feature-flags);
   the Dockerfile copies the file. Only the settings writer can reach
-  `workspace_auth.feature_flags`, for reads too.
+  `workspace_auth.feature_flags`, for reads too. The optional DSS CRM merge
+  reader sees one boolean through `workspace_crm.merge_gate`, not this schema.
+  Entries with a `profile` are offered and accepted only for installed profiles.
+- `ai-models.mjs` stores the workspace-wide chat model policy for ids in
+  `ai-models.json`, the one catalog the web app's Settings → AI models page
+  also imports; the Dockerfile copies the file. Here only the settings writer
+  can reach `workspace_ai.model_policy`, for reads too. The chat agent service
+  reads and enforces the same row through its own login.
 - `main.mjs` is the Kubernetes entrypoint and the operator CLI. Offboarding
   commits the MacroDB block before deleting the login and sessions. Never
   supply the operator connection to the serving pods. Follow [README.md](README.md)

@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT file_id, owner_id, content_type, file_name, extension_data, s3_key,\n                   is_uploaded, last_accessed\n            FROM workspace_static_files.files\n            WHERE file_id = ANY($1)\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "file_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "owner_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "content_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "file_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "extension_data",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 5,
+        "name": "s3_key",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "is_uploaded",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "last_accessed",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "009fce9e430c2e4bda76155e5957f4a301d8f3f3e86cc49a974a328f944bae5c"
+}

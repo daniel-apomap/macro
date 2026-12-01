@@ -1,6 +1,5 @@
-use crate::api::context::AuthorizationService;
+use crate::api::context::{AppState, AuthorizationService};
 use crate::model::api::*;
-use crate::service::dynamodb::client::DynamodbClient;
 use axum::extract::{Json, Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -25,17 +24,14 @@ pub struct Params {
     (status = 500, body=String)
     )
 )]
-#[tracing::instrument(
-    skip(metadata_client, user),
-    fields(actor = %user.acting_entity())
-)]
+#[tracing::instrument(skip(state, user))]
 pub async fn handle_get_metadata(
-    State(metadata_client): State<DynamodbClient>,
+    State(state): State<AppState>,
     user: MacroAuthorizationExtractor<AuthorizationService, UserOrInternal>,
     Path(Params { file_id }): Path<Params>,
 ) -> Result<Response, Response> {
-    metadata_client
-        .get_metadata(file_id.as_str())
+    state
+        .read_metadata(&file_id, &user)
         .await
         .map_err(|err| {
             tracing::error!(error=?err, "error getting metadata");

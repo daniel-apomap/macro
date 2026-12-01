@@ -38,13 +38,14 @@ RUN apt-get update && apt-get install -y \
 WORKDIR /app
 
 # Copy just the dependency files first, for more efficient layer caching
-COPY requirements.txt ./
+ARG TRANSCRIPTION_REQUIREMENTS=requirements.txt
+COPY requirements*.txt ./
 
 # Create a virtual environment and install Python dependencies
 # The venv keeps dependencies in /app so they can be copied to the production stage
 RUN python -m venv .venv
 ENV PATH="/app/.venv/bin:$PATH"
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r "$TRANSCRIPTION_REQUIREMENTS"
 
 # Copy all remaining application files into the container
 # This includes source code, configuration files, and dependency specifications

@@ -23,8 +23,8 @@ PostgreSQL request store does not replace that worker. Keep those hosted
 routes and triggers off.
 
 The opt-in private flow still uses the shared Drive controls and ZIP writer.
-It validates and extracts the folder in the same Bubblewrap supervisor used
-for previews. It never writes a file at a path named in a ZIP. The worker
+The same seccomp-confined worker validates the archive and renders Office
+previews. It never writes a file at a path named in a ZIP. The worker
 returns a bounded directory manifest and inert file bytes. The browser checks
 the whole reply before creating anything. It creates folders through the
 ordinary checked `/dss/projects` route and files through the same private Drive
@@ -35,7 +35,7 @@ folders and documents with their usual initial and inherited permissions.
 The archive needs one top-level folder. Limits are 25 MiB each for input and
 expanded bytes, 64 total nodes including implicit directories, 12 path
 levels, and 10 seconds of parser wall time. Store and Deflate, explicit
-empty directories, and PDF, DOCX, PNG, JPEG, GIF and WebP files are supported.
+empty directories, and PDF, DOCX, PPTX, PNG, JPEG, GIF and WebP files are supported.
 The parser rejects traversal, absolute paths, aliases, duplicate entries,
 links, special entries, encrypted entries and unsupported file extensions.
 It never recursively expands another archive. DSS checks the extracted file
@@ -52,7 +52,7 @@ tracking do not apply here.
 ## Non-mail attachment text
 
 `GET /dss/documents/{id}/text-content` returns the existing `{ "text": ... }`
-shape for ready private PDFs and DOCX previews. It needs a live workspace
+shape for ready private PDFs and converted DOCX and PPTX. It needs a live workspace
 session and a current document View grant. Markdown uses the usual live
 collaborative reader. Raster images and other unsupported types still return
 `{ "text": null }`. Private binaries never fall back to hosted text storage.
@@ -108,7 +108,7 @@ Attachment search is off by default. It does not require
    Verify with two disposable browser users before adopting it. Leave it off
    if the restricted version GET or the node's parser sandbox is unqualified.
 
-Only **new private publications** of original PDFs and converted DOCX enter
+Only **new private publications** of original PDFs and converted DOCX or PPTX enter
 the queue. Readiness, the exact object versions and pending search work commit
 in the same transaction. The worker claims one job per replica at a time,
 reads the exact recorded original PDF or converted preview version, and sends
@@ -132,16 +132,40 @@ until deletion and pending jobs can resume if re-enabled for the same store.
 ## Disposable checks
 
 - `python3 -m unittest discover -s infra/k8s/self-host/storage-api/drive-files -p test_processing.py`
-  checks Store and Deflate ZIPs with exact PDF and DOCX file bytes, an empty
-  directory, unsafe and oversized input rejection, and PDF text in Linux
-  Bubblewrap. It checks that the parser cannot access the supervisor's files,
-  environment or loopback listener. It does not write a Drive folder.
+  checks Store and Deflate ZIPs with exact PDF, DOCX and PPTX bytes, an empty
+  directory, unsafe and oversized input rejection, and Poppler text in the
+  per-file Linux seccomp jail. It does not write a Drive folder.
 - `WORKSPACE_NGINX_BIN=/path/to/nginx python3 infra/k8s/self-host/storage-api/drive-files/test_proxy.py`
   checks the real route fragments against loopback doubles. It checks which
   credentials the verifier and processor receive.
 - For this component, use `--processing` in the
-  [pinned-image per-node probe](../../../../upcloud-workspace/pilot/drive-objects/README.md#qualify-a-conversion-worker).
-  A Word-only probe or successful image pull is not evidence for ZIP or text.
+  [pinned-image and CNI checks](../../../../upcloud-workspace/pilot/drive-objects/worker-qualification.md).
+  An Office-only probe or successful image pull is not evidence for ZIP or text.
+- Run [`check_processing.py`](check_processing.py) against a disposable
+  loopback gateway on a stack with the real DSS, current auth verifier, a
+  versioned fixture bucket and the full processing and search opt-ins. Start
+  from the [two-user session fixture](../../qualification/README.md#reproduce).
+  Run `prepare_gateway.py` with `--drive-processing` and listen on loopback
+  port 15983 for the parser. Set `DSS_PRIVATE_PDF_READS=true`,
+  `DSS_PRIVATE_DRIVE_UPLOADS=true`, `DSS_PRIVATE_DRIVE_TEXT_ENABLED=true`,
+  `DSS_PRIVATE_DRIVE_SEARCH_ENABLED=true` and the loopback converter origin.
+  Set `WORKSPACE_DRIVE_PROCESSING=true` on the parser. Give DSS the scoped
+  files, sync and search grants. Keep `DSS_SEARCH_BACKEND=postgres` and omit
+  `OPENSEARCH_*`. Set the fixture team's link-sharing default to Off before
+  uploading. Otherwise a known link can remain readable without a direct
+  grant, while still being absent from search. Pipe the `cookies` output to:
+
+  ```sh
+  bun "$auth/session-fixture.mjs" cookies |
+    python3 -B "$drive/processing/check_processing.py" 15982 \
+      crates/search_service/fixtures/drive_folder_search_request.json
+  ```
+
+  The check requires a real publication from the ZIP response, an exact
+  original from export, a PDF range and a body-only search hit. It tests a
+  direct grant and its revocation with the same reader session. It does not
+  exercise OTP, the picker, or CNI. `--without-pptx` checks an older DSS
+  release and cannot qualify PPTX.
 - On PostgreSQL 18.7 with all 943 migrations from `9f762ab`, the attachment
   search grant check passed with cleanup and copy grants absent. It failed
   after adding journal `UPDATE (preview_version)`. With that extra grant
@@ -163,16 +187,16 @@ until deletion and pending jobs can resume if re-enabled for the same store.
   The second user saw neither file's text before sharing or after revocation.
   This exercised the indexer, not the browser picker or the pilot runtime.
 - On a disposable combined stack, use two fixture accounts and the packaged
-  browser. Pick or drop a directory with a nested PDF and a DOCX into an
-  editable folder. Reload, open both files, and download the original DOCX.
+  browser. Pick or drop a directory with a nested PDF, DOCX and PPTX into an
+  editable folder. Reload, open the files, and download the Office originals.
   Verify a View-only fixture cannot import into that destination. Check
-  `text-content` for the PDF and the converted DOCX before and after granting
+  `text-content` for all three files before and after granting
   and revoking folder View. Ungranted and signed-out reads must fail. With
   the worker unavailable, a new folder import must fail before publication,
   and authorized reads of existing files must still work.
 
 The disposable checks do not qualify the full browser workflow, the live
-indexer's store access, Word fidelity, or the site's CNI policy.
+indexer's target store access, Office fidelity, or the site's CNI policy.
 Qualify those separately before enabling them. Disable this extension before
 removing the converter. If the worker is being retired, also turn off
 `DSS_PRIVATE_DRIVE_SEARCH_ENABLED` and remove the gateway's processing route

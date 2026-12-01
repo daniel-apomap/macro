@@ -41,8 +41,9 @@ word docs, Illustrator/Photoshop files).
   sends only bytes to the sandbox and uses exact S3 version IDs for compensation.
   The PostgreSQL adapter serializes publication and pending-only cancellation
   under the document lock. DOCX previews use the single, unedited BOM revision.
-  Require a converter before reserving or publishing a new DOCX, not to read
-  a ready rendition or original.
+  PPTX previews use the single original `DocumentInstance`. Require a converter
+  for new Office uploads, not for ready previews or original downloads. Do not
+  copy a converted deck through the generic document copy path.
   Raster images use the original static version with the declared MIME type;
   validate signatures at upload, keep decoding in the Image block, and use
   the same initial link permissions as ordinary document creation.
@@ -55,7 +56,7 @@ word docs, Illustrator/Photoshop files).
   exact S3 versions and rechecks the receipt before finishing. Search must
   check the live document, receipt and viewer grants; this is not an on-demand
   text cache or a replacement for the private binary read.
-- `domain/private_file/copy.rs` names the exact original and DOCX rendition
+- `domain/private_file/copy.rs` names the exact original and Office rendition
   for private folder copy. The PostgreSQL adapter admits only the active
   receipt and first version. The S3 adapter checks the returned version and
   original checksum. Copy publishes a fresh receipt and never edits the source.
@@ -87,7 +88,7 @@ word docs, Illustrator/Photoshop files).
   internal format as `/{id}/markdown`. A write-back still takes its text and
   revision from one `/{id}/markdown` read (`contentWithRevision`), so it can't
   overwrite a change made after the text was read.
-- `src/domain/text/private.rs` handles opt-in private PDF and DOCX text reads.
+- `src/domain/text/private.rs` handles opt-in private PDF, DOCX and PPTX text reads.
   Keep live Markdown on the shared text reader. Never fall back to hosted
   extracted text in the private profile. Use the authorized ready PDF reader
   before extraction and recheck View, revision and byte identity before

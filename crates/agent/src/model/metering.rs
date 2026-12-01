@@ -289,7 +289,11 @@ impl MeteringContext {
         speed: ModelSpeed,
     ) -> Option<Self> {
         let context = Self::for_operation(recorder.as_ref(), usage);
-        if !ModelSpeed::has_per_call_pricing(model) || context.as_ref().is_some_and(Self::activated)
+        // Strict routing runs a priced upstream id on a tier model, whose
+        // calls would never match the bound id; it has no per-call rates.
+        if !ModelSpeed::has_per_call_pricing(model)
+            || crate::self_hosted::strict_routing()
+            || context.as_ref().is_some_and(Self::activated)
         {
             return context;
         }

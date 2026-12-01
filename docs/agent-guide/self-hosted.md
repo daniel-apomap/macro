@@ -32,16 +32,17 @@ company finder can return. It describes the DSS service, not which route the
 gateway currently forwards. Chat's in-channel Find has a separate
 [opt-in component](../../infra/k8s/self-host/storage-api/channel-find/README.md).
 It shows **Unavailable** if the channel is too large for an exact result.
-File body search for PDF, DOCX, spreadsheets and Canvas is not enabled by the
-unified search component.
+Unified search can read current spreadsheet and Canvas projections. Binary
+file bodies (PDF and converted DOCX or PPTX) require the separate
+[Drive attachment search opt-in](../../infra/k8s/self-host/storage-api/drive-files/processing/README.md#optional-attachment-search).
 
 Home and Drive live updates use the browser's same-origin GraphQL socket.
 They require the [optional storage WebSocket component](../../infra/k8s/self-host/storage-api/README.md#enable-home-and-drive-subscriptions-separately)
 in addition to the HTTP GraphQL routes.
 
 The browser still uses [Better Auth email codes](login.md) for enrolled
-members. [Meeting setup](calls.md#self-hosted-meetings) stays at `/app/meet/new`
-with signed-in joins. [Calendar Files](calendar.md#calendar-files-in-a-self-hosted-workspace)
+members. [Calls and meeting links](calls.md#self-hosted-meetings) use upstream
+storage; guests can join standalone links without an account. [Calendar Files](calendar.md#calendar-files-in-a-self-hosted-workspace)
 previews and exports `.ics` files locally without uploading them.
 The upstream [Passwords view](passwords.md) uses the optional [Passwords
 profile](../../infra/k8s/self-host/storage-api/passwords/README.md). Its gateway
@@ -54,6 +55,14 @@ channel messages, typing, and presence. The [in-app notification component](../.
 uses MacroDB for notifications and preferences without mobile push or email.
 These components do not by themselves enable the Home and Notifications
 GraphQL subscription.
+
+With the [static file component](../../infra/k8s/self-host/static-files/README.md),
+only current viewers of a file's original channel or document can open its
+attachments. Copying an attachment link or forwarding its message does not
+give the recipient that access. New Canvas media uses the same private
+document media route as Markdown. Settings accepts uploaded PNG, JPEG, GIF,
+WebP and AVIF profile pictures; only currently selected pictures are
+visible across the workspace.
 
 ## Workspace feature flags
 
@@ -74,28 +83,70 @@ their values until they reload. The
 stores the values and checks the roles.
 
 `services/workspace-auth/feature-flags.json` is the catalog: the page and the
-server both read it. Add a flag only when all of these hold:
+server both read it. The auth response lists which optional profile switches
+it can accept. If auth is unavailable, the base flags keep their build
+defaults and profile switches stay off. Add a flag only when all of these hold:
 
 - No module reads it while loading (top-level `isFeatureEnabled`, a
   module-level value), since start-up sets `override` after modules load.
-- Every request it adds reaches a service the base install serves. Check the
+- Every request it adds reaches a service the base install or its opt-in
+  profile serves. Check the
   gateway maps under `infra/k8s/self-host/`, the private `workspace-documents`
   routes and the runtime grants, not only the route's existence upstream.
-- No server checks the same PostHog key; self-hosted servers see it as off.
+- No server checks the same PostHog key unless the self-hosted service uses
+  the same workspace setting through a qualified adapter.
 - It is not email, calendar sync, AI or agents, connectors, GitHub, billing,
   telemetry or another hosted-only feature. If unsure, leave it out.
 
 The catalog offers Gantt timeline, Recent view, Document history, Carousel
 create menu, Chat sections, Resizable Chat sections and Chat threads tab.
-Flags left out for a backend the base install lacks include entity
-appearance (its routes are not served), task start date, source and templates
-(the private task API refuses them), Activity (the runtime grants omit
-activity payloads), channel tags and team tag sharing (no write grants), the
-Office and design editors (no simple save route), in-app tours, time tracking
-(server-side PostHog check), and anything needing the optional in-app
-notification component (unified notifications, channel notification settings
-and gutter, notified sort). Soup grouping is left out until grouping by
-project is checked without the Tasks and Projects grants.
+The [Tasks and workspace Features profile](../../infra/k8s/self-host/storage-api/tasks-projects/features/README.md)
+offers Start Date, task templates, colors and icons, Activity, and team tag
+sharing. Colors and icons cover DSS-backed items, not routines. The
+[CRM merge profile](../../infra/k8s/self-host/storage-api/data-workflows/crm-merge/README.md)
+offers company merge to CRM admins and owners, not contact merge. Both
+profiles require qualification against the matched release before install.
+The [CRM email policy profile](../../infra/k8s/self-host/storage-api/data-workflows/crm-email-policy/README.md)
+allows inspection and withdrawal, not authoring or ingestion.
+
+Other hosted-only or unchecked switches remain out, including task Source,
+channel tags, Office and design editors, in-app tours, time tracking and
+optional in-app notification controls. Soup grouping still needs checks
+without the Tasks and Projects grants.
+
+## AI models
+
+**Settings → Team → AI models** (`/app/settings/ai-models`) lets the current
+team's owners and admins choose which models employees can use with the AI
+agent and which one new chats start with. Only a `selfhost` build shows it,
+and phones open it from the settings sheet. Each row has the model's label,
+description, image support and context size, with an **Employees can use**
+checkbox. **New chats start on** lists only the checked models; unchecking
+the default moves it to the first model still checked. **Save** stays
+disabled until a model is checked, and a refused save shows the server's
+reason, or that only team owners and admins can change this. Until a model is
+saved, the page says employees cannot use the AI agent. The nav label is
+translated; the page is English.
+
+The page reads and replaces the policy through `GET` and
+`PUT /auth/workspace/ai-models`. `services/workspace-auth/ai-models.json` is
+the catalog the page, workspace-auth and the agent service share. The agent's
+model picker lists only the allowed models, under their catalog labels, with
+the admin default preselected; a model a browser remembers that is no longer
+allowed falls back to that default. A database's chat button starts on that
+default too, not upstream's fixed database model, and so do new routine steps
+(`features/workspace-ai-models/use-default-agent-model.ts`). The agent service
+caches the policy for up to 30 seconds, so a change reaches new chats within a
+minute.
+
+The agent itself is the [agents component](../../infra/k8s/self-host/agents/README.md):
+upstream's `agent_harness_service` with every model call on Mistral. The
+server refuses a model the workspace did not enable, and an unknown model
+fails rather than falling back to another provider. Internal calls (titles,
+summaries, compaction) run on the component's fast and smart tier models, and
+so do a database's question answers (the fast one). Routines run in sessions
+of the same agent, so the policy applies to them too; only scheduled and
+manual runs fire, since event triggers need PostHog.
 
 ## Native editor qualification
 
@@ -151,14 +202,16 @@ same workflows.
 | Tasks and saved filters | [tasks.mjs](../../services/workspace-documents/tests/tasks.mjs) checks status, assignees, team numbering and task-board membership. [saved-views.mjs](../../services/workspace-documents/tests/saved-views.mjs) checks isolation, revisions and deletion of personal `workspace-home` definitions. |
 | Search and messages | [search.mjs](../../services/workspace-documents/tests/search.mjs) checks bounded search and current grants. [conversations.mjs](../../services/workspace-documents/tests/conversations.mjs) and [discussions.mjs](../../services/workspace-documents/tests/discussions.mjs) cover private group membership, live messages and document discussion access. |
 | Share notifications | [notifications.mjs](../../services/workspace-documents/tests/notifications.mjs) checks recipient-only notices, dismissal, replay and revocation. It does not cover the shared Notifications feed. |
-| Meetings | [meetings.mjs](../../services/workspace-documents/tests/meetings.mjs) checks member media, guest denial, revocation and TURN/TLS. Its start and manage steps use the retired Home controls. |
 | Inference | [Private API tests](../../services/workspace-documents/src/inference/test.rs) and [egress tests](../../services/workspace-documents/src/inference/egress/test.rs) cover the remaining standalone inference API. The Agents view does not call it. Local prompts do not fall back to external inference. |
 
 The optional [Databases, Forms and CRM components](../../infra/k8s/self-host/storage-api/data-workflows/README.md)
 connect selected upstream APIs for row editing, channel and team Database
 sharing, signed-in form responses, CRM pipelines and manual company/contact
 records. Database sharing uses the existing Chat recipient picker and team
-read. These checks do not cover the full Sales workspace or anonymous form links.
+read. With the optional [public forms component](../../infra/k8s/self-host/storage-api/data-workflows/public-forms/),
+people without accounts can open and answer a form set to anyone with the
+link. They cannot read the response list. Marking responses anonymous is a
+separate choice and does not make a members-only form public.
 The separate [form layout component](../../infra/k8s/self-host/storage-api/data-workflows/form-layout/README.md)
 has a packaged browser check for live Build edits, cold reopen, Edit
 revocation and respondent publication. It uses the channel-sharing API, not
@@ -167,7 +220,8 @@ the Share dialog.
 The [Tasks and Projects candidate](../../infra/k8s/self-host/storage-api/tasks-projects/README.md)
 uses upstream GraphQL initiatives and saved-view definitions, not the legacy
 `workspace-home` saved filters. Keep it off pending narrow-role qualification.
-The private room service does not support project descriptions.
+Project descriptions are a [separate opt-in](../../infra/k8s/self-host/storage-api/tasks-projects/descriptions/README.md).
+They use the existing direct editor socket and live Project access.
 
 Calendar Files is still part of the self-hosted browser. Its
 [file tests](../../apps/web/src/features/calendar/core/calendar-file.test.ts)

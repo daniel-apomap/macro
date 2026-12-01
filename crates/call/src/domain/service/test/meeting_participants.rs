@@ -41,6 +41,43 @@ async fn meeting_preview_rejects_guests_for_channel_calls() {
 }
 
 #[tokio::test]
+async fn channel_invitation_refuses_a_signed_in_nonmember_before_preview_or_join() {
+    let mut meeting = invitation_for_test();
+    let call_id = Uuid::now_v7();
+    meeting.channel_id = Some(Uuid::now_v7());
+    meeting.channel_call_id = Some(call_id);
+    meeting.call_id = Some(call_id);
+    let token = meeting.share_token.clone();
+    let mut repo = MockCallRepository::new();
+    repo.expect_get_meeting().times(2).returning(move |_| {
+        let meeting = meeting.clone();
+        Box::pin(async move { Ok(Some(meeting)) })
+    });
+    repo.expect_can_join_call()
+        .withf(move |id, actor| *id == call_id && actor == "macro|viewer@example.com")
+        .times(2)
+        .returning(|_, _| Box::pin(async { Ok(false) }));
+    let service = build_webhook_service(
+        repo,
+        MockCallRtcClient::new(),
+        RecordingEventBroker::default(),
+    );
+
+    assert!(matches!(
+        service
+            .get_meeting_participants(token.clone(), Some(user("viewer@example.com")))
+            .await,
+        Err(CallError::Forbidden(_))
+    ));
+    assert!(matches!(
+        service
+            .join_meeting(token, user("viewer@example.com"))
+            .await,
+        Err(CallError::Forbidden(_))
+    ));
+}
+
+#[tokio::test]
 async fn meeting_preview_does_not_create_an_idle_call() {
     let mut meeting = invitation_for_test();
     meeting.call_id = None;
@@ -71,11 +108,18 @@ async fn meeting_preview_only_exposes_connected_humans_display_data() {
         let call_id = Uuid::now_v7();
         meeting.call_id = Some(call_id);
         meeting.channel_id = channel_link.then(Uuid::now_v7);
+        meeting.channel_call_id = channel_link.then_some(call_id);
         let token = meeting.share_token.clone();
         let mut repo = MockCallRepository::new();
         repo.expect_get_meeting()
             .times(1)
             .return_once(move |_| Box::pin(async move { Ok(Some(meeting)) }));
+        if channel_link {
+            repo.expect_can_join_call()
+                .withf(move |id, actor| *id == call_id && actor == "macro|viewer@example.com")
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(true) }));
+        }
         repo.expect_get_call_by_id().times(1).return_once(move |_| {
             Box::pin(async move {
                 Ok(Some(Call {

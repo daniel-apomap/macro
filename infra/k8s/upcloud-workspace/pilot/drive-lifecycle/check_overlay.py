@@ -92,6 +92,10 @@ def check(before, after, folder, cleanup, room):
 
     if (cleanup == "postgres" or folder in BINARY_ADMISSION) and old_cleanup == "disabled":
         raise ValueError("roll out receipt capture in drain mode before admitting deletes or binary copies")
+    if cleanup == "postgres" and old_cleanup != "postgres" and (
+        new_folder != old_folder or new_room_flag != old_room_flag
+    ):
+        raise ValueError("open irreversible deletion admission in a separate settings change")
     if old_cleanup == "postgres" and cleanup == "disabled":
         raise ValueError("switch cleanup to drain before disabling the worker")
     if old_folder in BINARY_ADMISSION and folder not in (*BINARY_ADMISSION, "binary_drain"):

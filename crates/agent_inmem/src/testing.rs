@@ -296,6 +296,6 @@ impl crate::domain::model_access::InMemModelAccess for TestModelAccess {
         crate::domain::model_access::ModelAccessError,
     > {
         self.owners.lock().unwrap().push(owner.clone());
-        *self.result.lock().unwrap()
+        self.result.lock().unwrap().clone()
     }
 }

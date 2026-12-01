@@ -8,6 +8,16 @@ env_vars! {
     pub struct StaticStorageBucket;
 }
 
+/// `dynamodb` (the default) is the hosted table, marked uploaded by S3 events.
+/// `postgres` keeps metadata in MacroDB, and the service receives and serves
+/// the bytes itself (`api::same_origin`), so no storage events are needed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MetadataBackend {
+    DynamoDb,
+    Postgres,
+}
+
 #[derive(macro_config::MacroConfig)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub struct Config {
@@ -23,6 +33,9 @@ pub struct Config {
     pub static_storage_bucket: StaticStorageBucket,
     /// Internal API key
     pub internal_api_key: InternalApiKey,
+    /// Where file metadata lives (`dynamodb` or `postgres`)
+    #[macro_config_default(MetadataBackend::DynamoDb)]
+    pub static_file_metadata_backend: MetadataBackend,
 }
 
 impl Config {

@@ -41,7 +41,8 @@ async fn main() -> anyhow::Result<()> {
     );
     let authorization_state = MacroAuthorizationState::new(Arc::new(authorization_service));
 
-    let http_client = api::proxy::build_http_client().context("failed to build http client")?;
+    let http_client = api::proxy::build_http_client(config.image_proxy_public_only)
+        .context("failed to build http client")?;
 
     let state = api::context::ApiContext {
         authorization_state,
@@ -51,6 +52,7 @@ async fn main() -> anyhow::Result<()> {
                 .context("failed to build favicon client")?,
         )),
         http_client,
+        public_only: config.image_proxy_public_only,
         jwt_validation_args: jwt_args,
     };
 

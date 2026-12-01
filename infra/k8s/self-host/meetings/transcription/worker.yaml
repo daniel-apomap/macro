@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-call-transcriber}
+spec:
+  replicas: 0
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: workspace-call-transcriber}}
+  template:
+    metadata: {labels: {app: workspace-call-transcriber}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: transcriber
+          image: registry.invalid/workspace-call-transcriber:candidate
+          env:
+            - {name: CALL_TRANSCRIPTION_PROVIDER, value: mistral}
+            - {name: LIVEKIT_URL, value: "ws://workspace-livekit:7880"}
+            - {name: MACRO_API_URL, value: "http://workspace-storage:8080"}
+            - name: LIVEKIT_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-livekit-auth, key: api-key}}
+            - name: LIVEKIT_API_SECRET
+              valueFrom: {secretKeyRef: {name: workspace-livekit-auth, key: api-secret}}
+            - name: INTERNAL_CALL_SECRET
+              valueFrom: {secretKeyRef: {name: workspace-call-transcription, key: internal-call-secret}}
+            - name: MISTRAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-call-transcription, key: mistral-api-key}}
+          readinessProbe: {httpGet: {path: /, port: 8081}}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}

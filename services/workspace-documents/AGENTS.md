@@ -86,13 +86,20 @@ entity access checks, the Bebop protocol and the Loro document format.
   with server-only grants; the browser gets a typed surface grant under live
   Form Edit. Keep form writes on the same row lock and its notifications
   separate from document traffic. Never seed a ready but missing form room.
-- `meetings.rs` wires the optional employee-only HTTP routes to `call`'s
-  existing domain service, PG repo, LiveKit client and sweeper. Do not expose
-  hosted guest endpoints, provider administration, or recording credentials.
+- `WORKSPACE_INITIATIVE_DESCRIPTION_ROOMS_ENABLED` is separate from the form
+  opt-in. The shared token endpoint and private sync listener resolve the
+  enabled binding; a description token also needs live initiative View, and
+  writes need live Edit within the token's ceiling. Do not grant DSS access to
+  description snapshots or return them through private document reads. The
+  `internal_sync::test::descriptions` fixture runs with the profile grants.
+- Meetings and calls run in upstream storage (DSS), not here; see
+  `infra/k8s/self-host/meetings/`. `delivery.rs` only stubs task notifications.
 - A hosted/legacy document with no private room is not an empty private room.
   Neither opening it nor attempting a write may create or overwrite it.
 - `media.rs` pins the accepted RustFS version; never resolve a guessed file ID
   or fetch the latest version without checking the parent document's receipt.
+  Keep editor media uploads in the UUIDv4 namespace. The gateway reserves v7
+  for static files and must never route the same ID to either store on error.
 - `files/` stores download-only folder files in a separate private namespace.
   Require a live folder receipt on every request; binary uploads never enter
   Markdown, media or conversion routes. `node tests/files.mjs` checks the

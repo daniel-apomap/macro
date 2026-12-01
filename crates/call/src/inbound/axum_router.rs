@@ -10,6 +10,7 @@
 #[cfg(test)]
 mod test;
 
+mod capture;
 /// Meeting invitation HTTP endpoints.
 pub mod meetings;
 
@@ -178,6 +179,10 @@ where
             get(meetings::participants::<S, Svc, Auth>),
         )
         .route(
+            "/meetings/join/{token}/capture",
+            get(capture::member_preview::<S, Svc, Auth>),
+        )
+        .route(
             "/meetings/invite/{token}",
             post(meetings::invite::<S, Svc, Auth>)
                 .get(meetings::invite_permissions::<S, Svc, Auth>),
@@ -232,6 +237,10 @@ where
         .route(
             "/record/{call_id}/recording",
             get(get_call_recording_handler::<S, Svc, Auth>),
+        )
+        .route(
+            "/record/{call_id}/capture",
+            get(capture::status::<S, Svc, Auth>).post(capture::start::<S, Svc, Auth>),
         )
         .route(
             "/record/{call_id}",
@@ -297,6 +306,12 @@ where
             rate_limiter.clone(),
             meetings::enforce_preview_rate_limit::<R>,
         ));
+    let guest_capture = Router::new()
+        .route("/join/{token}/capture", get(capture::guest_preview::<S>))
+        .route_layer(axum::middleware::from_fn_with_state(
+            rate_limiter.clone(),
+            capture::limit_guest_status::<R>,
+        ));
     Router::new()
         .route(
             "/join/{token}",
@@ -310,6 +325,7 @@ where
             meetings::enforce_public_rate_limit::<R>,
         ))
         .merge(preview)
+        .merge(guest_capture)
         .route("/webhook", post(webhook_handler::<S>))
         .route("/ring-status/{call_id}", get(ring_status_handler::<S>))
         .route(
@@ -362,6 +378,10 @@ where
 {
     Router::new()
         .route("/{room_name}/transcript", post(transcript_handler::<S>))
+        .route(
+            "/{room_name}/transcript/status",
+            post(capture::worker_status::<S>),
+        )
         .with_state(state)
 }
 
@@ -854,21 +874,55 @@ pub async fn get_call_recording_handler<
 >(
     State(state): State<CallRouterState<S, Svc, Auth>>,
     access: CallAccessLevelExtractor<ViewAccessLevel, Svc, Auth>,
+    headers: HeaderMap,
 ) -> Result<axum::response::Response, CallError> {
+    // Recording playback requests one range at a time. We do not advertise a
+    // validator, so an If-Range request must get the full body.
+    let mut ranges = headers.get_all(header::RANGE).iter();
+    let byte_range = if headers.contains_key(header::IF_RANGE) {
+        None
+    } else if let Some(value) = ranges.next() {
+        Some(
+            value
+                .to_str()
+                .ok()
+                .filter(|value| {
+                    ranges.next().is_none()
+                        && value
+                            .strip_prefix("bytes=")
+                            .and_then(|range| range.split_once('-'))
+                            .is_some_and(|(start, end)| {
+                                (!start.is_empty() || !end.is_empty())
+                                    && (start.is_empty() || start.parse::<u64>().is_ok())
+                                    && (end.is_empty() || end.parse::<u64>().is_ok())
+                            })
+                })
+                .ok_or(CallError::RecordingRangeNotSatisfiable)?,
+        )
+    } else {
+        None
+    };
     let recording = state
         .service
-        .get_call_recording(access.entity_access_receipt)
+        .get_call_recording(access.entity_access_receipt, byte_range)
         .await?;
-    let content_length = recording.content_length.to_string();
+    let mut response = axum::response::Response::builder()
+        .header(header::CONTENT_TYPE, recording.content_type)
+        .header(header::CONTENT_LENGTH, recording.content_length)
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CACHE_CONTROL, "private, no-store")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header("cross-origin-resource-policy", "same-origin");
 
-    Ok((
-        [
-            (header::CONTENT_TYPE, recording.content_type),
-            (header::CONTENT_LENGTH, content_length),
-        ],
-        axum::body::Body::from_stream(recording.chunks),
-    )
-        .into_response())
+    if let Some(content_range) = recording.content_range {
+        response = response
+            .status(StatusCode::PARTIAL_CONTENT)
+            .header(header::CONTENT_RANGE, content_range);
+    }
+
+    response
+        .body(axum::body::Body::from_stream(recording.chunks))
+        .map_err(|error| CallError::Internal(error.into()))
 }
 
 /// Handler for `DELETE /call/record/{call_id}`.
@@ -1312,6 +1366,7 @@ impl IntoResponse for CallError {
             CallError::AlreadyInCall(_) => StatusCode::CONFLICT,
             CallError::Auth => StatusCode::UNAUTHORIZED,
             CallError::InvalidRequest(_) => StatusCode::BAD_REQUEST,
+            CallError::RecordingRangeNotSatisfiable => StatusCode::RANGE_NOT_SATISFIABLE,
             CallError::Forbidden(_) => StatusCode::FORBIDDEN,
             CallError::Conflict(_) => StatusCode::CONFLICT,
             CallError::Internal(_) => {

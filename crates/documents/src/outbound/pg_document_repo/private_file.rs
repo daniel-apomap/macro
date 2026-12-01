@@ -29,7 +29,7 @@ pub(super) struct PublicationProfile {
 
 impl PublicationProfile {
     pub(super) fn indexes(&self, kind: PrivateFileType) -> bool {
-        self.search && matches!(kind, PrivateFileType::Pdf | PrivateFileType::Docx)
+        self.search && (kind == PrivateFileType::Pdf || kind.needs_preview())
     }
 }
 

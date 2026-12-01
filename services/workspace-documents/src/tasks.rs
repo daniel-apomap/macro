@@ -2,7 +2,7 @@
 //! service. No private status columns, duplicate task table or cloud workers.
 use crate::{
     api::{Member, access_error},
-    meetings::NoDelivery,
+    delivery::NoDelivery,
     service::Workspace,
 };
 use axum::{

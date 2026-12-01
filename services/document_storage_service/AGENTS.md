@@ -29,14 +29,15 @@ threads, pins, recents, notifications, folders, activity.
   permits native sync content, not other object-backed locations. See the
   README for the gateway session check and canonical bucket prerequisites.
 - `DSS_PRIVATE_DRIVE_UPLOADS=true` enables private PDF and raster uploads.
-  Set `DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN` to also admit new DOCX and send its
-  bytes to the isolated converter. Ready DOCX reads do not depend on the
-  converter. DSS verifies owner, folder and checksum and commits readiness
+  Set `DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN` to also admit DOCX and PPTX and send
+  only their bytes to the isolated converter. Ready Office previews and
+  originals do not need the converter. Do not route a private presentation
+  through the in-process editor. DSS checks owner, folder and checksum and commits readiness
   only after storing the originals and any rendition. See the
   [Drive component](../../infra/k8s/self-host/storage-api/drive-files/README.md).
 - `DSS_PRIVATE_DRIVE_TEXT_ENABLED` is optional with the full Drive converter
   profile. `/documents/{id}/text-content` can return on-demand text from a
-  checked ready PDF or DOCX rendition. The parser receives only bytes. This
+  checked ready PDF or Office rendition. The parser receives only bytes. This
   neither populates `DocumentText` nor enables mail or search indexing.
 - `DSS_PRIVATE_DRIVE_SEARCH_ENABLED` separately enables the private Drive
   search projection with PostgreSQL search and the full converter profile.
@@ -121,6 +122,14 @@ threads, pins, recents, notifications, folders, activity.
 - Authenticated call routes are composed from `crates/call` under `/call`;
   `src/api/swagger.rs` lists their OpenAPI paths and schemas, while
   `src/server.rs` supplies the per-caller start limiter.
+- `DSS_CALL_SUMMARIZER=disabled` leaves RTC, recording and transcription
+  independent. The self-hosted meetings summary component selects `mistral`,
+  which validates the strict Mistral-only model router before startup. Do not
+  let installing the harness alone send call transcripts to a model.
+- `DSS_CALL_ORGANIZER_CAPTURE=true` replaces automatic call capture with a
+  request by a current verified participant who initiated the call or holds
+  its workspace's owner/admin role. It also runs the database expiry sweep.
+  Keep the private meeting profile on this setting even with no worker.
 - `src/service/entity_mutation.rs`: generic entity-mutation plumbing used
   across item types. Folder duplication, trash, restore and permanent delete
   run on their own task (`run_on_own_task`), so a dropped request cannot stop
@@ -221,6 +230,13 @@ threads, pins, recents, notifications, folders, activity.
 - The REST `/items` routes and `/search` hide Macro's own sign-in emails from a program (`hide_sign_in_emails_from_programs` in `src/api.rs`), so a code-mode run cannot read a sign-in code from workspace previews or search hits. GraphQL (`/items/soup/graphql` and its websocket) refuses programs outright: a query picks its own fields, so no rewrite can find the email. Nothing program-side calls it.
 - Inject the shared PostHog client into CRM's thread-exclusion gate; missing or
   failed `enable-crm-thread-exclusions` evaluation must refuse API writes.
+- `DSS_WORKSPACE_CRM_MERGE=true` selects the optional read-only
+  `workspace_crm.merge_gate` adapter on the primary. Do not give DSS access to
+  `workspace_auth`. The CRM merge domain limits this profile to companies
+  and still checks live authority.
+- `DSS_WORKSPACE_EMAIL_POLICY=true` exposes only own inspection and
+  withdrawal of initialized consent through the corresponding gateway
+  profile. It must not enable new grants or preview work.
 - Inject the same client into CRM's selective contribution gate. The owner-only
   policy API stays default-off for grants; GET never initializes identity,
   including when the flag is on. Keep its OpenAPI contract and generated storage

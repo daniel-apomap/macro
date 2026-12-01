@@ -1,7 +1,8 @@
 import { toast } from '@core/component/Toast/Toast';
 import { downloadFile } from '@filesystem/download';
+import { downloadExportedDocument } from '@service-storage/util/downloadExportedDocument';
+import { formatDocumentName } from '@service-storage/util/filename';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
-import { fetchExportedDocx } from '../queries/export-docx';
 import { exportPdf } from '../websocket/export';
 import { doPrint } from './printUtil';
 
@@ -68,16 +69,25 @@ export async function downloadPdfDocument(
   await downloadFile(exportFile, fileNameWithExtension);
 }
 
-export async function downloadDocxDocument(
-  auth: PdfFileActionAuth & { documentId: string; fileName: string }
+export async function downloadOfficeDocument(
+  auth: PdfFileActionAuth & {
+    documentId: string;
+    fileName: string;
+    fileType: 'docx' | 'pptx';
+  }
 ) {
   if (!requireAuth(auth)) return;
 
-  const fileNameWithExtension = `${auth.fileName}.docx`;
-
   try {
-    const blob = await fetchExportedDocx(auth.documentId);
-    const { saved } = await downloadFile(blob, fileNameWithExtension);
+    const bytes = await downloadExportedDocument({
+      documentId: auth.documentId,
+    });
+    const { saved } = await downloadFile(
+      new Blob([bytes.slice().buffer]),
+      formatDocumentName(auth.fileName, auth.fileType, {
+        caseInsensitiveSuffix: true,
+      })
+    );
     if (saved) toast.success('File downloaded successfully');
   } catch (error) {
     console.error('Download failed:', error);

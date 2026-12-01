@@ -193,7 +193,9 @@ async fn read_items(
         {
             match file_type.as_str() {
                 "md" | "spreadsheet" | "canvas" => document_ids.push(id.to_string()),
-                "pdf" | "docx" if drive.is_some() => private_drive_ids.push(id.to_string()),
+                "pdf" | "docx" | "pptx" if drive.is_some() => {
+                    private_drive_ids.push(id.to_string())
+                }
                 _ => {}
             }
         }

@@ -14,6 +14,7 @@ use uuid::Uuid;
 #[derive(Clone, Default)]
 pub(super) struct TeamAccessService {
     pub(super) teams: HashMap<String, Uuid>,
+    pub(super) roles: HashMap<String, TeamRole>,
     pub(super) fail_lookup: bool,
     pub(super) channel_users: Vec<MacroUserIdStr<'static>>,
 }
@@ -138,7 +139,11 @@ impl EntityAccessService for TeamAccessService {
             .get(user_id.as_ref())
             .map(|team_id| UserTeamInfo {
                 team_id: *team_id,
-                role: TeamRole::Member,
+                role: self
+                    .roles
+                    .get(user_id.as_ref())
+                    .copied()
+                    .unwrap_or_default(),
             }))
     }
 }

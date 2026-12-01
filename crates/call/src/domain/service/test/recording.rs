@@ -10,20 +10,22 @@ impl RecordingStorage for FakeRecordingStorage {
     async fn open_recording(
         &self,
         recording_key: &str,
-    ) -> anyhow::Result<Option<RecordingDownload>> {
+        _: Option<&str>,
+    ) -> Result<Option<RecordingDownload>, CallError> {
         assert_eq!(recording_key, "recording.mp4");
         Ok(self.chunks.as_ref().map(|chunks| RecordingDownload {
             content_type: "video/mp4".to_string(),
             content_length: chunks.iter().map(|chunk| chunk.len() as u64).sum(),
+            content_range: None,
             chunks: Box::pin(futures::stream::iter(chunks.clone().into_iter().map(Ok))),
         }))
     }
 
-    async fn presign_recording_url(&self, _: &str) -> anyhow::Result<String> {
+    async fn recording_url(&self, _: &Uuid, _: &str) -> anyhow::Result<String> {
         unreachable!()
     }
 
-    async fn presign_recording_preview_url(&self, _: &str) -> anyhow::Result<String> {
+    async fn presign_recording_preview_url(&self, _: &str) -> anyhow::Result<Option<String>> {
         unreachable!()
     }
 
@@ -64,7 +66,7 @@ fn recording_service(key: Option<&str>, chunks: Option<Vec<Vec<u8>>>) -> impl Ca
 #[tokio::test]
 async fn download_streams_recording_chunks() {
     let recording = recording_service(Some("recording.mp4"), Some(vec![vec![1, 2], vec![3, 4, 5]]))
-        .get_call_recording(reader_receipt())
+        .get_call_recording(reader_receipt(), None)
         .await
         .unwrap();
 
@@ -85,7 +87,7 @@ async fn download_streams_recording_chunks() {
 #[tokio::test]
 async fn download_returns_not_found_without_recording() {
     let result = recording_service(None, None)
-        .get_call_recording(reader_receipt())
+        .get_call_recording(reader_receipt(), None)
         .await;
     assert!(matches!(result, Err(CallError::NotFound(_))));
 }
@@ -93,7 +95,7 @@ async fn download_returns_not_found_without_recording() {
 #[tokio::test]
 async fn download_returns_not_found_when_object_is_missing() {
     let result = recording_service(Some("recording.mp4"), None)
-        .get_call_recording(reader_receipt())
+        .get_call_recording(reader_receipt(), None)
         .await;
     assert!(matches!(result, Err(CallError::NotFound(_))));
 }

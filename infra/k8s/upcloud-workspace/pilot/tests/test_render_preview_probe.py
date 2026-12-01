@@ -43,6 +43,8 @@ class PreviewProbeTest(unittest.TestCase):
                 self.assertEqual(pod["imagePullSecrets"], [{"name": "fixture-pull"}])
                 self.assertEqual(container["imagePullPolicy"], "Always")
                 self.assertEqual(container["image"], image)
+                self.assertIn('"/usr/local/lib/drive-parser"', container["command"][-1])
+                self.assertIn("preview.require_hardened_container(preview.SCRATCH)", container["command"][-1])
                 self.assertNotIn("env", container)
                 self.assertNotIn("envFrom", container)
                 self.assertEqual(pod["volumes"], [
@@ -70,7 +72,7 @@ class PreviewProbeTest(unittest.TestCase):
                     })
                 else:
                     self.assertEqual(container["args"], ["test_preview"])
-                    self.assertEqual(files["data"].keys(), {"test_preview.py"})
+                    self.assertEqual(files["data"].keys(), {"test_preview.py", "make_fixtures.py"})
 
     def test_runtime_override_preserves_release_isolation(self):
         args = ("worker-1", "registry.example.test/preview@sha256:" + "b" * 64, "fixture-pull")

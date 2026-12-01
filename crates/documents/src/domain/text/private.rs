@@ -1,4 +1,4 @@
-//! On-demand text from the private Drive PDF or converted Word representation.
+//! On-demand text from the private Drive PDF or Office rendition.
 
 use std::{sync::Arc, time::Duration};
 
@@ -52,7 +52,8 @@ pub async fn read_private_text<M: LiveMarkdownReader>(
     if receipt.get_authenticated_user().ok() != Some(viewer) {
         return Err(DocumentError::Unauthorized);
     }
-    read_from_sources(markdown, receipt, document, |receipt| async move {
+    let source = source(&receipt, document, true)?;
+    read_from_sources(markdown, receipt, document, source, |receipt| async move {
         match files {
             Some(files) => files.read(receipt, document, viewer).await,
             None => Ok(None),
@@ -112,7 +113,9 @@ impl<D: DocumentService, A: EntityAccessService, W: PdfTextExtractor> PrivateTex
         if receipt.get_authenticated_user().ok() != Some(viewer) {
             return Err(DocumentError::Unauthorized);
         }
-        if source(&receipt, document)? != TextSource::Extracted || document.deleted_at.is_some() {
+        if source(&receipt, document, true)? != TextSource::Extracted
+            || document.deleted_at.is_some()
+        {
             return Err(DocumentError::NotFound(document.document_id.clone()));
         }
         let _slot = self.slot.try_acquire().map_err(|_| unavailable())?;

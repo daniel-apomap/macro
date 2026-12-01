@@ -54,7 +54,7 @@ fn unroutable_ids_fall_back_to_the_smart_model() {
     for id in unroutable {
         assert!(router.route(id).is_err(), "`{id}` should not route");
 
-        let RoutedModel::Anthropic(fallback) = router.route_or_default(id) else {
+        let Ok(RoutedModel::Anthropic(fallback)) = router.route_or_default(id) else {
             panic!("`{id}` fallback should be native Anthropic");
         };
         let wire_id = fallback.completion().model;
@@ -213,7 +213,7 @@ fn brief_structured_answers_lower_only_gemini_thinking() {
         .unwrap();
     let router = test_router().with_gemini_client(gemini);
     let params = |model: &str, thinking: CompletionThinking| {
-        thinking.params_for(&router.route_or_default(model))
+        thinking.params_for(&router.route_or_default(model).unwrap())
     };
     assert_eq!(
         params("google/gemini-3.8-flash", CompletionThinking::Low),

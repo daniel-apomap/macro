@@ -1,34 +1,16 @@
 //! The durable draft of a form-owned collab surface, separate from document rooms.
-use std::collections::BTreeMap;
-
 use entity_access::domain::models::{EditAccessLevel, EntityAccessReceipt, EntityType};
-use forms::domain::collaboration::{MAXIMUM_DOCUMENT_BYTES, MAXIMUM_REVISION_BYTES, read_layout};
+use forms::domain::collaboration::{MAXIMUM_DOCUMENT_BYTES, read_layout};
 use loro::{EncodedBlobMode, ExportMode, LoroDoc, VersionVector};
 use sqlx::{PgPool, Postgres, Transaction, types::Json};
 use uuid::Uuid;
 
-pub(crate) const WAKE_CHANNEL: &str = "workspace_form_changed";
-const MAX_OPERATIONS: u64 = 100_000;
-const MAX_CHANGES: u64 = 10_000;
-type Authors = BTreeMap<String, String>;
+use super::surface::{
+    Authors, attribute, check_size, decode_revision, encoded_revision, import_updates, load,
+};
+pub(crate) use super::surface::{Commit, Error};
 
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum Error {
-    #[error("form room not found")]
-    NotFound,
-    #[error("form room is already initialized")]
-    AlreadyInitialized,
-    #[error("form room revision changed")]
-    Conflict,
-    #[error("invalid form room snapshot, revision, or update")]
-    Invalid,
-    #[error("form room exceeds the size limit")]
-    TooLarge,
-    #[error("form room database failure")]
-    Storage(#[from] sqlx::Error),
-    #[error("form room snapshot could not be loaded or exported")]
-    Snapshot,
-}
+pub(crate) const WAKE_CHANNEL: &str = "workspace_form_changed";
 
 #[derive(Default)]
 pub(crate) struct Replica {
@@ -39,11 +21,6 @@ pub(crate) struct Replica {
 pub(crate) struct Snapshot {
     pub(crate) snapshot: Vec<u8>,
     pub(crate) revision: Vec<u8>,
-}
-
-pub(crate) struct Commit {
-    pub(crate) revision: Vec<u8>,
-    pub(crate) applied: bool,
 }
 
 /// Authorize only the owning form's own surface. Keep pending and ready
@@ -244,14 +221,7 @@ async fn commit(
     }
 
     let mut authors = row.peer_authors.0;
-    for span in after.sub_iter(&before) {
-        let first = authors
-            .entry(span.peer.to_string())
-            .or_insert_with(|| author.to_owned());
-        if first != author {
-            return Err(Error::Invalid);
-        }
-    }
+    attribute(&mut authors, &before, &after, author)?;
     save(&mut tx, id, &doc, authors).await?;
     sqlx::query!("SELECT pg_notify($1,$2)", WAKE_CHANNEL, &id.to_string())
         .execute(&mut *tx)
@@ -286,62 +256,4 @@ async fn save(
     .execute(&mut **tx)
     .await?;
     Ok(())
-}
-
-fn import_updates(doc: &LoroDoc, updates: &[&[u8]]) -> Result<(), Error> {
-    if !(1..=256).contains(&updates.len()) {
-        return Err(Error::Invalid);
-    }
-    let mut bytes = 0;
-    let mut operations = 0_u64;
-    let mut changes = 0_u64;
-    for update in updates {
-        bytes += update.len();
-        if bytes > MAXIMUM_DOCUMENT_BYTES {
-            return Err(Error::TooLarge);
-        }
-        let meta = LoroDoc::decode_import_blob_meta(update, true).map_err(|_| Error::Invalid)?;
-        if meta.mode.is_snapshot() {
-            return Err(Error::Invalid);
-        }
-        for (peer, end) in meta.partial_end_vv.iter() {
-            let start = meta.partial_start_vv.get(peer).copied().unwrap_or(0);
-            let count = end
-                .checked_sub(start)
-                .and_then(|count| u64::try_from(count).ok())
-                .ok_or(Error::Invalid)?;
-            operations = operations.checked_add(count).ok_or(Error::TooLarge)?;
-        }
-        changes = changes.saturating_add(u64::from(meta.change_num));
-        if operations > MAX_OPERATIONS || changes > MAX_CHANGES {
-            return Err(Error::TooLarge);
-        }
-        let imported = doc.import(update).map_err(|_| Error::Invalid)?;
-        if imported.pending.is_some() || doc.state_vv() != doc.oplog_vv() {
-            return Err(Error::Invalid);
-        }
-    }
-    Ok(())
-}
-
-fn load(bytes: &[u8]) -> Result<LoroDoc, Error> {
-    LoroDoc::from_snapshot(bytes).map_err(|_| Error::Snapshot)
-}
-
-fn check_size(bytes: &[u8], limit: usize) -> Result<(), Error> {
-    if bytes.len() > limit {
-        return Err(Error::TooLarge);
-    }
-    Ok(())
-}
-
-fn decode_revision(revision: &[u8]) -> Result<VersionVector, Error> {
-    check_size(revision, MAXIMUM_REVISION_BYTES)?;
-    VersionVector::decode(revision).map_err(|_| Error::Invalid)
-}
-
-fn encoded_revision(doc: &LoroDoc) -> Result<Vec<u8>, Error> {
-    let revision = doc.oplog_vv().encode();
-    check_size(&revision, MAXIMUM_REVISION_BYTES)?;
-    Ok(revision)
 }

@@ -20,12 +20,25 @@ How to change, build and ship the self-hosted pilot. Read
 - Never build from a working tree containing `.claude/worktrees/`.
 - **Storage**: `git -c core.autocrlf=false archive HEAD | docker build -f infra/k8s/self-host/web/storage.Dockerfile -t workspace-storage:<sha> -` (about 40 min cold).
 - **Auth**: `git -c core.autocrlf=false archive HEAD:services/workspace-auth | docker build -t workspace-auth:<sha> -`.
+- **Agents** (optional harness): `git -c core.autocrlf=false archive HEAD | docker build --build-arg CARGO_BUILD_JOBS=<n> -f infra/k8s/self-host/agents/harness.Dockerfile -t workspace-agents:<sha> -`
+  (adds Deno and git; shares the storage build's cargo cache).
+- **Static files, link previews, image proxy**: `git -c core.autocrlf=false archive HEAD | docker build -f infra/k8s/self-host/web/service.Dockerfile --build-arg SERVICE=<static_file_service|unfurl_service|image_proxy_service> -t <workspace-static-files|workspace-unfurl|workspace-image-proxy>:<sha> -`.
 - **Web**: in a Linux container with Rust 1.94, wasm-pack 0.14, just ≥ 1.43 and
   bun 1.4.5: `bun install --frozen-lockfile`, then in `apps/web`
   `just build-wasm && just bundle selfhost`. Give the build a `git` that
   answers `rev-parse` so the app shows its version. Package `apps/web/dist`
   with `infra/k8s/self-host/web/Dockerfile`, keeping the Dockerfile outside
   the context.
+- **Call background assets**: the self-hosted build copies MediaPipe from the
+  locked LiveKit dependency and the SelfieSegmenter model from
+  `vendor/mediapipe-selfie-segmenter/` into `assets/call-background-*`; the
+  build needs no network for them and the browser no CDN.
+- **Call processing**: [recording](../../infra/k8s/self-host/meetings/recording/README.md)
+  uses the pinned Egress and Redis images and the DSS and web images above.
+  Build [transcription](../../infra/k8s/self-host/meetings/transcription/README.md)
+  with `git -c core.autocrlf=false archive HEAD:services/transcription | docker build --build-arg TRANSCRIPTION_REQUIREMENTS=requirements-selfhost.txt -t workspace-call-transcriber:<sha> -`.
+  Qualify both using generated media. [Summaries](../../infra/k8s/self-host/meetings/summaries/README.md)
+  are a separate step after the Mistral-only harness is qualified.
 
 ## Publish
 

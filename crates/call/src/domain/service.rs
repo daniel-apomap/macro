@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod test;
 
+mod capture;
 mod channel_startup;
 mod guest_chat;
 mod meeting_invites;
@@ -92,6 +93,8 @@ pub struct CallServiceImpl<
     recording_storage: S,
     server_url: String,
     egress_s3_config: Option<EgressS3Config>,
+    /// `Some` selects explicit capture and carries transcription availability.
+    organizer_capture: Option<bool>,
     internal_call_secret: Option<String>,
     summarizer: Option<Sm>,
     voip_push_sender: Arc<V>,
@@ -132,6 +135,7 @@ impl<
             recording_storage,
             server_url: server_url.into(),
             egress_s3_config: None,
+            organizer_capture: None,
             internal_call_secret: None,
             summarizer: None,
             voip_push_sender: Arc::new(()),
@@ -185,6 +189,12 @@ impl<
         self
     }
 
+    /// Require organizer consent even when no media worker is configured.
+    pub fn with_organizer_capture(mut self, transcription_available: bool) -> Self {
+        self.organizer_capture = Some(transcription_available);
+        self
+    }
+
     /// Set the shared secret used to validate internal call requests.
     pub fn with_internal_call_secret(mut self, secret: String) -> Self {
         self.internal_call_secret = Some(secret);
@@ -221,6 +231,7 @@ impl<
             recording_storage: self.recording_storage,
             server_url: self.server_url,
             egress_s3_config: self.egress_s3_config,
+            organizer_capture: self.organizer_capture,
             internal_call_secret: self.internal_call_secret,
             summarizer: self.summarizer,
             voip_push_sender: Arc::new(sender),
@@ -247,6 +258,7 @@ impl<
             recording_storage: self.recording_storage,
             server_url: self.server_url,
             egress_s3_config: self.egress_s3_config,
+            organizer_capture: self.organizer_capture,
             internal_call_secret: self.internal_call_secret,
             summarizer: self.summarizer,
             voip_push_sender: self.voip_push_sender,
@@ -273,6 +285,7 @@ impl<
             recording_storage: self.recording_storage,
             server_url: self.server_url,
             egress_s3_config: self.egress_s3_config,
+            organizer_capture: self.organizer_capture,
             internal_call_secret: self.internal_call_secret,
             summarizer: self.summarizer,
             voip_push_sender: self.voip_push_sender,
@@ -724,6 +737,46 @@ impl<
     B: MacroEventBroker + Clone,
 > CallService for CallServiceImpl<R, C, Cn, E, N, S, Sm, V, Vr, B>
 {
+    async fn call_capture_status<'a>(
+        &self,
+        call_id: Uuid,
+        actor: MacroUserIdStr<'a>,
+        human_session: bool,
+    ) -> Result<crate::domain::capture::CaptureStatus, CallError> {
+        let call = self.active_capture_call(call_id, &actor).await?;
+        let may_start = self.actor_may_capture(&call, &actor, human_session).await?;
+        self.read_capture(Some(call_id), may_start).await
+    }
+
+    async fn invitation_capture_status<'a>(
+        &self,
+        token: MeetingToken,
+        actor: Option<MacroUserIdStr<'a>>,
+    ) -> Result<crate::domain::capture::CaptureStatus, CallError> {
+        let meeting = self.resolve_invitation(&token).await?;
+        self.authorize_invitation(&meeting, actor).await?;
+        self.read_capture(meeting.call_id, false).await
+    }
+
+    async fn start_call_capture<'a>(
+        &self,
+        call_id: Uuid,
+        actor: MacroUserIdStr<'a>,
+        human_session: bool,
+        selection: crate::domain::capture::CaptureSelection,
+    ) -> Result<crate::domain::capture::CaptureStatus, CallError> {
+        self.request_capture(call_id, actor, human_session, selection)
+            .await
+    }
+
+    async fn acknowledge_transcriber(
+        &self,
+        room_name: Uuid,
+        status: crate::domain::capture::TranscriberStatus,
+    ) -> Result<(), CallError> {
+        self.transcriber_report(room_name, status).await
+    }
+
     async fn programmatic_calls_enabled(&self, caller: MacroUserIdStr<'_>) -> bool {
         match &self.programmatic_call_gate {
             Some(gate) => gate.enabled_for(caller).await,
@@ -905,6 +958,11 @@ impl<
 
     #[tracing::instrument(err, skip(self))]
     async fn reconcile_stale_calls(&self) -> Result<(), CallError> {
+        if self.organizer_capture.is_some()
+            && let Err(error) = self.repo.purge_expired_capture().await
+        {
+            tracing::error!(?error, "call capture expiry sweep failed");
+        }
         let now = chrono::Utc::now();
         let calls = self
             .repo
@@ -1003,7 +1061,8 @@ impl<
                                         channel_id: call.channel_id,
                                         created_by: created_by.into_owned(),
                                         created_at: call.created_at,
-                                        recording_enabled: self.egress_s3_config.is_some(),
+                                        recording_enabled: self.organizer_capture.is_none()
+                                            && self.egress_s3_config.is_some(),
                                     },
                                 ));
                                 let mut metadata =
@@ -1035,6 +1094,7 @@ impl<
                             server_url: self.server_url.clone(),
                             ring_status_base_url: self.ring_status_base_url.clone(),
                             egress_s3_config: self.egress_s3_config.clone(),
+                            automatic_media: self.organizer_capture.is_none(),
                             event_broker: self.event_broker.clone(),
                         }
                         .spawn(
@@ -1669,6 +1729,30 @@ impl<
             "processing call webhook event"
         );
 
+        if self.organizer_capture.is_some()
+            && let Some(id) = event
+                .room_name
+                .as_deref()
+                .and_then(|room| Uuid::parse_str(room).ok())
+        {
+            use crate::domain::capture::CaptureState::{Active, Finished, Starting, Unknown};
+
+            let state = match event.event.as_str() {
+                "egress_started" => Some((&[Starting, Unknown][..], Active)),
+                "egress_ended" if event.file_url.is_some() => {
+                    Some((&[Starting, Active, Unknown][..], Finished))
+                }
+                "egress_ended" => Some((&[Starting, Active][..], Unknown)),
+                _ => None,
+            };
+            if let Some((expected, next)) = state {
+                self.repo
+                    .update_capture_state(id, true, expected, next)
+                    .await
+                    .map_err(|error| CallError::Internal(error.into()))?;
+            }
+        }
+
         match event.event.as_str() {
             "room_started" => {
                 tracing::info!(room_name = ?event.room_name, "room started");
@@ -1958,9 +2042,9 @@ impl<
         if let Some(recording_key) = &record.recording_key {
             record.recording_url = self
                 .recording_storage
-                .presign_recording_url(recording_key)
+                .recording_url(&record.call_id, recording_key)
                 .await
-                .inspect_err(|e| tracing::error!(error=?e, "failed to presign recording URL"))
+                .inspect_err(|e| tracing::error!(error=?e, "failed to generate recording URL"))
                 .ok();
         }
 
@@ -1972,7 +2056,8 @@ impl<
                 .inspect_err(
                     |e| tracing::error!(error=?e, "failed to presign recording preview URL"),
                 )
-                .ok();
+                .ok()
+                .flatten();
         }
 
         // Only active calls keep decline rows; archived calls drop them with
@@ -1993,6 +2078,7 @@ impl<
     async fn get_call_recording(
         &self,
         receipt: EntityAccessReceipt<ViewAccessLevel>,
+        byte_range: Option<&str>,
     ) -> Result<RecordingDownload, CallError> {
         let record = authorized_call_record(&self.repo, &receipt).await?;
         let key = record
@@ -2000,9 +2086,8 @@ impl<
             .ok_or_else(|| CallError::NotFound(record.call_id.to_string()))?;
 
         self.recording_storage
-            .open_recording(&key)
-            .await
-            .map_err(CallError::Internal)?
+            .open_recording(&key, byte_range)
+            .await?
             .ok_or_else(|| CallError::NotFound(record.call_id.to_string()))
     }
 
@@ -2096,6 +2181,22 @@ impl<
             .await
             .map_err(|e| CallError::Internal(e.into()))?
             .ok_or_else(|| CallError::NotFound(room_name.to_string()))?;
+
+        if self.organizer_capture.is_some() {
+            let authorized = self
+                .repo
+                .get_capture_attempt(call.id)
+                .await
+                .map_err(|error| CallError::Internal(error.into()))?
+                .is_some_and(|attempt| {
+                    attempt.transcription == crate::domain::capture::CaptureState::Active
+                });
+            if !authorized || segment.embedding.is_some() {
+                return Err(CallError::Forbidden(
+                    "Call transcription was not authorized".into(),
+                ));
+            }
+        }
 
         // Attach a stable voice id to each transcript row. Reuse an earlier
         // voice id for the same diarized speaker in this call before falling
@@ -2371,8 +2472,13 @@ impl<
         let Some(summarizer) = self.summarizer.as_ref() else {
             return Ok(());
         };
+        if !self.capture_summary_allowed(*call_id).await? {
+            return Ok(());
+        }
 
-        if let Err(e) = generate_and_persist_custom_speakers(&self.repo, summarizer, call_id).await
+        if self.organizer_capture.is_none()
+            && let Err(e) =
+                generate_and_persist_custom_speakers(&self.repo, summarizer, call_id).await
         {
             tracing::error!(error=?e, %call_id, "failed to generate custom speakers before summarization");
         }
@@ -2420,14 +2526,17 @@ impl<
             .inspect_err(|e| tracing::error!(error=?e, %call_id, "failed to persist call summary"))
             .map_err(|e| CallError::Internal(e.into()))?;
 
-        let ai_name_generated = generate_and_persist_call_name(
-            &self.repo,
-            summarizer,
-            call_id,
-            &summary,
-            record.custom_name.is_none(),
-        )
-        .await;
+        // The private retention deadline must not leave transcript-derived
+        // titles in the ordinary history. Leave the organizer's title alone.
+        let ai_name_generated = self.organizer_capture.is_none()
+            && generate_and_persist_call_name(
+                &self.repo,
+                summarizer,
+                call_id,
+                &summary,
+                record.custom_name.is_none(),
+            )
+            .await;
 
         if summary_persisted {
             self.publish_call_event(&CallMacroEvent::record_summarized(
@@ -2498,8 +2607,19 @@ impl<
         };
         let repo = self.repo.clone();
         let event_broker = self.event_broker.clone();
+        let hosted = self.organizer_capture.is_none();
         tokio::spawn(async move {
-            if let Err(e) = generate_and_persist_custom_speakers(&repo, &summarizer, &call_id).await
+            if !hosted
+                && !matches!(
+                    repo.has_retained_capture_transcript(call_id).await,
+                    Ok(true)
+                )
+            {
+                return;
+            }
+            if hosted
+                && let Err(e) =
+                    generate_and_persist_custom_speakers(&repo, &summarizer, &call_id).await
             {
                 tracing::error!(error=?e, %call_id, "failed to generate custom speakers before summarization");
             }
@@ -2550,14 +2670,15 @@ impl<
                 }
             };
 
-            let ai_name_generated = generate_and_persist_call_name(
-                &repo,
-                &summarizer,
-                &call_id,
-                &summary,
-                record.custom_name.is_none(),
-            )
-            .await;
+            let ai_name_generated = hosted
+                && generate_and_persist_call_name(
+                    &repo,
+                    &summarizer,
+                    &call_id,
+                    &summary,
+                    record.custom_name.is_none(),
+                )
+                .await;
 
             if summary_persisted {
                 publish_call_event(
@@ -2584,6 +2705,9 @@ impl<
     /// does not populate `custom_speaker`; AI speaker attribution is handled
     /// separately before summarization.
     fn spawn_process_voices_for_call(&self, call_record_id: Uuid) {
+        if self.organizer_capture.is_some() {
+            return;
+        }
         let repo = self.repo.clone();
         let voice_repo = self.voice_repo.clone();
         tokio::spawn(async move {

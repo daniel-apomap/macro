@@ -1,4 +1,7 @@
-//! Plan-based model access for the in-memory runtime only.
+//! Plan-based model access for the in-memory runtime only, or, in a
+//! self-hosted workspace, the models its owners and admins enabled.
+
+use std::sync::Arc;
 
 use agent_api_keys::domain::ModelProvider;
 use async_trait::async_trait;
@@ -7,45 +10,96 @@ use model_owner::Owner;
 use roles_and_permissions::domain::{model::PermissionId, port::UserRolesAndPermissionsService};
 
 /// The model entitlement resolved from the trusted session owner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelAccess {
     /// Only the free model is available.
     Free,
     /// Every model supported by the in-memory engine is available.
     Paid,
+    /// A self-hosted workspace's choice: only the models its owners and admins
+    /// enabled, whatever anyone's plan.
+    Workspace(Arc<WorkspaceModels>),
+}
+
+/// The models a self-hosted workspace's owners and admins enabled, and the
+/// one new conversations start on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceModels {
+    allowed: Vec<String>,
+    default: String,
+}
+
+impl WorkspaceModels {
+    /// The workspace's choice, or `None` when `default` is not one of
+    /// `allowed`.
+    #[must_use]
+    pub fn new(allowed: Vec<String>, default: String) -> Option<Self> {
+        allowed
+            .contains(&default)
+            .then_some(Self { allowed, default })
+    }
+
+    /// Whether members may run `model`.
+    #[must_use]
+    pub fn allows(&self, model: &str) -> bool {
+        self.allowed.iter().any(|allowed| allowed == model)
+    }
+
+    /// The model new conversations start on.
+    #[must_use]
+    pub fn default_model(&self) -> &str {
+        &self.default
+    }
 }
 
 impl ModelAccess {
-    /// Whether the plan permits a model; runtime support is checked separately.
-    pub fn allows(self, model: &str) -> bool {
-        self == Self::Paid || model == FREE_MODEL
+    /// Whether the plan or workspace permits a model; runtime support is
+    /// checked separately.
+    pub fn allows(&self, model: &str) -> bool {
+        match self {
+            Self::Free => model == FREE_MODEL,
+            Self::Paid => true,
+            Self::Workspace(models) => models.allows(model),
+        }
     }
 
     /// Replace a retired or inaccessible persisted/default model when opening
-    /// a session: a retired model becomes its replacement first.
-    pub fn default_model(self, configured: &str) -> &str {
+    /// a session: a retired model becomes its replacement first, and an
+    /// inaccessible one the free model or the workspace's default.
+    pub fn default_model<'a>(&'a self, configured: &'a str) -> &'a str {
         let configured = current_model(configured);
         if self.allows(configured) {
-            configured
-        } else {
-            FREE_MODEL
+            return configured;
+        }
+        match self {
+            Self::Workspace(models) => models.default_model(),
+            Self::Free | Self::Paid => FREE_MODEL,
         }
     }
 
     /// The supported models this owner may select.
-    pub fn models<'a>(self, supported: &[&'a str]) -> Vec<&'a str> {
+    pub fn models<'a>(&self, supported: &[&'a str]) -> Vec<&'a str> {
         supported
             .iter()
             .copied()
             .filter(|model| self.allows(model))
             .collect()
     }
+
+    /// Why a model this access does not allow is refused.
+    #[must_use]
+    pub fn refusal(&self) -> ModelAccessError {
+        match self {
+            Self::Workspace(_) => ModelAccessError::NotEnabled,
+            Self::Free | Self::Paid => ModelAccessError::Forbidden,
+        }
+    }
 }
 
 /// The models a session may run: its owner's plan access, unless the
 /// session's agent runs on its own key, in which case it is that key's
 /// provider's models. The plan limits only what Macro pays for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionModels {
     access: ModelAccess,
     agent_key: Option<ModelProvider>,
@@ -53,22 +107,27 @@ pub struct SessionModels {
 
 impl SessionModels {
     /// Models from `access`, or from the `agent_key` provider when the
-    /// session's agent has a usable key.
+    /// session's agent has a usable key. A workspace's choice of models holds
+    /// whatever key the agent has.
     #[must_use]
     pub fn new(access: ModelAccess, agent_key: Option<ModelProvider>) -> Self {
+        let agent_key = match access {
+            ModelAccess::Workspace(_) => None,
+            ModelAccess::Free | ModelAccess::Paid => agent_key,
+        };
         Self { access, agent_key }
     }
 
     /// The provider of the agent's key the session's turns run on, if any.
     #[must_use]
-    pub fn agent_key(self) -> Option<ModelProvider> {
+    pub fn agent_key(&self) -> Option<ModelProvider> {
         self.agent_key
     }
 
     /// Whether the session may run `model`; runtime support is checked
     /// separately.
     #[must_use]
-    pub fn allows(self, model: &str) -> bool {
+    pub fn allows(&self, model: &str) -> bool {
         match self.agent_key {
             Some(provider) => ModelProvider::of_model(model) == Some(provider),
             None => self.access.allows(model),
@@ -76,12 +135,12 @@ impl SessionModels {
     }
 
     /// Keep a persisted/default model the session may run, a retired one
-    /// upgraded to its replacement. Without a key, an
-    /// inaccessible one becomes the free model; with one, a model from
-    /// another provider (saved before the key) becomes the first `supported`
-    /// model the key can run.
+    /// upgraded to its replacement. Without a key, an inaccessible one
+    /// becomes the free model, or the workspace's default; with one, a model
+    /// from another provider (saved before the key) becomes the first
+    /// `supported` model the key can run.
     #[must_use]
-    pub fn default_model<'a>(self, configured: &'a str, supported: &[&'a str]) -> &'a str {
+    pub fn default_model<'a>(&'a self, configured: &'a str, supported: &[&'a str]) -> &'a str {
         let configured = current_model(configured);
         match self.agent_key {
             Some(_) if self.allows(configured) => configured,
@@ -96,12 +155,18 @@ impl SessionModels {
 
     /// The supported models the session may select.
     #[must_use]
-    pub fn models<'a>(self, supported: &[&'a str]) -> Vec<&'a str> {
+    pub fn models<'a>(&self, supported: &[&'a str]) -> Vec<&'a str> {
         supported
             .iter()
             .copied()
             .filter(|model| self.allows(model))
             .collect()
+    }
+
+    /// Why a model the session may not run is refused.
+    #[must_use]
+    pub fn refusal(&self) -> ModelAccessError {
+        self.access.refusal()
     }
 }
 
@@ -114,6 +179,14 @@ pub enum ModelAccessError {
     /// The requested model requires a paid plan.
     #[error("this model requires a paid plan")]
     Forbidden,
+    /// The workspace's owners and admins have not enabled the model.
+    #[error("this model is not enabled for your workspace")]
+    NotEnabled,
+    /// The workspace's owners and admins have not chosen any model yet.
+    #[error(
+        "no AI model is enabled for this workspace yet; a team owner or admin can enable one in Settings → AI models"
+    )]
+    NotConfigured,
 }
 
 /// Resolves current access at discovery, handshake, model changes, and execution.

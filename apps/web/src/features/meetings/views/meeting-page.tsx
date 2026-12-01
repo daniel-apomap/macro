@@ -19,6 +19,7 @@ import {
   Switch,
 } from 'solid-js';
 import { CallLiveChip } from '../../channel/Call/components/CallLiveChip';
+import { CallCaptureNotice } from '../../channel/Call/views/CallCaptureNotice';
 import { PhoneAudioOutput } from '../../channel/Call/views/PhoneAudioOutput';
 import { MeetingCallHeading } from '../components/meeting-call-heading';
 import { MeetingCopyButton } from '../components/meeting-copy-button';
@@ -97,6 +98,12 @@ export function MeetingPage(props: {
     session.joinedCallId() !== undefined &&
     props.session.activeCallId() === session.joinedCallId() &&
     props.session.isInCall();
+  const captureInvitation = () => {
+    const shareToken = props.session.shareToken();
+    const authenticated = props.authenticated();
+    if (!shareToken || authenticated === undefined) return undefined;
+    return { shareToken, member: authenticated };
+  };
 
   createEffect(
     on(inCall, (connected) => {
@@ -393,6 +400,9 @@ export function MeetingPage(props: {
                 >
                   {props.renderInvite?.(session.joining)}
                 </Show>
+                <Show when={import.meta.env.MODE === 'selfhost'}>
+                  <CallCaptureNotice invitation={captureInvitation()} />
+                </Show>
                 <Button
                   variant="ghost"
                   size="lg"
@@ -416,11 +426,12 @@ export function MeetingPage(props: {
                         ? 'Start call'
                         : 'Join call'}
                 </Button>
-                <p class="text-xs text-ink-muted">
-                  {import.meta.env.MODE === 'selfhost'
-                    ? 'This workspace does not record or transcribe meetings.'
-                    : 'Calls are recorded and transcribed for the organizer and Macro participants.'}
-                </p>
+                <Show when={import.meta.env.MODE !== 'selfhost'}>
+                  <p class="text-xs text-ink-muted">
+                    Calls are recorded and transcribed for the organizer and
+                    Macro participants.
+                  </p>
+                </Show>
               </form>
             </div>
           </div>

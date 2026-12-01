@@ -1,0 +1,6 @@
+"~^GET:/dss/task_templates(?:\?teamId=[0-9A-Fa-f-]{36}|/[0-9A-Fa-f-]{36})?$" read;
+"~^POST:/dss/task_templates$" write;
+"~^PUT:/dss/task_templates/[0-9A-Fa-f-]{36}$" write;
+"~^DELETE:/dss/task_templates/[0-9A-Fa-f-]{36}\?revision=[0-9]{1,19}$" write;
+
+"~^PUT:/dss/(?:documents|initiatives|forms|databases|saved_views/definitions)/[0-9A-Fa-f-]{36}/appearance$" write;

@@ -9,6 +9,7 @@ def main():
     parser.add_argument("release", type=Path, help="Release snapshot with infra/k8s/self-host")
     parser.add_argument("output", type=Path, help="New disposable gateway directory")
     parser.add_argument("--channel-find", action="store_true", help="Include the opt-in Find route")
+    parser.add_argument("--drive-processing", action="store_true", help="Include private Drive routes")
     args = parser.parse_args()
     source = args.release / "infra/k8s/self-host"
     gateway = args.output.resolve()
@@ -23,6 +24,7 @@ def main():
         "workspace-storage:8080": "127.0.0.1:15980",
         "workspace-auth:8080": "127.0.0.1:15981",
         "workspace-documents:8080": "127.0.0.1:1",
+        "workspace-drive-preview:8090": "127.0.0.1:15983",
         "listen 8080;": "listen 127.0.0.1:15982;",
     }
     files = [
@@ -36,6 +38,22 @@ def main():
     ]
     if args.channel_find:
         files.append((storage / "channel-find/storage-channel-find.conf", routes))
+    drive_http = ""
+    if args.drive_processing:
+        drive = storage / "drive-files"
+        route_all = storage / "route-all"
+        files.extend((route_all / name, routes) for name in (
+            "dss-default.conf", "dss-default.inc", "dss-documents.inc", "dss-proxy.inc",
+        ))
+        files.extend((drive / "browser" / name, routes) for name in (
+            "drive-files.conf", "drive-file-headers.inc", "drive-file-read.inc",
+        ))
+        files.extend([
+            (drive / "processing/drive-processing.conf", routes),
+            (drive / "browser/drive-file-upstreams.conf", gateway),
+            (route_all / "dss-default-http.conf", gateway),
+        ])
+        drive_http = f"include {gateway}/drive-file-upstreams.conf;\n    include {gateway}/dss-default-http.conf;"
     # Older release snapshots predate the shared request guard. When it is
     # present, exercise both halves just as the base web ConfigMaps do.
     path_map = source / "web/request-path-map.conf"
@@ -61,6 +79,7 @@ http {{
     uwsgi_temp_path {gateway}/uwsgi;
     scgi_temp_path {gateway}/scgi;
     {http_guard}
+    {drive_http}
     include {gateway}/session-token.conf;
     include {gateway}/default.conf;
 }}

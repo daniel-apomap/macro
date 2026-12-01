@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH live AS (\n                SELECT c.id FROM calls c\n                JOIN call_participants p ON p.call_id = c.id AND p.user_id = $2\n                JOIN team_user membership ON membership.user_id = p.user_id\n                JOIN team workspace ON workspace.id = membership.team_id\n                WHERE c.id = $1 AND p.left_at IS NULL AND p.client = 'person'\n                  AND (c.created_by = $2 OR (\n                      (membership.team_role = 'admin' OR\n                       (membership.team_role = 'owner' AND workspace.owner_id = $2))\n                      AND EXISTS (SELECT 1 FROM team_user initiator\n                                  WHERE initiator.user_id = c.created_by\n                                    AND initiator.team_id = membership.team_id)\n                  ))\n                  AND (c.channel_id IS NULL OR EXISTS (\n                      SELECT 1 FROM comms_channel_participants\n                      WHERE channel_id = c.channel_id AND user_id = $2 AND left_at IS NULL\n                      OFFSET 0\n                  ))\n                FOR UPDATE OF c\n             )\n             INSERT INTO workspace_call_capture (call_id, recording, transcription)\n             SELECT id, $3, $4 FROM live ON CONFLICT (call_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int2",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3999440ce43d2c67d06c19577a8a508410934ba189d1a2dc16774cda8cc0126f"
+}

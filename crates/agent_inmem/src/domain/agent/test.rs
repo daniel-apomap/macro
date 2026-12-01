@@ -2958,7 +2958,7 @@ async fn downgrade_and_permission_failure_cannot_run_a_paid_model() {
             Arc::new(DisabledAiAdmissionService),
             access.clone(),
             async |connection, session, state| {
-                *access.result.lock().unwrap() = failure;
+                *access.result.lock().unwrap() = failure.clone();
                 let error = connection
                     .send_request(text_prompt(&session, "blocked"))
                     .block_task()

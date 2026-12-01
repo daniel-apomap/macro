@@ -58,7 +58,7 @@ impl PrivateSearchTextQueue for PgPrivateSearchText {
                     ),
                     Some(row.sha?),
                 ),
-                "docx" => (
+                "docx" | "pptx" => (
                     build_docx_to_pdf_converted_document_key(&owner, &row.document_id),
                     None,
                 ),

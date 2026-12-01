@@ -8,12 +8,20 @@ spec:
   template:
     metadata: {labels: {app: workspace-drive-preview}}
     spec:
-      automountServiceAccountToken: false
-      enableServiceLinks: false
-      nodeSelector: {workspace-drive-preview-sandbox: "true"}
+      # Qualify the image and the CNI policy on a worker before labeling it.
+      # The process can check its own limits, not the cluster's network policy.
+      nodeSelector: {workspace-drive-preview-profile: seccomp-v1}
       tolerations:
         - {key: dedicated, operator: Equal, value: drive-parser, effect: NoSchedule}
-      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10090
+        runAsGroup: 10090
+        fsGroup: 10090
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: preview
           image: registry.invalid/workspace-drive-preview:candidate
@@ -23,20 +31,21 @@ spec:
             httpGet: {path: /health, port: preview}
             timeoutSeconds: 2
           resources:
-            requests: {cpu: 250m, memory: 256Mi}
-            limits: {cpu: "2", memory: 768Mi}
+            requests: {cpu: 250m, memory: 384Mi, ephemeral-storage: 16Mi}
+            limits: {cpu: "2", memory: 1Gi, ephemeral-storage: 64Mi}
           securityContext:
+            privileged: false
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities: {drop: ["ALL"]}
-            # RuntimeDefault can deny the sandbox launcher's nested namespace
-            # operations. Install and qualify this profile on converter nodes.
-            seccompProfile: {type: Localhost, localhostProfile: workspace-drive-preview.json}
+            seccompProfile: {type: RuntimeDefault}
           volumeMounts:
-            - {name: scratch, mountPath: /tmp}
+            - {name: scratch, mountPath: /scratch}
       volumes:
+        # One file at a time; the supervisor empties it after every file.
+        # Memory-backed, so it counts toward the container's memory limit.
         - name: scratch
-          emptyDir: {medium: Memory, sizeLimit: 64Mi}
+          emptyDir: {medium: Memory, sizeLimit: 192Mi}
 ---
 apiVersion: v1
 kind: Service

@@ -23,6 +23,17 @@ mod test;
 /// The only media type served by the private PDF reader.
 pub const PDF_MEDIA_TYPE: &str = "application/pdf";
 
+/// Media type for Office presentations on the private upload and read paths.
+/// The legacy presigned transport still uses the shared file type's XML MIME.
+pub fn private_original_media_type(file_type: FileType) -> &'static str {
+    match file_type {
+        FileType::Pptx => {
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        }
+        _ => file_type.mime_type(),
+    }
+}
+
 /// Size of the prefix checked without running a PDF parser.
 pub(crate) const PDF_HEADER_LENGTH: usize = 9;
 
@@ -110,7 +121,7 @@ pub struct PdfLocation {
     pub document_id: Uuid,
     /// The current metadata revision, which need not have its own S3 object.
     pub version: i64,
-    /// Whether the PDF is the original or a converted Word document.
+    /// Whether the PDF is the original or a rendition of an Office file.
     pub content_location: DocumentContentLocation,
     /// When present, the Image block needs the original file rather than a PDF.
     pub original_image: Option<RasterImage>,
@@ -184,7 +195,7 @@ pub trait PrivatePdfReads: Send + Sync {
         head_only: bool,
     ) -> BoxFuture<'a, Result<PdfDownload, PdfReadError>>;
 
-    /// Read an image or the raw Word upload as an attachment, never a converted PDF.
+    /// Read an image or the original Office upload as an attachment, never a converted PDF.
     fn original<'a>(
         &'a self,
         access: &'a EntityAccessReceipt<ViewAccessLevel>,
@@ -210,7 +221,7 @@ impl<R: DocumentRepo, O: PdfObjectStore> PrivatePdfService<R, O> {
         }
     }
 
-    /// Enable original image and DOCX reads for the private upload profile.
+    /// Enable image and Office file reads for the private upload profile.
     pub fn with_private_uploads(mut self, enabled: bool) -> Self {
         self.private_uploads = enabled;
         self
@@ -241,7 +252,9 @@ impl<R: DocumentRepo, O: PdfObjectStore> PrivatePdfService<R, O> {
         let original_image = file_type.and_then(RasterImage::from_file_type);
         let content_location = match file_type {
             Some(FileType::Pdf) => DocumentContentLocation::ObjectStorage,
-            Some(FileType::Docx) if self.private_uploads => DocumentContentLocation::ConvertedPdf,
+            Some(FileType::Docx | FileType::Pptx) if self.private_uploads => {
+                DocumentContentLocation::ConvertedPdf
+            }
             _ if self.private_uploads && original_image.is_some() => {
                 DocumentContentLocation::ObjectStorage
             }
@@ -260,7 +273,7 @@ impl<R: DocumentRepo, O: PdfObjectStore> PrivatePdfService<R, O> {
             return Err(PdfReadError::NotFound);
         }
 
-        if content_location == DocumentContentLocation::ConvertedPdf {
+        if file_type == Some(FileType::Docx) {
             // Private Word uploads have one immutable BOM revision; the writer
             // does not expose DOCX edits or serve per-BOM converted previews.
             let bom = self
@@ -311,11 +324,22 @@ impl<R: DocumentRepo, O: PdfObjectStore> PrivatePdfService<R, O> {
                 tracing::error!(?error, "could not read canonical PDF object version");
                 PdfReadError::Metadata
             })?;
-        if static_version <= 0 {
+        if static_version <= 0
+            || (content_location == DocumentContentLocation::ConvertedPdf
+                && static_version != revision)
+        {
             return Err(PdfReadError::NotFound);
         }
         let key =
             build_cloud_storage_bucket_document_key(&document.owner, document_id, static_version);
+        let (key, original) = if content_location == DocumentContentLocation::ConvertedPdf {
+            (
+                build_docx_to_pdf_converted_document_key(&document.owner, document_id),
+                Some(key),
+            )
+        } else {
+            (key, None)
+        };
         Ok((
             PdfLocation {
                 document_id: id,
@@ -324,7 +348,7 @@ impl<R: DocumentRepo, O: PdfObjectStore> PrivatePdfService<R, O> {
                 original_image,
             },
             key,
-            None,
+            original,
         ))
     }
 }
@@ -396,7 +420,10 @@ impl<R: DocumentRepo, O: PdfObjectStore> PrivatePdfReads for PrivatePdfService<R
                 self.resolve_keys(access, document, Some(version)).await?;
             let (kind, key) = match (location.original_image, original) {
                 (Some(image), None) => (image.file_type(), key),
-                (None, Some(source)) => (FileType::Docx, source),
+                (None, Some(source)) => (
+                    document.try_file_type().ok_or(PdfReadError::NotFound)?,
+                    source,
+                ),
                 _ => return Err(PdfReadError::NotFound),
             };
             let (length, bytes) = self.objects.stream_original(&key, kind).await?;

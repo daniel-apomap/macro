@@ -91,6 +91,10 @@ tools/HTTP/GraphQL surfaces over them.
 
 ## Gotchas
 
+- Self-hosted company merge limits `RecordMergeService` to Company for both
+  preview and commit. The optional own-policy profile permits withdrawal of
+  initialized consent without permitting rule activation or count previews.
+
 - Selected-email policy types live in `domain/email_rules.rs`; their validation
   checks format/resource bounds only. Target authorization and activation are
   separate operations. Selected storage keeps legacy `enabled` false;

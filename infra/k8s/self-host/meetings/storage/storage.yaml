@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-storage}
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            # The room API stays private; browsers reach signaling at /rtc on
+            # the workspace origin, which the LiveKit SDK opens as wss://.
+            - {name: LIVEKIT_SERVER_URL, value: "http://workspace-livekit:7880"}
+            # Patched entries come first, so read the origin rather than $(ISSUER).
+            - name: LIVEKIT_BROWSER_URL
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
+            # The SFU's own pair: storage signs join tokens and verifies webhooks.
+            - name: LIVEKIT_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-livekit-auth, key: api-key}}
+            - name: LIVEKIT_API_SECRET
+              valueFrom: {secretKeyRef: {name: workspace-livekit-auth, key: api-secret}}

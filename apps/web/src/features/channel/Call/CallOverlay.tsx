@@ -57,6 +57,7 @@ import { createCallPanel } from './primitives/create-call-panel';
 import { createCallReactions } from './primitives/create-call-reactions';
 import { createCallStage } from './primitives/create-call-stage';
 import { useActiveCallTeamShare } from './use-toggle-share-with-team';
+import { CallCaptureNotice } from './views/CallCaptureNotice';
 import {
   LocalParticipantTile,
   LocalScreenShareTile,
@@ -80,6 +81,8 @@ export function CallOverlay(props: {
   footerLeading?: JSXElement;
   /** A guest has no account, so nothing may look up Macro profiles. */
   accessMode?: 'guest' | 'member';
+  /** Guest capture status uses the same standalone invitation as their setup. */
+  guestMeetingLink?: string;
   /** The host's discussion for this call. */
   discussion?: {
     /** Names the panel's discussion tab. */
@@ -507,6 +510,24 @@ export function CallOverlay(props: {
           >
             <Resize.Panel id="call-stage" minSize={widePanel() ? 320 : 0}>
               <div class="relative flex h-full min-h-0 min-w-0 flex-col @container/call-stage">
+                <Show
+                  when={
+                    import.meta.env.MODE === 'selfhost' &&
+                    callCtx.activeCallId()
+                  }
+                >
+                  <CallCaptureNotice
+                    callId={callCtx.activeCallId()}
+                    startControls={
+                      props.accessMode !== 'guest' && callCtx.isInCall()
+                    }
+                    invitation={
+                      props.guestMeetingLink
+                        ? { shareToken: props.guestMeetingLink, member: false }
+                        : undefined
+                    }
+                  />
+                </Show>
                 <div
                   ref={setReactionRoot}
                   data-call-participant-stage

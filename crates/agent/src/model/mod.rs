@@ -13,6 +13,8 @@ pub mod anthropic_prompt_layout;
 mod gemini;
 pub mod metering;
 pub mod metering_http;
+pub(crate) mod mistral;
 mod openai;
 pub mod router;
+pub(crate) mod strict_routing;
 pub(crate) mod usage_amount;

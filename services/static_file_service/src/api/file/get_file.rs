@@ -2,11 +2,8 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use macro_authorization::{MacroAuthorizationExtractor, UserOrInternal};
-use std::sync::Arc;
 
-use crate::api::context::AuthorizationService;
-use crate::service::dynamodb::client::DynamodbClient;
-use crate::service::s3::client::S3Client;
+use crate::api::context::{AppState, AuthorizationService};
 
 #[derive(serde::Deserialize)]
 pub struct Params {
@@ -26,19 +23,15 @@ pub struct Params {
         (status = 500, body=String)
     )
 )]
-#[tracing::instrument(
-    skip(metadata_client, storage_client, user),
-    fields(actor = %user.acting_entity())
-)]
+#[tracing::instrument(skip(state, user))]
 pub async fn handle_get_presigned_url(
-    State(metadata_client): State<DynamodbClient>,
-    State(storage_client): State<Arc<S3Client>>,
+    State(state): State<AppState>,
     user: MacroAuthorizationExtractor<AuthorizationService, UserOrInternal>,
     Path(Params { file_id }): Path<Params>,
 ) -> Result<Response, Response> {
     // First get metadata to ensure file exists and is uploaded
-    let metadata = metadata_client
-        .get_metadata(file_id.as_str())
+    let metadata = state
+        .read_metadata(&file_id, &user)
         .await
         .map_err(|err| {
             tracing::error!(error=?err, "error getting metadata");
@@ -51,8 +44,19 @@ pub async fn handle_get_presigned_url(
         return Err((StatusCode::NOT_FOUND, "file not yet uploaded").into_response());
     }
 
+    // A presigned GET would outlive both session and parent authorization.
+    // Keep the response shape, but return the same checked URL here.
+    if state.private_reads.is_some() {
+        let url = format!(
+            "{}/file/{file_id}",
+            state.public_url.as_ref().as_ref().trim_end_matches('/')
+        );
+        return Ok((StatusCode::OK, url).into_response());
+    }
+
     let s3_key = s3_key::StaticFileKey::new(&file_id).to_key();
-    let presigned_url = storage_client
+    let presigned_url = state
+        .storage_client
         .get_presigned_url(s3_key)
         .await
         .map_err(|err| {

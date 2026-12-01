@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-livekit-egress}
+spec:
+  replicas: 0
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: workspace-livekit-egress}}
+  template:
+    metadata: {labels: {app: workspace-livekit-egress}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 300
+      securityContext: {runAsNonRoot: true, runAsUser: 1001, fsGroup: 1001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: egress
+          # livekit/egress:v1.15.0
+          image: docker.io/livekit/egress@sha256:ac244a40268ce1dd1510fbff6eb529609ec68aceff1602343f79be8ca08c355b
+          env:
+            - name: LIVEKIT_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-livekit-auth, key: api-key}}
+            - name: LIVEKIT_API_SECRET
+              valueFrom: {secretKeyRef: {name: workspace-livekit-auth, key: api-secret}}
+            - {name: LIVEKIT_WS_URL, value: "ws://workspace-livekit:7880"}
+            - name: EGRESS_CONFIG_BODY
+              value: |
+                insecure: true
+                health_port: 8080
+                disallow_local_storage: true
+                redis:
+                  address: workspace-livekit-redis:6379
+                session_limits:
+                  file_output_max_duration: 2h
+          readinessProbe: {httpGet: {path: /, port: 8080}}
+          resources:
+            requests: {cpu: "4", memory: 4Gi, ephemeral-storage: 4Gi}
+            limits: {cpu: "4", memory: 4Gi, ephemeral-storage: 5Gi}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: recordings, mountPath: /home/egress/tmp}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - {name: recordings, emptyDir: {sizeLimit: 4Gi}}
+        - {name: shm, emptyDir: {medium: Memory, sizeLimit: 256Mi}}

@@ -1,0 +1,10 @@
+# Calls, meeting links and guests in upstream storage (DSS). Use with
+# ../ (LiveKit and /rtc), storage-api and storage-api/route-all.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configMapGenerator:
+  - name: workspace-meeting-routes
+    behavior: merge
+    files: [meeting-calls.conf, meeting-guest-proxy.inc]
+patches:
+  - path: storage.yaml

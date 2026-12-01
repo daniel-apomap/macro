@@ -97,6 +97,13 @@ If another component moves document reads or direct grants to DSS, verify
 that `location_v3` still returns ready `syncServiceContent` without a
 presigned URL and that revoking the last direct grant still closes the socket.
 
+The base sync component also owns the single checked
+`POST /dss/collab_surfaces/{id}/token` route. The room service only admits
+[Form drafts](../data-workflows/form-layout/README.md) and
+[project descriptions](../tasks-projects/descriptions/README.md) when
+their separate profiles are installed. The gateway does not forward
+versioned surface routes or other methods to DSS.
+
 Keep `/sync/ws`, private `/document/` management, `/surface/`, DSS `/internal/`
 and `/sync_service/` off the public gateway. A private `8081` connect supports
 the DSS proxy contract but does not bind its token to a browser session.

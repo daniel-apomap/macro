@@ -11,6 +11,7 @@ export default {
   tabTeamGeneral: 'General',
   tabTeamMembers: 'Members',
   tabFeatures: 'Features',
+  tabAiModels: 'AI models',
   tabEmail: 'Email',
   tabCalendar: 'Calendar',
   tabAgents: 'Agents',

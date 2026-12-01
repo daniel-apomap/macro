@@ -1,4 +1,5 @@
 import type { DownloadSource } from '@core/util/createFileDownload';
+import { getWebOrigin } from '@core/util/webOrigin';
 import type { CallRecord } from '@service-call/client';
 import { fetchPresignedBlobWithProgress } from '@service-storage/util/fetchPresigned';
 import { fileExtension } from '@service-storage/util/filename';
@@ -18,7 +19,7 @@ export function callRecordingDownloadSource(
     id: record.callId,
     name: callName,
     load: async ({ signal, onProgress }) => {
-      const fileName = new URL(url).pathname.split('/').at(-1);
+      const fileName = new URL(url, getWebOrigin()).pathname.split('/').at(-1);
       const name = `${callName}.${fileExtension(fileName) ?? 'mp4'}`;
       const result = await fetchPresignedBlobWithProgress(url, onProgress, {
         signal,

@@ -7,7 +7,9 @@ import {
   patchTutorial,
   putLanguage,
   putName,
+  putPicture,
 } from './account.mjs';
+import { getAiModels, putAiModels } from './ai-models.mjs';
 import { getFeatures, putFeatures } from './features.mjs';
 import { RequestError, uuidPattern } from './http.mjs';
 import {
@@ -43,6 +45,7 @@ const routes = new Map([
   ['POST /auth/user/get_names', getNames],
   ['POST /auth/user/get_names_with_email', getNames],
   ['POST /auth/user/profile_pictures', getPictures],
+  ['PUT /auth/user/profile_picture', putPicture],
   ['GET /auth/permissions', getPermissionCatalog],
   ['GET /auth/permissions/me', ({ profile }) => [200, profile.permissions]],
   ['GET /auth/team', getTeam],
@@ -54,6 +57,8 @@ const routes = new Map([
   ['POST /auth/team/invite', inviteToTeam],
   ['GET /auth/workspace/features', getFeatures],
   ['PUT /auth/workspace/features', putFeatures],
+  ['GET /auth/workspace/ai-models', getAiModels],
+  ['PUT /auth/workspace/ai-models', putAiModels],
 ]);
 const inviteRoutes = new Map([
   ['DELETE invite', cancelInvite],

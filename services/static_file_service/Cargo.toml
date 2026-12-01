@@ -32,6 +32,8 @@ aws-sdk-sqs.workspace = true
 axum = { workspace = true, features = ["tower-log", "ws"] }
 chrono = { workspace = true }
 doppler-config = { workspace = true }
+entity_access = { path = "../../crates/entity_access", default-features = false, features = ["outbound"] }
+infer = { workspace = true }
 macro_auth = { path = "../../crates/macro_auth" }
 macro_authorization = { path = "../../crates/macro_authorization" }
 macro_aws_config = { path = "../../crates/macro_aws_config", features = ["s3"] }
@@ -41,6 +43,7 @@ macro_entrypoint = { path = "../../crates/macro_entrypoint" }
 macro_env = { path = "../../crates/macro_env" }
 macro_env_var = { path = "../../crates/macro_env_var" }
 macro_queues = { path = "../../crates/macro_queues" }
+macro_user_id = { path = "../../crates/macro_user_id" }
 model = { path = "../../crates/model" }
 models_sfs = { path = "../../crates/models_sfs" }
 s3_key = { path = "../../crates/s3_key" }
@@ -48,6 +51,10 @@ secretsmanager_client = { path = "../../crates/secretsmanager_client" }
 serde = { workspace = true }
 serde_dynamo = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+sqlx = { workspace = true }
+tokio-util = { workspace = true, features = ["io"] }
 strum_macros = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
@@ -62,4 +69,5 @@ workspace-hack = { version = "0.1", path = "../../crates/workspace-hack" }
 
 [dev-dependencies]
 macro_auth = { path = "../../crates/macro_auth", features = ["testing"] }
+macro_db_migrator = { path = "../../crates/macro_db_migrator" }
 tower = { workspace = true, features = ["util"] }

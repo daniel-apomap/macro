@@ -3,6 +3,7 @@ import { enableEntityAppearance } from '@core/constant/featureFlags';
 import { useUserId } from '@core/context/user';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { Show } from 'solid-js';
+import { supportsAppearanceEditing } from './core/appearance';
 import { useChangeEntityIcon } from './entity-appearance';
 import type { AppearanceEntity } from './types';
 import { DesktopAppearanceMenu } from './views/appearance-menu';
@@ -17,7 +18,10 @@ export function EntityAppearanceMenu(props: {
   const flag = useFeatureFlag(enableEntityAppearance);
   const changeIcon = useChangeEntityIcon();
   return (
-    <Show when={flag().enabled && userId()} keyed>
+    <Show
+      when={flag().enabled && supportsAppearanceEditing(props.entity) && userId()}
+      keyed
+    >
       {(actor) => (
         <Show
           when={isTouchDevice()}

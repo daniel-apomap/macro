@@ -1,0 +1,4 @@
+python-dotenv
+livekit-agents[silero]==1.5.7
+livekit-plugins-mistralai==1.5.7
+httpx

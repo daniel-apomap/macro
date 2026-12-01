@@ -76,7 +76,10 @@ async function uploadProfilePicture(
   }
 
   try {
-    const id = await createStaticFile(file);
+    const id =
+      import.meta.env.MODE === 'selfhost'
+        ? await createStaticFile(file, 'profile_picture')
+        : await createStaticFile(file);
     const url = staticFileIdEndpoint(id);
     const response = await authServiceClient.putProfilePicture({ url });
     if (response.isErr()) {

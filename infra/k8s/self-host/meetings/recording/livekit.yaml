@@ -1,0 +1,13 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-livekit}
+spec:
+  template:
+    spec:
+      containers:
+        - name: livekit
+          env:
+            - name: LIVEKIT_REDIS_CONFIG
+              value: |
+                redis:
+                  address: workspace-livekit-redis:6379

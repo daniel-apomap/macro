@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import array
 import asyncio
 import logging
@@ -7,6 +9,7 @@ import warnings
 from collections import Counter, deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import TYPE_CHECKING
 
 import httpx
 import numpy as np
@@ -38,7 +41,10 @@ warnings.filterwarnings(
     category=UserWarning,
     module=r"webrtcvad",
 )
-from resemblyzer import VoiceEncoder, preprocess_wav
+if TYPE_CHECKING:
+    from resemblyzer import VoiceEncoder
+
+import mistral_speech
 
 load_dotenv()
 
@@ -46,6 +52,10 @@ logger = logging.getLogger("macro-transcriber")
 
 MACRO_API_URL = os.environ.get("MACRO_API_URL", "http://localhost:8080")
 INTERNAL_CALL_SECRET = os.environ.get("INTERNAL_CALL_SECRET", "")
+TRANSCRIPTION_PROVIDER = os.environ.get("CALL_TRANSCRIPTION_PROVIDER", "deepgram")
+
+if TRANSCRIPTION_PROVIDER not in {"deepgram", "mistral"}:
+    raise ValueError("CALL_TRANSCRIPTION_PROVIDER must be deepgram or mistral")
 
 # Cosine distance threshold for in-call Resemblyzer speaker clustering.
 # Lower = stricter / more new diarized ids; higher = looser / more reuse.
@@ -156,15 +166,16 @@ class Transcriber(Agent):
         channel_id: str,
         http_client: httpx.AsyncClient,
         voice_encoder: VoiceEncoder | None = None,
+        speech_recognizer: stt_pkg.STT | None = None,
     ):
-        super().__init__(
-            instructions="Transcribe user speech.",
-            stt=inference.STT(
+        if speech_recognizer is None:
+            if TRANSCRIPTION_PROVIDER == "mistral":
+                raise ValueError("Mistral call transcription needs a direct speech recognizer")
+            speech_recognizer = inference.STT(
                 "deepgram/nova-3",
                 language="multi",
                 extra_kwargs={
-                    # ms of silence before Deepgram finalizes an utterance.
-                    # Library default is 25ms, which cuts hesitant speakers mid-thought.
+                    # Preserve the hosted per-turn diarization fallback and endpointing.
                     "endpointing": 400,
                     "smart_format": False,
                     "punctuate": True,
@@ -172,16 +183,18 @@ class Transcriber(Agent):
                     "numerals": True,
                     "interim_results": True,
                     "no_delay": True,
-                    # Keep provider speaker labels as a fallback for very short
-                    # turns where Resemblyzer cannot produce a stable embedding.
                     "diarize": True,
                 },
-            ),
+            )
+        super().__init__(
+            instructions="Transcribe user speech.",
+            stt=speech_recognizer,
         )
         self.participant_identity = participant_identity
         self.channel_id = channel_id
         self.http_client = http_client
         self.voice_encoder = voice_encoder
+        self._direct_stt = speech_recognizer if TRANSCRIPTION_PROVIDER == "mistral" else None
         # Rolling buffer of recent audio frames keyed off this participant's
         # stream. Used to compute a speaker-embedding on turn completion.
         # `_audio_sample_rate` and `_audio_num_channels` are captured from
@@ -316,6 +329,8 @@ class Transcriber(Agent):
         pcm_bytes = pcm.tobytes()
 
         def _embed() -> list[float] | None:
+            from resemblyzer import preprocess_wav
+
             samples = (
                 np.frombuffer(pcm_bytes, dtype=np.int16).astype(np.float32) / 32768.0
             )
@@ -338,7 +353,8 @@ class Transcriber(Agent):
     async def stt_node(self, audio, model_settings):
         async def _tee():
             async for frame in audio:
-                self._record_audio_frame(frame)
+                if self.voice_encoder is not None:
+                    self._record_audio_frame(frame)
                 yield frame
 
         async for event in super().stt_node(_tee(), model_settings):
@@ -382,6 +398,10 @@ class Transcriber(Agent):
                         if speaker is not None:
                             self._pending_speakers[int(speaker)] += 1
             yield event
+
+    async def on_exit(self):
+        if self._direct_stt is not None:
+            await self._direct_stt.aclose()
 
     async def on_user_turn_completed(
         self, chat_ctx: llm.ChatContext, new_message: llm.ChatMessage
@@ -513,7 +533,9 @@ class MultiUserTranscriber:
         self.ctx = ctx
         self.http_client = http_client
         self._sessions: dict[str, AgentSession] = {}
+        self._starting: set[str] = set()
         self._tasks: set[asyncio.Task] = set()
+        self.failed = False
 
     def start(self):
         self.ctx.room.on("participant_connected", self.on_participant_connected)
@@ -526,17 +548,31 @@ class MultiUserTranscriber:
         self.ctx.room.off("participant_disconnected", self.on_participant_disconnected)
 
     def on_participant_connected(self, participant: rtc.RemoteParticipant):
-        if participant.identity in self._sessions:
+        identity = participant.identity
+        if identity in self._sessions or identity in self._starting:
             return
 
-        logger.info(f"starting transcription session for {participant.identity}")
+        logger.info("starting transcription session")
+        self._starting.add(identity)
         task = asyncio.create_task(self._start_session(participant))
         self._tasks.add(task)
 
         def on_done(t: asyncio.Task):
             try:
-                self._sessions[participant.identity] = t.result()
+                if t.cancelled():
+                    return
+                session = t.result()
+                if identity in self.ctx.room.remote_participants:
+                    self._sessions[identity] = session
+                else:
+                    self._schedule_close(session)
+            except Exception:
+                logger.error("failed to start transcription session")
+                if TRANSCRIPTION_PROVIDER == "mistral":
+                    self.failed = True
+                    self.ctx.shutdown(reason="transcription session failed")
             finally:
+                self._starting.discard(identity)
                 self._tasks.discard(t)
 
         task.add_done_callback(on_done)
@@ -546,20 +582,36 @@ class MultiUserTranscriber:
         if session is None:
             return
 
-        logger.info(f"closing transcription session for {participant.identity}")
+        logger.info("closing transcription session")
+        self._schedule_close(session)
+
+    def _schedule_close(self, session: AgentSession):
         task = asyncio.create_task(self._close_session(session))
         self._tasks.add(task)
         task.add_done_callback(lambda t: self._tasks.discard(t))
 
     async def _start_session(self, participant: rtc.RemoteParticipant) -> AgentSession:
-        session = AgentSession(vad=self.ctx.proc.userdata["vad"])
-        is_first = len(self._sessions) == 0
+        vad = self.ctx.proc.userdata["vad"]
+        speech_recognizer = None
+        if TRANSCRIPTION_PROVIDER == "mistral":
+            speech_recognizer = mistral_speech.create_stt(vad)
+            session = AgentSession(turn_handling={"turn_detection": "stt"})
+
+            @session.on("error")
+            def on_error(event):
+                if not event.error.recoverable:
+                    self.failed = True
+                    self.ctx.shutdown(reason="transcription unavailable")
+        else:
+            session = AgentSession(vad=vad)
+
         await session.start(
             agent=Transcriber(
                 participant_identity=participant.identity,
                 channel_id=self.ctx.room.name,
                 http_client=self.http_client,
                 voice_encoder=self.ctx.proc.userdata.get("voice_encoder"),
+                speech_recognizer=speech_recognizer,
             ),
             room=self.ctx.room,
             room_options=room_io.RoomOptions(
@@ -569,39 +621,85 @@ class MultiUserTranscriber:
                 audio_output=False,
                 participant_identity=participant.identity,
             ),
-            record=is_first,
+            record=TRANSCRIPTION_PROVIDER == "deepgram" and not self._sessions,
         )
         return session
 
     async def _close_session(self, session: AgentSession):
-        await session.drain()
-        await session.aclose()
+        try:
+            if TRANSCRIPTION_PROVIDER == "deepgram":
+                await session.drain()
+        finally:
+            await session.aclose()
+
+
+async def report_capture(http_client: httpx.AsyncClient, room: str, status: str) -> bool:
+    try:
+        response = await http_client.post(
+            f"{MACRO_API_URL}/call/{room}/transcript/status",
+            json=status,
+            headers={"x-macro-internal-call": INTERNAL_CALL_SECRET},
+        )
+        return response.status_code == 204
+    except httpx.HTTPError:
+        logger.warning("could not report private transcription status")
+        return False
 
 
 async def entrypoint(ctx: JobContext):
     http_client = httpx.AsyncClient()
     transcriber = MultiUserTranscriber(ctx, http_client)
-    transcriber.start()
-    await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
-
-    for participant in ctx.room.remote_participants.values():
-        transcriber.on_participant_connected(participant)
+    private = TRANSCRIPTION_PROVIDER == "mistral"
+    started = False
 
     async def shutdown():
-        await transcriber.aclose()
-        await http_client.aclose()
+        try:
+            if started:
+                await transcriber.aclose()
+                if private:
+                    await report_capture(
+                        http_client, ctx.room.name, "failed" if transcriber.failed else "finished"
+                    )
+        finally:
+            await http_client.aclose()
 
     ctx.add_shutdown_callback(shutdown)
+    if private and not await report_capture(http_client, ctx.job.room.name, "ready"):
+        logger.warning("transcription refused without an unclaimed organizer opt-in")
+        ctx.shutdown(reason="transcription not authorized")
+        return
+
+    if not private:
+        transcriber.start()
+        started = True
+    try:
+        await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
+    except Exception:
+        if private:
+            await report_capture(http_client, ctx.job.room.name, "failed")
+        raise
+
+    if private:
+        transcriber.start()
+        started = True
+    for participant in ctx.room.remote_participants.values():
+        transcriber.on_participant_connected(participant)
 
 
 def prewarm(proc: JobProcess):
     proc.userdata["vad"] = silero.VAD.load()
     # Load the Resemblyzer encoder once per worker process so per-turn
     # embedding doesn't pay the model-load cost on the hot path.
-    proc.userdata["voice_encoder"] = VoiceEncoder()
+    if TRANSCRIPTION_PROVIDER == "deepgram":
+        from resemblyzer import VoiceEncoder
+
+        proc.userdata["voice_encoder"] = VoiceEncoder()
 
 
 if __name__ == "__main__":
+    if TRANSCRIPTION_PROVIDER == "mistral":
+        mistral_speech.check_environment()
+
     cli.run_app(
         WorkerOptions(
             entrypoint_fnc=entrypoint,

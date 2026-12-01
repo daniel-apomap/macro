@@ -613,6 +613,17 @@ access. Lifecycle, runtime provider connections, billing, and memory stay owner-
 
 ## Configuration and lifecycle
 
+Self-hosted fork (`infra/k8s/self-host/agents/`): `MODEL_PROVIDERS=mistral`
+turns on strict model routing (see `crates/agent/AGENTS.md`); `run()` builds
+the router at startup and fails naming what is missing. With it,
+`src/workspace_models.rs` (`PgWorkspaceModels`) replaces plan-based model
+access with `workspace_ai.model_policy` (written by workspace-auth's
+Settings → AI models), read at most every 30 s. `CONNECTION_REGISTRY=redis`
+makes cognition read the connection gateway's Redis registry instead of
+DynamoDB, `PUBLIC_MCP=off` leaves public MCP and its FusionAuth OAuth broker
+unmounted, and Lexical calls send `LEXICAL_SERVICE_AUTH_KEY` when set
+(`ai_tools::lexical_service_key`). All four are no-ops when unset.
+
 `POST /runtime/telemetry-assertion` (also under `/agent-harness`) uses the
 existing harness-only authorization policy. It signs 15-minute Ed25519
 assertions for the macrod log intake, using the active harness's computer

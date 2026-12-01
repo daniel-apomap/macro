@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+components:
+  - ../../../self-host/agents
+patches:
+  # Reuse the installation's private database hostname, port and DNS proxy
+  # policy for the harness's own login. Object storage stays closed.
+  - target: {kind: CiliumNetworkPolicy, name: pilot-database-egress}
+    patch: |
+      - op: add
+        path: /spec/endpointSelector/matchExpressions/0/values/-
+        value: workspace-agents
+  - target: {group: apps, version: v1, kind: Deployment, name: workspace-agents}
+    patch: |
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value: [{name: pilot-managed-registry-pull}]

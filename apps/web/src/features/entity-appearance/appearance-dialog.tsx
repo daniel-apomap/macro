@@ -12,6 +12,7 @@ import {
 import { createEffect, on, Show } from 'solid-js';
 import { refreshProjectQueries } from '../projects/queries/project-revalidation';
 import { refreshSavedViewReaders } from '../saved-views/queries/active-queries';
+import { supportsAppearanceEditing } from './core/appearance';
 import { createSaveEntityAppearance } from './queries/appearance';
 import {
   AppearanceEditor,
@@ -42,16 +43,17 @@ const saveEntityAppearance = createSaveEntityAppearance({
 /** Load the editor and its production adapters together, only when opened. */
 export function AppearanceDialog(props: Omit<AppearanceEditorProps, 'save'>) {
   const flag = useFeatureFlag(enableEntityAppearance);
+  const enabled = () => flag().enabled && supportsAppearanceEditing(props.entity);
   createEffect(
     on(
-      () => flag().enabled,
-      (enabled) => {
-        if (!enabled) props.onOpenChange(false);
+      enabled,
+      (available) => {
+        if (!available) props.onOpenChange(false);
       }
     )
   );
   return (
-    <Show when={flag().enabled}>
+    <Show when={enabled()}>
       <AppearanceEditor
         {...props}
         save={(appearance) =>

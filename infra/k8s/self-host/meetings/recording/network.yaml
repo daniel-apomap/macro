@@ -1,0 +1,44 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-livekit-redis}
+spec:
+  podSelector: {matchLabels: {app: workspace-livekit-redis}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: workspace-livekit}}
+        - podSelector: {matchLabels: {app: workspace-livekit-egress}}
+      ports: [{port: 6379, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-livekit-recording}
+spec:
+  podSelector: {matchLabels: {app: workspace-livekit}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-livekit-egress}}}]
+      ports: [{port: 7880, protocol: TCP}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-livekit-redis}}}]
+      ports: [{port: 6379, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-livekit-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-livekit-egress}}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-livekit}}}]
+      ports:
+        - {port: 7880, protocol: TCP}
+        - {port: 7881, protocol: TCP}
+        - {port: 7882, protocol: UDP}
+    - to: [{podSelector: {matchLabels: {app: workspace-livekit-redis}}}]
+      ports: [{port: 6379, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchExpressions: [{key: k8s-app, operator: In, values: [kube-dns, coredns]}]}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    # The installation must grant only the reviewed S3 endpoint.

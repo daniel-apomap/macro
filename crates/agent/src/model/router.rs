@@ -14,7 +14,8 @@
 //!
 //! Ids are addressed as `provider/model` (e.g. `anthropic/claude-opus-4-8`,
 //! `fireworks/kimi-k3`); routing picks the provider from the segment, never by
-//! sniffing the id. Unroutable ids fall back to the default model.
+//! sniffing the id. Unroutable ids fall back to the default model, except under
+//! strict routing ([`super::strict_routing`]), where they are an error.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -40,7 +41,11 @@ use super::anthropic_prompt_layout::AnthropicPromptLayout;
 use super::gemini::{GeminiCompletionModel, GeminiModel};
 use super::metering::{MeteringContext, WireProtocol};
 use super::metering_http::MeteredHttpClient;
-use super::openai::{CompatibleCompletionModel, OpenAiChatCompletionsModel, OpenAiResponsesModel};
+use super::mistral::MistralWire;
+use super::openai::{
+    CompatibleClient, CompatibleCompletionModel, OpenAiChatCompletionsModel, OpenAiResponsesModel,
+};
+use super::strict_routing::StrictRouting;
 use super::types::Model;
 use super::usage_amount::usage_amount;
 use super::{ModelSpeed, PredefinedModel, ReasoningEffort};
@@ -78,6 +83,11 @@ const FIREWORKS_PROVIDER: &str = "fireworks";
 const FIREWORKS_BASE_URL: &str = "https://api.fireworks.ai/inference/v1";
 /// Provider segment Google Gemini is registered under (native GenerateContent).
 const GOOGLE_PROVIDER: &str = "google";
+/// Provider segment Mistral is registered under (Chat Completions in Mistral's
+/// dialect). Only strict routing builds it.
+const MISTRAL_PROVIDER: &str = "mistral";
+/// Mistral's API, unless `MISTRAL_API_BASE_URL` names another.
+const MISTRAL_BASE_URL: &str = "https://api.mistral.ai/v1";
 /// Output cap for OpenAI-compatible Chat Completions hosts, whose limits
 /// differ per host and model.
 const COMPATIBLE_MAX_TOKENS: u64 = 16_000;
@@ -253,6 +263,10 @@ pub(crate) enum ProviderAgent<
     OpenAiChatCompletions(Agent<TracedModel<CompatibleCompletionModel<H>>>),
     /// An agent over the OpenAI Responses model.
     OpenAiResponses(Agent<TracedModel<openai::responses_api::ResponsesCompletionModel<H>>>),
+    /// No agent: strict routing refused the session's model (this id), and
+    /// every run fails with [`AgentError::UnknownModel`] instead of reaching a
+    /// provider.
+    Unroutable(String),
     /// A test-only agent over an arbitrary completion model (e.g. a scripted
     /// fake), type-erased so arbitrary model types do not enter this enum.
     #[cfg(test)]
@@ -348,6 +362,10 @@ impl<H: HttpClientExt + Clone + Default + std::fmt::Debug + 'static> ProviderAge
                 )
                 .await
             }
+            ProviderAgent::Unroutable(model) => {
+                let error = AgentError::UnknownModel(model.clone());
+                Box::pin(futures::stream::once(async move { Err(error) }))
+            }
             #[cfg(test)]
             ProviderAgent::Test(agent) => {
                 agent
@@ -385,10 +403,14 @@ pub(crate) struct AnthropicAgent<H: HttpClientExt + Clone + Default + std::fmt::
 /// compatible providers with `with_openai_provider` on the metered router.
 #[derive(Clone)]
 pub struct ModelRouter<H = ReqwestClient> {
-    anthropic: Arc<anthropic::Client<AnthropicPromptLayout<H>>>,
-    openai: Arc<openai::Client<H>>,
+    // Always present under upstream routing; under strict routing only when
+    // `MODEL_PROVIDERS` lists the provider.
+    anthropic: Option<Arc<anthropic::Client<AnthropicPromptLayout<H>>>>,
+    openai: Option<Arc<openai::Client<H>>>,
     gemini: Option<Arc<gemini::Client<H>>>,
-    openai_compatible: HashMap<String, Arc<openai::CompletionsClient<H>>>,
+    openai_compatible: HashMap<String, CompatibleClient<H>>,
+    /// Set under strict routing: no fallback, internal ids run on its tiers.
+    strict: Option<Arc<StrictRouting>>,
 }
 
 impl<H: HttpClientExt + Clone + 'static> ModelRouter<H> {
@@ -400,10 +422,31 @@ impl<H: HttpClientExt + Clone + 'static> ModelRouter<H> {
         openai: openai::Client<H>,
     ) -> Self {
         Self {
-            anthropic: Arc::new(anthropic),
-            openai: Arc::new(openai),
+            anthropic: Some(Arc::new(anthropic)),
+            openai: Some(Arc::new(openai)),
+            ..Self::empty()
+        }
+    }
+
+    /// A router with no provider at all, for strict routing to add the
+    /// listed ones to.
+    fn empty() -> Self {
+        Self {
+            anthropic: None,
+            openai: None,
             gemini: None,
             openai_compatible: HashMap::new(),
+            strict: None,
+        }
+    }
+
+    /// A router under `strict` routing with no provider yet, for tests to
+    /// register theirs on.
+    #[cfg(test)]
+    pub(crate) fn strict_for_test(strict: StrictRouting) -> Self {
+        Self {
+            strict: Some(Arc::new(strict)),
+            ..Self::empty()
         }
     }
 }
@@ -414,55 +457,82 @@ impl ModelRouter {
     /// Requires `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CEREBRAS_API_KEY`,
     /// `FIREWORK_API_KEY`, and `GOOGLE_GENERATIVE_AI_API_KEY`. Chain
     /// `with_openai_provider` on the returned router to add more.
+    ///
+    /// With `MODEL_PROVIDERS` set, builds only the providers it lists instead
+    /// (see [`super::strict_routing`]).
     pub fn try_from_env() -> Result<ModelRouter<MeteredHttpClient>, AgentError> {
+        if let Some(strict) = StrictRouting::from_env()? {
+            return Self::strict_from_env(strict);
+        }
         let env = ApiKeys::new()?;
-        // No executions may hide below the financial HTTP boundary.
-        let http = ReqwestClient::builder()
-            .retry(reqwest::retry::never())
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|error| rig_core::http_client::Error::Instance(Box::new(error)))?;
-        let anthropic = anthropic::Client::builder()
-            .api_key(env.anthropic_api_key.to_string())
-            .http_client(AnthropicPromptLayout::new(MeteredHttpClient::new(
-                http.clone(),
-                ANTHROPIC_PROVIDER,
-                WireProtocol::Anthropic,
-            )))
-            .build()?;
-        // Default base URL is api.openai.com; OpenAI's GPT models use
-        // Responses API so reasoning models get max_output_tokens.
-        let openai = openai::Client::builder()
-            .api_key(env.openai_api_key.to_string())
-            .http_client(MeteredHttpClient::new(
-                http.clone(),
-                OPENAI_PROVIDER,
-                WireProtocol::Responses,
-            ))
-            .build()?;
         // Cerebras and Fireworks speak the OpenAI Chat Completions API, so they
         // ride the compatible-provider registry: a `<provider>/` segment routes
         // to the client registered under that name. Gemini uses GenerateContent
         // so tool-call thought signatures survive the multi-step tool loop.
-        // Google's host unless `OVERRIDE_GOOGLE_GENERATIVE_AI_API_URL` names
-        // `crates/model_emulator`, which a local stack runs in its place.
-        let gemini = gemini::Client::builder()
-            .api_key(env.google_generative_ai_api_key.to_string())
-            .base_url(GoogleGenerativeAiApiUrl::new()?.as_str())
-            .http_client(MeteredHttpClient::new(
-                http.clone(),
-                GOOGLE_PROVIDER,
-                WireProtocol::Gemini,
-            ))
-            .build()?;
-        ModelRouter::new(anthropic, openai)
-            .with_gemini_client(gemini)
-            .with_openai_provider(CEREBRAS_PROVIDER, CEREBRAS_BASE_URL, &env.cerebras_api_key)?
-            .with_openai_provider(
-                FIREWORKS_PROVIDER,
-                FIREWORKS_BASE_URL,
-                &env.firework_api_key,
-            )
+        ModelRouter::new(
+            anthropic_client(&env.anthropic_api_key)?,
+            openai_client(&env.openai_api_key)?,
+        )
+        .with_gemini_client(gemini_client(&env.google_generative_ai_api_key)?)
+        .with_openai_provider(CEREBRAS_PROVIDER, CEREBRAS_BASE_URL, &env.cerebras_api_key)?
+        .with_openai_provider(
+            FIREWORKS_PROVIDER,
+            FIREWORKS_BASE_URL,
+            &env.firework_api_key,
+        )
+    }
+
+    /// The providers `strict` lists, each with its key required, and nothing
+    /// else. Fails unless both tier models route to a built provider.
+    fn strict_from_env(
+        strict: StrictRouting,
+    ) -> Result<ModelRouter<MeteredHttpClient>, AgentError> {
+        let mut router = ModelRouter::<MeteredHttpClient>::empty();
+        for provider in strict.providers() {
+            router = match provider.as_str() {
+                ANTHROPIC_PROVIDER => ModelRouter {
+                    anthropic: Some(Arc::new(anthropic_client(&provider_key(
+                        "ANTHROPIC_API_KEY",
+                    )?)?)),
+                    ..router
+                },
+                OPENAI_PROVIDER => ModelRouter {
+                    openai: Some(Arc::new(openai_client(&provider_key("OPENAI_API_KEY")?)?)),
+                    ..router
+                },
+                GOOGLE_PROVIDER => router.with_gemini_client(gemini_client(&provider_key(
+                    "GOOGLE_GENERATIVE_AI_API_KEY",
+                )?)?),
+                CEREBRAS_PROVIDER => router.with_openai_provider(
+                    CEREBRAS_PROVIDER,
+                    CEREBRAS_BASE_URL,
+                    &provider_key("CEREBRAS_API_KEY")?,
+                )?,
+                FIREWORKS_PROVIDER => router.with_openai_provider(
+                    FIREWORKS_PROVIDER,
+                    FIREWORKS_BASE_URL,
+                    &provider_key("FIREWORK_API_KEY")?,
+                )?,
+                MISTRAL_PROVIDER => {
+                    let base_url = macro_env_var::maybe_read_env("MISTRAL_API_BASE_URL")
+                        .filter(|url| !url.trim().is_empty())
+                        .unwrap_or_else(|| MISTRAL_BASE_URL.to_owned());
+                    router.with_mistral_provider(&base_url, &provider_key("MISTRAL_API_KEY")?)?
+                }
+                other => {
+                    return Err(AgentError::Other(anyhow::anyhow!(
+                        "model routing: MODEL_PROVIDERS names unknown provider {other}"
+                    )));
+                }
+            };
+        }
+        for model in strict.tier_models() {
+            if !router.serves(Model::try_from(model)?.provider()) {
+                return Err(AgentError::UnknownModel(model.to_owned()));
+            }
+        }
+        router.strict = Some(Arc::new(strict));
+        Ok(router)
     }
 
     /// The process-wide full router, built from the environment on first use.
@@ -496,8 +566,29 @@ impl<H: HttpClientExt + Clone + 'static> ModelRouter<H> {
         client: openai::CompletionsClient<H>,
     ) -> Self {
         self.openai_compatible
-            .insert(provider.into(), Arc::new(client));
+            .insert(provider.into(), CompatibleClient::OpenAi(Arc::new(client)));
         self
+    }
+
+    /// Register an already-built Chat Completions client for Mistral, whose
+    /// requests and responses go through [`MistralWire`].
+    pub fn with_mistral_client(self, client: openai::CompletionsClient<MistralWire<H>>) -> Self {
+        let mut router = self;
+        router.openai_compatible.insert(
+            MISTRAL_PROVIDER.to_owned(),
+            CompatibleClient::Mistral(Arc::new(client)),
+        );
+        router
+    }
+
+    /// Whether a provider client is registered for `provider`.
+    fn serves(&self, provider: &str) -> bool {
+        match provider {
+            ANTHROPIC_PROVIDER => self.anthropic.is_some(),
+            OPENAI_PROVIDER => self.openai.is_some(),
+            GOOGLE_PROVIDER => self.gemini.is_some(),
+            other => self.openai_compatible.contains_key(other),
+        }
     }
 }
 
@@ -510,6 +601,11 @@ impl ModelRouter<MeteredHttpClient> {
     /// own plain copy of the key as a header value, so drop the router with
     /// the turn that needed it.
     pub fn with_provider_api_key(&self, provider: &str, api_key: &str) -> Result<Self, AgentError> {
+        // Strict routing reaches no provider the deployment did not list, not
+        // even on an agent's own key.
+        if self.strict.is_some() && !self.serves(provider) {
+            return Err(AgentError::UnknownModel(provider.to_owned()));
+        }
         let http = ReqwestClient::builder()
             .retry(reqwest::retry::never())
             .redirect(reqwest::redirect::Policy::none())
@@ -518,7 +614,7 @@ impl ModelRouter<MeteredHttpClient> {
         let mut router = self.clone();
         match provider {
             ANTHROPIC_PROVIDER => {
-                router.anthropic = Arc::new(
+                router.anthropic = Some(Arc::new(
                     anthropic::Client::builder()
                         .api_key(api_key)
                         .http_client(AnthropicPromptLayout::new(
@@ -530,10 +626,10 @@ impl ModelRouter<MeteredHttpClient> {
                             .with_agent_api_key(),
                         ))
                         .build()?,
-                );
+                ));
             }
             OPENAI_PROVIDER => {
-                router.openai = Arc::new(
+                router.openai = Some(Arc::new(
                     openai::Client::builder()
                         .api_key(api_key)
                         .http_client(
@@ -541,7 +637,7 @@ impl ModelRouter<MeteredHttpClient> {
                                 .with_agent_api_key(),
                         )
                         .build()?,
-                );
+                ));
             }
             other => return Err(AgentError::UnknownModel(other.to_owned())),
         }
@@ -579,6 +675,83 @@ impl ModelRouter<MeteredHttpClient> {
             .build()?;
         Ok(self.with_openai_client(provider, client))
     }
+
+    /// Register Mistral's Chat Completions API at `base_url` (normally
+    /// `https://api.mistral.ai/v1`), metered like any compatible provider.
+    pub fn with_mistral_provider(self, base_url: &str, api_key: &str) -> Result<Self, AgentError> {
+        let client = openai::CompletionsClient::builder()
+            .api_key(api_key)
+            .base_url(base_url)
+            .http_client(MistralWire::new(MeteredHttpClient::new(
+                provider_http()?,
+                MISTRAL_PROVIDER,
+                WireProtocol::ChatCompletions,
+            )))
+            .build()?;
+        Ok(self.with_mistral_client(client))
+    }
+}
+
+/// The transport every provider client is built on. No executions may hide
+/// below the financial HTTP boundary, so it neither retries nor follows
+/// redirects.
+fn provider_http() -> Result<ReqwestClient, AgentError> {
+    Ok(ReqwestClient::builder()
+        .retry(reqwest::retry::never())
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|error| rig_core::http_client::Error::Instance(Box::new(error)))?)
+}
+
+/// A provider key strict routing requires: set and not blank.
+fn provider_key(variable: &'static str) -> Result<String, AgentError> {
+    let key = macro_env_var::read_env(variable)?;
+    if key.trim().is_empty() {
+        return Err(AgentError::Other(anyhow::anyhow!(
+            "model routing: {variable} is empty"
+        )));
+    }
+    Ok(key)
+}
+
+fn anthropic_client(
+    api_key: &str,
+) -> Result<anthropic::Client<AnthropicPromptLayout<MeteredHttpClient>>, AgentError> {
+    Ok(anthropic::Client::builder()
+        .api_key(api_key.to_string())
+        .http_client(AnthropicPromptLayout::new(MeteredHttpClient::new(
+            provider_http()?,
+            ANTHROPIC_PROVIDER,
+            WireProtocol::Anthropic,
+        )))
+        .build()?)
+}
+
+/// Default base URL is api.openai.com; OpenAI's GPT models use the Responses
+/// API so reasoning models get max_output_tokens.
+fn openai_client(api_key: &str) -> Result<openai::Client<MeteredHttpClient>, AgentError> {
+    Ok(openai::Client::builder()
+        .api_key(api_key.to_string())
+        .http_client(MeteredHttpClient::new(
+            provider_http()?,
+            OPENAI_PROVIDER,
+            WireProtocol::Responses,
+        ))
+        .build()?)
+}
+
+/// Google's host unless `OVERRIDE_GOOGLE_GENERATIVE_AI_API_URL` names
+/// `crates/model_emulator`, which a local stack runs in its place.
+fn gemini_client(api_key: &str) -> Result<gemini::Client<MeteredHttpClient>, AgentError> {
+    Ok(gemini::Client::builder()
+        .api_key(api_key.to_string())
+        .base_url(GoogleGenerativeAiApiUrl::new()?.as_str())
+        .http_client(MeteredHttpClient::new(
+            provider_http()?,
+            GOOGLE_PROVIDER,
+            WireProtocol::Gemini,
+        ))
+        .build()?)
 }
 
 impl<H: HttpClientExt + Clone + Default + std::fmt::Debug + 'static> ModelRouter<H> {
@@ -587,18 +760,47 @@ impl<H: HttpClientExt + Clone + Default + std::fmt::Debug + 'static> ModelRouter
     /// Returns [`AgentError::UnknownModel`] if no provider claims it (and
     /// [`AgentError::MalformedModel`] if the id has no `provider/` segment).
     pub(crate) fn route<'a>(&self, model: &'a str) -> Result<RoutedModel<'a, H>, AgentError> {
-        let parsed = Model::try_from(model)?;
+        let mut parsed = Model::try_from(model)?;
+
+        // Strict routing runs an internal id of a provider it does not serve
+        // on that id's tier, refuses any other, and on its own providers runs
+        // only the catalog's models and the tier models.
+        if let Some(strict) = &self.strict {
+            if self.serves(parsed.provider()) {
+                if crate::self_hosted::catalog_model(model.trim()).is_none()
+                    && !strict.is_tier_model(model)
+                {
+                    tracing::error!(model, "model is not in the catalog or a tier; refusing it");
+                    return Err(AgentError::UnknownModel(model.to_string()));
+                }
+            } else {
+                let Some(tier_model) = strict.tier_model(model) else {
+                    tracing::error!(
+                        model,
+                        "model is not served by a provider in MODEL_PROVIDERS and has no tier; refusing it"
+                    );
+                    return Err(AgentError::UnknownModel(model.to_string()));
+                };
+                parsed = tier_model;
+            }
+        }
 
         if parsed.provider() == ANTHROPIC_PROVIDER {
+            let Some(client) = &self.anthropic else {
+                return Err(AgentError::UnknownModel(model.to_string()));
+            };
             return Ok(RoutedModel::Anthropic(AnthropicModel::new(
                 parsed,
-                self.anthropic.clone(),
+                Arc::clone(client),
             )));
         }
         if parsed.provider() == OPENAI_PROVIDER {
+            let Some(client) = &self.openai else {
+                return Err(AgentError::UnknownModel(model.to_string()));
+            };
             return Ok(RoutedModel::OpenAiResponses(OpenAiResponsesModel::new(
                 parsed,
-                self.openai.clone(),
+                Arc::clone(client),
             )));
         }
         if parsed.provider() == GOOGLE_PROVIDER {
@@ -611,17 +813,23 @@ impl<H: HttpClientExt + Clone + Default + std::fmt::Debug + 'static> ModelRouter
             )));
         }
         if let Some(client) = self.openai_compatible.get(parsed.provider()) {
-            let client = Arc::clone(client);
             return Ok(RoutedModel::OpenAiChatCompletions(
-                OpenAiChatCompletionsModel::new(parsed, client),
+                OpenAiChatCompletionsModel::new(parsed, client.clone()),
             ));
         }
         Err(AgentError::UnknownModel(model.to_string()))
     }
 
     /// Route `model`, falling back to the default model on an unroutable id.
-    pub(crate) fn route_or_default<'a>(&self, model: &'a str) -> RoutedModel<'a, H> {
-        self.route(model).unwrap_or_else(|_| self.default_model())
+    /// Under strict routing an unroutable id is an error instead.
+    pub(crate) fn route_or_default<'a>(
+        &self,
+        model: &'a str,
+    ) -> Result<RoutedModel<'a, H>, AgentError> {
+        if self.strict.is_some() {
+            return self.route(model);
+        }
+        self.route(model).or_else(|_| self.default_model())
     }
 
     /// The fallback model: native Anthropic serving [`PredefinedModel::Smart`].
@@ -629,11 +837,14 @@ impl<H: HttpClientExt + Clone + Default + std::fmt::Debug + 'static> ModelRouter
     /// Built via `From<PredefinedModel>` so the bound [`Model`] carries the
     /// bare api id — `PredefinedModel`'s `Display` is the provider-qualified
     /// routing id, which the Anthropic API rejects as a model name.
-    fn default_model(&self) -> RoutedModel<'static, H> {
-        RoutedModel::Anthropic(AnthropicModel::new(
+    fn default_model(&self) -> Result<RoutedModel<'static, H>, AgentError> {
+        let Some(client) = &self.anthropic else {
+            return Err(AgentError::UnknownModel(PredefinedModel::Smart.to_string()));
+        };
+        Ok(RoutedModel::Anthropic(AnthropicModel::new(
             PredefinedModel::Smart.into(),
-            self.anthropic.clone(),
-        ))
+            Arc::clone(client),
+        )))
     }
 }
 

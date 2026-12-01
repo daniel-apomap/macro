@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-livekit-redis}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: workspace-livekit-redis}}
+  template:
+    metadata: {labels: {app: workspace-livekit-redis}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: redis
+          # dragonflydb/dragonfly:v2.1.0, used here only for LiveKit coordination.
+          image: ghcr.io/dragonflydb/dragonfly@sha256:1936953db764986adfdcc8ffd347e50665299ad0c1e761c8fe2b888330821022
+          args: [--logtostderr, --proactor_threads=1, --maxmemory=128mb, --snapshot_cron=]
+          ports: [{name: redis, containerPort: 6379}]
+          readinessProbe: {tcpSocket: {port: redis}}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: workspace-livekit-redis}
+spec:
+  selector: {app: workspace-livekit-redis}
+  ports: [{name: redis, port: 6379, targetPort: redis}]

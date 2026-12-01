@@ -1,0 +1,13 @@
+# Pilot wiring for self-host/link-previews: the managed registry pull secret.
+# Add the pilot's public load balancer, NAT and node addresses to the
+# workspace-link-previews egress `except` list in the private overlay.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+components:
+  - ../../../self-host/link-previews
+patches:
+  - target: {group: apps, version: v1, kind: Deployment, name: "workspace-(unfurl|image-proxy)"}
+    patch: |
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value: [{name: pilot-managed-registry-pull}]

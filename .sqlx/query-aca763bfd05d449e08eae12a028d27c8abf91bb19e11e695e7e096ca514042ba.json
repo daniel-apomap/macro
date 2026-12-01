@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT enabled AS \"enabled!\" FROM workspace_crm.merge_gate",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "enabled!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "aca763bfd05d449e08eae12a028d27c8abf91bb19e11e695e7e096ca514042ba"
+}

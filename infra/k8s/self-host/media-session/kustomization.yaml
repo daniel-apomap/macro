@@ -1,0 +1,11 @@
+# Shared by static-files and link-previews; requires storage-api/browser-graphql
+# for $workspace_session_token. Including it twice merges the same files.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configMapGenerator:
+  - name: workspace-gateway-nginx
+    behavior: merge
+    files: [media-session-http.conf]
+  - name: workspace-meeting-routes
+    behavior: merge
+    files: [media-session.conf]

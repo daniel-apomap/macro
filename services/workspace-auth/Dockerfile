@@ -3,7 +3,7 @@ ENV NODE_ENV=production
 WORKDIR /srv/workspace-auth
 COPY --chmod=0644 package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
-COPY --chmod=0644 *.mjs feature-flags.json ./
+COPY --chmod=0644 *.mjs feature-flags.json ai-models.json ./
 USER node
 # Fail the build if the runtime UID cannot load the server or its route modules.
 # No session, SMTP or database credentials are needed for this check.

@@ -1269,7 +1269,7 @@ fn event_content(
             call::outbound::pg_call_repo::PgCallRepo::new(db.clone()),
         ),
         lexical_client::LexicalClient::new(
-            config.internal_api_key.to_string(),
+            ai_tools::lexical_service_key(&config.internal_api_key.to_string()),
             LexicalServiceUrl::new()?.to_string(),
         ),
     ))

@@ -18,18 +18,21 @@ The component adds only the exact catalog GETs listed above, except for the
 option-by-ID read already routed by the native editor. It uses the live read
 verifier and forwards the checked cookie. Catalog responses are private
 and not cacheable. No property REST writes, initiative REST API, saved-view
-REST API, or description socket is added.
+REST API, or description socket is added by the base profile.
 The Share dialog also uses `/auth/team` and the existing private Chat routes
 for channel selection and forwarding. Project discussion and access-request
 routes are outside this component.
 
-Project descriptions are **not supported**. Nonempty Markdown on
-`CreateInitiative` must seed the description before creating the initiative.
+Project descriptions use the separate
+[descriptions profile](descriptions/README.md). Nonempty Markdown on
+`CreateInitiative` must seed the room before creating the initiative.
 The editor calls `EnsureInitiativeDescriptionSurface` before it asks for a
-token or opens a socket. The private room service's collab-surface path
-accepts Forms only. Do not drop descriptions from create requests, route
-the initiative socket to the form handler, or treat a blank description as
-a successful save.
+token or opens a socket. Without the profile, both operations that initialize
+a description fail rather than dropping the text or saving a blank room.
+
+The separate [Features profile](features/README.md) supplies the grants and
+checked routes for Start Date, task templates, colors and icons, Activity
+and team tag sharing. It does not enable them on an existing installation.
 
 ## Disposable qualification
 
@@ -65,7 +68,9 @@ with a non-default status, independent team, collaborator and channel
 grant/revoke on list and detail, and denial for a nonmember. For each view
 kind it checks definition access and matching-item access separately. A
 seeded task and its direct grant isolate the latter check from room setup.
-The script does not drive the browser. In the packaged browser, repeat the
+The fixture above tests the base profile with descriptions off. With them on,
+run `check_project_descriptions.py` as described in the profile. Neither
+script drives the browser. In the packaged browser, repeat the
 core create, cold reopen, share and revoke paths in separate user contexts.
 
 ### Storage image required

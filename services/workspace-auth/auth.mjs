@@ -6,6 +6,7 @@ import {
   issuedSession,
   workspaceAccess,
 } from './access-session.mjs';
+import { workspaceFeatureKeys } from './features.mjs';
 import { reply, RequestError } from './http.mjs';
 import { workspaceProfile } from './profile.mjs';
 import { settingsRoute } from './settings.mjs';
@@ -63,6 +64,7 @@ function accessHeader(value, age) {
 // Better Auth owns OTPs, sessions and revocation. Only the Macro access token
 // crosses into the other APIs; no refresh credential is returned to browser JS.
 export function workspaceAuth(config) {
+  const features = workspaceFeatureKeys(config.featureProfiles);
   const auth = betterAuth(authOptions(config));
   const access = workspaceAccess(config);
   const provider = (path, req, peer, body) => {
@@ -226,6 +228,7 @@ export function workspaceAuth(config) {
               origin: config.origin,
               reader: config.macroDb,
               writer: config.settingsDb,
+              features,
               deliverInvite: config.deliverInvite,
             }),
           );

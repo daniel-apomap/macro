@@ -217,11 +217,6 @@ export const callServiceClient = {
   },
 
   getMeeting(shareToken: string) {
-    if (import.meta.env.MODE === 'selfhost') {
-      return fetchWithToken<Meeting>(
-        `${host}/call/join/${encodeURIComponent(shareToken)}`
-      );
-    }
     return safeFetch<Meeting>(
       `${host}/call/join/${encodeURIComponent(shareToken)}`,
       { credentials: 'omit' }

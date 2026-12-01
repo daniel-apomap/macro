@@ -1,4 +1,4 @@
-"""Exercise the optional parser through its real HTTP and sandbox boundary."""
+"""Exercise the optional parser through its real HTTP and jail boundary."""
 
 import io
 import json
@@ -12,9 +12,9 @@ import warnings
 import zipfile
 
 import folder_archive
-from make_fixtures import pdf
+from make_fixtures import docx, pdf, pptx
 import preview
-from test_preview import PreviewFixture, docx
+from test_preview import PreviewFixture
 
 
 def fixture_zip(entries, *, compression=zipfile.ZIP_DEFLATED):
@@ -38,9 +38,11 @@ class ProcessingTest(PreviewFixture):
     def test_unpack_and_preserve_empty_folders(self):
         document = pdf()
         word = docx()
+        deck = pptx()
         entries = [
             ("Picked/empty/", b""),
             ("Picked/nested/example.pdf", document),
+            ("Picked/nested/slides.pptx", deck),
             ("Picked/nested/word.docx", word),
             ("Picked/.DS_Store", b"ignored metadata"),
         ]
@@ -57,9 +59,10 @@ class ProcessingTest(PreviewFixture):
                     ["Picked/empty", None],
                     ["Picked/nested", None],
                     ["Picked/nested/example.pdf", len(document)],
+                    ["Picked/nested/slides.pptx", len(deck)],
                     ["Picked/nested/word.docx", len(word)],
                 ])
-                self.assertEqual(body[4 + length:], document + word)
+                self.assertEqual(body[4 + length:], document + deck + word)
 
     def test_reject_unsafe_unsupported_and_oversized_archives(self):
         link = zipfile.ZipInfo("Picked/link.pdf")
@@ -94,22 +97,11 @@ class ProcessingTest(PreviewFixture):
         self.assertIn(b"Private Drive PDF fixture", text)
         self.assertEqual(self.post("/text", b"not a PDF", **{"Content-Type": preview.PDF})[0], 422)
 
-    def test_sandbox_exposes_no_parent_files_or_credentials(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / "archive"
-            source.write_bytes(fixture_zip([("Picked/f.pdf", b"fixture")]))
-            cmd = preview.sandbox_command("/unused", source, operation="unpack",
-                                          limit=folder_archive.MAX_REPLY_BYTES)
-            result = subprocess.run([
-                *cmd[:-1], "-c",
-                "import os, socket, sys; "
-                "assert not os.path.exists(sys.argv[1]); "
-                "assert 'WORKSPACE_FIXTURE_MARKER' not in os.environ; "
-                "assert os.readlink('/proc/self/ns/net') != sys.argv[2]; "
-                "assert socket.socket().connect_ex(('127.0.0.1', int(sys.argv[3]))) != 0",
-                str(source), os.readlink("/proc/self/ns/net"), str(self.server.server_port),
-            ], timeout=5, env={"WORKSPACE_FIXTURE_MARKER": "fixture"})
-            self.assertEqual(result.returncode, 0)
+    def test_scratch_is_empty_after_each_file(self):
+        accepted = self.unpack([("Picked/f.pdf", b"fixture")])
+        rejected = self.unpack([("Picked/../outside.pdf", b"fixture")])
+        self.assertEqual([accepted[0], rejected[0]], [200, 422])
+        self.assertEqual(list(self.server.scratch.iterdir()), [])
 
 
 if __name__ == "__main__":

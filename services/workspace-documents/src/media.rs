@@ -161,6 +161,12 @@ async fn upload(
     Path((id, file)): Path<(Uuid, Uuid)>,
     bytes: Bytes,
 ) -> Result<impl IntoResponse, Response> {
+    // The static-file service allocates UUIDv7s. Its URLs must never resolve
+    // to bytes a document editor could claim under the same id.
+    if file.get_version_num() != 4 {
+        return Err(StatusCode::BAD_REQUEST.into_response());
+    }
+
     let objects = app
         .media
         .as_ref()
@@ -189,18 +195,20 @@ async fn download(
     Path(file): Path<Uuid>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
-    let objects = app.media.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let media=sqlx::query!("SELECT document_id, object_version, content_type FROM workspace_sync.media WHERE id=$1 AND object_version IS NOT NULL",file)
         .fetch_optional(&app.pool).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::NOT_FOUND)?;
+    let objects = app.media.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let id = media
         .document_id
         .parse()
-        .map_err(|_| StatusCode::NOT_FOUND)?;
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let access = app
         .receipt::<ViewAccessLevel>(&user, id)
         .await
         .map_err(crate::api::access_error)?;
-    let version = media.object_version.ok_or(StatusCode::NOT_FOUND)?;
+    let version = media
+        .object_version
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let mut get = objects
         .client
         .get_object()

@@ -1,0 +1,11 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: pilot-static-files-object-egress}
+spec:
+  endpointSelector:
+    matchLabels: {app: workspace-static-files}
+  egress:
+    # Replace with the single private hostname in the service's
+    # AWS_ENDPOINT_URL_S3. pilot-database-egress supplies the DNS rule.
+    - toFQDNs: [{matchName: static-files-objects.pilot.invalid}]
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]

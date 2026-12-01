@@ -27,32 +27,41 @@ fn access(id: &str, kind: EntityType) -> EntityAccessReceipt<ViewAccessLevel> {
 fn live_markdown_does_not_use_legacy_object_storage() {
     let receipt = access("native-document", EntityType::Document);
     assert_eq!(
-        source(&receipt, &document("md")).unwrap(),
+        source(&receipt, &document("md"), false).unwrap(),
         TextSource::Markdown
     );
     for kind in ["pdf", "docx"] {
         assert_eq!(
-            source(&receipt, &document(kind)).unwrap(),
+            source(&receipt, &document(kind), false).unwrap(),
             TextSource::Extracted
         );
     }
-    for kind in ["txt", "png", "spreadsheet", "fig"] {
+    for kind in ["txt", "png", "spreadsheet", "fig", "pptx"] {
         assert_eq!(
-            source(&receipt, &document(kind)).unwrap(),
+            source(&receipt, &document(kind), false).unwrap(),
             TextSource::Export
         );
     }
+    assert_eq!(
+        source(&receipt, &document("pptx"), true).unwrap(),
+        TextSource::Extracted
+    );
 }
 #[test]
 fn wrong_document_or_wrong_entity_capability_is_rejected() {
     assert!(matches!(
-        source(&access("other", EntityType::Document), &document("md")),
+        source(
+            &access("other", EntityType::Document),
+            &document("md"),
+            false
+        ),
         Err(DocumentError::Unauthorized)
     ));
     assert!(matches!(
         source(
             &access("native-document", EntityType::AgentSession),
-            &document("md")
+            &document("md"),
+            false,
         ),
         Err(DocumentError::Unauthorized)
     ));

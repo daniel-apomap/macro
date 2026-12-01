@@ -18,6 +18,7 @@ import { hostedDevProxy } from './scripts/hosted-dev-proxy';
 import { keepImportMetaDev } from './scripts/keep-import-meta-dev';
 import { localDevServer } from './scripts/local-dev-server';
 import { sandboxedFrameBundle } from './scripts/sandboxed-frame-bundle';
+import { selfhostBackgroundAssets } from './scripts/selfhost-background-assets';
 
 function readShortSha(): string {
   try {
@@ -683,6 +684,7 @@ export const createAppViteConfig = (): UserConfigFn => {
         wasm(),
         loroAsyncWasm(),
         htmlPreloads(),
+        ENV_MODE === 'selfhost' && selfhostBackgroundAssets(),
         // Only hosted builds need a second connection for the API. A "/" URL
         // in a preconnect tag is treated as a file by Vite's HTML bundler.
         ENV_MODE !== 'selfhost' && {

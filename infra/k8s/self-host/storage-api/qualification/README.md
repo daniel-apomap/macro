@@ -69,6 +69,8 @@ Use the **same Git snapshot as the binary** for routes, auth and grants.
 The ports below are local to a disposable network namespace. Run the
 services and the client inside it. Use an absolute private scratch
 directory for `$FIXTURE`. Do not import hosted integration keys.
+The [Drive processing fixture](../drive-files/processing/README.md#disposable-checks)
+reuses these auth fixtures and adds the parser, object store and Drive routes.
 
 1. Prepare an empty PostgreSQL `feature_macro` database and an empty
    `feature_auth` database in the disposable cluster. Use PostgreSQL 18

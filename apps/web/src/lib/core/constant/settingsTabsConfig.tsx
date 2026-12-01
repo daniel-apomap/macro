@@ -1,3 +1,5 @@
+import { WORKSPACE_AI_MODELS_TAB_ITEMS } from '@app/features/workspace-ai-models/settings-tab';
+import { useWorkspaceAiModelsAvailable } from '@app/features/workspace-ai-models/use-workspace-ai-models-available';
 import { WORKSPACE_FEATURES_TAB_ITEMS } from '@app/features/workspace-features/settings-tab';
 import { useWorkspaceFeaturesAvailable } from '@app/features/workspace-features/use-workspace-features-available';
 import { t } from '@app/lib/i18n';
@@ -168,6 +170,7 @@ export const SETTINGS_TAB_GROUPS: SettingsTabGroup[] = [
         ],
       }),
       ...WORKSPACE_FEATURES_TAB_ITEMS,
+      ...WORKSPACE_AI_MODELS_TAB_ITEMS,
     ],
   },
   {
@@ -367,6 +370,7 @@ const SETTINGS_TAB_SLUGS: Record<SettingsTab, string> = {
   Team: 'team',
   'Team Members': 'team-members',
   Features: 'features',
+  'AI Models': 'ai-models',
   Calendar: 'calendar',
   Tags: 'tags',
   CRM: 'crm',
@@ -419,6 +423,7 @@ export const settingsSlugToTab = (
 export const useSettingsTabAvailable = () => {
   const hasAdminPanel = useHasPermission(PERMISSION_IDS.WRITE_ADMIN_PANEL);
   const workspaceFeatures = useWorkspaceFeaturesAvailable();
+  const workspaceAiModels = useWorkspaceAiModelsAvailable();
 
   return (tab: SettingsTab): boolean => {
     switch (tab) {
@@ -473,6 +478,8 @@ export const useSettingsTabAvailable = () => {
         return hasAdminPanel();
       case 'Features':
         return workspaceFeatures();
+      case 'AI Models':
+        return workspaceAiModels();
       default:
         return false;
     }

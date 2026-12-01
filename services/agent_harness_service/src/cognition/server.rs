@@ -174,7 +174,7 @@ pub async fn build(
         )));
 
     let lexical_client = Arc::new(lexical_client::LexicalClient::new(
-        internal_api_key.clone(),
+        ai_tools::lexical_service_key(&internal_api_key),
         LexicalServiceUrl::new()?.to_string(),
     ));
 
@@ -203,10 +203,24 @@ pub async fn build(
 
     tracing::info!("initialized stream repo");
 
-    let connection_manager =
+    // The connection gateway's `CONNECTION_REGISTRY=redis` keeps its
+    // registrations in Redis instead of DynamoDB (a self-hosted install has
+    // no DynamoDB); this reads the same registry.
+    let connection_manager = if macro_env_var::maybe_read_env("CONNECTION_REGISTRY").as_deref()
+        == Some("redis")
+    {
+        let redis = redis_client
+            .get_connection_manager()
+            .await
+            .context("failed to connect to the Redis connection registry")?;
+        connection_gateway::service::connection::ConnectionManager::new(
+            connection_gateway::service::redis_registry::RedisConnectionRepo::new(redis),
+        )
+    } else {
         connection_gateway::service::dynamodb::create_dynamo_db_connection_manager(dynamodb_client)
             .await
-            .context("failed to create connection manager")?;
+            .context("failed to create connection manager")?
+    };
 
     tracing::info!("initialized connection repo");
     let connection_gateway_client = Arc::new(ConnectionGatewayClient::new(

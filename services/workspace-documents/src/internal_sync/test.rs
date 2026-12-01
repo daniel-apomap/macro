@@ -26,6 +26,7 @@ use super::*;
 use crate::{service::Lexical, workspace_session::WorkspaceSessionVerifier};
 
 mod browser;
+mod descriptions;
 mod folder_copy;
 mod forms;
 mod sessions;

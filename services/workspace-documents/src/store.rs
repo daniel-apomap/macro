@@ -10,12 +10,14 @@ use loro::{ExportMode, LoroDoc, ToJson, VersionVector};
 use model::sync_service::DocumentMetadata;
 use sqlx::{PgPool, Postgres, Transaction};
 
+pub(crate) mod description;
 pub(crate) mod folder_copy;
 pub(crate) mod form;
 pub(crate) mod identity;
 pub(crate) mod kind;
 pub(crate) mod management;
 mod native_search;
+pub(crate) mod surface;
 
 #[cfg(test)]
 mod tests;

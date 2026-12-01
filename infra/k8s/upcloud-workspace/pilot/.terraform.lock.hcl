@@ -5,6 +5,7 @@ provider "registry.opentofu.org/upcloudltd/upcloud" {
   version     = "5.49.1"
   constraints = "5.49.1"
   hashes = [
+    "h1:6hqF/vXbO/1kooFbH7RcnoEEXZH0F1nQvpHSDvzbxbs=",
     "h1:ZKBhQUmx14ltN6nQ23vZ2CHLeSd/19v82/PEpL+eiFY=",
     "zh:1e5566dcde46743a52a74e33f9671cb0e95d85b4b088febdaf9001ba7f24491e",
     "zh:3094232ba03bd3dea6bda86a679d4ad800d27232b22cf8daf2b3cff4647bd10c",

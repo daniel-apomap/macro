@@ -7,7 +7,7 @@ import {
 import { fireAndForget } from '@core/util/fireAndForget';
 import type { EntityData } from '@entity';
 import {
-  exportedDocxDownloadSource,
+  exportedOfficeDownloadSource,
   storedDocumentDownloadSource,
 } from '@queries/storage/document-download';
 import { createRoot } from 'solid-js';
@@ -23,8 +23,12 @@ function documentDownloadSource(
 ): DownloadSource | undefined {
   if (entity.type !== 'document' || !entity.fileType) return undefined;
   const { id, name, fileType } = entity;
-  // Storage rebuilds a Word document from its parts, whichever block opens it.
-  if (fileType === 'docx') return exportedDocxDownloadSource(id, name);
+  if (
+    fileType === 'docx' ||
+    (fileType === 'pptx' && import.meta.env.MODE === 'selfhost')
+  ) {
+    return exportedOfficeDownloadSource(id, name, fileType);
+  }
   return (
     match<BlockName, DownloadSource | undefined>(
       fileTypeToResolvedBlockName(fileType)

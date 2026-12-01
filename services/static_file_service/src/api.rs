@@ -2,10 +2,10 @@ pub mod context;
 mod event;
 pub mod file;
 mod health;
+pub(crate) mod same_origin;
 pub(crate) mod swagger;
 
 use super::config::Config;
-use super::service::dynamodb::client::DynamodbClient;
 use super::service::s3::client::S3Client;
 use crate::api::context::{AppState, AuthorizationService};
 use anyhow::Context;
@@ -30,13 +30,8 @@ pub async fn setup_and_serve(
 ) -> anyhow::Result<()> {
     let aws_config = macro_aws_config::get_macro_aws_config().await;
 
-    let metadata_client = DynamodbClient::new(
-        &aws_config,
-        config
-            .static_file_service_dynamodb_table_name
-            .as_ref()
-            .to_owned(),
-    );
+    let public_url = Arc::new(StaticFilePublicUrl::new()?);
+    let backends = same_origin::backends(&config, &aws_config, &public_url).await?;
 
     let sqs_client = aws_sdk_sqs::Client::new(&aws_config);
     let inner_client = macro_aws_config::s3_client().await;
@@ -56,22 +51,35 @@ pub async fn setup_and_serve(
     )));
 
     let state = AppState {
-        metadata_client,
+        metadata_client: backends.metadata_client,
         storage_client: Arc::new(storage_client),
         sqs_client,
         config: Arc::new(config),
-        public_url: Arc::new(StaticFilePublicUrl::new()?),
-        authorization_state,
+        public_url,
+        authorization_state: authorization_state.clone(),
+        upload_target: backends.upload_target,
+        private_reads: backends
+            .same_origin
+            .as_ref()
+            .map(|files| files.reads.clone()),
     };
 
     let state_clone = state.clone();
-    if !cfg!(feature = "local_auth") {
+    // Same-origin uploads are marked uploaded as they land; there are no S3 events.
+    if !cfg!(feature = "local_auth") && backends.same_origin.is_none() {
         tokio::spawn(async move { event::poll::poll_s3_events(state_clone).await });
     }
 
     let port = state.config.port;
     let environment = state.config.environment;
-    let app = app(state, jwt_validation_args);
+    let mut app = app(state, jwt_validation_args.clone());
+    if let Some(files) = backends.same_origin {
+        app = app.merge(same_origin::router(
+            files,
+            authorization_state,
+            jwt_validation_args,
+        ));
+    }
 
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{}", port))
         .await
@@ -94,7 +102,8 @@ pub async fn setup_and_serve(
 /// session scope it signs before any handler runs: this service has no
 /// database to look its correlation up in, so it checks the signed claim.
 fn app(state: AppState, jwt_validation_args: JwtValidationArgs) -> Router {
-    Router::new()
+    let private = state.private_reads.is_some();
+    let app = Router::new()
         .nest(
             "/api", // needed for cdn routing
             Router::new().merge(file::router()).merge(health::router()),
@@ -116,7 +125,11 @@ fn app(state: AppState, jwt_validation_args: JwtValidationArgs) -> Router {
         ))
         .layer(macro_cors::cors_layer())
         .layer(DefaultBodyLimit::disable())
-        .layer(RequestBodyLimitLayer::new(MAX_REQUEST_SIZE)) // 1GB
+        .layer(RequestBodyLimitLayer::new(MAX_REQUEST_SIZE));
+    if private {
+        return same_origin::protect_reads(app);
+    }
+    app
 }
 
 #[cfg(test)]

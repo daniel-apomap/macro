@@ -1,0 +1,31 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-static-files}
+spec:
+  podSelector: {matchLabels: {app: workspace-static-files}}
+  policyTypes: [Ingress, Egress]
+  # Browsers come through the gateway; storage reads channel pictures and
+  # stores canvas and chat images through the internal routes.
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: workspace-gateway}}
+        - podSelector: {matchLabels: {app: workspace-storage}}
+      ports: [{protocol: TCP, port: 8080}]
+  # The installation adds MacroDB and the object endpoint (see the README).
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchExpressions: [{key: k8s-app, operator: In, values: [kube-dns, coredns]}]}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-static-files-clients-egress}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [workspace-gateway, workspace-storage]}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-static-files}}}]
+      ports: [{protocol: TCP, port: 8080}]

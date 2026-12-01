@@ -3,3 +3,4 @@
 !package-lock.json
 !/*.mjs
 !/feature-flags.json
+!/ai-models.json

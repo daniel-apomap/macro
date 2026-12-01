@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workspace_call_capture SET expires_at = $2 WHERE call_id = $1 AND expires_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e97c97ad073a4862b22cc09b248b7089727bce9812b9f53ea0b8588918fc1914"
+}

@@ -15,6 +15,9 @@ pub struct Config {
     pub environment: Environment,
     /// The internal API key used to authorize service requests.
     pub internal_api_key: InternalApiKey,
+    /// Require the strict public DNS resolver and ignore environment proxies.
+    #[macro_config_default(false)]
+    pub image_proxy_public_only: bool,
 }
 
 impl Config {

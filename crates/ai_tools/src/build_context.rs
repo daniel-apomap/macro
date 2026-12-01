@@ -109,6 +109,15 @@ pub fn service_feature_flags(
     .map_err(|error| anyhow::anyhow!("invalid feature flag configuration: {error}"))
 }
 
+/// The key Lexical's internal routes take: `LEXICAL_SERVICE_AUTH_KEY` when the
+/// deployment sets one (a self-hosted install's private Lexical checks its own
+/// key, as document storage already allows), otherwise `internal_api_key`.
+pub fn lexical_service_key(internal_api_key: &str) -> String {
+    macro_env_var::maybe_read_env("LEXICAL_SERVICE_AUTH_KEY")
+        .filter(|key| !key.is_empty())
+        .unwrap_or_else(|| internal_api_key.to_owned())
+}
+
 /// The text-to-image provider for the GenerateImage tool: Gemini's Nano
 /// Banana model when `GOOGLE_GENERATIVE_AI_API_KEY` is set, otherwise the
 /// unconfigured generator, whose calls fail with a clear message rather than
@@ -309,7 +318,10 @@ pub async fn build_tool_service_context_from_env(
         sync_service_url,
     ));
     let email_ext_client = Arc::new(EmailServiceClientExternal::new(email_service_url.clone()));
-    let lexical_client = LexicalClient::new(env.internal_api_key.to_string(), lexical_service_url);
+    let lexical_client = LexicalClient::new(
+        lexical_service_key(&env.internal_api_key.to_string()),
+        lexical_service_url,
+    );
 
     let frecency_storage = FrecencyPgStorage::new(pool.clone());
     let frecency_service = FrecencyQueryServiceImpl::new(frecency_storage.clone());

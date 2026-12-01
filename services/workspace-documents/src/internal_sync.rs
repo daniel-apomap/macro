@@ -21,7 +21,7 @@ use crate::{
     api::{Grant, access_error},
     service::Workspace,
     socket,
-    store::{self, management::RoomError},
+    store::{self, management::RoomError, surface::Parent},
 };
 
 mod folder_copy;
@@ -100,14 +100,33 @@ async fn initialize(
     }
     match store::management::initialize(&app.pool, &id.to_string(), &request.snapshot).await {
         Ok(()) => {}
-        Err(RoomError::NotFound) if app.form_rooms_enabled => {
-            store::form::initialize(&app.pool, id, &request.snapshot)
-                .await
-                .map_err(IntoResponse::into_response)?;
-        }
+        Err(RoomError::NotFound) => initialize_surface(&app, id, &request.snapshot)
+            .await
+            .map_err(IntoResponse::into_response)?,
         Err(error) => return Err(error.into_response()),
     }
     Ok(StatusCode::OK)
+}
+
+/// A surface's own parent selects its room; DSS never chooses the table.
+async fn initialize_surface(
+    app: &Workspace,
+    id: Uuid,
+    snapshot: &[u8],
+) -> Result<(), store::surface::Error> {
+    match app.enabled_surface_parent(id).await? {
+        Some(Parent::Form) => store::form::initialize(&app.pool, id, snapshot).await,
+        Some(Parent::Initiative) => store::description::initialize(&app.pool, id, snapshot).await,
+        None => Err(store::surface::Error::NotFound),
+    }
+}
+
+async fn surface_exists(app: &Workspace, id: Uuid) -> Result<bool, store::surface::Error> {
+    match app.enabled_surface_parent(id).await? {
+        Some(Parent::Form) => store::form::exists(&app.pool, id).await,
+        Some(Parent::Initiative) => store::description::exists(&app.pool, id).await,
+        None => Ok(false),
+    }
 }
 
 #[tracing::instrument(skip_all, fields(document.id = %id), err)]
@@ -115,10 +134,9 @@ async fn exists(State(app): State<App>, Path(id): Path<Uuid>) -> Result<StatusCo
     if store::room_exists(&app.pool, &id.to_string())
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
-        || (app.form_rooms_enabled
-            && store::form::exists(&app.pool, id)
-                .await
-                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?)
+        || surface_exists(&app, id)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
     {
         return Ok(StatusCode::OK);
     }

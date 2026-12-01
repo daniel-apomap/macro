@@ -63,9 +63,31 @@ impl StaticFileServiceClient {
     #[tracing::instrument(skip(self), err)]
     /// Get file metadata from static file service
     pub async fn get_file_metadata(&self, file_id: &str) -> Result<Option<FileMetadata>> {
-        let full_url = format!("{}/internal/file/metadata/{}", self.url, file_id);
+        self.file_metadata(file_id, None).await
+    }
 
-        let response = self.client.get(&full_url).send().await?;
+    /// Read file metadata as an acting user. The private service checks that
+    /// user's current access, not the service key's identity.
+    #[tracing::instrument(skip(self, actor_id), err)]
+    pub async fn get_file_metadata_as(
+        &self,
+        file_id: &str,
+        actor_id: &str,
+    ) -> Result<Option<FileMetadata>> {
+        self.file_metadata(file_id, Some(actor_id)).await
+    }
+
+    async fn file_metadata(
+        &self,
+        file_id: &str,
+        actor_id: Option<&str>,
+    ) -> Result<Option<FileMetadata>> {
+        let full_url = format!("{}/internal/file/metadata/{}", self.url, file_id);
+        let mut request = self.client.get(&full_url);
+        if let Some(actor_id) = actor_id {
+            request = request.header(crate::INTERNAL_MACRO_USER_ID_HEADER, actor_id);
+        }
+        let response = request.send().await?;
 
         let status_code = response.status();
 

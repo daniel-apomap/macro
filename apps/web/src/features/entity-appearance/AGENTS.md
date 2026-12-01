@@ -41,6 +41,8 @@ snippets, task projects (initiatives), forms, databases, and saved views.
 ## Gotchas
 
 - Gate every editor entry point with `enableEntityAppearance` (`enable-entity-appearance`); dev defaults on and `VITE_ENABLE_ENTITY_APPEARANCE` overrides locally.
+- In the self-hosted profile, keep routine appearance edits off. Persisted
+  routine appearance still renders; the editor only supports the DSS hosts.
 - When the flag is off, close open pickers but retain saved appearance rendering and API/SDK access; keep authorization independent.
 - Do not change content recency or send notifications when appearance changes.
 - Apply each icon, emoji, color, or Remove pick immediately without closing the editor; dismissal never undoes a pick.

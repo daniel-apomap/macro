@@ -190,10 +190,12 @@ pub(super) async fn read_original<
         .original(&access.entity_access_receipt, &document, version)
         .await
     {
-        Ok((file_type, length, chunks)) => attachment_response(file_type.mime_type())
-            .header(header::CONTENT_LENGTH, length)
-            .body(Body::from_stream(chunks))
-            .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response()),
+        Ok((file_type, length, chunks)) => attachment_response(
+            crate::domain::pdf_read::private_original_media_type(file_type),
+        )
+        .header(header::CONTENT_LENGTH, length)
+        .body(Body::from_stream(chunks))
+        .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response()),
         Err(error) => error.into_response(),
     }
 }

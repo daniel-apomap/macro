@@ -11,6 +11,8 @@ internal-auth-key-authenticated requests.
 - `src/lib.rs`: `StaticFileServiceClient`, constructed with the internal auth
   key and base URL; sets `x-internal-auth-key` on every request.
 - `src/put_file.rs`, `src/get_file.rs`, `src/delete_file.rs`: one request each.
+- Private workspace reads act for the viewer. Use `get_file_metadata_as`
+  rather than treating the internal key as permission to read an attachment.
 
 ## Scope
 

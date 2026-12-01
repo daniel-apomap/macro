@@ -21,9 +21,16 @@ reference the real `Document` identity. The room header, incremental
 updates, and retired room IDs must be backed up and restored as part of the
 same MacroDB snapshot. Never allow a retired room ID to be initialized again:
 replicas and snapshot caches use the ID and the room-local revision.
+`workspace_static_files.files` stores private upload purpose and the first
+authoritative source. Only the private component enables the source-binding
+triggers. A repost never rewrites the source and an older, unclassified row
+does not acquire an audience by inference.
 `workspace_sync.form_rooms` stores private form drafts under their
 `collab_surfaces` ID. Back them up with the forms and bindings. Applying the
 table migration does not import or enable any drafts.
+`workspace_sync.initiative_description_rooms` stores project descriptions the
+same way, under the initiative's surface ID; back them up with the
+initiatives and bindings.
 
 - Owns: MacroDB's schema (`migrations/`) and the `sqlx::query!` call sites for
   the tables listed in `src/lib.rs`.
@@ -51,6 +58,8 @@ transaction or after the copy cleanup worker erases the exact staged version.
 `workspace_queue` holds `pg_queue`'s pending messages and dead letters for
 installations without SQS. Pending rows are transient work; dead letters stay
 until an operator removes them.
+`workspace_call_capture` holds the single private capture attempt
+for one live call and its expiry after archiving. It holds no audio or text.
 `workspace_sync.folder_copy_tickets` holds bounded, reconstructed plain-note
 seeds. Only the room service stages and expires them. DSS consumes a ticket
 through the narrow install function in the folder publish transaction and
@@ -105,7 +114,15 @@ It locks the team and revokes the named human member's team and channel access
 without granting either runtime role `DELETE` on `team_user`.
 `workspace_auth.feature_flags` holds workspace-wide web feature flag values,
 keyed by the catalog in `services/workspace-auth/feature-flags.json`; no row
-means the web build's value. Only that writer gets grants on it.
+means the web build's value. Only the settings writer gets grants on the
+table. `workspace_crm.merge_gate` exposes only the CRM merge boolean, never
+the audit fields or the private bootstrap schema. DSS only gets a view read.
+`workspace_ai.model_policy` (its own schema) is the singleton choice of chat
+models a self-hosted workspace allows and its default, from
+`services/workspace-auth/ai-models.json`; no row means none is enabled. The
+settings writer writes it and the agent harness login only reads it, so it
+stays out of `workspace_auth` (whose ACL the bootstrap check pins) and out
+of `public` (whose default privileges give storage write access).
 
 The direct-agent participant trigger uses the agent table owner's privileges
 for its indexed lookup. Keep it bound to `public.comms_channel_participants`

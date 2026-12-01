@@ -2096,7 +2096,11 @@ struct FakePictureFiles {
 }
 
 impl ChannelPictureFiles for FakePictureFiles {
-    async fn get_picture_file(&self, _file_id: Uuid) -> anyhow::Result<Option<ChannelPictureFile>> {
+    async fn get_picture_file(
+        &self,
+        _file_id: Uuid,
+        _actor: &MacroUserIdStr<'_>,
+    ) -> anyhow::Result<Option<ChannelPictureFile>> {
         if self.fail {
             anyhow::bail!("static-file service unavailable");
         }

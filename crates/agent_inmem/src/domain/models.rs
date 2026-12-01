@@ -2,6 +2,7 @@
 
 use std::sync::OnceLock;
 
+use agent::self_hosted;
 use chat::domain::models::CHAT_MODELS;
 
 /// Picker entry that lets Macro choose the model. Turns run on
@@ -46,6 +47,9 @@ pub const ROUTED_MODELS: &[(&str, &str)] = &[
 /// none (closed chat models keep their frontend names).
 #[must_use]
 pub fn display_name(id: &str) -> &str {
+    if let Some(model) = self_hosted::catalog_model(id) {
+        return &model.label;
+    }
     ROUTED_MODELS
         .iter()
         .find_map(|(model, name)| (*model == id).then_some(*name))
@@ -53,11 +57,19 @@ pub fn display_name(id: &str) -> &str {
 }
 
 /// Auto, then the closed chat models, then the routed extras, in picker order.
+/// A self-hosted deployment (strict model routing) offers its catalog
+/// instead; its model policy then narrows that to what the workspace enabled.
 #[must_use]
 pub fn advertised_models() -> &'static [&'static str] {
     static MODELS: OnceLock<Vec<&'static str>> = OnceLock::new();
     MODELS
         .get_or_init(|| {
+            if self_hosted::strict_routing() {
+                return self_hosted::catalog()
+                    .iter()
+                    .map(|model| model.id.as_str())
+                    .collect();
+            }
             let mut models = Vec::with_capacity(CHAT_MODELS.len() + ROUTED_MODELS.len());
             models.push(AUTO_MODEL);
             models.extend_from_slice(CHAT_MODELS);
@@ -81,6 +93,9 @@ pub fn advertised_models() -> &'static [&'static str] {
 /// Unknown models remain unknown rather than being advertised as text-only.
 #[must_use]
 pub fn supports_images(id: &str) -> Option<bool> {
+    if let Some(model) = self_hosted::catalog_model(id) {
+        return Some(model.supports_images);
+    }
     let id = resolve(id);
     if CHAT_MODELS.contains(&id) {
         return Some(true);
@@ -113,6 +128,9 @@ pub fn supports_images(id: &str) -> Option<bool> {
 /// models stay unknown rather than being given a guess.
 #[must_use]
 pub fn context_window(id: &str) -> Option<u64> {
+    if let Some(model) = self_hosted::catalog_model(id) {
+        return Some(model.context_window);
+    }
     Some(match resolve(id) {
         "anthropic/claude-sonnet-5-5"
         | "anthropic/claude-opus-5-5"

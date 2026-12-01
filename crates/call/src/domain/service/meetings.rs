@@ -233,6 +233,37 @@ impl<
         Ok(meeting)
     }
 
+    /// A channel link identifies an active call, but never grants admission.
+    pub(super) async fn authorize_invitation(
+        &self,
+        meeting: &Meeting,
+        actor: Option<MacroUserIdStr<'_>>,
+    ) -> Result<(), CallError> {
+        if meeting.channel_id.is_none() {
+            return Ok(());
+        }
+
+        let Some(actor) = actor else {
+            return Err(CallError::Forbidden(
+                "Sign in to join this call".to_string(),
+            ));
+        };
+        let call_id = meeting
+            .channel_call_id
+            .ok_or_else(|| CallError::NotFound("This call has ended".to_string()))?;
+        if !self
+            .repo
+            .can_join_call(&call_id, actor.as_ref())
+            .await
+            .map_err(|error| CallError::Internal(error.into()))?
+        {
+            return Err(CallError::Forbidden(
+                "Only current channel members can join this call".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
     #[tracing::instrument(err, skip_all)]
     pub(super) async fn preview_invitation(
         &self,
@@ -242,11 +273,8 @@ impl<
         use crate::domain::meetings::{MeetingParticipant, MeetingParticipants};
 
         let meeting = self.resolve_invitation(&token).await?;
-        if meeting.channel_id.is_some() && actor.is_none() {
-            return Err(CallError::Forbidden(
-                "Sign in to view this call".to_string(),
-            ));
-        }
+        self.authorize_invitation(&meeting, actor).await?;
+
         let mut participants = Vec::new();
         let Some(call_id) = meeting.call_id else {
             return Ok(MeetingParticipants { participants });
@@ -345,11 +373,15 @@ impl<
                 channel_id: None,
                 created_by,
                 created_at: call.created_at,
-                recording_enabled: self.egress_s3_config.is_some(),
+                recording_enabled: self.organizer_capture.is_none()
+                    && self.egress_s3_config.is_some(),
             }));
             let mut metadata = CallNotificationMetadata::new(call.id, None);
             metadata.created_by = Some(call.created_by.clone());
             self.publish_call_notification(CallNotificationEvent::Started(metadata));
+            if self.organizer_capture.is_some() {
+                return Ok((call, created));
+            }
             // Token issuance needs a room, not a running recorder or agent.
             // Only the allocation winner schedules these best-effort services.
             let rtc = self.rtc_client.clone();
@@ -379,6 +411,9 @@ impl<
         agent_attributed: bool,
     ) -> Result<CallTokenResponse, CallError> {
         let meeting = self.resolve_invitation(&token).await?;
+        self.authorize_invitation(&meeting, Some(actor.copied()))
+            .await?;
+
         if matches!(request.on_other_call, OnOtherCall::Fail)
             && let Some((other_id, _)) = self
                 .repo
@@ -506,12 +541,8 @@ impl<
     ) -> Result<CallTokenResponse, CallError> {
         let name = request.validate()?;
         let meeting = self.resolve_invitation(&token).await?;
-        // A channel link cannot grant access to non-account guests.
-        if meeting.channel_id.is_some() {
-            return Err(CallError::Forbidden(
-                "Sign in to join this call".to_string(),
-            ));
-        }
+        self.authorize_invitation(&meeting, None).await?;
+
         let (call, started) = self.prepare_meeting_call(&meeting).await?;
         let guest_id = GuestId::generate();
         // Lock and persist before minting so a join racing archival fails here.
@@ -721,15 +752,15 @@ pub(super) async fn start_meeting_recording<R: CallRepository, C: CallRtcClient>
     call_id: Uuid,
     room_name: &str,
     config: Option<&EgressS3Config>,
-) {
+) -> bool {
     let Some(config) = config else {
-        return;
+        return false;
     };
     let egress_id = match rtc.start_room_composite_egress(room_name, config).await {
         Ok(id) => id,
         Err(error) => {
             tracing::error!(error=?error, "failed to record meeting");
-            return;
+            return false;
         }
     };
     let active = match repo.attach_meeting_recording(&call_id, &egress_id).await {
@@ -754,4 +785,5 @@ pub(super) async fn start_meeting_recording<R: CallRepository, C: CallRtcClient>
             )
             .ok();
     }
+    active
 }

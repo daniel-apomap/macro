@@ -6,9 +6,6 @@ configMapGenerator:
   - name: workspace-gateway-nginx
     behavior: merge
     files: [data-workflows-form-layout.routes]
-  - name: workspace-meeting-routes
-    behavior: merge
-    files: [form-layout-token.conf]
 patches:
   - target:
       kind: Deployment

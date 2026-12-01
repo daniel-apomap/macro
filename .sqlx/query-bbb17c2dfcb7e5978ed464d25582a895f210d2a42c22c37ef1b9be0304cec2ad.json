@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.snapshot, r.peer_authors AS \"peer_authors!: Json<Authors>\"\n           FROM workspace_sync.initiative_description_rooms r\n           JOIN public.collab_surfaces s ON s.id = r.surface_id\n           WHERE r.surface_id = $1 AND s.parent_entity_type = 'initiative'\n             AND s.parent_entity_id = s.id AND s.state = 'ready' AND s.deleted_at IS NULL\n           FOR UPDATE OF r FOR SHARE OF s",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "snapshot",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 1,
+        "name": "peer_authors!: Json<Authors>",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "bbb17c2dfcb7e5978ed464d25582a895f210d2a42c22c37ef1b9be0304cec2ad"
+}

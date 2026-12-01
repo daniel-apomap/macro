@@ -13,6 +13,7 @@ pub struct ApiContext {
     pub authorization_state: MacroAuthorizationState<AuthorizationService>,
     pub environment: Environment,
     pub http_client: reqwest::Client,
+    pub public_only: bool,
     /// Verifies the signed scope of an agent run's credential.
     pub jwt_validation_args: JwtValidationArgs,
 }

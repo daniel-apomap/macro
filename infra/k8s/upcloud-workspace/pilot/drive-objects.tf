@@ -17,7 +17,7 @@ locals {
   drive_bucket_arn  = "arn:aws:s3:::${local.drive_bucket_name}"
   drive_object_policy = {
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect   = "Allow"
         Action   = ["s3:GetBucketVersioning"]
@@ -33,7 +33,11 @@ locals {
         # macro|user/document-id/converted.pdf. DSS validates the actual key.
         Resource = ["${local.drive_bucket_arn}/macro|*/*/*"]
       },
-    ]
+      ], var.enable_call_recording_storage ? [{
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:DeleteObject"]
+        Resource = [local.recording_objects_arn]
+    }] : [])
   }
 }
 

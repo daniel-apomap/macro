@@ -1,9 +1,11 @@
 use std::str::FromStr;
 
 use crate::api::context::{AppState, AuthorizationService};
+use crate::api::same_origin::{MAX_UPLOAD_BYTES, profile_subject};
 use crate::model::api::*;
 use crate::service::dynamodb::model::MetadataObject;
-use axum::extract::{Json, State};
+use crate::service::private_reads::Purpose;
+use axum::extract::{Json, OriginalUri, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
@@ -11,6 +13,11 @@ use chrono::Utc;
 use macro_authorization::{MacroAuthorizationExtractor, UserOrInternal};
 use model::document::FileType;
 use uuid::Uuid;
+
+#[derive(Debug, serde::Deserialize)]
+pub struct ReservationQuery {
+    purpose: Option<String>,
+}
 
 #[utoipa::path(
   put,
@@ -23,10 +30,11 @@ use uuid::Uuid;
     (status = 500, body=String),
   ),
 )]
-#[tracing::instrument(skip(ctx, user), fields(actor = %user.acting_entity()))]
+#[tracing::instrument(skip_all)]
 pub async fn put_presigned_url(
     State(ctx): State<AppState>,
     user: MacroAuthorizationExtractor<AuthorizationService, UserOrInternal>,
+    OriginalUri(uri): OriginalUri,
     Json(request): Json<PutFileRequest>,
 ) -> Result<Response, Response> {
     // Checked before any metadata is written, so a rejected request leaves no row.
@@ -56,12 +64,47 @@ pub async fn put_presigned_url(
             })
     }?;
 
+    let mut purpose = Purpose::Private;
+    if ctx.private_reads.is_some() {
+        let Query(query) =
+            Query::<ReservationQuery>::try_from_uri(&uri).map_err(IntoResponse::into_response)?;
+        match query.purpose.as_deref() {
+            None => {}
+            Some("profile_picture") => {
+                let subject =
+                    profile_subject(&user).ok_or_else(|| StatusCode::FORBIDDEN.into_response())?;
+                purpose = Purpose::ProfilePicture(subject);
+            }
+            Some(_) => {
+                return Err((StatusCode::BAD_REQUEST, "unknown file purpose").into_response());
+            }
+        }
+        if !purpose.accepts(&content_type) {
+            return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response());
+        }
+        if request
+            .content_length
+            .is_some_and(|length| length > MAX_UPLOAD_BYTES as u64)
+        {
+            return Err(StatusCode::PAYLOAD_TOO_LARGE.into_response());
+        }
+    }
+
     let request_content_length = request.content_length;
 
-    let id: String = Uuid::new_v4().to_string();
+    let id = if ctx.private_reads.is_some() {
+        Uuid::now_v7()
+    } else {
+        Uuid::new_v4()
+    }
+    .to_string();
     let static_file_key = s3_key::StaticFileKey::new(&id);
     let s3_key = static_file_key.to_key();
-    let permalink = format!("{}/{}", ctx.public_url, s3_key);
+    let permalink = format!(
+        "{}/{}",
+        ctx.public_url.as_ref().as_ref().trim_end_matches('/'),
+        s3_key
+    );
 
     let owner_id = user.authorization.user.macro_user_id.as_ref().to_string();
 
@@ -77,16 +120,21 @@ pub async fn put_presigned_url(
     };
 
     ctx.metadata_client
-        .put_metadata(metadata)
+        .put_metadata(metadata, request_content_length, purpose)
         .await
         .map_err(|err| {
-            tracing::error!(error=?err, "coult not create metadata");
+            tracing::error!(error=?err, "could not create metadata");
             (StatusCode::INTERNAL_SERVER_ERROR, "internal server error").into_response()
         })?;
 
     let upload_url = ctx
-        .storage_client
-        .put_presigned_url(s3_key.clone(), content_type.clone(), request_content_length)
+        .upload_url(
+            &user.authorization.caller,
+            &id,
+            s3_key.clone(),
+            content_type.clone(),
+            request_content_length,
+        )
         .await
         .map_err(|err| {
             tracing::error!(error=?err, "could not create presigned url");

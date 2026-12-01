@@ -149,7 +149,7 @@ existing Cilium DNS inspection rule for DSS. Provisioning storage alone does
 not enable uploads. On workers without the converter sandbox, use
 `self-host/storage-api/drive-files/browser` for PDF and images. Enable the
 [full Drive files component](../../../self-host/storage-api/drive-files/README.md)
-instead only after a worker passes the Word conversion probe. Both profiles
+instead only after a worker passes the current Office conversion probe. Both profiles
 use the same bucket, credentials and OpenTofu state.
 Do not widen `pilot-object-egress`, which remains for `workspace-documents`.
 In the private overlay, patch `matchName` to the **same exact hostname** as
@@ -175,7 +175,14 @@ old one.
 
 ## UKS node options
 
-The recorded image pull succeeded on both pilot workers. Both denied the
+For the `RuntimeDefault` worker built from this tree, use the
+[current image and CNI qualification](worker-qualification.md). It can run
+on the existing worker pool if the matching node and runtime pass. Do not
+provision a worker, install a runtime or change the node's security profile
+just to use the current image. The record below applies to the **earlier
+Bubblewrap image**, not the release built from this tree.
+
+The earlier image pull succeeded on both pilot workers. Both denied the
 nested namespace setup under `RuntimeDefault` and lacked the required
 `Localhost` profile. That leaves Word uploads, folder ZIP extraction and
 attachment text blocked on the current pilot workers. The browser component
@@ -194,8 +201,8 @@ and attachment are now in the original pilot state.
   `STARTER-2xCPU-4GB` worker. The existing application group stays at two
   nodes. The preview pod and its probe tolerate `dedicated=drive-parser:NoSchedule`;
   ordinary application pods do not. The group does **not** set the
-  `workspace-drive-preview-sandbox` label, even on replacement. The preview
-  pod requests 250m CPU and 256 MiB and can use up to 2 CPU and 768 MiB.
+  runtime qualification label, even on replacement. Check the current
+  preview Deployment for resource requests and limits.
   One qualified worker does not provide failover.
 - A [RuntimeClass](https://kubernetes.io/docs/concepts/containers/runtime-class/)
   requires a configured runtime handler on the node. A manifest alone cannot
@@ -216,7 +223,8 @@ Once the private management path is available, set
 [original locked state](../README.md#state-and-apply) and apply only a saved
 plan that creates `upcloud_kubernetes_node_group.parser[0]` and changes
 nothing else. Keep that input in subsequent plans while the group is wanted.
-Install the reviewed runtime configuration, then run the probe below.
+Install the reviewed runtime configuration only if it is required. Then
+qualify the current image and runtime together.
 If qualification fails, remove the probe and leave the node unlabelled.
 Unset the public-key input and review a new locked plan: it must delete only
 that group. Confirm it hosts no application pods or persistent volumes before
@@ -288,19 +296,16 @@ For a dedicated node image or its administrator's bootstrap:
    let tenants submit pods or select this profile with another runtime.
    Keep gVisor's host syscall filter and OCI workload seccomp enforcement on.
 3. Register the [RuntimeClass](parser-runtime/runtime-class.yaml) only after
-   the node has that handler. Use `--runtime-class drive-parser --processing`
-   for the per-node probe. For the release, include the
-   [pilot runtime component](parser-runtime/kustomization.yaml) after the
-   full Drive component to select the same class on the serving pod. A class,
-   label or local pass does not prove pod networking, CNI isolation or
-   cross-user search on the installation. Do not enable employee routes
-   until the installation checks below pass.
+   the node has that handler. The [runtime component](parser-runtime/kustomization.yaml)
+   selects that class on the serving pod. Qualify the current image under
+   the same approved class before using it. Do not substitute the legacy
+   Bubblewrap seccomp profile for the current workload's `RuntimeDefault`.
 
 ## Qualify a conversion worker
 
-In a separately authorized qualification, use an eligible node that already
-has the reviewed `Localhost` profile. In the installation overlay, pin the
-same digest the probe will run, and reuse the existing pull-only Secret:
+Use the [current worker and CNI checks](worker-qualification.md) in a
+separately authorized qualification. In the installation overlay, pin the
+same image digest that passed on the target workers, and use the pull-only Secret:
 
 ```yaml
 images:
@@ -315,46 +320,8 @@ patches:
         value: [{name: pilot-managed-registry-pull}]
 ```
 
-Render the probe from the same source revision as the image. `NODE_HOSTNAME`
-is the target node's `kubernetes.io/hostname` label. For the
-[processing extension](../../../self-host/storage-api/drive-files/processing/README.md),
-include `--processing`; omit it for the Word-only profile.
-
-```sh
-python3 infra/k8s/upcloud-workspace/pilot/tests/render_preview_probe.py \
-  "$NODE_HOSTNAME" "$CONVERTER_IMAGE_BY_DIGEST" "$PULL_SECRET_NAME" --processing > "$PROBE_YAML"
-kubectl -n macro-pilot create -f "$PROBE_YAML"
-kubectl -n macro-pilot wait --for=condition=complete \
-  job/workspace-drive-preview-probe --timeout=160s
-kubectl -n macro-pilot get pods -l job-name=workspace-drive-preview-probe \
-  -o 'custom-columns=NODE:.spec.nodeName,IMAGE:.status.containerStatuses[0].imageID'
-kubectl -n macro-pilot logs job/workspace-drive-preview-probe
-```
-
-Run one probe at a time. Confirm the node and the running image against the
-intended release. Require a completed Job and passing fixture results, not
-just a successful pull or a healthy HTTP process. If the installation uses
-a dedicated runtime handler, pass `--runtime-class "$PARSER_RUNTIME_CLASS"`
-and set the preview Deployment's `spec.template.spec.runtimeClassName` to
-that same installed class. This option does not install a handler or change
-the required seccomp profile.
-
-The probe uses the release pod's isolation and limits. It verifies DOCX
-preview text and parser isolation from parent files, environment and
-network. With `--processing` it also tests
-ZIP acceptance and rejection and bounded PDF text extraction. It logs fixture
-results without exporting a PDF. It has no Service, token, or storage
-credentials and does not install profiles or label nodes.
-
-On failure, inspect Job and Pod events and leave the node unlabelled. Delete
-only the probe resources created by this run with
-`kubectl -n macro-pilot delete --ignore-not-found -f "$PROBE_YAML"`. The Job's
-TTL does not remove the probe ConfigMap or NetworkPolicy. Label only passing
-nodes. Retest after replacement, runtime or profile changes. Test peer-only
-ingress and denied egress under the site's Cilium policy and run the paired
-browser and DSS checks before opening any employee routes. The Job only tests
-the parser and its inner sandbox; a deny policy in the render does not prove
-Cilium enforced it.
+Keep the browser-only profile if the Job, network or application check fails.
+Do not treat the historic registry digest as the image to enable.
 
 ## Offline qualification
 

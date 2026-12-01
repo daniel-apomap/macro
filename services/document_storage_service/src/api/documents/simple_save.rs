@@ -56,6 +56,8 @@ pub async fn handler(
     _access: DocumentAccessExtractor<EditAccessLevel, EntityAccessService, AuthorizationService>,
     State(state): State<ApiContext>,
     user: MacroAuthorizationExtractor<AuthorizationService, UserOrInternal>,
+    // Request-scoped metadata from ensure_document_exists, not shared state.
+    // ast-grep-ignore: rust-no-axum-extension-param
     document_context: Extension<DocumentBasic>,
     Path(Params { document_id }): Path<Params>,
     mut multipart: Multipart,
@@ -74,6 +76,13 @@ pub async fn handler(
                 .send(StatusCode::BAD_REQUEST);
         }
     };
+
+    if state.config.dss_private_pdf_reads && file_type == FileType::Pptx {
+        return GenericResponse::builder()
+            .message("Private presentations are preview-only")
+            .is_error(true)
+            .send(StatusCode::UNPROCESSABLE_ENTITY);
+    }
 
     if file_type.is_image() {
         tracing::error!(file_type=?file_type, "cannot simple save image file");

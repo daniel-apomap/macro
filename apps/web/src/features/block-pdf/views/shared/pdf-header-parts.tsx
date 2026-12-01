@@ -6,7 +6,7 @@ import { t } from '@app/lib/i18n';
 import { useHasModificationData } from '@block-pdf/signal/save';
 import { useHasComments } from '@block-pdf/store/comments/commentStore';
 import {
-  downloadDocxDocument,
+  downloadOfficeDocument,
   downloadPdfDocument,
   printPdfDocument,
 } from '@block-pdf/util/pdf-file-actions';
@@ -59,6 +59,8 @@ export function usePdfHeaderTools() {
 
   const itemType = blockNameToItemType(blockName);
   const fileType = blockMetadataSignal()?.fileType;
+  const officeType =
+    fileType === 'docx' || fileType === 'pptx' ? fileType : undefined;
 
   const copyLink = () => copyEntityLink(createShareUrl(LocationType.General));
 
@@ -85,11 +87,12 @@ export function usePdfHeaderTools() {
     })
   );
 
-  const downloadDocx = createCallback(() =>
-    downloadDocxDocument({
+  const downloadOriginal = createCallback((fileType: 'docx' | 'pptx') =>
+    downloadOfficeDocument({
       ...fileActionAuth(),
       documentId,
       fileName: fileName(),
+      fileType,
     })
   );
 
@@ -112,15 +115,17 @@ export function usePdfHeaderTools() {
       icon: DownloadIcon,
       action: download,
     },
-    ...(fileType === 'docx'
+    ...(officeType
       ? [
           {
             group: 'file',
             get label() {
-              return t('entityActions.downloadAsDocx');
+              return officeType === 'docx'
+                ? t('entityActions.downloadAsDocx')
+                : 'Download PPTX';
             },
             icon: DownloadIcon,
-            action: downloadDocx,
+            action: () => downloadOriginal(officeType),
           } as const,
         ]
       : []),

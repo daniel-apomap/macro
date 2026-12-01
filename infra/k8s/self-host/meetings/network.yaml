@@ -3,7 +3,7 @@ kind: NetworkPolicy
 metadata: {name: workspace-meeting-signaling}
 spec:
   podSelector:
-    matchExpressions: [{key: app, operator: In, values: [workspace-gateway, workspace-documents]}]
+    matchExpressions: [{key: app, operator: In, values: [workspace-gateway, workspace-storage]}]
   policyTypes: [Egress]
   egress:
     - to: [{podSelector: {matchLabels: {app: workspace-livekit}}}]
@@ -18,7 +18,7 @@ spec:
   ingress:
     - from:
         - podSelector: {matchLabels: {app: workspace-gateway}}
-        - podSelector: {matchLabels: {app: workspace-documents}}
+        - podSelector: {matchLabels: {app: workspace-storage}}
       ports: [{port: 7880, protocol: TCP}]
     - ports:
         - {port: 3478, protocol: UDP}
@@ -31,3 +31,22 @@ spec:
     # Embedded TURN may relay to this SFU, not to other services or the internet.
     - to: [{podSelector: {matchLabels: {app: workspace-livekit}}}]
       ports: [{port: 7882, protocol: UDP}, {port: 30000, endPort: 30199, protocol: UDP}]
+    # Signed room and participant webhooks go to storage's call service.
+    - to: [{podSelector: {matchLabels: {app: workspace-storage}}}]
+      ports: [{port: 8080, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchExpressions: [{key: k8s-app, operator: In, values: [kube-dns, coredns]}]}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+# LiveKit posts webhooks to storage's port. Storage's routes check their own
+# credentials; this policy cannot narrow the SFU to the webhook path.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-storage-livekit-webhook}
+spec:
+  podSelector: {matchLabels: {app: workspace-storage}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-livekit}}}]
+      ports: [{port: 8080, protocol: TCP}]

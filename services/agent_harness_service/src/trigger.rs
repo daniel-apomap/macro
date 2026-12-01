@@ -152,7 +152,10 @@ async fn run(
         admission,
         messages,
     } = services;
-    let lexical = LexicalClient::new(internal_api_key, LexicalServiceUrl::new()?.to_string());
+    let lexical = LexicalClient::new(
+        ai_tools::lexical_service_key(&internal_api_key),
+        LexicalServiceUrl::new()?.to_string(),
+    );
     let documents = DocumentStorageServiceClient::new(
         document_storage_service_auth_key,
         DocumentStorageServiceUrl::new()?.to_string(),

@@ -60,7 +60,7 @@ inside the window of live, authorized keys. Task hits include the properties
 the Tasks view uses to check its filters. `POST /search` also serves
 company-only search through CRM's primary search provider.
 Only human-session `/search` may consult the optional private Drive text
-projection. Pass only the live binary keys admitted in its primary window.
+projection. Pass only the live PDF, DOCX and PPTX keys admitted in its primary window.
 See [self-hosted search](SELF_HOST_SEARCH.md) for the supported types, bounded
 queries, deployment grants and gaps. Do not pass PostgreSQL cursors to
 OpenSearch or reuse title-only cursors issued by an older DSS build.

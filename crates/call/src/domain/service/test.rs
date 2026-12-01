@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 mod access;
 mod active_meetings;
+mod capture;
 mod channel_startup;
 mod guest_chat;
 mod join;
@@ -463,15 +464,19 @@ impl crate::domain::ports::RecordingStorage for StubRecordingStorage {
     async fn open_recording(
         &self,
         _recording_key: &str,
-    ) -> anyhow::Result<Option<crate::domain::ports::RecordingDownload>> {
+        _byte_range: Option<&str>,
+    ) -> Result<Option<crate::domain::ports::RecordingDownload>, CallError> {
         unreachable!("recording download is not exercised by get_or_create_call tests")
     }
 
-    async fn presign_recording_url(&self, _recording_key: &str) -> anyhow::Result<String> {
+    async fn recording_url(&self, _: &Uuid, _recording_key: &str) -> anyhow::Result<String> {
         unreachable!("recording reads are not exercised by get_or_create_call tests")
     }
 
-    async fn presign_recording_preview_url(&self, _preview_key: &str) -> anyhow::Result<String> {
+    async fn presign_recording_preview_url(
+        &self,
+        _preview_key: &str,
+    ) -> anyhow::Result<Option<String>> {
         unreachable!("recording reads are not exercised by get_or_create_call tests")
     }
 

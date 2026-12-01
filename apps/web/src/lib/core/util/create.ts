@@ -527,12 +527,18 @@ export async function createCanvasFileFromJsonString(args: {
 }
 
 /** Uploads a file to the static file service and returns the id */
-export async function createStaticFile(file: File): Promise<string> {
+export async function createStaticFile(
+  file: File,
+  purpose?: 'profile_picture'
+): Promise<string> {
   const contentType = resolveUploadContentType(file);
-  const result = await staticFileClient.makePresignedUrl({
-    file_name: file.name,
-    content_type: contentType,
-  });
+  const result = await staticFileClient.makePresignedUrl(
+    {
+      file_name: file.name,
+      content_type: contentType,
+    },
+    purpose
+  );
   fireAndForget(invalidateUserQuota(), 'create-entity');
   if (result.isErr()) throw new Error('Failed to upload file');
 

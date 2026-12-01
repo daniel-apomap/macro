@@ -1,4 +1,4 @@
-"""Decode one Drive folder ZIP inside the preview sandbox, never to paths."""
+"""Decode one Drive folder ZIP in the parser jail, never to paths."""
 
 import json
 import shutil
@@ -15,7 +15,7 @@ MAX_DEPTH = 12
 MAX_PATH_BYTES = 1024
 MAX_MANIFEST_BYTES = 64 * 1024
 MAX_REPLY_BYTES = 4 + MAX_MANIFEST_BYTES + MAX_BYTES
-FORMATS = {"docx", "gif", "jpeg", "jpg", "pdf", "png", "webp"}
+FORMATS = {"docx", "gif", "jpeg", "jpg", "pdf", "png", "pptx", "webp"}
 
 
 class InvalidArchive(Exception):
@@ -135,6 +135,6 @@ def unpack(source, output):
 
 if __name__ == "__main__":
     try:
-        unpack("/input", sys.stdout.buffer)
+        unpack("input", sys.stdout.buffer)
     except (InvalidArchive, OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile):
         sys.exit(2)

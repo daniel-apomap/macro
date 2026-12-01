@@ -8,7 +8,11 @@ import {
   SettingsPage,
   SettingsRow,
 } from '../settings/primitives';
-import { WORKSPACE_FEATURES, type WorkspaceFeature } from './catalog';
+import {
+  WORKSPACE_FEATURES,
+  type WorkspaceFeature,
+  workspaceFeatureAvailable,
+} from './catalog';
 import {
   useSaveWorkspaceFeaturesMutation,
   useWorkspaceFeaturesQuery,
@@ -80,9 +84,11 @@ export function WorkspaceFeatures() {
       <Show when={values()}>
         {(stored) => (
           <SettingsCard>
-            <For each={WORKSPACE_FEATURES}>
+            <For each={WORKSPACE_FEATURES.filter((feature) =>
+              workspaceFeatureAvailable(feature, stored().available)
+            )}>
               {(feature) => {
-                const value = () => stored()[feature.key];
+                const value = () => stored().flags[feature.key];
                 return (
                   <SettingsRow
                     label={feature.label}

@@ -1474,6 +1474,10 @@ where
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        sqlx::query!("SET LOCAL statement_timeout = '15s'")
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         // A demotion after the receipt was made still hides the review.
         still_admin(&mut tx, scope, false).await?;
         let team = scope.team_id;

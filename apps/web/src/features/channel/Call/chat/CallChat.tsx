@@ -26,6 +26,7 @@ import {
   createMemo,
   createSignal,
   on,
+  onCleanup,
   Show,
   Suspense,
 } from 'solid-js';
@@ -92,6 +93,19 @@ function MemberCallChat(props: CallChatProps) {
       }
     )
   );
+
+  // The self-hosted profile has no live stream for call discussions, so
+  // refresh an open panel at the rate guests poll theirs.
+  if (import.meta.env.MODE === 'selfhost') {
+    createEffect(() => {
+      if (!props.open) return;
+      const timer = setInterval(
+        () => fireAndForget(chat.refresh(), 'call-chat'),
+        3000
+      );
+      onCleanup(() => clearInterval(timer));
+    });
+  }
 
   async function sendMessage(snapshot: InputSnapshot) {
     const senderId = userId();

@@ -13,9 +13,14 @@ spec:
           env:
             - name: MEDIA_ADDRESS
               valueFrom: {configMapKeyRef: {name: workspace-meeting-network, key: media-address}}
+            # Keep referenced variables before LIVEKIT_CONFIG after Kustomize merges env.
+            - name: SIGNING_KEY
+              valueFrom: {secretKeyRef: {name: workspace-livekit-auth, key: api-key}}
+            - {name: LIVEKIT_REDIS_CONFIG, value: ""}
             - name: LIVEKIT_CONFIG
               value: |
                 port: 7880
+                $(LIVEKIT_REDIS_CONFIG)
                 rtc:
                   node_ip: "$(MEDIA_ADDRESS)"
                   use_external_ip: false
@@ -28,6 +33,10 @@ spec:
                 room:
                   auto_create: false
                   max_participants: 32
+                # Signed with this key; storage verifies it with the same pair.
+                webhook:
+                  api_key: "$(SIGNING_KEY)"
+                  urls: ["http://workspace-storage:8080/call/webhook"]
           volumeMounts:
             - {$patch: delete, mountPath: /tls}
       volumes:

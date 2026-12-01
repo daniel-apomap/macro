@@ -909,8 +909,8 @@ impl<R: MessageRepository, E: MessageEventPublisher> MessageService<R, E> {
                         .map_err(|_| MessageError::Invalid("invalid mentioned bot"))?;
                     continue;
                 }
-                // Static media is already readable by any authenticated user who
-                // has its UUID, matching static_file_service's read policy.
+                // Static media identifiers are not access grants. The private
+                // file store checks the original attachment and parent on read.
                 MessageReferenceKind::StaticImage
                 | MessageReferenceKind::StaticVideo
                 | MessageReferenceKind::StaticAudio

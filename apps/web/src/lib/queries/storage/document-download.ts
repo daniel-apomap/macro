@@ -4,8 +4,10 @@ import { downloadExportedDocument } from '@service-storage/util/downloadExported
 import { formatDocumentName } from '@service-storage/util/filename';
 import { getFileDocumentBlob, loadFileDocumentData } from './file-document';
 
-const DOCX_MIME =
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const OFFICE_MIME = {
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+} as const;
 
 /**
  * An uploaded document's latest stored file under its own name and
@@ -43,22 +45,26 @@ export function storedDocumentDownloadSource(
 }
 
 /**
- * A Word document as document storage rebuilds it from its stored parts,
- * named like the Word editor's own download.
+ * The exported Office original, not the PDF rendition returned by location_v3.
  */
-export function exportedDocxDownloadSource(
+export function exportedOfficeDownloadSource(
   documentId: string,
-  documentName: string
+  documentName: string,
+  fileType: 'docx' | 'pptx'
 ): DownloadSource {
   return {
     id: documentId,
-    name: formatDocumentName(documentName || 'Document', 'docx', {
+    name: formatDocumentName(documentName || 'Document', fileType, {
       caseInsensitiveSuffix: true,
     }),
     load: () =>
       catchToResult(async () => {
         const bytes = await downloadExportedDocument({ documentId });
-        return { blob: new Blob([bytes.slice().buffer], { type: DOCX_MIME }) };
+        return {
+          blob: new Blob([bytes.slice().buffer], {
+            type: OFFICE_MIME[fileType],
+          }),
+        };
       }),
   };
 }

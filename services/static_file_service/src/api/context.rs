@@ -1,5 +1,6 @@
+use crate::api::same_origin::{UploadTarget, WorkspaceFileReads};
 use crate::config::Config;
-use crate::service::dynamodb::client::DynamodbClient;
+use crate::service::metadata::MetadataClient;
 use crate::service::s3::client::S3Client;
 use aws_sdk_sqs::Client;
 use axum::extract::FromRef;
@@ -14,11 +15,14 @@ pub(crate) type AuthorizationService = MacroAuthorizationServiceImpl<MacroAuthJw
 
 #[derive(Clone, FromRef)]
 pub struct AppState {
-    pub metadata_client: DynamodbClient,
+    pub metadata_client: MetadataClient,
     pub storage_client: Arc<S3Client>,
     pub sqs_client: Client,
     pub config: Arc<Config>,
     /// Base that permalinks are stamped with.
     pub public_url: Arc<StaticFilePublicUrl>,
     pub authorization_state: MacroAuthorizationState<AuthorizationService>,
+    /// Where uploads go: presigned S3 URLs, or this service.
+    pub upload_target: UploadTarget,
+    pub private_reads: Option<Arc<WorkspaceFileReads>>,
 }

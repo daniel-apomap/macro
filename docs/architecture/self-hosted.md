@@ -27,6 +27,12 @@ flowchart LR
   GW -->|"rooms, media, discussions"| DOCS[workspace-documents]
   GW -->|/connection-gateway| CG[connection gateway]
   GW -->|/notification/| NS[workspace-notification]
+  GW -->|"/agent-harness/, /cognition/, /scheduled-action/"| AG["workspace-agents (upstream agent harness)"]
+  AG --> M[(Mistral API)]
+  GW -->|/static-file/| SFS["workspace-static-files (upstream SFS)"]
+  GW -->|"/unfurl/, /image-proxy/"| PRE["workspace-unfurl, workspace-image-proxy"]
+  SFS --> PG & OBJ
+  PRE -->|public addresses only| NET((Internet))
   DSS --> PG[("MacroDB: UpCloud PostgreSQL")]
   DSS --> OBJ[(UpCloud object storage)]
   DSS --> K[(Kafka)] & R[(Dragonfly)]
@@ -34,18 +40,37 @@ flowchart LR
 ```
 
 - **Gateway** (`infra/k8s/self-host/web/default.conf` plus components):
-  checks the session with `workspace-auth` before any `/dss` request, forwards
-  only the checked cookie and an allowlist of headers, and sends everything
-  unclaimed to DSS
+  checks employee sessions with `workspace-auth` and forwards only the
+  checked cookie and allowed headers. Standalone guest calls and the opt-in
+  [public form routes](../../infra/k8s/self-host/storage-api/data-workflows/public-forms/)
+  have separate admission rules. Unclaimed `/dss` routes use checked sessions
   ([route-all](../../infra/k8s/self-host/storage-api/route-all/README.md)).
+- **Calls**: DSS owns admission and call records. The private
+  [meetings profile](../../infra/k8s/self-host/meetings/README.md) runs LiveKit.
+  Recording, Voxtral speech recognition and Mistral summaries are separate
+  opt-ins. The base profile sends neither audio nor transcripts to Mistral.
 - **Auth**: `services/workspace-auth` (Node, Better Auth, email OTP) replaces
   FusionAuth and `authentication_service`; it also owns team admin,
   invitations and the admin Features page API.
 - **Storage**: upstream `document_storage_service` with self-host adapters:
   PostgreSQL search, PostgreSQL bulk uploads, PostgreSQL queue
   (`crates/pg_queue`, `DSS_QUEUE_BACKEND=postgres`), versioned UpCloud buckets.
+- **Files and previews**: upstream `static_file_service` uses MacroDB
+  metadata and same-origin uploads and downloads with
+  `STATIC_FILE_METADATA_BACKEND=postgres`. Every attachment read checks its
+  original parent; only a user's current profile picture is workspace-wide
+  ([static-files](../../infra/k8s/self-host/static-files/README.md)).
+  `unfurl_service` and `image_proxy_service` fetch public addresses only.
+  The gateway does not cache authenticated files or previews
+  ([link-previews](../../infra/k8s/self-host/link-previews/README.md)).
 - **Rooms**: `services/workspace-documents` replaces upstream's Cloudflare
   sync service (Loro editor rooms) and hosts a few private routes.
+- **Agent**: the optional
+  [agents component](../../infra/k8s/self-host/agents/README.md) runs
+  upstream `agent_harness_service` (chat agent, cognition, routines) with
+  `MODEL_PROVIDERS=mistral`: every model call goes to Mistral, an unroutable
+  model is an error, and owners and admins choose the allowed models in
+  Settings → AI models (`workspace_ai.model_policy`).
 - **Database**: MacroDB is upstream's PostgreSQL schema
   (`crates/macro_db_client/migrations`). Each service has its own non-owner
   login; grants live next to each component as `grants.sql`.

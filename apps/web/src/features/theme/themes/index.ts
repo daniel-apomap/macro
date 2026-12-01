@@ -12,18 +12,27 @@ import { rainTheme } from './rain';
 import { satsumaTheme } from './satsuma';
 import { spiritTheme } from './spirit';
 import { voidTheme } from './void';
+import { workspaceDarkTheme, workspaceLightTheme } from './workspace';
 
-// Ordered for the theme picker: dark themes first (led by Macro Dark), then
-// light themes (led by Macro Light).
+const selfHosted = import.meta.env.MODE === 'selfhost';
+const defaultLight = selfHosted ? workspaceLightTheme : macroLightTheme;
+const defaultDark = selfHosted ? workspaceDarkTheme : macroDarkTheme;
+
+export const DEFAULT_LIGHT_THEME = defaultLight.id;
+export const DEFAULT_DARK_THEME = defaultDark.id;
+
+// Each mode starts with its installation's default in the theme picker.
 export const DEFAULT_THEMES = [
-  macroDarkTheme,
+  defaultDark,
+  ...(selfHosted ? [macroDarkTheme] : []),
   macroGruvboxTheme,
   voidTheme,
   emberTheme,
   spiritTheme,
   moonTheme,
   rainTheme,
-  macroLightTheme,
+  defaultLight,
+  ...(selfHosted ? [macroLightTheme] : []),
   satsumaTheme,
   lapisTheme,
   floraTheme,

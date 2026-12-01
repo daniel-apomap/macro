@@ -65,10 +65,10 @@ zero. No route or existing document data needs to change.
   metadata, or namespace-wide egress rule.
 - In the base component there is no allow from `workspace-gateway`, no gateway
   egress rule to storage and no public route. Step 4 does not change `/dss/`,
-  `/auth/`, `/sync/document/`, or the call and `/rtc` paths. Calls keep using
-  the existing service. Do not open LiveKit TCP 7880 or copy its signing
-  keys to this candidate. Limit who can create and label pods and who can
-  port-forward in the namespace.
+  `/auth/`, `/sync/document/`, or the call and `/rtc` paths. Calls, the
+  LiveKit API and its signing keys are wired only by
+  [`meetings/storage`](../meetings/README.md). Limit who can create and label
+  pods and who can port-forward in the namespace.
 - DSS serves both bare and `/dss` routes. It also mounts its main router
   under `/{version}` and `/dss/{version}`. Public forwarding of `/dss` goes
   through the session-checked [route-all default](route-all/README.md), never
@@ -125,7 +125,8 @@ both services when rotating the JWT key.
 | `GITHUB_SYNC_APP_PEM_SECRET_KEY`, `DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY` | Required loadable files for unused integrations. Generate isolated candidate-only values. Neither key is parsed at startup; do not import a hosted signer. Both CloudFront variable names in DSS and the shared AI context refer to the one CloudFront file. |
 
 The pod sets a closed loopback endpoint for non-S3 AWS clients, PostHog,
-upstream auth, sync, Lexical, LiveKit and other unused origins. Do not set
+upstream auth, sync, Lexical, LiveKit (until `meetings/storage` sets it) and
+other unused origins. Do not set
 `LOCAL_AWS_URL`, custom AWS endpoints other than `AWS_ENDPOINT_URL_S3`, AWS
 provider credentials, connectors, tracing exporters, call recording,
 transcription, VoIP or OpenBao settings for this stage. The network policy
@@ -242,7 +243,8 @@ without the channel writer or a notification delivery service.
 The [Tasks and Projects candidate](tasks-projects/README.md) keeps initiative
 and saved-view operations on this GraphQL POST and adds only checked property
 catalog reads. Keep it off until the dedicated role and signed-in workflow
-checks pass.
+checks pass. The separate [description profile](tasks-projects/descriptions/README.md)
+adds initiative descriptions to private sync without DSS room payload access.
 
 ### Enable Home and Drive subscriptions separately
 

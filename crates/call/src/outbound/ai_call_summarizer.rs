@@ -129,6 +129,14 @@ impl AiCallSummarizer {
     pub fn new(recorder: std::sync::Arc<dyn ai_usage::UsageRecorder>) -> Self {
         Self { recorder }
     }
+
+    /// Require the strict Mistral router for summaries, names and speaker attribution.
+    pub fn new_mistral_only(
+        recorder: std::sync::Arc<dyn ai_usage::UsageRecorder>,
+    ) -> anyhow::Result<Self> {
+        agent::self_hosted::check_mistral_only_model_routing()?;
+        Ok(Self::new(recorder))
+    }
 }
 
 impl CallSummarizer for AiCallSummarizer {

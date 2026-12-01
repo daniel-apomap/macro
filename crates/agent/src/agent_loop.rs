@@ -246,7 +246,12 @@ impl AgentLoop {
                     Some(router) => router,
                     None => ModelRouter::shared().expect("failed to initialize model router"),
                 };
-                let routed = router.route_or_default(&self.model);
+                // Only strict routing refuses a model; the turn then fails
+                // with the reason instead of reaching any provider.
+                let routed = match router.route_or_default(&self.model) {
+                    Ok(routed) => routed,
+                    Err(_) => return ProviderAgent::Unroutable(self.model.clone()),
+                };
                 telemetry.set_model(routed.provider(), routed.model_name());
                 routed.into_agent(
                     self.reasoning_effort,
@@ -531,7 +536,10 @@ impl AgentLoop {
             system_prompt,
             usage_ctx,
             |handle, prompt, tool_search, max_turns, max_tokens, telemetry| {
-                let routed = router.route_or_default(&self.model);
+                let routed = match router.route_or_default(&self.model) {
+                    Ok(routed) => routed,
+                    Err(_) => return ProviderAgent::Unroutable(self.model.clone()),
+                };
                 telemetry.set_model(routed.provider(), routed.model_name());
                 ProviderAgent::Test(Box::new(routed.into_agent(
                     self.reasoning_effort,

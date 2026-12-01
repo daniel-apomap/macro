@@ -1,60 +1,23 @@
-"""Verify the real isolated converter with a synthetic Word document."""
+"""Verify the real isolated converter with synthetic Word and PowerPoint files."""
 
 import http.client
-import io
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import threading
 import unittest
-import zipfile
 
+from make_fixtures import DOCX_TEXT, PPTX_TEXT, docx, pptx
 import preview
-
-MARKER = "Private Drive preview fixture"
-
-
-def docx(text=MARKER, *, extra=()):
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr(
-            "[Content_Types].xml",
-            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-            '<Default Extension="xml" ContentType="application/xml"/>'
-            f'<Override PartName="/word/document.xml" ContentType="{preview.DOCX}.main+xml"/>'
-            "</Types>",
-        )
-        archive.writestr(
-            "_rels/.rels",
-            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
-            "</Relationships>",
-        )
-        archive.writestr(
-            "word/document.xml",
-            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-            f"<w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>",
-        )
-        for name, data in extra:
-            archive.writestr(name, data)
-    return out.getvalue()
 
 
 class PreviewFixture(unittest.TestCase):
     @classmethod
     def start_server(cls, converter, *, processing=False):
-        class FixtureServer(preview.PreviewServer):
-            finished = threading.Semaphore(0)
-
-            def process_request_thread(self, request, address):
-                try:
-                    super().process_request_thread(request, address)
-                finally:
-                    self.finished.release()
-
-        cls.server = FixtureServer(("127.0.0.1", 0), converter, processing=processing)
+        scratch = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(scratch.cleanup)
+        cls.server = preview.PreviewServer(("127.0.0.1", 0), converter, scratch.name, processing=processing)
         cls.addClassCleanup(cls.server.server_close)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.addClassCleanup(cls.server.shutdown)
@@ -67,31 +30,42 @@ class PreviewFixture(unittest.TestCase):
             return reply.status, reply.getheader("Content-Type"), reply.read()
         finally:
             conn.close()
-            # A client can finish reading before the handler frees the shared
-            # parser slot and scratch. Wait before sending the next request.
-            self.assertTrue(self.server.finished.acquire(timeout=5))
 
 
 class PreviewTest(PreviewFixture):
     @classmethod
     def setUpClass(cls):
         binary = str(Path(os.environ["WORKSPACE_CONVERT_BINARY"]).resolve(strict=True))
-        subprocess.run(preview.sandbox_command(binary), check=True, timeout=3, env={})
+        subprocess.run(["/usr/bin/python3", "-I", str(preview.HERE / "jail.py"), "--check"],
+                       check=True, timeout=5, env={})
         cls.start_server(binary)
 
-    def convert(self, body, **headers):
-        return self.post("/convert", body, **({"Content-Type": preview.DOCX} | headers))
+    def convert(self, body, content_type=preview.DOCX, **headers):
+        return self.post("/convert", body, **({"Content-Type": content_type} | headers))
 
-    def test_converts_word_and_rejects_non_word(self):
-        status, kind, pdf = self.convert(docx())
-        self.assertEqual((status, kind), (200, preview.PDF))
-        text = subprocess.run(
-            ["/usr/bin/pdftotext", "-", "-"],
-            input=pdf, check=True, capture_output=True, timeout=5,
-        )
-        self.assertIn(MARKER.encode(), text.stdout)
-        self.assertEqual(self.convert(b"not a Word document")[0], 422)
+    def test_converts_word_and_powerpoint(self):
+        for content_type, file, marker in [
+            (preview.DOCX, docx(), DOCX_TEXT),
+            (preview.PPTX, pptx(), PPTX_TEXT),
+        ]:
+            with self.subTest(content_type=content_type):
+                status, kind, pdf = self.convert(file, content_type)
+                self.assertEqual((status, kind), (200, preview.PDF))
+                text = subprocess.run(
+                    ["/usr/bin/pdftotext", "-", "-"],
+                    input=pdf, check=True, capture_output=True, timeout=5,
+                )
+                self.assertIn(marker.encode(), text.stdout)
+                self.assertEqual(list(self.server.scratch.iterdir()), [])
+
+    def test_rejects_wrong_or_macro_enabled_package(self):
+        self.assertEqual(self.convert(b"not an Office document")[0], 422)
+        self.assertEqual(self.convert(docx(), preview.PPTX)[0], 422)
+        self.assertEqual(self.convert(pptx(), preview.DOCX)[0], 422)
         self.assertEqual(self.convert(docx(extra=[("word/vbaProject.bin", b"marker")]))[0], 422)
+        macro = pptx(main_type="application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml")
+        self.assertEqual(self.convert(macro, preview.PPTX)[0], 422)
+        self.assertEqual(self.convert(pptx(), "application/vnd.ms-powerpoint")[0], 400)
         self.assertEqual(self.convert(docx(), **{"Content-Encoding": "gzip"})[0], 400)
         self.assertEqual(self.convert(b"", **{"Content-Length": str(preview.MAX_UPLOAD + 1)})[0], 413)
 
@@ -99,24 +73,51 @@ class PreviewTest(PreviewFixture):
         self.assertEqual(self.post("/unpack", b"archive", **{"Content-Type": preview.ZIP})[0], 404)
         self.assertEqual(self.post("/text", b"document", **{"Content-Type": preview.PDF})[0], 404)
 
-    def test_namespaces_hide_parent_environment_files_and_network(self):
+    def test_jail_has_no_network_environment_or_debugger(self):
+        # The supervisor's environment never reaches a parser.
+        self.assertEqual(preview.jail_environment("/scratch/job").keys(), {
+            "HOME", "TMPDIR", "LANG", "PATH", "LOK_PATH",
+        })
+        probe = "\n".join([
+            "import ctypes, os, socket, sys",
+            "socket.socket(socket.AF_UNIX).close()",
+            "try:",
+            "    socket.create_connection(('127.0.0.1', int(sys.argv[1])))",
+            "except PermissionError:",
+            "    pass",
+            "else:",
+            "    sys.exit('loopback reachable')",
+            "libc = ctypes.CDLL(None, use_errno=True)",
+            "assert libc.ptrace(16, os.getppid(), 0, 0) == -1 and ctypes.get_errno() == 1",
+            "assert libc.unshare(0x10000000) == -1",
+        ])
         with tempfile.TemporaryDirectory() as directory:
-            marker = Path(directory, "credential-marker")
-            marker.write_text("fixture")
-            command = preview.sandbox_command(self.server.converter)[:-3]
+            command = preview.jail_command("text", self.server.converter, 1024, 5)
+            separator = command.index("--")
             isolated = subprocess.run(
-                [
-                    *command, "/usr/bin/python3", "-I", "-c",
-                    "import os, socket, sys; "
-                    "assert not os.path.exists(sys.argv[1]); "
-                    "assert 'CREDENTIAL_MARKER' not in os.environ; "
-                    "assert os.readlink('/proc/self/ns/net') != sys.argv[2]; "
-                    "assert socket.socket().connect_ex(('127.0.0.1', int(sys.argv[3]))) != 0",
-                    str(marker), os.readlink("/proc/self/ns/net"), str(self.server.server_port),
-                ],
-                check=False, timeout=5, env={"CREDENTIAL_MARKER": "fixture"},
+                [*command[:separator + 1], "/usr/bin/python3", "-I", "-c", probe,
+                 str(self.server.server_port)],
+                check=False, timeout=10, cwd=directory, env=preview.jail_environment(directory),
             )
             self.assertEqual(isolated.returncode, 0)
+
+    def test_nothing_survives_a_finished_file(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            job = Path(scratch, "job")
+            job.mkdir()
+            Path(job, "planted").write_bytes(b"left for the next file")
+            Path(scratch, "planted").write_bytes(b"left for the next file")
+            lingering = subprocess.Popen(["/usr/bin/sleep", "60"], start_new_session=True)
+            try:
+                preview.end_jobs(Path(scratch))
+                self.assertEqual(list(Path(scratch).iterdir()), [])
+                if os.getpid() == 1:
+                    # Only container PID 1 can reach a process that left the job's session.
+                    self.assertIsNotNone(lingering.poll())
+            finally:
+                if lingering.poll() is None:
+                    lingering.kill()
+                    lingering.wait()
 
 
 if __name__ == "__main__":

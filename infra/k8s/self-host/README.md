@@ -6,7 +6,8 @@ editor seeds. Better Auth authenticates employees using the company mail relay.
 The base deploys the **data services**; the [`auth/`](auth/) profile adds
 browser authentication. [`web/`](web/) adds the Macro web bundle and native
 PostgreSQL-backed Markdown collaboration. [`meetings/`](meetings/README.md) adds
-employee-only audio/video calls with a private LiveKit server and TURN/TLS.
+audio/video calls, with guests on meeting links, through upstream storage and
+a private LiveKit server with TURN/TLS.
 None requires an AWS account, FusionAuth, LocalStack
 or Doppler. The rest of Macro is not yet a disconnected application installer.
 The optional [Passwords profile](storage-api/passwords/README.md) uses the
@@ -102,9 +103,10 @@ origin in CORS; include required signed headers such as `Content-Type` and
 an incomplete-multipart expiry policy as appropriate. Do not make buckets public.
 
 For document open, legacy location, and DOCX exports the delivery adapter uses
-S3 signatures at the private endpoint instead of CloudFront. Call recording
-uploads and recording/preview links use that endpoint too. This does **not**
-replace the mail-attachment CDN or the static-file metadata/event backend.
+S3 signatures at the private endpoint instead of CloudFront. [Call recordings](meetings/recording/README.md)
+use the private endpoint for uploads and DSS for session-checked playback. This does **not**
+replace the mail-attachment CDN. The [static file component](static-files/README.md)
+replaces the static-file metadata and event backend.
 Bucket policies, browser ingress and events are not installed by this base.
 
 ### Dragonfly
@@ -359,7 +361,9 @@ run on HTTP requests and during document sync. Offboarding cannot recall a
 download or end an established RTC session. Disconnect it in LiveKit.
 
 The optional [inference component](inference/README.md) adds private text
-completion without giving the model access to files or credentials.
+completion without giving the model access to files or credentials. The
+optional [agents component](agents/README.md) runs upstream's chat agent with
+Mistral as its only model provider.
 
 ## Gates before using company data
 
@@ -370,7 +374,7 @@ completion without giving the model access to files or credentials.
 | Files and workers | Markdown editor media uses PostgreSQL metadata and private RustFS versions. Other file paths, conversion, scheduled workers, reclamation and imports still need ports. |
 | Search and sharing | New private notes have text search and direct sharing. Port global discovery, other entity types, ranking, notifications and event delivery; benchmark representative company queries. |
 | Mail, CRM and calendar | Replace Gmail/Graph-only provider paths with a real company mail/calendar adapter. SMTP login mail does not supply the application's inbox or booking calendar. |
-| Calls, AI and integrations | Live audio/video and reusable links run in the meetings profile. Local text inference is optional; qualify it on the company's hardware. Recording, transcription and isolated agent execution still need ports. Stock APNs/FCM push, live WhatsApp and hosted vendor integrations cannot operate disconnected. |
+| Calls, AI and integrations | Live audio/video and reusable links run in the meetings profile. Recording has a private Egress and object storage component. Call transcription and summaries are separate Mistral opt-ins. Local text inference is optional; qualify it on the company's hardware. Stock APNs/FCM push, live WhatsApp and hosted vendor integrations cannot operate disconnected. |
 | Operations | Supply release images, migrations, internal entitlement/flag decisions, private keys/vault recovery, egress controls, monitoring and restore drills. Verify under denied egress in **both** clients and pods, then test node/database failure. |
 
 Do not expose the development Compose stack, use a model/mail emulator as a

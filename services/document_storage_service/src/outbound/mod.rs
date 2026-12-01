@@ -13,4 +13,5 @@ pub mod queues;
 pub mod replica_position;
 pub mod saved_view_changes;
 pub mod stream_contacts;
+pub(crate) mod workspace_merge_gate;
 pub(crate) mod workspace_session;

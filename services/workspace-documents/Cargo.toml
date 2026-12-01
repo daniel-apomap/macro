@@ -13,9 +13,7 @@ aws-sdk-s3.workspace = true
 base64.workspace = true
 bebop.workspace = true
 bots = { path = "../../crates/bots", default-features = false, features = ["outbound"] }
-call = { path = "../../crates/call", default-features = false, features = ["inbound", "outbound"] }
 channels = { path = "../../crates/channels", features = ["inbound", "outbound"] }
-connection = { path = "../../crates/connection", default-features = false, features = ["ports"] }
 databases = { path = "../../crates/databases", features = ["postgres"] }
 documents = { path = "../../crates/documents", default-features = false, features = ["axum", "outbound", "document_create_adapters"] }
 document_sub_type = { path = "../../crates/document_sub_type", features = ["sqlx"] }

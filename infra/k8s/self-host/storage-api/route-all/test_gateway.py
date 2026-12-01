@@ -28,6 +28,7 @@ from pathlib import Path
 ORIGIN = "https://workspace.example.test"
 TOKEN = "aaa.bbb.ccc"
 UUID = "0190a3b4-1c2d-7e8f-9a0b-1c2d3e4f5a6b"
+TOKEN_HEX = "ab" * 32
 SERVICES = {
     "workspace-auth": "127.0.0.2",
     "workspace-documents": "127.0.0.3",
@@ -36,6 +37,13 @@ SERVICES = {
     "workspace-connection-gateway": "127.0.0.6",
     "workspace-livekit": "127.0.0.7",
     "workspace-sync": "127.0.0.8",
+    # Only so that a render with the agents component loads.
+    "workspace-agents": "127.0.0.9",
+    # Present when the overlay includes static-files or link-previews.
+    "workspace-static-files": "127.0.0.10",
+    "workspace-unfurl": "127.0.0.11",
+    "workspace-image-proxy": "127.0.0.12",
+    "workspace-drive-preview": "127.0.0.13",
 }
 
 
@@ -131,7 +139,12 @@ class Gateway(unittest.TestCase):
 
         cls.mocks = {}
         for name, ip in SERVICES.items():
-            port = 7880 if name == "workspace-livekit" else (8081 if name == "workspace-sync" else 8080)
+            port = {
+                "workspace-livekit": 7880,
+                "workspace-sync": 8081,
+                "workspace-agents": 8101,
+                "workspace-drive-preview": 8090,
+            }.get(name, 8080)
             server = http.server.ThreadingHTTPServer((ip, port), Recorder)
             server.name, server.seen = name, []
             server.answer = auth_answer if name == "workspace-auth" else (lambda *_: 200)
@@ -190,6 +203,77 @@ class Gateway(unittest.TestCase):
 
     def checks(self):
         return [path for _, path, _, _ in self.mocks["workspace-auth"].seen]
+
+    def test_crm_policy_and_merge_require_exact_component_routes(self):
+        conf = Path(os.environ["WORKSPACE_GATEWAY_CONF_D"])
+        merge = (conf / "data-workflows-crm-merge.routes").exists()
+        policy = (conf / "data-workflows-crm-email-policy.routes").exists()
+        for prefix in ("/dss", "/dss/v1"):
+            for method, route, installed in (
+                ("POST", "/crm/merges/preview", merge),
+                ("POST", "/crm/merges", merge),
+                ("POST", "/crm/merges?extra=1", False),
+                ("GET", "/crm/email-privacy", False),
+                ("GET", "/crm/email-privacy/policy", policy),
+                ("GET", f"/crm/email-privacy/policy/history?before={UUID}", policy),
+                ("PUT", "/crm/email-privacy/policy", policy),
+                ("POST", "/crm/email-privacy/policy/preview", False),
+                ("PUT", f"/crm/companies/{UUID}/email-sync", False),
+            ):
+                with self.subTest(prefix=prefix, method=method, route=route):
+                    self.setUp()
+                    admitted = installed and prefix == "/dss"
+                    response = self.request(prefix + route, method=method)
+                    self.assertEqual(response.status, 200 if admitted else 404)
+                    self.assertEqual(self.served_by(), "workspace-storage" if admitted else [])
+
+    def test_optional_task_writes_keep_the_checked_exact_route(self):
+        conf = Path(os.environ["WORKSPACE_GATEWAY_CONF_D"])
+        if not (conf / "data-workflows-task-features.routes").exists():
+            self.skipTest("overlay does not install Tasks features")
+        for method, route in (
+            ("GET", f"/task_templates?teamId={UUID}"),
+            ("PUT", f"/documents/{UUID}/appearance"),
+            ("PUT", f"/initiatives/{UUID}/appearance"),
+            ("PUT", f"/forms/{UUID}/appearance"),
+            ("PUT", f"/databases/{UUID}/appearance"),
+            ("PUT", f"/saved_views/definitions/{UUID}/appearance"),
+        ):
+            with self.subTest(method=method, route=route):
+                self.setUp()
+                self.assertEqual(self.request("/dss" + route, method=method, cookie=False).status, 401)
+                self.assertEqual(self.request("/dss/v1" + route, method=method).status, 404)
+                self.assertEqual(self.served_by(), [])
+                self.assertEqual(self.request("/dss" + route, method=method).status, 200)
+                self.assertEqual(self.served_by(), "workspace-storage")
+        for route in ("/properties/tags/promote", "/properties/tags/merge"):
+            self.setUp()
+            self.assertEqual(self.request("/dss" + route, method="POST").status, 404)
+            self.assertEqual(self.served_by(), [])
+
+    def test_surface_token_only_reaches_room_service_on_canonical_post(self):
+        token = f"/dss/collab_surfaces/{UUID}/token"
+        for method, path in (
+            ("GET", token),
+            ("POST", token + "?extra=1"),
+            ("POST", token.replace("/dss/", "/dss/v1/")),
+            ("POST", f"/dss/collab_surfaces/{UUID}/initialize"),
+        ):
+            self.assertEqual(self.request(path, method=method).status, 404)
+        self.assertEqual(self.served_by(), [])
+        self.assertEqual(self.checks(), [])
+
+        if (Path(os.environ["WORKSPACE_GATEWAY_ROUTES"]) / "surface-token.conf").exists():
+            self.assertEqual(self.request(token, method="POST", cookie=False).status, 401)
+            self.assertEqual(self.request(token, method="POST").status, 200)
+            self.assertEqual(self.served_by(), "workspace-documents")
+            self.assertEqual(self.checks(), ["/_workspace/session/check"])
+            method, path, headers, body = self.last("workspace-documents")
+            self.assertEqual((method, path, body), ("POST", token, b""))
+            self.assertEqual(headers["cookie"], f"macro-access-token={TOKEN}")
+        else:
+            self.assertEqual(self.request(token, method="POST").status, 404)
+            self.assertEqual(self.served_by(), [])
 
     # Unclaimed routes now reach upstream DSS.
 
@@ -259,6 +343,12 @@ class Gateway(unittest.TestCase):
             ("GET", "/dss/api-doc/openapi.json"),
             ("POST", "/dss/cal/webhook"),
             ("GET", "/dss/passwords/items"),
+            ("POST", "/dss/call/webhook"),
+            ("POST", "/dss/v1/call/webhook"),
+            ("GET", f"/dss/call/ring-status/{UUID}"),
+            ("POST", f"/dss/call/{UUID}/transcript"),
+            ("POST", f"/dss/call/{UUID}/transcript/status"),
+            ("POST", f"/dss/v1/call/{UUID}/transcript/status"),
         ):
             with self.subTest(method=method, path=path):
                 self.assertEqual(self.request(path, method=method, body=b"{}" if method != "GET" else None).status, 404)
@@ -315,7 +405,6 @@ class Gateway(unittest.TestCase):
             ("PATCH", f"/dss/projects/{UUID}"),
             ("PUT", f"/dss/projects/{UUID}/revert_delete"),
             ("GET", f"/dss/properties/entities/DOCUMENT/{UUID}"),
-            ("POST", "/dss/call/meetings"),
         ]
         for method, path in cases:
             with self.subTest(method=method, path=path):
@@ -323,6 +412,131 @@ class Gateway(unittest.TestCase):
                 self.assertEqual(self.request(path, method=method, body=b"{}" if method != "GET" else None).status, 200)
                 self.assertEqual(self.served_by(), "workspace-documents")
                 self.assertEqual(self.last("workspace-documents")[:2], (method, path))
+
+    # Calls run in storage; with the meetings storage component, guests reach
+    # only the meeting-link routes without a session.
+
+    def test_member_call_routes_need_a_session(self):
+        cases = [
+            ("POST", "/dss/call/meetings", "/_workspace/session/check"),
+            ("GET", f"/dss/call/record/{UUID}", "/_workspace/session/check-read"),
+            ("POST", f"/dss/call/meetings/join/{TOKEN_HEX}", "/_workspace/session/check"),
+        ]
+        for method, path, check in cases:
+            with self.subTest(method=method, path=path):
+                self.setUp()
+                self.assertEqual(self.request(path, method=method, body=b"{}" if method != "GET" else None).status, 200)
+                self.assertEqual(self.served_by(), "workspace-storage")
+                self.assertEqual(self.checks(), [check])
+        self.setUp()
+        self.assertEqual(self.request("/dss/call/meetings", method="POST", cookie=False, body=b"{}").status, 401)
+        self.assertEqual(self.served_by(), [])
+
+    def test_only_canonical_recording_reads_accept_video_fetch_metadata(self):
+        path = f"/dss/call/record/{UUID}/recording"
+        response = self.request(
+            path, origin=None, site="same-origin", dest="video", headers={"Range": "bytes=0-63"}
+        )
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.getheader("Cache-Control"), "private, no-store")
+        self.assertEqual(self.checks(), ["/_workspace/session/check-read"])
+        self.assertEqual(self.last("workspace-storage")[2]["range"], "bytes=0-63")
+
+        self.setUp()
+        for url, cookie, site in (
+            (path, False, "same-origin"),
+            (path, True, "cross-site"),
+            (path + "?extra=1", True, "same-origin"),
+            (f"/dss/call/record/{UUID}", True, "same-origin"),
+        ):
+            with self.subTest(url=url, cookie=cookie, site=site):
+                self.assertEqual(
+                    self.request(url, cookie=cookie, origin=None, site=site, dest="video").status,
+                    401,
+                )
+        self.assertEqual(self.served_by(), [])
+
+    def guest_routes(self):
+        if not (self.tmp / "routes" / "meeting-calls.conf").exists():
+            self.skipTest("meetings/storage is not installed")
+
+    def test_capture_disclosure_and_control_keep_distinct_admission(self):
+        self.guest_routes()
+        public = f"/dss/call/join/{TOKEN_HEX}/capture"
+        private = f"/dss/call/record/{UUID}/capture"
+        self.assertEqual(self.request(public, cookie=False, origin=None).status, 200)
+        self.assertEqual(self.served_by(), "workspace-storage")
+        self.assertEqual(self.checks(), [])
+
+        self.setUp()
+        self.assertEqual(self.request(private, method="POST", cookie=False, body=b"{}").status, 401)
+        self.assertEqual(self.request(private, method="POST", headers={"X-Macro-Code-Execution": "1"}, body=b"{}").status, 403)
+        self.assertEqual(self.served_by(), [])
+
+    def test_meeting_guests_reach_only_their_public_routes(self):
+        self.guest_routes()
+        cases = [
+            ("GET", f"/dss/call/join/{TOKEN_HEX}"),
+            ("POST", f"/dss/call/join/{TOKEN_HEX}"),
+            ("GET", f"/dss/call/join/{TOKEN_HEX}/participants"),
+            ("POST", f"/dss/call/join/{TOKEN_HEX}/leave"),
+            ("GET", f"/dss/call/guest-chat/{UUID}"),
+            ("GET", f"/dss/call/guest-chat/{UUID}/thread"),
+            ("POST", f"/dss/call/guest-chat/{UUID}/messages"),
+            ("PATCH", f"/dss/call/guest-chat/{UUID}/messages/{UUID}"),
+            ("POST", f"/dss/call/guest-chat/{UUID}/messages/{UUID}/reactions"),
+        ]
+        for method, path in cases:
+            with self.subTest(method=method, path=path):
+                self.setUp()
+                response = self.request(
+                    path,
+                    method=method,
+                    headers={
+                        "Authorization": "Bearer rtc.guest.token",
+                        "Cookie": f"macro-access-token={TOKEN}",
+                        "X-Forwarded-For": "203.0.113.9",
+                        "X-Macro-Code-Execution": "1",
+                        "X-Internal-Auth-Key": "k",
+                    },
+                    body=b"{}" if method != "GET" else None,
+                )
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.getheader("Cache-Control"), "private, no-store")
+                self.assertEqual(self.served_by(), "workspace-storage")
+                self.assertEqual(self.checks(), [])
+                seen_method, seen_path, headers, _ = self.last("workspace-storage")
+                self.assertEqual((seen_method, seen_path), (method, path))
+                self.assertEqual(headers["authorization"], "Bearer rtc.guest.token")
+                # Storage's per-IP limits key on the gateway's client address.
+                self.assertEqual(headers["x-forwarded-for"], "127.0.0.1")
+                # Guest join refuses programs by this header, as upstream.
+                self.assertEqual(headers["x-macro-code-execution"], "1")
+                for name in ("cookie", "origin", "x-internal-auth-key"):
+                    self.assertNotIn(name, headers)
+
+    def test_other_call_routes_stay_signed_in(self):
+        self.guest_routes()
+        for path in (
+            "/dss/call/join/not-a-token",
+            f"/dss/call/guest-chat/{TOKEN_HEX}",
+            f"/dss/call/join/{TOKEN_HEX}/other",
+            f"/dss/call/guest-chat/{UUID}/messages/{UUID}/other",
+            f"/dss/v1/call/join/{TOKEN_HEX}",
+        ):
+            with self.subTest(path=path):
+                self.setUp()
+                self.assertEqual(self.request(path, cookie=False).status, 401)
+                self.assertEqual(self.served_by(), [])
+
+    def test_call_discussions_use_storage(self):
+        self.guest_routes()
+        self.request(f"/dss/messages/call/{UUID}", origin=None, site="same-origin")
+        self.assertEqual(self.served_by(), "workspace-storage")
+        self.assertEqual(self.checks(), ["/_workspace/session/check-read"])
+        self.setUp()
+        self.assertEqual(self.request(f"/dss/messages/call/{UUID}", cookie=False).status, 401)
+        self.assertEqual(self.served_by(), [])
 
     def test_channel_messages_still_use_storage(self):
         self.request(f"/dss/messages/channel/{UUID}", origin=None, site="same-origin")

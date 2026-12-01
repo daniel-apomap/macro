@@ -6,16 +6,16 @@ uploading files depend on the [self-hosted gateway](self-hosted.md).
 
 With the optional [Drive files component](../../infra/k8s/self-host/storage-api/drive-files/README.md),
 use **New → Upload files** to add a PDF, PNG, JPEG, GIF or WebP up to 25 MiB.
-New DOCX uploads require the full component with a qualified converter.
-PDF and previously converted DOCX open in the PDF viewer. **Download DOCX**
-returns the original Word file. Raster images open in the Image block.
+New DOCX and PPTX uploads require the full component with a qualified converter.
+Both open in the PDF viewer. Use **Download DOCX** or **Download PPTX** to
+download an original. Raster images open in the Image block.
 Selecting multiple files queues them in that tab. A failed upload does not
 cancel the rest of the selection.
 Drive checks direct and inherited folder grants each time it fetches preview
 bytes. A copied preview URL does not grant access. This profile does not
 enable access request submission or review, other file types or permanent file
 deletion by default. An installation can add [Drive processing](../../infra/k8s/self-host/storage-api/drive-files/processing/README.md)
-for bounded folder uploads and permission-checked text reads of PDFs and DOCX previews.
+for bounded folder uploads and permission-checked text reads of PDFs and Office previews.
 
 ## Files — `/app/component/documents`
 
@@ -433,7 +433,7 @@ to browser emulation.
 ## Uploading folders
 
 On a private installation with Drive processing enabled, **Upload folder**
-and folder drop import PDFs, DOCX, PNG, JPEG, GIF and WebP into the regular
+and folder drop import PDF, DOCX, PPTX, PNG, JPEG, GIF and WebP into the regular
 Drive folder tree. The limit is 25 MiB including ZIP overhead, 64 files and
 folders combined, and 12 path levels. Keep the tab open. Invalid archives
 create nothing. If a folder or file fails after extraction, Drive keeps the

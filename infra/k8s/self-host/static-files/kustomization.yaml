@@ -1,0 +1,26 @@
+# Requires the web gateway, storage-api, storage-api/browser-graphql (session
+# token and verifiers) and a workspace-auth image with the read verifier.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+components:
+  - ../media-session
+resources:
+  - static-files.yaml
+  - network.yaml
+configMapGenerator:
+  - name: workspace-meeting-routes
+    behavior: merge
+    files: [static-files.conf, static-file-proxy.inc]
+patches:
+  # Storage reads channel pictures and stores canvas and chat images here.
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-storage}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - {name: OVERRIDE_STATIC_FILE_SERVICE_URL, value: "http://workspace-static-files:8080"}

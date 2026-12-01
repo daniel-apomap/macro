@@ -4,6 +4,7 @@
 start either for an operator-enrolled `selfhost` browser session.
 In `selfhost`, Calendar opens a local file preview. Do not mount its provider
 meeting badge, or offer a Calendar event from the phone's New actions.
+Legacy PowerPoint links use the same PDF viewer as Drive in `selfhost`.
 
 ## Item dragging
 

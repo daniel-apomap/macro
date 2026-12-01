@@ -67,7 +67,7 @@ export function ManageMeetingsDialog(props: { onClose: () => void }) {
         <Panel.Body class="px-6 pb-6">
           <Dialog.Description class="text-sm text-ink-muted mb-2">
             {import.meta.env.MODE === 'selfhost'
-              ? 'Signed-in workspace members with a link can join. Revoke it to stop future joins through the link.'
+              ? 'Anyone with a link can join, including guests without an account. Revoke a link to stop future joins through it.'
               : 'Anyone with a link can join, including guests without a Macro account. Manage scheduled events in Calendar.'}
           </Dialog.Description>
           <div class="max-h-[60vh] overflow-y-auto">

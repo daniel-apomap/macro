@@ -1,6 +1,6 @@
 use crate::api::context::AuthorizationService;
 use crate::model::api::{BulkDeleteRequest, BulkDeleteResponse, DeleteResult};
-use crate::service::dynamodb::client::DynamodbClient;
+use crate::service::metadata::MetadataClient;
 use crate::service::s3::client::S3Client;
 use axum::Json;
 use axum::extract::State;
@@ -58,7 +58,7 @@ impl IntoResponse for BulkDeleteError {
     err
 )]
 pub async fn handle_bulk_delete_file(
-    State(metadata_client): State<DynamodbClient>,
+    State(metadata_client): State<MetadataClient>,
     State(storage_client): State<Arc<S3Client>>,
     user: MacroAuthorizationExtractor<AuthorizationService, UserOrInternal>,
     Json(req): Json<BulkDeleteRequest>,
@@ -101,7 +101,14 @@ pub async fn handle_bulk_delete_file(
                     results.push(DeleteResult {
                         file_id: file_id.clone(),
                         success: false,
-                        error: Some("access denied".to_string()),
+                        error: Some(
+                            if matches!(metadata_client, MetadataClient::Postgres(_)) {
+                                "not found"
+                            } else {
+                                "access denied"
+                            }
+                            .to_string(),
+                        ),
                     });
                 } else {
                     // Collect for deletion
@@ -181,13 +188,15 @@ pub async fn handle_bulk_delete_file(
             }
         }
 
-        for (_, file_id) in &successful_indices_and_ids {
-            let scaled_prefix = format!("file/{file_id}/");
-            storage_client
-                .delete_objects_by_prefix(&scaled_prefix)
-                .await
-                .inspect_err(|e| tracing::warn!(error=?e, file_id=%file_id, "failed to delete scaled variants"))
-                .ok();
+        if matches!(metadata_client, MetadataClient::DynamoDb(_)) {
+            for (_, file_id) in &successful_indices_and_ids {
+                let scaled_prefix = format!("file/{file_id}/");
+                storage_client
+                    .delete_objects_by_prefix(&scaled_prefix)
+                    .await
+                    .inspect_err(|e| tracing::warn!(error=?e, file_id=%file_id, "failed to delete scaled variants"))
+                    .ok();
+            }
         }
     }
 

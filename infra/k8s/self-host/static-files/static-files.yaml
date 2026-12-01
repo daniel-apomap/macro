@@ -1,0 +1,101 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workspace-static-files
+  labels: {app: workspace-static-files}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: workspace-static-files}}
+  template:
+    metadata:
+      labels: {app: workspace-static-files}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: api
+          # The installation must replace this reference with a verified digest.
+          image: registry.invalid/workspace-static-files:build-required
+          imagePullPolicy: Always
+          env:
+            - {name: PORT, value: "8080"}
+            - {name: ENVIRONMENT, value: prod}
+            # Metadata in MacroDB; the service stores and serves the bytes itself.
+            - {name: STATIC_FILE_METADATA_BACKEND, value: postgres}
+            # Required by the hosted configuration, unused with postgres metadata.
+            - {name: STATIC_FILE_SERVICE_DYNAMODB_TABLE_NAME, value: unused}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /trust/ca.crt}
+            - {name: MACRO_SECRETS_DIRECTORY, value: /run/workspace-static-files/secrets}
+            - name: ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
+            - name: AUDIENCE
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: WORKSPACE_JWT_AUDIENCE}}
+            # Storage calls this service with its own internal key.
+            - name: INTERNAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
+            - name: MACRO_API_TOKEN_ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: workspace-static-files-config, key: DATABASE_URL}}
+            - name: STATIC_STORAGE_BUCKET
+              valueFrom: {secretKeyRef: {name: workspace-static-files-config, key: STATIC_STORAGE_BUCKET}}
+            - name: AWS_ENDPOINT_URL_S3
+              valueFrom: {secretKeyRef: {name: workspace-static-files-config, key: AWS_ENDPOINT_URL_S3}}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: workspace-static-files-config, key: AWS_ACCESS_KEY_ID}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: workspace-static-files-config, key: AWS_SECRET_ACCESS_KEY}}
+            # Browsers reach the service through the gateway; services directly.
+            - {name: OVERRIDE_STATIC_FILE_PUBLIC_URL, value: "$(ISSUER)/static-file"}
+            - {name: OVERRIDE_STATIC_FILE_SERVICE_URL, value: "http://workspace-static-files:8080"}
+            # These values are filenames in the Secret volume, not credentials.
+            - {name: JWT_SECRET_KEY, value: JWT_SECRET_KEY}
+            - {name: MACRO_API_TOKEN_PUBLIC_KEY, value: MACRO_API_TOKEN_PUBLIC_KEY}
+            # SQS, DynamoDB and the instance metadata service are never used.
+            - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
+            - {name: AWS_ENDPOINT_URL, value: "http://127.0.0.1:1"}
+          ports: [{name: http, containerPort: 8080}]
+          startupProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 2
+          resources:
+            # Up to two 25 MiB uploads are held in memory at once.
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: ca, mountPath: /trust, readOnly: true}
+            - {name: secrets, mountPath: /run/workspace-static-files/secrets, readOnly: true}
+      volumes:
+        - name: ca
+          configMap:
+            name: workspace-ca
+            items: [{key: ca.crt, path: ca.crt}]
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: workspace-auth-config
+                  items: [{key: WORKSPACE_JWT_SECRET, path: JWT_SECRET_KEY}]
+              - secret:
+                  name: workspace-storage-secrets
+                  items: [{key: MACRO_API_TOKEN_PUBLIC_KEY, path: MACRO_API_TOKEN_PUBLIC_KEY}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: workspace-static-files
+  labels: {app: workspace-static-files}
+spec:
+  type: ClusterIP
+  selector: {app: workspace-static-files}
+  ports: [{name: http, port: 8080, targetPort: http}]

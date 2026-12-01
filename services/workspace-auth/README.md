@@ -48,7 +48,8 @@ repeats this check with the original `Origin` and JWT while connected.
 | `GET` / `PUT /auth/user/name` | Read the caller's first and last name. `PUT` accepts `first_name` and/or `last_name` as query parameters; omitted fields are unchanged. |
 | `GET` / `PUT /auth/user/language` | Use `{"language":"fr"}`, for example, or `{"language":null}` to follow the team or browser. |
 | `PATCH /auth/user/tutorial`, `PATCH /auth/user/ai_consent` | Update the caller's `tutorialComplete` or `aiDataConsent` boolean. |
-| `POST /auth/user/get_names`, `POST /auth/user/get_names_with_email`, `POST /auth/user/profile_pictures` | Return only the caller's and their current team's verified, unblocked primary human profiles. There is no global directory or email-contact lookup. Picture reads allow only existing same-origin `/static-file/file/` references. |
+| `POST /auth/user/get_names`, `POST /auth/user/get_names_with_email`, `POST /auth/user/profile_pictures` | Return only the caller's and their current team's verified, unblocked primary human profiles. There is no global directory or email-contact lookup. Picture reads return only active, uploaded files bound to the named profile. |
+| `PUT /auth/user/profile_picture?url=` | Set the caller's picture to a complete raster upload reserved for their profile UUID by the [static file component](../../infra/k8s/self-host/static-files/README.md). Only `{origin}/static-file/file/{uuid}` is accepted. An empty `url` removes it. A cached directory URL does not keep the old picture readable by other members. |
 | `GET /auth/permissions`, `GET /auth/permissions/me` | Read the permission catalog and the caller's assigned permissions, respectively. |
 | `GET /auth/team`, `GET /auth/team/user` | Return the caller's current team and roster, or their team list. No team returns 204 or `[]`, respectively. The team roster contains the existing membership IDs, roles, seat plans and effective CRM access. It does not read billing schedules. |
 | `POST /auth/team` | Allow a designated, signed-in operator to create the first team. Accept `{ "name": "Example Team", "allow_domain_join": false }` and return the existing `Team` shape. Domain join stays off even if onboarding submits `true`. |
@@ -57,6 +58,7 @@ repeats this check with the original `Origin` and JWT while connected.
 | `POST /auth/team/invite`, `GET /auth/team/invites`, `DELETE /auth/team/invite/{id}` | Owners and admins send, list or cancel an invitation for their current team. Send and list accept an optional `team_id` to reject a stale team selection. |
 | `GET /auth/team/user/invites`, `GET` / `DELETE /auth/team/join/{id}` | The signed-in invited primary address lists, accepts or declines its own invitations. Accept adds `member` to the team and its auto-join channels, increments the seat count and consumes the invite in one transaction. |
 | `GET` / `PUT /auth/workspace/features` | Any signed-in member reads the workspace's web feature flag values as `{"flags":{"enable-gantt":true}}`; a key without a value is absent. Owners and admins of the caller's current team send `{"flags":{"enable-gantt":false,"enable-recent-view":null}}`, where `null` returns a key to the web build's value. Both answer with all current values. See [Workspace features](#workspace-features). |
+| `GET` / `PUT /auth/workspace/ai-models` | Any signed-in member reads the workspace's AI model policy as `{"allowed":["mistral/mistral-large-4-0"],"default":"mistral/mistral-large-4-0"}`, or `{"allowed":[],"default":null}` before anyone has chosen. Owners and admins of the caller's current team replace it by sending the same two fields. Both answer with the current policy. See [AI models](#ai-models). |
 
 These routes reject browser writes without the configured `Origin`. Team
 authorization comes from current `team_user` and `team.owner_id` rows, not
@@ -148,15 +150,41 @@ rejects any other key with 400, and the web app imports the same file. A
 request applies all its changes or none. Values apply to the whole workspace
 and are stored in `workspace_auth.feature_flags` with the admin's
 `macro_user` ID. A row for a key the catalog no longer lists stays stored
-but is not returned.
+but is not returned. Keep the table private to the settings writer. The
+optional [DSS merge gate](../../infra/k8s/self-host/storage-api/data-workflows/crm-merge/README.md)
+can only read one boolean through a view in its own schema.
 
 The self-hosted web build reads these values before it renders and keeps its
-own values if the request fails. Changes reach each browser on its next load.
+own base values if the request fails. Optional profile switches are disabled
+unless the response also lists the key in `available`. The Tasks Features
+and CRM merge components set their corresponding `WORKSPACE_FEATURES_*`
+selectors. Values for a removed profile stay stored but cannot be read or
+changed until the profile returns. Changes reach each browser on its next load.
 When upgrading, apply the MacroDB migrations and rerun `grants.sql` before
 rolling out this image. Until then the routes return 503 and browsers keep
 their build values.
 Before adding a key, follow the checks in the
 [self-hosted web guide](../../docs/agent-guide/self-hosted.md#workspace-feature-flags).
+
+## AI models
+
+[ai-models.json](ai-models.json) lists the chat models a self-hosted workspace
+can offer, with the label and description **Settings → AI models** shows. It
+is the only catalog: the server rejects any other id with 400, and the web app
+imports the same file. The policy applies to the whole workspace, not to one
+team. `allowed` lists the models members may use, without duplicates, and
+`default` is the one of them that new chats start with. A write replaces both.
+The policy is one row in `workspace_ai.model_policy`, stored with the admin's
+`macro_user` ID. Until an owner or admin saves it there is no row, the routes
+return no models and the chat agent refuses to run. Responses list models in
+catalog order. Stored ids the catalog no longer lists are not returned, and a
+dropped default reads as `null`.
+
+The chat agent service reads the same row through its own login and enforces
+it. Here, only the settings writer can read or write it, so both routes return
+503 without the writer URL. When upgrading, apply the MacroDB migrations and
+rerun `grants.sql` before rolling out this image. Until then the routes
+return 503.
 
 ## Database access
 
@@ -165,7 +193,8 @@ Keep `BETTER_AUTH_DATABASE_URL` in its own database. In MacroDB, keep
 `MACRO_SETTINGS_DATABASE_URL` on the server to a different dedicated runtime
 role. Both connection strings must verify the server hostname against the
 trusted CA (`sslmode=verify-full`). Without the writer URL, login and other
-reads still work; settings writes and workspace feature reads return 503.
+reads still work; settings writes and workspace feature and AI model reads
+return 503.
 
 After applying the normal MacroDB migrations, use a MacroDB owner connection
 to run [grants.sql](grants.sql) with `psql -X -v profile_role=workspace_profile
@@ -174,10 +203,13 @@ provide their credentials separately. Neither role should own objects, inherit
 an operator role or have schema creation privileges. The script grants only
 the required columns and does not undo inherited or pre-existing grants.
 The writer gets narrowly scoped `EXECUTE` on the removal function, not `DELETE`
-on `team_user`. It also reads and writes `workspace_auth.feature_flags`, so
-the feature routes return 503 without the writer URL; the reader has no
-access to that schema. Only the settings service authenticates the caller's session;
-the function rechecks that binding and team authority against current rows.
+on `team_user`. It also reads and writes `workspace_auth.feature_flags` and
+`workspace_ai.model_policy`, so the feature and AI model routes return 503
+without the writer URL; the reader has no access to either schema. The chat
+agent service's login gets `USAGE` on `workspace_ai` and `SELECT` on that
+table from the agent component's own grants. That is expected and does not
+affect the provisioning checks below. Only the settings service
+authenticates the caller's session; the removal function rechecks that binding and team authority against current rows.
 Provisioning fails if either runtime role can delete or
 truncate `team_user`, if a named or PUBLIC grant exposes the private schema,
 receipt or functions, or if another login with database access can inherit or
@@ -196,7 +228,7 @@ credentials or message bodies to traces.
 
 ## Not supported
 
-Profile picture upload or writes, public link defaults, CRM preference writes,
+The SDK profile picture upload route, public link defaults, CRM preference writes,
 hosted status and OAuth, native/SDK authentication and billing are not
 implemented. Additional team creation, team deletion, agent invitations,
 domain auto-join, member invites, reusable invite links and automatic invite

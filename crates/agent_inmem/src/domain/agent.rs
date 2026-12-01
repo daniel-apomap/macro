@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::domain::model_access::{InMemModelAccess, ModelAccessError, SessionModels};
+use crate::domain::model_access::{InMemModelAccess, ModelAccess, ModelAccessError, SessionModels};
 use agent::types::{AssistantMessagePart, ChatMessage};
 use agent::{McpInfo, StreamAccumulator, StreamPart, ToolResponse};
 use agent::{ModelSpeed, ReasoningEffort};
@@ -321,6 +321,9 @@ impl AgentState {
         let (Some(bot), Some(user)) = (self.agent_bot(), self.owner.as_user()) else {
             return Ok(SessionModels::new(access, None));
         };
+        if matches!(access, ModelAccess::Workspace(_)) {
+            return Ok(SessionModels::new(access, None));
+        }
         let agent_key = self
             .agent_keys
             .usable_provider(bot, user)
@@ -337,6 +340,11 @@ impl AgentState {
     /// session's agent has a usable one. A key for a provider other than
     /// `model`'s refuses the turn rather than quietly billing Macro.
     async fn turn_agent_key(&self, model: &str) -> Result<Option<UsableAgentKey>, AcpError> {
+        // A self-hosted workspace runs only the models its admins enabled,
+        // on the deployment's own provider: agents' keys play no part.
+        if agent::self_hosted::strict_routing() {
+            return Ok(None);
+        }
         let (Some(bot), Some(user)) = (self.agent_bot(), self.owner.as_user()) else {
             return Ok(None);
         };
@@ -879,9 +887,8 @@ pub async fn serve(state: Arc<AgentState>, acp: AcpChannel) -> Result<(), AcpErr
                                 );
                             }
                             if !access.allows(value) {
-                                return responder.respond_with_error(model_access_error(
-                                    ModelAccessError::Forbidden,
-                                ));
+                                return responder
+                                    .respond_with_error(model_access_error(access.refusal()));
                             }
                             state.set_model(value.to_owned());
                         }
@@ -956,7 +963,10 @@ pub async fn serve(state: Arc<AgentState>, acp: AcpChannel) -> Result<(), AcpErr
 
 fn model_access_error(error: ModelAccessError) -> AcpError {
     let (code, retryable) = match error {
-        ModelAccessError::Forbidden => ("model_access_denied", false),
+        ModelAccessError::Forbidden | ModelAccessError::NotEnabled => {
+            ("model_access_denied", false)
+        }
+        ModelAccessError::NotConfigured => ("model_access_unconfigured", false),
         ModelAccessError::Unavailable => ("model_access_unavailable", true),
     };
     AcpError::new(-32603, error.to_string())
@@ -1054,7 +1064,7 @@ async fn run_turn(
         ),
     };
     if !access.allows(&model) {
-        return Err(model_access_error(ModelAccessError::Forbidden));
+        return Err(model_access_error(access.refusal()));
     }
     // Check the full history as well: changing models must not send earlier
     // images to a text-only provider or silently discard what the user attached.

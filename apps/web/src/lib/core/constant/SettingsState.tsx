@@ -37,6 +37,7 @@ export type SettingsTab =
   | 'Team'
   | 'Team Members'
   | 'Features'
+  | 'AI Models'
   | 'Tags'
   | 'CRM'
   | 'Connected'

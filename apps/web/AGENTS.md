@@ -7,9 +7,12 @@
   analytics and gateway preconnect off in this mode.
 - Use the shared Home, Drive and folder composer in `selfhost`. Do not hide
   destinations whose backend is missing or fall back to a hosted service.
-  Keep the enrolled-member meeting route at `/app/meet/new` and the local
-  Calendar Files preview. See the
+  Meetings use upstream's call screens, including guest joins on standalone
+  links; keep the local Calendar Files preview. See the
   [self-hosted web guide](../../docs/agent-guide/self-hosted.md).
+- Keep self-hosted call backgrounds on the assets packaged by
+  `scripts/selfhost-background-assets.ts`; do not open the gateway's browser
+  policy to the processor's public CDN defaults.
 - In `selfhost`, `features/workspace-features/startup.ts` applies the values
   admins set in Settings → Features to the flags listed in
   `services/workspace-auth/feature-flags.json` before the first render. Add a
@@ -17,6 +20,8 @@
 - Private folder uploads keep the picker/drop session through extraction,
   then use the regular checked folder and file writes. Do not send them to
   the hosted status queue or treat a standalone ZIP as a picked folder.
+- In `selfhost`, open converted PPTX in the shared PDF viewer. Downloads
+  named `.pptx` must use the checked export, not the PDF returned by location.
 - A unified search page can have no visible rows and still return a cursor.
   Keep the continuation action available even without a scrollable result list.
 - Channel Find displays an unavailable search separately from a zero count and

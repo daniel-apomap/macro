@@ -29,6 +29,8 @@ spec:
             - {name: DSS_FRESH_ACCESS_MEMBERSHIPS, value: "true"}
             - {name: DSS_SEARCH_BACKEND, value: postgres}
             - {name: DSS_SQS_CONSUMERS_ENABLED, value: "false"}
+            - {name: DSS_CALL_SUMMARIZER, value: disabled}
+            - {name: DSS_CALL_ORGANIZER_CAPTURE, value: "true"}
             - {name: BULK_UPLOAD_REQUEST_BACKEND, value: postgres}
             - {name: DSS_AWAIT_MARKDOWN_INITIALIZATION, value: "true"}
             - {name: PGSSLMODE, value: verify-full}

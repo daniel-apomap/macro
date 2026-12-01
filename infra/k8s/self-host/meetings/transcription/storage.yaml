@@ -1,0 +1,12 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-storage}
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            - {name: LIVEKIT_TRANSCRIPTION_AGENT_NAME, value: macro-transcriber}
+            - name: INTERNAL_CALL_SECRET
+              valueFrom: {secretKeyRef: {name: workspace-call-transcription, key: internal-call-secret}}

@@ -109,6 +109,9 @@ impl<CR: CompaniesRepository, R: CompanyMetadataResolver> CrmServiceImpl<CR, R> 
         &self,
         user: macro_user_id::user_id::MacroUserIdStr<'_>,
     ) -> bool {
+        if self.email_policy_withdrawal_only {
+            return false;
+        }
         match &self.selective_email_gate {
             Some(gate) => gate.enabled_for(user).await,
             None => false,
@@ -202,8 +205,12 @@ where
             .receipt()
             .get_authenticated_user()
             .map_err(|_| CrmError::AccessDenied)?;
-        let available = self.selective_email_available(user.clone()).await;
         let withdraw = matches!(command.change, EmailPolicyChange::Withdraw {});
+        if self.email_policy_withdrawal_only && !withdraw {
+            return Err(CrmError::SelectiveEmailUnavailable);
+        }
+        let available = self.selective_email_available(user.clone()).await;
+        let initialize = !self.email_policy_withdrawal_only && (available || withdraw);
         if let EmailPolicyChange::ReplaceRules { rules } = &mut command.change {
             *rules = canonical_rules(rules.clone())?;
         }
@@ -217,7 +224,7 @@ where
                 access.team_id(),
                 user.as_ref(),
                 &command.if_policy,
-                available || withdraw,
+                initialize,
             )
             .await?
         else {

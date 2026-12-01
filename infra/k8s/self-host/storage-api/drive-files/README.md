@@ -2,11 +2,12 @@
 
 This optional component connects the existing Drive file picker, PDF viewer
 and Image block to upstream DSS. PNG, JPEG, GIF and WebP use authenticated
-original bytes without server-side image decoding. DOCX is a PDF preview with the
-original available through **Download DOCX**. It is not an editable Word
-document. The shared picker still offers more file types than this profile
+original bytes without server-side image decoding. DOCX and PPTX open as PDF
+previews, with the original available through **Download DOCX** or
+**Download PPTX**. The private profile does not edit either Office format.
+The shared picker still offers more file types than this profile
 accepts. Add the separate [Drive processing component](processing/README.md)
-for bounded folder ZIP extraction and PDF/DOCX text reads. Other file types,
+for bounded folder ZIP extraction and PDF, DOCX and PPTX text reads. Other file types,
 annotation writes and permanent file deletion are not enabled by this component.
 See the separate [private lifecycle backends](../file-lifecycle/README.md).
 
@@ -22,7 +23,7 @@ See the separate [private lifecycle backends](../file-lifecycle/README.md).
      uploads. It does not create a preview Deployment, Service, or network
      policies for conversion. Leave `DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN` unset.
    - `self-host/storage-api/drive-files` includes the browser component and adds
-     DOCX uploads. Use it only with a qualified preview worker (steps 5–6).
+     DOCX and PPTX uploads. Use it only with a qualified preview worker (steps 5–6).
 
    Keep `storage-api/sync/browser` for the four native editor create routes.
 2. Apply [`runtime/grants.sql`](../runtime/grants.sql),
@@ -30,12 +31,15 @@ See the separate [private lifecycle backends](../file-lifecycle/README.md).
    to DSS's dedicated non-owner MacroDB role before enabling routes. The file
    grants include direct document sharing and preserve the existing native-room
    notification projection installed by the room writer grants. They do not
-   grant access to room content. No additional migration, DB login, Kafka
-   topic or S3 event target is needed.
+   grant access to room content. Use the normal MacroDB migration ledger,
+   including `support_private_drive_pptx` and `validate_private_drive_pptx_receipts`
+   before the PPTX-capable DSS image. No new DB login, Kafka topic or S3 event
+   target is needed.
 3. Keep `OVERRIDE_APP_SERVICE_URL` equal to the HTTPS workspace origin and
    `DSS_SQS_CONSUMERS_ENABLED=false`. Build the `MODE=selfhost` web image from
-   the same release. Keep converted DOCX viewing on and the DOCX editor off
-   (`VITE_ENABLE_DOCX_TO_PDF=true`, `VITE_ENABLE_DOCX_EDITOR=false`).
+   the same release. Keep converted DOCX viewing on and the Office editors off
+   (`VITE_ENABLE_DOCX_TO_PDF=true`, `VITE_ENABLE_DOCX_EDITOR=false`,
+   `VITE_ENABLE_PPTX_EDITOR=false`).
 4. Point `AWS_ENDPOINT_URL_S3` and `DOCUMENT_STORAGE_BUCKET` at the private,
    **versioned** UpCloud Object Storage endpoint and bucket. Do not use the
    DOCX staging or folder-files buckets. Grant just `GetBucketVersioning`,
@@ -47,7 +51,7 @@ See the separate [private lifecycle backends](../file-lifecycle/README.md).
    reachability, CORS or CSP exception.
    The UpCloud pilot has a [separate object component](../../../upcloud-workspace/pilot/drive-objects/)
    for this bucket, scoped identity and FQDN egress.
-5. For DOCX uploads, build the file-only entry point from the same source as
+5. For Office uploads, build the file-only entry point from the same source as
    the release, for the worker's architecture and the preview image's libc.
    From the repository root, for example on Linux amd64:
 
@@ -66,28 +70,34 @@ See the separate [private lifecycle backends](../file-lifecycle/README.md).
    DSS and preview images by their registry manifest digests for a release.
    The preview worker invokes only `--convert-file`; it does not start the
    hosted converter server or connect to hosted dependencies.
-6. Qualify the pinned image on each eligible Linux node. It needs unprivileged
-   nested user namespaces, an enforcing CNI, and a reviewed
-   `workspace-drive-preview.json` under the kubelet's `seccomp/` directory.
-   The generic component does not install a runtime or profile. The pilot
-   has a [gVisor-specific staging bundle](../../../upcloud-workspace/pilot/drive-objects/README.md#gvisor-runtime-qualification);
-   it is not a profile for ordinary application workers. Use the node owner's
-   configuration process to install the matching runtime and profile. Run the
-   [per-node probe](../../../upcloud-workspace/pilot/drive-objects/README.md#qualify-a-conversion-worker)
-   with the same non-root pod settings as the release. Set
-   `workspace-drive-preview-sandbox=true` only on nodes that pass. Recheck
-   after a node is replaced or its kernel, runtime, profile or image changes.
-   If the node cannot run the sandbox, select the browser component instead.
-   Do not use an unconfined or privileged pod, host mounts, added capabilities,
-   a service account token or an unsandboxed fallback.
+6. Qualify the pinned image and the CNI policy on each eligible Linux node.
+   This image uses `RuntimeDefault` plus a per-file seccomp filter. It does
+   not require nested user namespaces. Take a previously qualified worker
+   out of rotation when changing its image, kernel or runtime. Verify DOCX
+   and PPTX conversion, PDF text extraction and scratch cleanup with synthetic files.
+   Verify that DSS can reach port 8090, that the gateway can reach it only
+   with the processing component installed, and that other pods cannot.
+   Verify that the parser pod has no egress.
+   The startup checks cannot verify a CNI policy. Only then label the node
+   `workspace-drive-preview-profile=seccomp-v1`. The old Bubblewrap node
+   label does not admit this image. Keep the browser-only component
+   if the checks fail. Installations that require a separate guest kernel
+   must also qualify the image on their sandboxed runtime. Do not remove
+   that runtime or reuse an older image's qualification to enable this one.
+   See the [pilot worker and CNI checks](../../../upcloud-workspace/pilot/drive-objects/worker-qualification.md).
 
 `DSS_PRIVATE_DRIVE_UPLOADS=true` enables private uploads. A configured
 `DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN` also enables uploads for existing
-full-profile deployments. Without a converter, DSS refuses new DOCX uploads
-before reservation. Already published DOCX previews and originals stay
+full-profile deployments. Without a converter, DSS refuses new DOCX and PPTX
+uploads before reservation. Already published Office previews and originals stay
 available with the same authorization checks. Keep converted DOCX viewing on.
 If neither upload setting is present, `DSS_PRIVATE_PDF_READS=true` retains the
 existing read-only PDF profile.
+
+Private PPTX files are preview-only. Do not mount the Drive object identity in
+another host that parses presentations in-process. Generic single-document
+copy refuses converted PPTX. Copying an eligible presentation with its folder
+requires the separate [binary-copy opt-in](../file-lifecycle/README.md#duplicate-a-tree-with-private-binaries).
 
 ## Request and cleanup boundaries
 
@@ -106,20 +116,25 @@ or publish, with a 30-second body deadline. The worker accepts one conversion
 at a time. The self-hosted browser queues ordinary document uploads before
 reservation so a multi-file selection does not compete with itself for the
 converter. Server limits still apply across users and tabs. The worker
-checks the DOCX package inside the sandbox and limits output to 32 MiB. Each
-request gets its own mount, process, user and network namespaces and bounded
-scratch. The parser receives a read-only input, the runtime files and fonts,
-a synthetic passwd file and empty writable scratch. It does not receive DSS
-credentials, a host directory, PVC, network socket or service token. The
-worker has a 37-second deadline that includes packaging and conversion. The
-pod has a separate CPU and memory limit. Updated parser and PDF.js releases,
+checks the Office package and its expected main part in a child process and
+limits output to 32 MiB. The
+child shares the pod's kernel, namespaces and non-root UID with the
+supervisor. It gets a temporary working directory on a bounded memory
+volume, a short list of environment variables, resource limits and a seccomp
+filter that denies IP sockets. The supervisor runs as PID 1 and clears
+processes and scratch between files. There are no credentials, service
+tokens, persistent volumes or host mounts. Conversion has a 37-second
+deadline after receipt of the body. The pod has separate CPU and memory
+limits. Updated parser and PDF.js releases,
 font/fidelity checks and a company malware policy are still operator
 responsibilities. The format checks do not certify content as safe.
 
 DSS checks the same document and folder again before switching to `ready`.
-PDFs use `{owner}/{document_id}/{static_version_id}`; DOCX uses the canonical
-versioned key for the source and `{owner}/{document_id}/converted.pdf` for
-the rendition. Only complete validated content changes the readiness state.
+PDFs use `{owner}/{document_id}/{static_version_id}`. DOCX and PPTX use the
+canonical versioned key for the source and `{owner}/{document_id}/converted.pdf`
+for the rendition. DOCX uses the original Word BOM, with no editable parts.
+PPTX uses the original `DocumentInstance`; a separate revision makes the
+rendition ineligible. Only complete validated content changes readiness.
 Publication locks the reservation so concurrent PUT and cancel cannot
 replace or remove a ready file. Failures with known S3 version IDs compensate
 only those versions. An indeterminate commit is never followed by deletion.
@@ -138,7 +153,7 @@ versions. No automated durable orphan sweeper ships with this slice.
 The gateway forwards only the reviewed paths and methods. Shared
 `GET`/`HEAD /dss/documents/{uuid}` and `location_v3` use DSS for binary files
 and persisted native rooms. Other metadata methods keep their legacy routing.
-Auth checks apply again to the preview GET/HEAD/Range and original DOCX fetch.
+Auth checks apply again to the preview GET/HEAD/Range and original Office fetch.
 Responses keep the existing metadata, location and export shapes. Byte
 responses are same-origin attachments with no cache, no MIME sniffing and a
 sandbox policy. The upstream PDF.js viewer fetches bytes rather than navigating
@@ -170,11 +185,13 @@ timeout 60s python3 -B -m unittest discover -s "$drive" -p test_processing.py
 - Set `WORKSPACE_NGINX_BIN` if Nginx is not on `PATH`. The test uses loopback
   doubles. If Chromium is installed, it also exercises an authenticated fetch
   with the browser sandbox on. Do not disable it if the browser check fails.
-- The Word fixture sends a synthetic DOCX through the real Bubblewrap and
+- The Office fixture sends synthetic DOCX and PPTX through the real seccomp and
   LibreOfficeKit path, checks the output text with `pdftotext`, and checks
-  rejection and isolation. Install Bubblewrap, `prlimit`, LibreOffice Writer
-  and Poppler on the local test host. These fixtures do not qualify the
-  release image, Kubernetes seccomp or the site's CNI policy.
+  rejection and cleanup. Run the worker tests inside a disposable Linux
+  container with its own PID namespace, as the worker UID, with
+  `python3-seccomp`, LibreOffice Writer and Impress, and Poppler. Running the test process
+  as PID 1 exercises cleanup of child processes. These fixtures do not
+  qualify the release image, Kubernetes seccomp or the site's CNI policy.
 - The processing suite checks the bounded ZIP protocol and PDF text
   extraction. See the [processing acceptance checks](processing/README.md#disposable-checks).
 - Generate synthetic files on the checkout only:
@@ -187,22 +204,22 @@ timeout 60s python3 -B -m unittest discover -s "$drive" -p test_processing.py
   `WORKSPACE_E2E_OWNER_EMAIL`, `WORKSPACE_E2E_EDITOR_EMAIL`, and
   `CHROMIUM_PATH` as for the existing workspace browser fixtures. Use a team
   default of Off for the fixture's independent grant/revoke checks. Specify
-  `pdf`, `docx`, `png`, or `batch` after the directory to select checks. Use
-  `pdf-raster` without a worker to verify new DOCX rejection and PDF/PNG
+  `pdf`, `docx`, `pptx`, `png`, or `batch` after the directory to select checks. Use
+  `pdf-raster` without a worker to verify new Office upload rejection and PDF/PNG
   success. Keep the Chromium renderer sandbox enabled. The check uses the
   real Drive picker, reloads the folder, verifies that the viewer renders the
-  fixture, and checks range reads, the original Word bytes through export, and
+  fixture, and checks range reads, the original Office bytes through export, and
   access before and after direct or inherited grant revocation. When testing a
-  switch to the browser component, reopen and export a synthetic DOCX
+  switch to the browser component, reopen and export synthetic DOCX and PPTX
   published by the full component before the switch. Run the sync fixture
   against the same render for native metadata, location and direct-grant
   compatibility.
 
 The worker-free browser fixture exercises PDF and PNG. Qualify JPEG, GIF and
-WebP in the paired app before relying on them. The synthetic Word check
-proves one readable DOCX preview, not Word layout fidelity. The private
-upload path does not support Word editing, legacy `.doc`, macro-enabled
-`.docm`, slide or workbook conversion. The [offline import
+WebP in the paired app before relying on them. The synthetic conversion
+checks do not prove document or slide layout fidelity. The private upload path
+does not support Office editing, legacy `.doc` or `.ppt`, macro-enabled `.docm`
+or `.pptm`, or workbook conversion. The [offline import
 Job](../../conversion/README.md) has additional filters for trusted
 imports. It is not an upload fallback.
 
@@ -212,14 +229,16 @@ also qualify the node sandbox. Do not cut over just because the manifests render
 
 ## Roll back
 
-To stop new DOCX uploads, first disable any [processing opt-ins](processing/README.md#disposable-checks).
-Then switch to the browser component and remove the converter origin.
+To stop new Office uploads, first disable any [processing opt-ins](processing/README.md#disposable-checks).
+Then switch to the browser component and remove the converter origin. Once
+PPTX files are published, retain the PPTX-capable DSS and web images and schema
+so they stay readable. Do not roll back to an older worker that lacks Impress.
 
 To pause browser uploads after publishing files, override the two upload
 locations in [`drive-files.conf`](browser/drive-files.conf) to return 503:
 `POST /dss/documents` and the `private-upload` ticket route. Do not let either
 fall through to the legacy proxy. Keep `DSS_PRIVATE_DRIVE_UPLOADS=true`:
-DSS currently uses the upload profile to enable existing DOCX and raster
+DSS currently uses the upload profile to enable existing Office and raster
 reads too. Keep `DSS_PRIVATE_PDF_READS=true`, the matching read routes and
 bucket access. Verify the write denials and reopen previously published
 fixtures with the usual grants before adopting the rollback. Keep the bucket

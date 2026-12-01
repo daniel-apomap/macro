@@ -9,6 +9,35 @@ Read first: [`README.md`](README.md) (pilot runbook),
 [`../../self-host/capabilities.md`](../../self-host/capabilities.md), and the
 repository's `CLAUDE.md` and `CODING.md`.
 
+## Combined release candidate (local, not deployed)
+
+The recovered work is committed on `selfhost/recovered-integration`.
+`fully-self-hosted-macro` remains the release branch. Only the dedicated
+recording node has been added to the pilot; this does not enable capture.
+
+| Area | Evidence on the integration tree | Before release |
+| --- | --- | --- |
+| Gateway and Forms | The combined overlay rendered. The route-all, agent, media and data-workflow Nginx suites passed with recording upstreams. The [public forms fixture](../../self-host/storage-api/data-workflows/public-forms/README.md) verified a signed-out submission and its stored row against DSS `8a7cd64`, with a non-owner login on disposable PostgreSQL 18. Members-only rejected both reading and submitting. | Repeat with the combined DSS image. Exercise a guest call, chat and invitations with real clients. |
+| Files and link previews | Private attachment reads require current access to the original parent, even for the uploader. The Rust suite covered metadata, bytes, ranges, alternate URLs and revocation against local PostgreSQL and a private RustFS bucket. Profile settings passed with separate reader and writer logins. The Nginx suite verified session admission and no-store headers. | Apply the new file binding migration and both sets of grants. Keep legacy unbound objects private. Verify public preview fetches and blocked internal fetches under the installation's network policy. |
+| Project descriptions | The [separate opt-in](../../self-host/storage-api/tasks-projects/descriptions/README.md) has narrow room grants. The two-listener Rust suite passed seeded initialization, edits between replicas, read-only and revoked access, and cold reconnect under distinct effective non-owner roles. The forms-only and combined renders each had one surface token route, and Form drafts passed with project descriptions disabled. | Run the linked GraphQL project fixture against the combined gateway, DSS and room images before enabling. |
+| CRM and Features | The opt-in [company merge](../../self-host/storage-api/data-workflows/crm-merge/README.md), [email policy](../../self-host/storage-api/data-workflows/crm-email-policy/README.md) and [Tasks Features](../../self-host/storage-api/tasks-projects/features/README.md) profiles have narrow grants. PostgreSQL 18 checked the optional ACLs, workspace-auth passed the profile Settings tests, and a rendered gateway admitted only the checked method/path pairs. Email policy has inspection and withdrawal, never activation or worker access. | Run the linked HTTP fixtures and packaged web checks on the combined image with the actual restricted login. Leave these profiles off on the live pilot until then. |
+| Document processing and search | The new non-root parser rendered synthetic DOCX and PPTX as PDFs and passed the ZIP, PDF text, rejection and confinement checks. The older `8a7cd64` DSS image passed the disposable gateway fixture for PDF and DOCX publication, body search without OpenSearch, direct sharing and immediate revocation. This did not test PPTX through DSS. | Build the combined DSS and web source and the matching worker by digest. Apply the forward PPTX receipt migrations after checking the ledger. Repeat the full fixture with PPTX, run the packaged browser check, qualify versioned object access and pass both [worker and CNI checks](drive-objects/worker-qualification.md) before enabling employees. Keep lifecycle activation separate. |
+| Mistral and routines | The integration harness image from tree `b71a20ddcaa8` ran as a non-owner against disposable PostgreSQL, Kafka, Dragonfly and Lexical. Each of the three catalog models completed `ExecuteCode`; both its actual tool output and its streamed reply contained the expected calculation. One-shot Deno and model routines both fired on their timers, produced the expected outputs and recorded successful history with no next firing. | Pin the qualified image after publication, provision service credentials, configure the model policy and verify browser delivery through the connection gateway. The local fixture checked stored transcripts, not pilot browser delivery. Requalify if the harness inputs change. |
+
+The call worker image from `0ce3a8889ad` passed its five offline tests.
+With a generated voice fixture, its direct Voxtral stream emitted two final
+transcripts. This did not use a microphone or prove end-to-end caption
+delivery through DSS. Test the participating initiator/owner/admin button,
+denial for guests and ordinary members, notices and 30-day expiry on the
+combined release before enabling capture.
+
+All 956 migrations through `20261201154230` applied to a fresh PostgreSQL 18 database. The recovered
+951-migration tree completed root `just prepare_db`. The CRM view's new
+entry was generated by SQLx against the migrated database; rerun the full
+root prepare on the combined tree. Packaged service checks and release image
+digests are still outstanding. Do not apply this candidate to the pilot based
+on these local checks. The live release record below is separate.
+
 ## 1. Decisions that are settled
 
 Do not reopen these; the owner has answered each one.
@@ -76,8 +105,12 @@ Verify each item before relying on it; it may have changed.
   The registry API answers `409` while a previous change settles; retry.
 - **Meetings:** enabled through [`direct-media/`](direct-media/). The meeting
   server binds UDP 3478 and TCP 443 and advertises the relay address. A real
-  call has not been tested. Storage needs the same LiveKit settings
-  (section 4).
+  call has not been tested. Calls now run in storage: the release overlay
+  must add the `meetings/storage` component after `storage-api`, with
+  storage and web images built from the same change. Confirm the overlay's
+  `default.conf` sets the gateway's real client address (the web load
+  balancer runs in HTTP mode) before opening guest links; storage's per-IP
+  limits key on it.
 - **Kubernetes API allow list:** set `operator_ipv4` and
   `additional_api_operator_ipv4s` to account for all permanent operators.
   A runner can use a temporary `/32` during a release. Remove only that
@@ -126,7 +159,7 @@ digest or successful container start is not an employee release.
 | --- | --- | --- |
 | Release 2026-12-01 | DSS `8a7cd64` (upstream merge, PostgreSQL queue with `DSS_QUEUE_BACKEND=postgres` and the one-minute reminder sweep), web `d663165` (Features page, hosted flag values, theme picker fix), auth `d663165` (Features API, team invitation and removal fixes). MacroDB ledger 948: the five Drive lifecycle migrations (guards installed disabled, no lifecycle grants), upstream `suggestion_appearance`, both team migrations, `workspace_feature_flags`, `workspace_queue`. Applied `services/workspace-auth/grants.sql` (`pilot_profile`, `pilot_settings`) and `storage-api/queue/grants.sql` (`pilot_storage`). All topics declared in `macro_event_topics` exist on the broker. | All pods Ready; the web serves `2.5.0+d663165`; signed-out `/dss` and `/auth/workspace/features` return 401, private DSS paths 404; the reminder worker started on PostgreSQL; no Kafka errors after topic creation. Signed-in checks of the Features page, team invitations and removal are pending. The workspace has no team yet: the designated operator creates it in Settings. |
 | `/dss` default | Both gateways run [route-all](../../self-host/storage-api/route-all/README.md): DSS answers every `/dss` route no specific location claims, behind the session verifier; `workspace-documents` keeps its editor, media, discussion, folder and task-property routes. `pilot_storage` has read/write on all `public` tables (no TRUNCATE, no `workspace_auth` or `workspace_sync`), including future tables. | Signed-out reads and writes returned 401, private DSS paths 404. Signed-in checks of CRM, saved views, sharing and trash are pending; features whose backing service is absent now return that service's error instead of 404. |
-| Better Auth | The [account service](../../../../services/workspace-auth/README.md) supports name/language settings, team settings, first-team bootstrap and direct invitations to existing unbilled teams. | Both pilot replicas run the invitation and session-verifier release with the separate settings role. The private verifier is not public. Designating the enrolled account allowed to create the first team is a separate operator action. It does not create a team or send invitations. Check the private receipt before changing it; never overwrite another designation as part of a release. |
+| Better Auth | The [account service](../../../../services/workspace-auth/README.md) supports name/language settings, team settings, first-team bootstrap and direct invitations to existing unbilled teams. | Both pilot replicas run the invitation and session-verifier release with the separate settings role. The private verifier is not public. Designating the enrolled account allowed to create the first team is a separate operator action. It does not create a team or send invitations. Check the private receipt before changing it; never overwrite another designation as part of a release. The owner has since created the pilot's team in Settings. |
 | Storage dependencies | The live Kafka broker uses `workspace-kafka-data`, a retained 4 GiB encrypted UpCloud MaxIOPS volume. The old `emptyDir` pod and import helper are gone. | After the [cutover](../../self-host/storage-deps/kafka-durable/README.md#fence-copy-verify-switch), the cluster, node, directory and topic IDs and all ten partition ranges matched the source. No numeric committed consumer offsets were present to compare. One broker endpoint was Ready; the gateway, clients and original network policies were restored. Keep the durable component and claim for subsequent releases. Do not reapply the original `emptyDir` deployment. |
 | Upstream DSS and browser | DSS and both web replicas run `9f762ab`. The previous `1aa951b` digests are retained for rollback. | All three pods were Ready on the expected digests at cutover. The public Home, bundle manifest and JavaScript entry matched the release; signed-out GraphQL and Find were denied. The worker-free Drive profile is enabled. Optional copying, permanent deletion and Passwords remain off. |
 | MacroDB | SQLx 0.8.6 applied `20261129133037` after verifying all previous entries. All 938 checksums matched. The migration creates the private file version journal but does not enable it or grant either DSS pool access to it. | Recheck the ledger against each release. |
@@ -205,7 +238,8 @@ distinctions when deciding what employees can use:
   [opt-in profile](../../self-host/storage-api/tasks-projects/README.md) needs
   a rebuilt DSS. Verify creation, cold reopen, sharing and revocation with
   the restricted login for initiatives and both saved-view kinds. Project
-  descriptions have no private room handler yet.
+  descriptions have a [separate room opt-in](../../self-host/storage-api/tasks-projects/descriptions/README.md);
+  it is not enabled on the live pilot.
 - **Chat > Copy invite link** can create a code. The recorded release
   refused upstream's GET with 401 because Chromium omitted `Origin`. The
   [gateway](../../self-host/connections/README.md) now admits that
@@ -217,12 +251,15 @@ distinctions when deciding what employees can use:
   migration ledger before installing the two team migrations and granting
   the settings writer access to the removal function. Verify an accepted
   invitation actually adds the member, and removal revokes that team's
-  channel access. Profile picture uploads remain unsupported.
+  channel access. Profile pictures need the
+  [static file component](../../self-host/static-files/README.md) and the
+  matching `workspace-auth` release.
 - **Forms and CRM** support [company Archive and
   Restore](../../self-host/storage-api/data-workflows/README.md#company-archive-and-restore)
   for admins and owners. Restoring a company makes all its contacts visible
-  again without restarting email sync. Company merge stays closed; Forms
-  still require sign-in. CSV export does not include attachment contents.
+  again without restarting email sync. Company merge stays closed. Live
+  Forms still require sign-in; the public form opt-in is a candidate only.
+  CSV export does not include attachment contents.
 
 In a disposable workspace the release binary and gateway handled real
 Better Auth sessions. The owner created and renamed a folder. A nested
@@ -401,10 +438,9 @@ or `/health` alone does not exercise the database or authorization.
    - `features/drive-view/drive-view.tsx` and `folder-compose-view.tsx`,
    - then delete `features/home/components/Workspace*.tsx`, their queries
      and tests, once nothing imports them.
-   Keep the self-hosted login, logout, analytics-off, same-origin service
-   URLs (`lib/core/constant/servers.ts`) and the meeting router unless
-   storage's call routes replace it; decide after reading
-   `features/meetings`.
+   Keep the self-hosted login, logout, analytics-off and same-origin service
+   URLs (`lib/core/constant/servers.ts`). The meeting views already use
+   storage's call routes (`meetings/storage`).
 3. Check the two changes the fork made to shared code: the multi-day label in
    `features/calendar/components/agenda/AgendaEventRow.tsx`, and the
    preconnect tag moved into `vite.base.ts`. Restore upstream behaviour if
@@ -487,10 +523,11 @@ In this order, each behind the existing trait:
 Add to `services/workspace-auth` the routes the web app calls under
 `/auth/team`, `/auth/user/*` and `/auth/permissions`. The upstream handlers
 are in `services/authentication_service/src/api/`; reuse the `teams` crate's
-SQL shapes and MacroDB tables rather than inventing storage. Known 404s
-today: `/auth/team`, `/auth/user/name`, `/auth/user/language`,
-`/auth/user/profile_pictures`, `/auth/user/get_names_with_email`,
-`/auth/system-status`, `/auth/link/github/status`. Invitations send mail
+SQL shapes and MacroDB tables rather than inventing storage. Team, name,
+language, directory and profile picture routes are in place (see the
+service README). Known 404s today: `/auth/system-status`,
+`/auth/link/github/status`, and the SDK-only
+`/auth/user/profile_picture/file`. Invitations send mail
 through the existing SMTP relay. `pilot_profile` is read-only; add a
 separate role with the specific writes these routes need. Keep sign-in
 invite-only.

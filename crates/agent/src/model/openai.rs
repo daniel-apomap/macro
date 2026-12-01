@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::model::ReasoningEffort;
+use crate::model::mistral::MistralWire;
 use crate::model::types::Model;
 use rig_core::completion::{
     CompletionError, CompletionModel, CompletionRequest, CompletionResponse,
@@ -30,15 +31,34 @@ fn completion_model_id(model: &Model<'_>) -> String {
 /// catalog slug.
 pub struct OpenAiChatCompletionsModel<'a, H = rig_core::http_client::ReqwestClient> {
     model: Model<'a>,
-    client: Arc<openai::CompletionsClient<H>>,
+    client: CompatibleClient<H>,
+}
+
+/// The client of an OpenAI-compatible provider: plain, or speaking Mistral's
+/// stricter dialect over the same rig client (see [`MistralWire`]).
+#[derive(Clone)]
+pub enum CompatibleClient<H> {
+    /// Sends rig's Chat Completions requests as they are.
+    OpenAi(Arc<openai::CompletionsClient<H>>),
+    /// Shapes them for Mistral's API.
+    Mistral(Arc<openai::CompletionsClient<MistralWire<H>>>),
+}
+
+impl<H> From<Arc<openai::CompletionsClient<H>>> for CompatibleClient<H> {
+    fn from(client: Arc<openai::CompletionsClient<H>>) -> Self {
+        Self::OpenAi(client)
+    }
 }
 
 impl<'a, H: HttpClientExt + Clone + Default + std::fmt::Debug + 'static>
     OpenAiChatCompletionsModel<'a, H>
 {
     /// Bind `model` to the client that serves it.
-    pub fn new(model: Model<'a>, client: Arc<openai::CompletionsClient<H>>) -> Self {
-        Self { model, client }
+    pub fn new(model: Model<'a>, client: impl Into<CompatibleClient<H>>) -> Self {
+        Self {
+            model,
+            client: client.into(),
+        }
     }
 
     /// The routed id this model was bound to.
@@ -51,10 +71,15 @@ impl<'a, H: HttpClientExt + Clone + Default + std::fmt::Debug + 'static>
     /// Unlike the Responses API, the Chat Completions API does not coerce tools
     /// into a strict subset, so tools are already sent verbatim.
     pub fn completion(&self) -> CompatibleCompletionModel<H> {
-        CompatibleCompletionModel(
-            self.client
-                .completion_model(completion_model_id(&self.model)),
-        )
+        let id = completion_model_id(&self.model);
+        CompatibleCompletionModel(match &self.client {
+            CompatibleClient::OpenAi(client) => {
+                CompatibleInner::OpenAi(client.completion_model(id))
+            }
+            CompatibleClient::Mistral(client) => {
+                CompatibleInner::Mistral(client.completion_model(id))
+            }
+        })
     }
 
     /// Best-effort reasoning config, flattened into the request by rig, or
@@ -102,7 +127,15 @@ impl<'a, H: HttpClientExt + Clone + Default + std::fmt::Debug + 'static>
 /// result metadata and explain the unsupported transport instead of failing
 /// the next turn or sending encoded pixels as text, including on history replay.
 #[derive(Clone)]
-pub struct CompatibleCompletionModel<H>(openai::completion::CompletionModel<H>);
+pub struct CompatibleCompletionModel<H>(CompatibleInner<H>);
+
+/// The rig model behind a [`CompatibleCompletionModel`], one per
+/// [`CompatibleClient`] kind. Both parse the same OpenAI response types.
+#[derive(Clone)]
+enum CompatibleInner<H> {
+    OpenAi(openai::completion::CompletionModel<H>),
+    Mistral(openai::completion::CompletionModel<MistralWire<H>>),
+}
 
 fn compatible_media(mut request: CompletionRequest) -> CompletionRequest {
     use rig_core::message::{Message, ToolResultContent, UserContent};
@@ -132,22 +165,35 @@ impl<H: HttpClientExt + Clone + Default + std::fmt::Debug + 'static> CompletionM
         <openai::completion::CompletionModel<H> as CompletionModel>::StreamingResponse;
     type Client = openai::CompletionsClient<H>;
     fn make(client: &Self::Client, model: impl Into<String>) -> Self {
-        Self(openai::completion::CompletionModel::make(client, model))
+        Self(CompatibleInner::OpenAi(
+            openai::completion::CompletionModel::make(client, model),
+        ))
     }
     async fn completion(
         &self,
         request: CompletionRequest,
     ) -> Result<CompletionResponse<Self::Response>, CompletionError> {
-        self.0.completion(compatible_media(request)).await
+        let request = compatible_media(request);
+        match &self.0 {
+            CompatibleInner::OpenAi(model) => model.completion(request).await,
+            CompatibleInner::Mistral(model) => model.completion(request).await,
+        }
     }
     async fn stream(
         &self,
         request: CompletionRequest,
     ) -> Result<StreamingCompletionResponse<Self::StreamingResponse>, CompletionError> {
-        self.0.stream(compatible_media(request)).await
+        let request = compatible_media(request);
+        match &self.0 {
+            CompatibleInner::OpenAi(model) => model.stream(request).await,
+            CompatibleInner::Mistral(model) => model.stream(request).await,
+        }
     }
     fn composes_native_output_with_tools(&self) -> bool {
-        self.0.composes_native_output_with_tools()
+        match &self.0 {
+            CompatibleInner::OpenAi(model) => model.composes_native_output_with_tools(),
+            CompatibleInner::Mistral(model) => model.composes_native_output_with_tools(),
+        }
     }
 }
 

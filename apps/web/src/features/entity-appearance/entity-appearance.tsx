@@ -10,7 +10,7 @@ import { lazyNamed } from '@core/util/lazyNamed';
 import { Button } from '@ui/components/Button';
 import { openDialog } from '@ui/components/ImperativeDialog';
 import { children, type JSX, Show } from 'solid-js';
-import { supportsEntityAppearance } from './core/appearance';
+import { supportsAppearanceEditing } from './core/appearance';
 import type { AppearanceEntity } from './types';
 
 const AppearanceDialog = lazyNamed(
@@ -26,7 +26,7 @@ export function useChangeEntityIcon() {
     if (
       !isFeatureEnabled(enableEntityAppearance) ||
       !actor ||
-      !supportsEntityAppearance(entity)
+      !supportsAppearanceEditing(entity)
     )
       return;
     const rect = element?.getBoundingClientRect();
@@ -63,7 +63,7 @@ export function EntityAppearanceTrigger(props: {
     );
   return (
     <Show
-      when={props.editable && supportsEntityAppearance(props.entity)}
+      when={props.editable && supportsAppearanceEditing(props.entity)}
       fallback={icon()}
     >
       <EditableAppearanceTrigger entity={props.entity}>

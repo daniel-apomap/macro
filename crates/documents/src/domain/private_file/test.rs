@@ -220,14 +220,19 @@ impl RemovePrivateObjectVersion for Objects {
 struct Office;
 
 impl PrivateOfficeConverter for Office {
-    async fn docx_to_pdf(&self, bytes: Bytes) -> Result<Bytes, PrivateUploadError> {
+    async fn to_pdf(
+        &self,
+        kind: PrivateFileType,
+        bytes: Bytes,
+    ) -> Result<Bytes, PrivateUploadError> {
+        assert!(kind.needs_preview());
         assert_eq!(bytes, b"PK\x03\x04fixture"[..]);
         Ok(Bytes::from_static(b"%PDF-1.4\n%%EOF\n"))
     }
 }
 
 #[tokio::test]
-async fn no_converter_still_publishes_pdf_and_png_but_refuses_new_docx() {
+async fn no_converter_still_publishes_pdf_and_png_but_refuses_new_office_uploads() {
     use crate::domain::{models::InitialLinkShare, raster_image::RasterImage};
 
     let owner = MacroUserIdStr::try_from_email("owner@example.test").unwrap();
@@ -250,6 +255,7 @@ async fn no_converter_still_publishes_pdf_and_png_but_refuses_new_docx() {
             b"\x89PNG\r\n\x1a\n".as_slice(),
         ),
         (PrivateFileType::Docx, b"PK\x03\x04fixture".as_slice()),
+        (PrivateFileType::Pptx, b"PK\x03\x04fixture".as_slice()),
     ] {
         let sha = Sha256::digest(bytes);
         let intent = || UploadIntent {
@@ -310,13 +316,16 @@ async fn no_converter_still_publishes_pdf_and_png_but_refuses_new_docx() {
             )
             .await;
 
-        if kind == PrivateFileType::Docx {
+        if kind.needs_preview() {
             assert!(matches!(checked, Err(DocumentError::BadRequest(_))));
-            assert!(matches!(upload, Err(PrivateUploadError::DocxDisabled)));
+            assert!(matches!(
+                upload,
+                Err(PrivateUploadError::ConversionDisabled)
+            ));
             assert!(!ready.load(Ordering::SeqCst));
             assert!(service.objects.writes.lock().unwrap().is_empty());
 
-            // A PUT replay for an already committed DOCX is still idempotent.
+            // A PUT replay for an already committed upload is still idempotent.
             ready.store(true, Ordering::SeqCst);
             service
                 .upload(

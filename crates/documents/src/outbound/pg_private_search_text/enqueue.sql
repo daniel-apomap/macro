@@ -4,4 +4,4 @@ INSERT INTO private_drive_search_text (
 )
 SELECT document_id, store_origin, bucket, document_version, original_version, preview_version
 FROM private_drive_file_versions
-WHERE document_id = $1 AND available_at IS NULL AND file_type IN ('pdf', 'docx')
+WHERE document_id = $1 AND available_at IS NULL AND file_type IN ('pdf', 'docx', 'pptx')

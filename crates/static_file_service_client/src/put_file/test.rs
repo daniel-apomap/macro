@@ -46,6 +46,41 @@ async fn an_empty_file_is_uploaded_with_its_length() {
 }
 
 #[tokio::test]
+async fn a_same_origin_upload_retains_the_reservations_acting_user() {
+    let server = MockServer::start().await;
+    let owner = "macro|owner@example.com";
+    Mock::given(method("PUT"))
+        .and(path("/internal/file"))
+        .and(header(crate::INTERNAL_MACRO_USER_ID_HEADER, owner))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "upload_url": format!("{}/upload/stored", server.uri()),
+            "file_location": "https://workspace.example.test/static-file/file/stored",
+            "id": "stored",
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/upload/stored"))
+        .and(header(crate::INTERNAL_MACRO_USER_ID_HEADER, owner))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = StaticFileServiceClient::new("key".to_string(), server.uri());
+    client
+        .put_named_bytes_for_user(
+            owner,
+            "sample.png",
+            Bytes::from_static(b"image"),
+            "image/png",
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn a_failed_upload_names_no_part_of_its_presigned_url() {
     let server = MockServer::start().await;
     // Nothing listens on the upload URL, so sending to it fails.
