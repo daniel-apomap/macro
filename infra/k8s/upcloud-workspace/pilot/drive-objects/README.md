@@ -90,6 +90,17 @@ recovery, not a time threshold: a failure after 52 hours and a success
 after nine hours do not prove age is the cause. Do not turn this into a
 pre-plan purge or require version-delete privileges of routine writers.
 
+On the next occurrence, 42 historical locks alternated with 42 delete
+markers. The latest marker preceded a reproduced 412 by about five hours,
+with all writers paused. Removing only those versions restored normal
+locking; two locked plans passed and all 36 state versions were unchanged
+before the apply. A live competing writer does not explain that failure.
+Sequential plans also leave version history, so its length is not evidence
+of simultaneous agents. Serialize pilot changes to avoid genuine contention.
+For recurring 412/404 pairs, retain the provider request IDs, timestamps
+and exact-key version metadata for an UpCloud support case. The cause
+inside the object store remains unconfirmed.
+
 For an IAM review, inspect **both managed and inline policies** and count
 access keys without printing them. The two old diagnostic users had no
 managed policies, but still had three keys between them. Their inline
