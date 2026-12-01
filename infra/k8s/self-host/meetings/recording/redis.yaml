@@ -15,16 +15,20 @@ spec:
         - name: redis
           # dragonflydb/dragonfly:v2.1.0, used here only for LiveKit coordination.
           image: ghcr.io/dragonflydb/dragonfly@sha256:1936953db764986adfdcc8ffd347e50665299ad0c1e761c8fe2b888330821022
-          args: [--logtostderr, --proactor_threads=1, --maxmemory=128mb, --snapshot_cron=]
+          # Match the storage-deps instance: one proactor needs at least 256 MiB.
+          # This instance coordinates live rooms; do not snapshot or evict their keys.
+          args: [--logtostderr, --proactor_threads=1, --maxmemory=256mb, --cache_mode=false, --dbfilename=, --dir=/tmp, --force_epoll, --primary_port_http_enabled=false]
           ports: [{name: redis, containerPort: 6379}]
           readinessProbe: {tcpSocket: {port: redis}}
           resources:
-            requests: {cpu: 100m, memory: 128Mi}
-            limits: {cpu: "1", memory: 256Mi}
+            requests: {cpu: 100m, memory: 256Mi, ephemeral-storage: 32Mi}
+            limits: {cpu: "1", memory: 512Mi, ephemeral-storage: 64Mi}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {sizeLimit: 32Mi}}]
 ---
 apiVersion: v1
 kind: Service
