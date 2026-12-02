@@ -160,8 +160,11 @@ migrations, RustFS bytes, application behavior, or whether images can roll.
    `python3 verify_media.py --endpoint https://STAGING-RUSTFS --bucket BUCKET --ca CA.pem`
    from this directory with `psql` and `boto3` installed. The default reads
    up to ten finalized references and compares version, length and SHA-256.
-   Use `--all` on an isolated restore to check every reference. This does not
-   create a backup or check editor permissions.
+   Use `--all` on an isolated restore to check every finalized room media reference.
+   Verify pinned versions for other enabled components separately. A bucket
+   copy can assign a new version ID even when the bytes match. It does not
+   restore the database's reference to the original version. This check does
+   not create a backup or check editor permissions.
 3. Review migration locks/order and data backfills. Run SQLx as the migration
    owner, Better Auth's `migrate` command against its separate DB, then
    reapply the [runtime SQL grants](../web/documents-grants.sql) and the

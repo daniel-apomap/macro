@@ -3,12 +3,14 @@
 This list covers the company web pilot, not every upstream API. See the
 [release record](HANDOFF.md#combined-pilot-release) for installed components.
 
+External AI models and the [SMTP relay](HANDOFF.md#2-live-state-when-this-was-written)
+are approved dependencies. Running an SMTP server is out of scope.
+
 ## Deliberately deferred
 - Macro's password manager (Passwords). Leave the vault, employee route and browser flag off. Workspace sign-in does not use the vault.
 - Email inbox, contacts, calendar sync and scheduling. CRM email ingestion
   depends on the inbox.
 - Desktop and mobile apps against the private workspace.
-- A rehearsed, coordinated restore of the database and file versions.
 - Operator dashboards, health monitoring and alerts for the pilot (including upload failures, queue delays and overdue backups). One-time release checks do not install continuous monitoring.
 - AI features beyond the Mistral chat agent ([agents component](agents/)):
   - Inline AI editing in notes, Canvas and spreadsheets. Upstream runs it as a Cloudflare Worker that joins the hosted sync service; it needs a port to the private room service.
@@ -41,8 +43,7 @@ This list covers the company web pilot, not every upstream API. See the
   work; event triggers, routine templates, web search, prompt image attachments
   and agent-finished notifications do not. [In-app notifications](../../self-host/notifications/)
   do not provide mail digests, mobile push or automatic replay after a missed
-  live update. The deployed chat, captions and summaries use external Mistral;
-  they do not provide disconnected AI.
+  live update.
 - **Identity and calls:** no directory provisioning; enrollment and offboarding
   are operator actions. Offboarding does not disconnect a participant already
   on a call or revoke their standalone invite links. The pilot has no automatic
@@ -50,6 +51,10 @@ This list covers the company web pilot, not every upstream API. See the
 
 ## Still to verify, not known missing
 
+- A coordinated restore of the pilot databases and their referenced file
+  versions on managed object storage. The isolated RustFS rehearsal restored
+  both synthetic databases and verified the older attachment version pinned
+  in MacroDB before and after upgrading.
 - Signed-in pilot browser delivery of agent replies, opt-in captions and
   generated summaries; guest, member and admin controls on real devices.
 - A three-party call over UDP and again with UDP blocked. The synthetic
