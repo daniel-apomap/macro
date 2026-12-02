@@ -10,7 +10,7 @@ Upstream Home, Drive and New folder use DSS GraphQL and domain APIs, not the
 legacy Home routes. Treat file transfer, private search, saved filters,
 direct-share notifications, conversations and inference as backend evidence
 until a corresponding shared screen actually completes the workflow. See
-the [installed release](../upcloud-workspace/pilot/HANDOFF.md#combined-pilot-release),
+the [installed release](../upcloud-workspace/pilot/HANDOFF.md#current-pilot-release),
 the [known pilot gaps](../upcloud-workspace/pilot/TODO.md) and
 [UI evidence](../../../docs/agent-guide/self-hosted.md).
 

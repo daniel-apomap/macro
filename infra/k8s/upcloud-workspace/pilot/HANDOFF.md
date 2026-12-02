@@ -60,10 +60,10 @@ comparison with a fresh schema. It does not replace the
   speech. That check did not join a room, publish live captions, generate
   a summary or exercise agent chat in a signed-in browser.
 
-All candidate images below were pulled from the private registry by manifest
-digest and matched the local image. These pins have not been deployed.
+All updated images below were pulled from the private registry by manifest
+digest and matched the local images before rollout.
 
-| Candidate image | Manifest digest |
+| Updated image | Manifest digest |
 | --- | --- |
 | Web | `sha256:65cee526840d22550a2e54783636ff38610646e38750aefc7df9afe845702339` |
 | Lexical | `sha256:426e46e3873509c77ef4bd343dd43b381ab01c3ceca7b29bff3cbb727c348396` |
@@ -76,12 +76,37 @@ digest and matched the local image. These pins have not been deployed.
 | Unfurl | `sha256:beb3db70d4af732620e3e6bb53ebd90e6853f60be4a193850e0483fafdf084a2` |
 | Image proxy | `sha256:c505596808128d8d77acdcc1573566cf6fb23fc090874ad331351a54fa383753` |
 
+## Current pilot release
+
+The release branch `fully-self-hosted-macro` reached `5d25a96c01`. The pilot
+serves `2.5.0+104f011596`; later commits in the release tree did not change
+the image inputs. The rollout updated nine Deployments and saved their
+digest pins in the installation's `pilot-release-overlay` ConfigMap.
+Keep the previous hashed gateway ConfigMap and image pins for rollback.
+
+The private point-in-time restore preserved both databases and three room
+checkpoints and their updates through the upgrade. There were no external
+file or recording references in that checkpoint, and a fresh inventory
+rechecked that before migration. The separate synthetic restore exercised
+versioned file bytes. Repeat the coordinated restore with managed file
+versions once a recovery checkpoint references them.
+
+SQLx matched the 956 previous checksums before migrating and all 1,012
+afterward. A separate read verified the expected pins and replica counts
+across all 17 Deployments, Ready containers in all 20 running pilot pods,
+and removal of the restore and migration namespaces. The live health and
+version paths returned `200`, the signed-out DSS and agent routes returned
+`401`, and a private DSS path returned `404`. The temporary Kubernetes `/32`
+and registry publisher were removed and their removal verified.
+
+On the packaged harness, an isolated model turn through a loopback Mistral
+API fixture saved the streamed reply in its session log. That check did not
+call the live provider or use an employee browser.
+
 ## Combined pilot release
 
-The installed release uses the web and Rust builds from `1ea1d051d6c7`.
-`fully-self-hosted-macro` is the release branch. The installation-specific
-`pilot-release-overlay` ConfigMap records the applied components and digests.
-Keep the previous hashed gateway ConfigMaps for rollback.
+The previous combined release used the web and Rust builds from
+`1ea1d051d6c7`. The results below describe that rollout.
 
 **Verified on the pilot:** all 948 previous MacroDB checksums matched;
 SQLx applied the eight new migrations and all 956 checksums matched after

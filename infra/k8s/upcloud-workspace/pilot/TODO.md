@@ -1,7 +1,7 @@
 # Pilot gaps and deferred work
 
 This list covers the company web pilot, not every upstream API. See the
-[release record](HANDOFF.md#combined-pilot-release) for installed components.
+[release record](HANDOFF.md#current-pilot-release) for installed components.
 
 External AI models and the [SMTP relay](HANDOFF.md#2-live-state-when-this-was-written)
 are approved dependencies. Running an SMTP server is out of scope.
@@ -51,10 +51,10 @@ are approved dependencies. Running an SMTP server is out of scope.
 
 ## Still to verify, not known missing
 
-- A coordinated restore of the pilot databases and their referenced file
-  versions on managed object storage. The isolated RustFS rehearsal restored
-  both synthetic databases and verified the older attachment version pinned
-  in MacroDB before and after upgrading.
+- Repeat recovery with a pilot checkpoint that references managed file
+  versions. The restored pilot checkpoint contained both databases and the
+  document rooms, but no external file references. The isolated RustFS
+  rehearsal verified exact attachment bytes before and after upgrading.
 - Signed-in pilot browser delivery of agent replies, opt-in captions and
   generated summaries; guest, member and admin controls on real devices.
 - A three-party call over UDP and again with UDP blocked. The synthetic
