@@ -42,9 +42,18 @@ comparison with a fresh schema. It does not replace the
   read-only root. The web and Lexical images were verified by pulling their
   published digests. The private UI no longer offers event triggers while
   the harness's event workers are unavailable.
+- The currently serving DSS image passed the Home and Drive fixture on the
+  candidate schema. Folder writes, both live feeds, paging, revocation and
+  session expiry passed. This checks the old storage image, not the
+  compatibility of every old pod with new writes.
 - The installed Voxtral adapter produced a final segment from generated
   speech. That check did not join a room, publish live captions, generate
   a summary or exercise agent chat in a signed-in browser.
+
+| Candidate image | Verified manifest digest |
+| --- | --- |
+| Web | `sha256:65cee526840d22550a2e54783636ff38610646e38750aefc7df9afe845702339` |
+| Lexical | `sha256:426e46e3873509c77ef4bd343dd43b381ab01c3ceca7b29bff3cbb727c348396` |
 
 ## Combined pilot release
 
