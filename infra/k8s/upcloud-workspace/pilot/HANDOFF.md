@@ -39,24 +39,42 @@ comparison with a fresh schema. It does not replace the
   not restore employee files or exercise access revocation through the app.
 - The packaged `104f011596` web build served `/app/`, a direct Drive link,
   the manifest and six local call-background assets as UID 101 on a
-  read-only root. The web and Lexical images were verified by pulling their
-  published digests. The private UI no longer offers event triggers while
-  the harness's event workers are unavailable.
-- The currently serving DSS image passed the Home and Drive fixture on the
-  candidate schema. Folder writes, both live feeds, paging, revocation and
-  session expiry passed. This checks the old storage image, not the
-  compatibility of every old pod with new writes.
+  read-only root. The private UI no longer offers event triggers while the
+  harness's event workers are unavailable.
+- Both the serving DSS image and the packaged candidate passed the Home and
+  Drive fixture on the upgraded schema. Folder writes, both live feeds,
+  paging, revocation and session expiry passed. Separate runs of this fixture
+  do not prove that every old pod can handle new writes after a rollback.
 - The packaged `104f011596` harness became ready without hosted provider
   credentials. The scheduled one-shot fixture ran in Deno and saved the
   expected result in its history. It used no Mistral requests or browser.
+- The packaged notification service passed readiness, synthetic authenticated
+  preference reads and signed-out denial with its restricted database role.
+- The packaged room service and Lexical started together; room endpoints
+  refused requests without credentials. The packaged connection gateway
+  admitted a verified synthetic session and rejected a signed-out WebSocket.
+  Static files passed readiness and signed-out denial; unfurl and image proxy
+  passed health checks at both mounts. These probes did not test file uploads
+  or third-party fetches.
 - The installed Voxtral adapter produced a final segment from generated
   speech. That check did not join a room, publish live captions, generate
   a summary or exercise agent chat in a signed-in browser.
 
-| Candidate image | Verified manifest digest |
+All candidate images below were pulled from the private registry by manifest
+digest and matched the local image. These pins have not been deployed.
+
+| Candidate image | Manifest digest |
 | --- | --- |
 | Web | `sha256:65cee526840d22550a2e54783636ff38610646e38750aefc7df9afe845702339` |
 | Lexical | `sha256:426e46e3873509c77ef4bd343dd43b381ab01c3ceca7b29bff3cbb727c348396` |
+| Storage | `sha256:6016b4468d86383a097bf277ea5d4d9f6e96704f33f8312de9ed04d89bc073a0` |
+| Documents | `sha256:36b24b9ca7e924eaaa911bfac41684227605d30863ffa0ca985ec9a12a1eb094` |
+| Agents | `sha256:03a25c4751f3f2630b59430d7eb7dffa90aab29bc8fbf1c8b2e16dd1ea21fe3b` |
+| Connection gateway | `sha256:0f3e69c0e526478a47189b75bbe245b6b8b47d77bb67cf28272abc3b40c09990` |
+| Notifications | `sha256:d80b8553df94071c17d67f38aab7ecdf61920de0fa309c38d8e4b6d2b2a7dfaa` |
+| Static files | `sha256:46288bf6313379388fbfc6b02014684ec201b4340718fbba9ff8ad522ac651b4` |
+| Unfurl | `sha256:beb3db70d4af732620e3e6bb53ebd90e6853f60be4a193850e0483fafdf084a2` |
+| Image proxy | `sha256:c505596808128d8d77acdcc1573566cf6fb23fc090874ad331351a54fa383753` |
 
 ## Combined pilot release
 
