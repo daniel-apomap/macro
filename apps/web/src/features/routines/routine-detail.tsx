@@ -2,6 +2,7 @@ import { openAgentsPage } from '@app/features/agents-view/primitives/open-page';
 import { openChatWithInput } from '@app/features/chat/ChatWithAgentButton';
 import { openBulkEditModal } from '@app/features/entity/bulk-edit/BulkEditEntityModal';
 import { EntityAppearanceMenu } from '@app/features/entity-appearance/appearance-menu';
+import { supportsAppearanceEditing } from '@app/features/entity-appearance/core/appearance';
 import { useFeatureFlag } from '@app/lib/analytics/posthog';
 import { t } from '@app/lib/i18n';
 import { useSplitLayout } from '@components/app/split-layout/layout';
@@ -73,8 +74,6 @@ export function RoutineDetail(props: {
   const defaultModel = useDefaultAgentModel();
   const sharing = useFeatureFlag(enableRoutineSharing);
   const appearanceFlag = useFeatureFlag(enableEntityAppearance);
-  const appearanceEnabled = () =>
-    import.meta.env.MODE !== 'selfhost' && appearanceFlag().enabled;
   const back = () => {
     if (props.onBack) props.onBack();
     else if (isTouchDevice() && panel.handle.canGoBack()) panel.handle.goBack();
@@ -160,6 +159,11 @@ export function RoutineDetail(props: {
     if (routine) return routine.ownerId === userId();
     return !source.readRefused();
   };
+  const editableAppearanceEntity = () => {
+    if (!appearanceFlag().enabled || !ownedByViewer()) return;
+    const entity = source.entity();
+    return entity && supportsAppearanceEditing(entity) ? entity : undefined;
+  };
   /** The routine's icon as the owner's Change icon button. */
   const changeIcon = (icon: JSX.Element) => (
     <Show when={source.entity()}>
@@ -181,15 +185,9 @@ export function RoutineDetail(props: {
         mobileHeader={(header) => <MobileRoutineEditorHeader {...header} />}
         source={source}
         userId={userId}
-        identityIcon={
-          appearanceEnabled() && ownedByViewer() && source.entity()
-            ? changeIcon
-            : undefined
-        }
+        identityIcon={editableAppearanceEntity() ? changeIcon : undefined}
         appearanceMenu={
-          <Show
-            when={appearanceEnabled() && ownedByViewer() && source.entity()}
-          >
+          <Show when={editableAppearanceEntity()}>
             {(entity) => <EntityAppearanceMenu entity={entity()} />}
           </Show>
         }
