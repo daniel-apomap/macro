@@ -84,7 +84,7 @@ beforeAll(async () => {
       '',
       '/** Greets someone, as the agent. */',
       'export const hello = async (context: Context, { name }: { readonly name: string }) =>',
-      '  `hello ${name}, from ${context.config.identity.name}`;',
+      `  \`hello \${name}, from \${context.config.identity.name}\`;`,
       '',
       "export const capability = module({ name: 'hello', summary: 'Says hello.', file: import.meta.path, functions: { hello } });",
     ].join('\n')
