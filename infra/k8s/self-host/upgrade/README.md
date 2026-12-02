@@ -166,13 +166,13 @@ migrations, RustFS bytes, application behavior, or whether images can roll.
    copy can assign a new version ID even when the bytes match. It does not
    restore the database's reference to the original version. This check does
    not create a backup or check editor permissions.
-3. Review migration locks/order and data backfills. Run SQLx as the migration
-   owner, Better Auth's `migrate` command against its separate DB, then
-   reapply the [runtime SQL grants](../web/documents-grants.sql) and the
+3. Review migration locks, order and data backfills. On an existing DSS
+   route-all or harness installation, remove legacy
+   [public defaults](#public-runtime-grants) before applying SQLx. Run SQLx as
+   the migration owner and Better Auth's `migrate` against its separate DB.
+   Then reapply the [runtime SQL grants](../web/documents-grants.sql) and the
    installed components' grant files. Do not grant the application
-   migration-owner privileges. On an existing DSS route-all or harness
-   installation, remove legacy [public defaults](#public-runtime-grants)
-   before applying SQLx. Operators must also review obsolete grants.
+   migration-owner privileges. Review obsolete grants separately.
 4. When old and new binaries can coexist, make additive changes first, roll
    readers/writers, backfill with restartable checkpoints and verify counts.
    Remove old columns/formats in a later release. Otherwise schedule a write
