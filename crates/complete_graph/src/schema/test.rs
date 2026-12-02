@@ -1989,7 +1989,7 @@ async fn soup_entity_is_null_when_the_viewer_cannot_see_it() {
 }
 
 #[tokio::test]
-async fn agent_session_log_appended_streams_runs_for_an_accessible_session() {
+async fn agent_session_log_appended_closes_on_gap_or_revocation() {
     use agent_runtime_protocol::domain::schema::v0::{SystemEvent, ToServerMessage};
     use agent_session::domain::model::{
         AgentSessionId, AgentSessionLog, Message, StoredAgentSessionLog,
@@ -2019,12 +2019,6 @@ async fn agent_session_log_appended_streams_runs_for_an_accessible_session() {
     let user_id = MacroUserIdStr::parse_from_str(VALID_USER_ID).unwrap();
     let session_id = Uuid::from_u128(7);
     let other_session_id = Uuid::from_u128(8);
-    let (sender, receiver) = tokio::sync::mpsc::channel(2);
-    let subscribed = Arc::new(Mutex::new(None));
-    let subscriptions = crate::agent_session_log_subscriptions(TestLogSubscriptions {
-        receiver: Arc::new(Mutex::new(Some(receiver))),
-        subscribed: Arc::clone(&subscribed),
-    });
     let soup_service = CountingSoupService::default();
     soup_service.set_raw_response(vec![soup_agent_session(session_id)]);
     let loader = graphql_soup::AgentSessionEntityLoader::new(
@@ -2049,36 +2043,45 @@ async fn agent_session_log_appended_streams_runs_for_an_accessible_session() {
         NoOpEntityFavoriteEdgeReader,
         NoOpEntityPermissionEdgeReader,
         NoOpActivityReader,
-    >(soup_service);
+    >(soup_service.clone());
     let query = format!(
         "subscription {{ agentSessionLogAppended(sessionId: \"{session_id}\") {{ id userId direction content }} }}"
     );
 
-    // A session the viewer cannot see cannot be followed.
-    let refused = schema
-        .execute_stream(
-            async_graphql::Request::new(format!(
-                "subscription {{ agentSessionLogAppended(sessionId: \"{other_session_id}\") {{ id }} }}"
-            ))
+    for recheck_access in [false, true] {
+        let (sender, receiver) = tokio::sync::mpsc::channel(2);
+        let subscribed = Arc::new(Mutex::new(None));
+        let subscriptions = crate::agent_session_log_subscriptions(TestLogSubscriptions {
+            receiver: Arc::new(Mutex::new(Some(receiver))),
+            subscribed: Arc::clone(&subscribed),
+        });
+
+        // A session the viewer cannot see cannot be followed.
+        let refused = schema
+            .execute_stream(
+                async_graphql::Request::new(format!(
+                    "subscription {{ agentSessionLogAppended(sessionId: \"{other_session_id}\") {{ id }} }}"
+                ))
+                .data(user_id.clone())
+                .data(loader.clone())
+                .data(subscriptions.clone()),
+            )
+            .next()
+            .await
+            .expect("one response");
+        assert!(!refused.errors.is_empty());
+        assert!(subscribed.lock().expect("subscribed lock").is_none());
+
+        let mut request = async_graphql::Request::new(&query)
             .data(user_id.clone())
             .data(loader.clone())
-            .data(subscriptions.clone()),
-        )
-        .next()
-        .await
-        .expect("one response");
-    assert!(!refused.errors.is_empty());
-    assert!(subscribed.lock().expect("subscribed lock").is_none());
-
-    let responses = schema.execute_stream(
-        async_graphql::Request::new(query)
-            .data(user_id)
-            .data(loader)
-            .data(subscriptions),
-    );
-    pin_mut!(responses);
-    sender
-        .send(vec![StoredAgentSessionLog {
+            .data(subscriptions);
+        if recheck_access {
+            request = request.data(crate::RequireCurrentAgentSessionLogAccess);
+        }
+        let responses = schema.execute_stream(request);
+        pin_mut!(responses);
+        let row = StoredAgentSessionLog {
             id: Uuid::from_u128(1),
             created_at: Default::default(),
             entry: AgentSessionLog {
@@ -2089,29 +2092,44 @@ async fn agent_session_log_appended_streams_runs_for_an_accessible_session() {
                 }),
                 logged_at: None,
             },
-        }])
-        .await
-        .expect("subscription remains open");
-    drop(sender);
+        };
+        sender.send(vec![row.clone()]).await.expect("one log batch");
 
-    let response = responses.next().await.expect("a run");
-    assert!(response.errors.is_empty(), "{:?}", response.errors);
-    let data = response.data.into_json().expect("response data is JSON");
-    let run = data["agentSessionLogAppended"]
-        .as_array()
-        .expect("a run is a list");
-    assert_eq!(run.len(), 1);
-    assert_eq!(run[0]["id"], Uuid::from_u128(1).to_string());
-    assert_eq!(run[0]["direction"], "to_server");
-    assert!(run[0]["content"].is_object());
-    assert_eq!(
-        *subscribed.lock().expect("subscribed lock"),
-        Some(AgentSessionId::new_from_uuid(session_id))
-    );
-    // The fan-out closing means rows were missed: the stream ends with an error.
-    let closed = responses.next().await.expect("a closing response");
-    assert!(!closed.errors.is_empty());
-    assert!(responses.next().await.is_none());
+        let response = responses.next().await.expect("a run");
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        let data = response.data.into_json().expect("response data is JSON");
+        let run = data["agentSessionLogAppended"]
+            .as_array()
+            .expect("a run is a list");
+        assert_eq!(run.len(), 1);
+        assert_eq!(run[0]["id"], Uuid::from_u128(1).to_string());
+        assert_eq!(run[0]["direction"], "to_server");
+        assert!(run[0]["content"].is_object());
+        assert_eq!(
+            *subscribed.lock().expect("subscribed lock"),
+            Some(AgentSessionId::new_from_uuid(session_id))
+        );
+
+        if recheck_access {
+            soup_service.set_raw_response(Vec::new());
+            sender
+                .send(vec![StoredAgentSessionLog {
+                    id: Uuid::from_u128(2),
+                    ..row
+                }])
+                .await
+                .expect("queued batch after revocation");
+            let refused = responses.next().await.expect("an access error");
+            assert_eq!(refused.errors[0].message, "agent session not found");
+            assert!(refused.data.into_json().unwrap().is_null());
+        } else {
+            // The fan-out closing means rows were missed.
+            drop(sender);
+            let closed = responses.next().await.expect("a closing response");
+            assert!(!closed.errors.is_empty());
+        }
+        assert!(responses.next().await.is_none());
+    }
 }
 
 #[tokio::test]

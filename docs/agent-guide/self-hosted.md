@@ -150,6 +150,11 @@ so do a database's question answers (the fast one). Routines run in sessions
 of the same agent, so the policy applies to them too; only scheduled and
 manual runs fire, since event triggers need PostHog.
 
+The AI tab reads chat history over GraphQL HTTP and receives live replies on
+the [same-origin GraphQL socket](../../infra/k8s/self-host/storage-api/README.md#enable-home-and-drive-subscriptions-separately).
+Both use the same session visibility rule. A working harness health endpoint
+does not verify that replies reach the browser.
+
 ## Native editor qualification
 
 Use the [editor cutover](../../infra/k8s/self-host/storage-api/sync/README.md)

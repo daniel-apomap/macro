@@ -69,6 +69,9 @@ threads, pins, recents, notifications, folders, activity.
   `/items/soup/graphql/ws/workspace` behind the self-host gateway. Keep
   `websocket/workspace.rs` bound to the original signed cookie and Origin;
   the private Better Auth verifier must still accept both on an open socket.
+  The workspace allowlist admits `agentSessionLogAppended` with a fresh
+  session visibility check before each batch. Do not expose the other
+  agent-session streams with this rule.
 - `src/api/graphql_soup/stream.rs`: `POST /soup/graphql/stream` (streamed
   cache sync): plans a pass's lanes from the client's saved lane state, runs
   their paged Soup and calendar queries with the `/soup/graphql` request

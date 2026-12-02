@@ -20,8 +20,11 @@ harness to the private database policy and the registry pull Secret.
 
 1. **Other components.** Include this component in the same overlay as
    `storage-api`, `storage-api/browser-graphql` (session verifiers and the
-   checked-cookie map), `storage-api/route-all`, `storage-api/sync` (private
-   sync and Lexical Services), `storage-deps` and `connections`.
+   checked-cookie map), `storage-api/browser-graphql/websocket` (live chat
+   replies), `storage-api/route-all`, `storage-api/sync` (private sync and
+   Lexical Services), `storage-deps` and `connections`. The harness appends to
+   the shared Dragonfly log stream. DSS sends the chat log to its authorized
+   browser viewers over the [workspace GraphQL socket](../storage-api/README.md#enable-home-and-drive-subscriptions-separately).
 2. **Image changes the harness needs here.** Upstream's binary cannot start
    in this installation without these fork changes, which the image built
    from this branch includes:
@@ -228,8 +231,8 @@ browser omits `Origin`), every other method needs the exact `Origin`. The harnes
 checked session cookie and `Accept`, `Content-Type`, `Origin`, `traceparent`
 and `tracestate`. A `macro-api-token` query credential or a percent-encoded
 query key is refused with 400. Responses are `private, no-store`, without
-upstream cookies. No browser route streams or upgrades: chat replies arrive
-over the connection gateway and session logs over DSS GraphQL.
+upstream cookies. These paths do not upgrade. DSS serves chat history and
+streams new chat log entries through GraphQL.
 
 Only these families are forwarded ([`agents-http.conf`](agents-http.conf)):
 
@@ -314,7 +317,8 @@ and configure the three catalog models through the workspace model policy.
    `/execute`. Read its `/history`: verify `is_success`, a schedule trigger,
    and the expected step output. For an agent step, also check the answer
    in the linked session. The finished routine must have no `next_run_at`.
-3. Check browser delivery separately through the connection gateway.
+3. Use the built self-host browser and the
+   [workspace GraphQL socket checks](../storage-api/README.md#enable-home-and-drive-subscriptions-separately).
    Stored history proves execution, not that the reply reached the browser.
 
 ## Rollback

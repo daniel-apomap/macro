@@ -15,6 +15,11 @@ type CachedSession = Arc<tokio::sync::OnceCell<Option<Uuid>>>;
 /// Bounded shared cache of correlation-to-session lookups.
 type SessionLookupCache = Arc<tokio::sync::Mutex<HashMap<Uuid, CachedSession>>>;
 
+/// Require a fresh session visibility check before delivering each log batch.
+/// The workspace socket inserts this policy in server-owned request data.
+#[derive(Clone, Copy)]
+pub struct RequireCurrentAgentSessionLogAccess;
+
 /// The fan-out a `agentSessionLogAppended` subscription draws from.
 #[derive(Clone)]
 pub struct AgentSessionLogSubscriptions(Arc<dyn AgentSessionLogSubscriptionService>);

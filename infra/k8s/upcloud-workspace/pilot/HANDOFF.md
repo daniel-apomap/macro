@@ -103,6 +103,19 @@ On the packaged harness, an isolated model turn through a loopback Mistral
 API fixture saved the streamed reply in its session log. That check did not
 call the live provider or use an employee browser.
 
+A later isolated run of the deployed web, DSS and harness images completed
+workspace OTP and created an AI chat. The deployed DSS refused the browser's
+`agentSessionLogAppended` subscription. Treat a successful create and a saved
+reply as separate evidence from delivery. See the [pilot gap list](TODO.md)
+and [signed-in release check](../../self-host/storage-api/README.md#enable-home-and-drive-subscriptions-separately).
+
+The candidate uses the existing single-session visibility read for each
+log batch. On PostgreSQL 18 with 10 million synthetic grants, 1.1 million
+sessions and 100,000 channel memberships, the single-ID query ran in under
+one millisecond with custom and generic plans. Both used the session primary
+key and the entity grant index. This measures the visibility query, not stream
+concurrency or end-to-end latency.
+
 ## Combined pilot release
 
 The previous combined release used the web and Rust builds from
@@ -165,7 +178,7 @@ Its last column lists the gates at that time, not the current deployment.
 | Project descriptions | The [separate opt-in](../../self-host/storage-api/tasks-projects/descriptions/README.md) has narrow room grants. The two-listener Rust suite passed seeded initialization, edits between replicas, read-only and revoked access, and cold reconnect under distinct effective non-owner roles. The forms-only and combined renders each had one surface token route, and Form drafts passed with project descriptions disabled. | Run the linked GraphQL project fixture against the combined gateway, DSS and room images before enabling. |
 | CRM and Features | The opt-in [company merge](../../self-host/storage-api/data-workflows/crm-merge/README.md), [email policy](../../self-host/storage-api/data-workflows/crm-email-policy/README.md) and [Tasks Features](../../self-host/storage-api/tasks-projects/features/README.md) profiles have narrow grants. PostgreSQL 18 checked the optional ACLs, workspace-auth passed the profile Settings tests, and a rendered gateway admitted only the checked method/path pairs. Email policy has inspection and withdrawal, never activation or worker access. | Run the linked HTTP fixtures and packaged web checks on the combined image with the actual restricted login. Leave these profiles off on the live pilot until then. |
 | Document processing and search | The new non-root parser rendered synthetic DOCX and PPTX as PDFs and passed the ZIP, PDF text, rejection and confinement checks. The older `8a7cd64` DSS image passed the disposable gateway fixture for PDF and DOCX publication, body search without OpenSearch, direct sharing and immediate revocation. This did not test PPTX through DSS. | Build the combined DSS and web source and the matching worker by digest. Apply the forward PPTX receipt migrations after checking the ledger. Repeat the full fixture with PPTX, run the packaged browser check, qualify versioned object access and pass both [worker and CNI checks](drive-objects/worker-qualification.md) before enabling employees. Keep lifecycle activation separate. |
-| Mistral and routines | The integration harness image from tree `b71a20ddcaa8` ran as a non-owner against disposable PostgreSQL, Kafka, Dragonfly and Lexical. Each of the three catalog models completed `ExecuteCode`; both its actual tool output and its streamed reply contained the expected calculation. One-shot Deno and model routines both fired on their timers, produced the expected outputs and recorded successful history with no next firing. | Pin the qualified image after publication, provision service credentials, configure the model policy and verify browser delivery through the connection gateway. The local fixture checked stored transcripts, not pilot browser delivery. Requalify if the harness inputs change. |
+| Mistral and routines | The integration harness image from tree `b71a20ddcaa8` ran as a non-owner against disposable PostgreSQL, Kafka, Dragonfly and Lexical. Each of the three catalog models completed `ExecuteCode`; both its actual tool output and its streamed reply contained the expected calculation. One-shot Deno and model routines both fired on their timers, produced the expected outputs and recorded successful history with no next firing. | Pin the qualified image after publication, provision service credentials, configure the model policy and verify browser delivery through the DSS GraphQL socket. The local fixture checked stored transcripts, not pilot browser delivery. Requalify if the harness inputs change. |
 
 The call worker image from `0ce3a8889ad` passed its five offline tests.
 With a generated voice fixture, its direct Voxtral stream emitted two final

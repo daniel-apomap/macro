@@ -151,7 +151,7 @@ pub(super) async fn wait_for_check(at: Option<Instant>) {
 }
 
 /// The same upstream schema, limited in the workspace transport to the
-/// browser's list and shell subscriptions. Queries and mutations use POST.
+/// browser's list, shell and agent transcript subscriptions. Queries and mutations use POST.
 #[derive(Clone)]
 pub(super) struct SocketExecutor<E> {
     pub(super) schema: E,
@@ -171,8 +171,11 @@ impl<E: Executor> Executor for SocketExecutor<E> {
         mut request: Request,
         data: Option<Arc<Data>>,
     ) -> BoxStream<'static, Response> {
-        if self.workspace && !workspace_subscription(&mut request) {
-            return futures::stream::once(future::ready(workspace_operation_denied())).boxed();
+        if self.workspace {
+            if !workspace_subscription(&mut request) {
+                return futures::stream::once(future::ready(workspace_operation_denied())).boxed();
+            }
+            request = request.data(complete_graph::RequireCurrentAgentSessionLogAccess);
         }
         self.schema.execute_stream(request, data)
     }
@@ -218,5 +221,6 @@ fn workspace_subscription(request: &mut Request) -> bool {
             | "notificationInboxUpdates"
             | "notificationInboxUnreadUpdates"
             | "registeredWorkUpdates"
+            | "agentSessionLogAppended"
     )
 }

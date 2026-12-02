@@ -4,7 +4,10 @@ mod test;
 use std::{collections::HashMap, marker::PhantomData, sync::Arc};
 
 use crate::edges::GraphqlAgentSessionLogEntry;
-use crate::realtime::{AgentSessionActivitySubscriptions, AgentSessionLogSubscriptions};
+use crate::realtime::{
+    AgentSessionActivitySubscriptions, AgentSessionLogSubscriptions,
+    RequireCurrentAgentSessionLogAccess,
+};
 use crate::saved_view::{GraphqlSavedView, GraphqlSavedViewPage, SavedViewMutationRoot};
 use agent_session::domain::model::AgentSessionId;
 use async_graphql::{Context, ID, MergedObject, MergedSubscription, Object, Schema, Subscription};
@@ -66,11 +69,12 @@ use graphql_registered_work::{
 };
 use graphql_scheduled_action::{GraphqlScheduledAction, resolve_scheduled_actions};
 use graphql_soup::{
-    GraphqlSoupAgentSession, GraphqlSoupEmailThread, GraphqlSoupEntity, GraphqlSoupInitiative,
-    GraphqlSoupProject, GroupedSoup, GroupedSoupInput, SoupEmailThreadMutationOutput,
-    SoupEntityEdges, SoupInput, SoupPage, SoupPatch, resolve_folders, resolve_grouped_soup,
-    resolve_soup, resolve_soup_agent_session, resolve_soup_email_thread,
-    resolve_soup_email_threads, resolve_soup_entity, resolve_soup_updates,
+    AgentSessionEntityLoader, GraphqlSoupAgentSession, GraphqlSoupEmailThread, GraphqlSoupEntity,
+    GraphqlSoupInitiative, GraphqlSoupProject, GroupedSoup, GroupedSoupInput,
+    SoupEmailThreadMutationOutput, SoupEntityEdges, SoupInput, SoupPage, SoupPatch,
+    load_soup_agent_session, resolve_folders, resolve_grouped_soup, resolve_soup,
+    resolve_soup_agent_session, resolve_soup_email_thread, resolve_soup_email_threads,
+    resolve_soup_entity, resolve_soup_updates,
 };
 use graphql_time_tracking::{GraphqlTimeTracking, TimeTrackingMutationRoot};
 use graphql_work_feed::{
@@ -704,20 +708,44 @@ where
     > {
         let user_id = require_authorized_user::<Auth, St>(ctx).await?;
         let session_id = parse_id(session_id, "sessionId")?;
+        let loader = ctx.data::<AgentSessionEntityLoader>()?.clone();
         // Access is what `agentSession` checks: a session the viewer cannot
         // read is one they cannot follow either.
-        let accessible = resolve_soup_agent_session::<SoupEdges<NR, PR, ER, FR, AR, AcR>>(
-            ctx, user_id, session_id,
+        let accessible = load_soup_agent_session::<SoupEdges<NR, PR, ER, FR, AR, AcR>>(
+            &loader,
+            user_id.clone(),
+            session_id,
         )
         .await?
         .is_some();
         if !accessible {
             return Err(async_graphql::Error::new("agent session not found"));
         }
+        let check_each_batch = ctx
+            .data_opt::<RequireCurrentAgentSessionLogAccess>()
+            .is_some();
         let subscriptions = ctx.data::<AgentSessionLogSubscriptions>()?;
         let mut receiver = subscriptions.subscribe(AgentSessionId::new_from_uuid(session_id));
         Ok(async_stream::stream! {
             while let Some(rows) = receiver.recv().await {
+                if check_each_batch {
+                    // This primary-backed loader batches concurrent reads but does not cache.
+                    // Reuse the snapshot's visibility rule even if the socket stays signed in.
+                    match load_soup_agent_session::<SoupEdges<NR, PR, ER, FR, AR, AcR>>(
+                        &loader, user_id.clone(), session_id,
+                    ).await {
+                        Ok(Some(_)) => {}
+                        Ok(None) => {
+                            yield Err(async_graphql::Error::new("agent session not found"));
+                            return;
+                        }
+                        Err(_) => {
+                            tracing::warn!(agent.session.id = %session_id, "could not recheck agent session log access");
+                            yield Err(async_graphql::Error::new("agent session access is unavailable"));
+                            return;
+                        }
+                    }
+                }
                 yield rows
                     .into_iter()
                     .map(GraphqlAgentSessionLogEntry::try_from)

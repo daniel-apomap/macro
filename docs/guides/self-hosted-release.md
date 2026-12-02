@@ -60,9 +60,12 @@ digests.
 Run the [restore and runtime checks](../../infra/k8s/self-host/upgrade/README.md#4-qualify-the-actual-release-before-promoting-it)
 on the candidate before promoting it. Test the published image digests on
 isolated dependencies. A build or a signed-out health check is not runtime
-qualification. Fast-forward the release branch to the tested candidate only
-after the checks pass and the merge is approved. Deploy the tested digests
-without rebuilding them.
+qualification. If the agents profile is installed, also run the [signed-in
+chat check](../../infra/k8s/self-host/storage-api/README.md#enable-home-and-drive-subscriptions-separately)
+with the candidate web, DSS and harness together. A reply saved by the
+harness does not prove that the browser received it. Fast-forward the release
+branch to the tested candidate only after the checks pass and the merge is
+approved. Deploy the tested digests without rebuilding them.
 
 ## Deploy
 

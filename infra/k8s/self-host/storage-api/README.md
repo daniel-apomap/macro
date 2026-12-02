@@ -269,12 +269,14 @@ Expiry (`1001`) or verifier unavailability (`1013`) lets the existing client
 refresh and reconnect. This is bounded revocation, not a push at the instant
 logout commits.
 
-The socket uses the upstream Soup, activity, work feed, notification, inbox
-and registered-work subscriptions. It does not execute queries, mutations or
-agent-session streams. DSS still authorizes entity reads through the upstream
-services. Soup rehydrates updates on the primary and Home refreshes its team
-receipt at recompute time. Live delivery does not replace the authorized
-`DriveFolders` query and does not erase data already delivered to a browser.
+The socket uses the upstream Soup, activity, work feed, notification, inbox,
+registered-work and `agentSessionLogAppended` subscriptions. It does not
+execute queries, mutations or the agent-session activity subscription. DSS
+checks the same primary-backed session visibility rule as the agent log
+query before each live log batch. A viewer who loses access receives no more
+batches, even if the socket remains open. Soup rehydrates updates on the
+primary and Home refreshes its team receipt at recompute time. Live delivery
+does not replace authorized snapshot queries or erase data already delivered.
 
 **Release prerequisites:**
 
@@ -302,6 +304,11 @@ receipt at recompute time. Live delivery does not replace the authorized
    access-cookie expiry reconnect, single-session logout, account offboarding
    and verifier failure. Check those while a subscription is open. Do not log
    cookies, tokens or payloads.
+4. With the [agents component](../agents/README.md), read the workspace's
+   model policy, start a chat in the browser, watch a reply arrive on the
+   socket, and reload the chat to confirm the same reply is in history.
+   Check that a second viewer cannot subscribe without a grant and receives
+   no new log batches after that grant is removed.
 
 Run the [gateway and DSS transport tests](browser-graphql/websocket/README.md)
 before this check. To roll back live updates only, remove `browser-graphql/websocket`

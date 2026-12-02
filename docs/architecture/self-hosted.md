@@ -129,6 +129,11 @@ revisioned seeds and history forks still belong to the private room service.
 Narrowing the grants on existing tables needs a separate inventory of the
 enabled routes and background workers.
 
+The workspace GraphQL socket uses the upstream agent log stream. DSS
+reuses the log snapshot's primary-backed visibility check before delivering
+a batch. The gateway forwards the original session credential. DSS checks
+both that credential and the agent session's sharing policy.
+
 The [pilot gap list](../../infra/k8s/upcloud-workspace/pilot/TODO.md) separates
 missing features from checks that are still open.
 

@@ -50,8 +50,16 @@ impl Subscriptions {
         ))
     }
 
-    async fn agent_session_log_appended(&self) -> impl Stream<Item = String> {
-        futures::stream::iter([String::from("not available in the workspace profile")])
+    async fn agent_session_log_appended(&self, ctx: &Context<'_>) -> impl Stream<Item = String> {
+        assert!(
+            ctx.data_opt::<complete_graph::RequireCurrentAgentSessionLogAccess>()
+                .is_some()
+        );
+        futures::stream::once(future::ready(String::from("agent log")))
+    }
+
+    async fn agent_session_activity_appended(&self) -> impl Stream<Item = String> {
+        futures::stream::once(future::ready(String::from("agent activity")))
     }
 }
 
@@ -337,7 +345,7 @@ async fn operation_policy_checks_the_selected_field_without_breaking_the_socket(
         ("query", "query { ready }", None),
         (
             "other",
-            "subscription { soupUpdates: agentSessionLogAppended }",
+            "subscription { soupUpdates: agentSessionActivityAppended }",
             None,
         ),
         (
@@ -355,6 +363,24 @@ async fn operation_policy_checks_the_selected_field_without_breaking_the_socket(
             json!({"type":"complete","id":id})
         );
     }
+    subscribe(
+        &mut client,
+        "log",
+        "subscription AgentSessionLogAppended { agentSessionLogAppended }",
+        Some("AgentSessionLogAppended"),
+    )
+    .await;
+    let response = receive(&mut client).await;
+    assert_eq!(response["id"], "log");
+    assert_eq!(
+        response["payload"]["data"]["agentSessionLogAppended"],
+        "agent log"
+    );
+    assert_eq!(
+        receive(&mut client).await,
+        json!({"type":"complete","id":"log"})
+    );
+
     subscribe(
         &mut client,
         "still-live",

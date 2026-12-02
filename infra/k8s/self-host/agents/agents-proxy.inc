@@ -11,8 +11,8 @@ access_log off;
 error_log /dev/null;
 proxy_http_version 1.1;
 proxy_request_buffering off;
-# No browser route streams today (chat replies arrive over the connection
-# gateway), but never hold a response back, and allow long completions.
+# Browser chat replies stream through DSS GraphQL, not this HTTP proxy.
+# Avoid holding other responses back and allow long-running requests.
 proxy_buffering off;
 proxy_cache off;
 proxy_read_timeout 600s;

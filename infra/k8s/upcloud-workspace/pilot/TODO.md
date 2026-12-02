@@ -52,6 +52,10 @@ are approved dependencies. Running an SMTP server is out of scope.
   notifications do not. [In-app notifications](../../self-host/notifications/)
   do not provide mail digests, mobile push or automatic replay after a missed
   live update.
+- **AI tab on the deployed image:** The workspace GraphQL socket rejects the
+  upstream chat log subscription. The [DSS fix](../../self-host/storage-api/README.md#enable-home-and-drive-subscriptions-separately)
+  is separate from the model settings endpoint and session creation. Qualify
+  all three together before replacing the image.
 - **Identity and calls:** no directory provisioning, domain auto-join,
   additional team creation or team deletion. Enrollment and offboarding are
   operator actions. Offboarding does not disconnect a participant already
@@ -64,10 +68,32 @@ are approved dependencies. Running an SMTP server is out of scope.
   versions. The restored pilot checkpoint contained both databases and the
   document rooms, but no external file references. The isolated RustFS
   rehearsal verified exact attachment bytes before and after upgrading.
-- Signed-in pilot browser delivery of agent replies, opt-in captions and
-  generated summaries; guest, member and admin controls on real devices.
+- A signed-in pilot chat through the upgraded DSS socket, including model
+  settings, new session creation, live replies and reload. Earlier
+  model-settings `503` and session `404` responses were not reproduced by
+  the isolated browser's model read and new chat. Check them separately
+  if they recur.
+- Signed-in pilot delivery of opt-in captions and generated summaries;
+  guest, member and admin controls on real devices.
 - A three-party call over UDP and again with UDP blocked. The synthetic
   [media tests](HANDOFF.md#combined-pilot-release) did not qualify this path.
+
+## Maintenance follow-ups
+
+- The private connection gateway starts the upstream frecency aggregator, but
+  its [database role](../../self-host/connections/gateway-grants.sql) only
+  records events. The pilot logs show `frecency_events` permission errors.
+  Qualify which service should run the aggregator before granting its
+  processing rights. This is separate from the AI reply socket.
+- Reapply workspace feature settings on OTP completion, before the first
+  signed-in route mounts. The startup read can run signed out and otherwise
+  keep the build defaults until reload.
+- Refresh Pending invitations when SMTP delivery is unconfirmed. The invite
+  is already committed and must stay available for resend.
+- Keep an unset model provider list as the hosted default, but reject an
+  explicitly blank list at startup. The pilot explicitly sets `mistral`.
+- Make the upstream sync check fail on web flag declarations it cannot parse.
+  The current checker can miss valid declarations with double-quoted strings.
 
 ## Accepted operating limits
 
