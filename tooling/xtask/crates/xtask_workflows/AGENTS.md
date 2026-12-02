@@ -34,6 +34,8 @@ to YAML, plus the files derived from them (`checks.lock`,
   `scripts/agent_runtime_bundle.sh`, which the rollout shares, ahead of its
   own script. `check_teammate_runtime_version.rs` is the PR check on the
   template contract (major bumps only).
+- `selfhost_upstream_sync.rs` opens review-only PRs for the private fork.
+  Keep the actual merge and migration checks in the shared upgrade script.
 
 ## Checks
 

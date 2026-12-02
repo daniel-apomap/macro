@@ -105,6 +105,7 @@ mod reusable_deploy_service;
 mod reusable_preview_service;
 mod runners;
 mod sdk_check;
+mod selfhost_upstream_sync;
 pub mod semantic_diff;
 mod steps;
 mod teammate_runtime_release;
@@ -550,6 +551,11 @@ pub(crate) const WORKFLOWS: &[WorkflowFile] = &[
         slug: "sdk_check",
         file_name: "sdk-check.yml",
         render_yaml: || render_gh_workflow(sdk_check::sdk_check)(),
+    },
+    WorkflowFile {
+        slug: "selfhost_upstream_sync",
+        file_name: "selfhost-upstream-sync.yml",
+        render_yaml: || render_gh_workflow(selfhost_upstream_sync::selfhost_upstream_sync)(),
     },
     WorkflowFile {
         slug: "alert_native_build_failures",
