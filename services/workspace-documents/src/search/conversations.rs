@@ -216,6 +216,7 @@ pub(super) async fn messages(
                 id: row.channel_id,
                 channel_id: row.channel_id,
                 channel_type: row.channel_type,
+                channel_name: None,
                 owner_id: None,
                 message_id: row.id,
                 thread_id: row.thread_id,
