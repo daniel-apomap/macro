@@ -1,3 +1,5 @@
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -5,6 +7,7 @@ import unittest
 from pathlib import Path
 
 CHECK = Path(__file__).with_name("preflight.py").resolve()
+SYNC = CHECK.with_name("sync-upstream.sh")
 
 
 class UpgradeCheck(unittest.TestCase):
@@ -61,6 +64,52 @@ class UpgradeCheck(unittest.TestCase):
                                 text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("full-history clone", result.stderr)
+
+    def test_sync_keeps_the_fetched_target_if_upstream_moves_while_deepening(self):
+        selected = self.commit("0002_selected.sql", "SELECT 2;")
+        self.git("switch", "-qc", "next-upstream")
+        newer = self.commit("0004_newer.sql", "SELECT 4;")
+        self.git("switch", "-q", "main")
+        shallow = self.repo / "shallow"
+        self.git("clone", "-q", "--depth=1", "--no-local", "--branch=fork", str(self.repo), str(shallow))
+        checks = shallow / "infra/k8s/self-host/upgrade"
+        checks.mkdir(parents=True)
+        shutil.copy(CHECK, checks)
+        for args in (
+            ("remote", "add", "upstream", self.repo.as_uri()),
+            ("config", "user.name", "Test"),
+            ("config", "user.email", "test@example.test"),
+        ):
+            subprocess.run(["git", *args], cwd=shallow, check=True)
+        bin_path = self.repo / "bin"
+        bin_path.mkdir()
+        git = bin_path / "git"
+        git.write_text(
+            """#!/bin/sh
+set -eu
+case "$*" in
+    "fetch --no-tags --deepen=200 upstream "*)
+        "$REAL_GIT" -C "$UPSTREAM" update-ref refs/heads/main "$NEWER" "$SELECTED"
+        ;;
+esac
+exec "$REAL_GIT" "$@"
+"""
+        )
+        git.chmod(0o700)
+        env = {
+            **os.environ,
+            "PATH": f"{bin_path}:{os.environ['PATH']}",
+            "REAL_GIT": shutil.which("git"),
+            "UPSTREAM": str(self.repo),
+            "SELECTED": selected,
+            "NEWER": newer,
+        }
+        result = subprocess.run(["bash", SYNC, "fork"], cwd=shallow, env=env,
+                                text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.git("rev-parse", "main"), newer)
+        parent = subprocess.check_output(["git", "rev-parse", "HEAD^2"], cwd=shallow, text=True)
+        self.assertEqual(parent.strip(), selected)
 
     def test_resolution_cannot_drop_upstream_or_published_fork_sql(self):
         self.commit("0002_added.sql", "SELECT 2;")

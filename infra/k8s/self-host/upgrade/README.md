@@ -79,11 +79,12 @@ from `git bundle list-heads`. Do not add the bundle to the repository.
 ## 2. Integrate on a candidate branch
 
 `bash infra/k8s/self-host/upgrade/sync-upstream.sh [FORK_BRANCH]` runs these
-steps: it adds the fetch-only `upstream` remote, deepens a shallow clone until
-the fork point is found, runs the preflight, merges the pinned upstream commit
-into a new `sync/upstream-<date>-<sha>` branch and reruns the preflight on the
-result. It stops on conflicts and never pushes or deploys. Then type-check,
-test, and fast-forward the fork branch.
+steps: it adds the fetch-only `upstream` remote, pins both commits, deepens a
+shallow clone until the fork point is found, and merges the selected upstream
+commit into a new `sync/upstream-<date>-<sha>` branch. The preflight uses
+those same commits before and after the merge even if a branch moves while
+fetching history. It stops on conflicts and never pushes or deploys. Then
+type-check, test, and fast-forward the fork branch.
 
 `.github/workflows/selfhost-upstream-sync.yml` runs the script on weekday
 mornings and opens a pull request for a clean merge; a conflict fails the
