@@ -1,7 +1,9 @@
 # Self-hosted fork
 
-This fork runs Macro on a company's own Kubernetes cluster with no AWS or
-hosted SaaS, and keeps merging upstream. Every fork change should either
+This fork runs Macro on a company's own Kubernetes cluster without upstream's
+hosted application services. The pilot uses managed PostgreSQL and object
+storage, an SMTP relay, and Mistral for enabled AI features. It is not an
+offline installation. Every fork change should either
 replace a hosted dependency or be a small, isolated fix that upstream could
 take too.
 
@@ -13,8 +15,9 @@ take too.
   upstream behavior.
 - **New logic goes in new fork-owned files** (crates, components, services).
   Edits to upstream files stay small and local, so syncs rarely conflict.
-- **Never hide a missing feature.** Missing backends fail with errors; the
-  deferred list is `infra/k8s/upcloud-workspace/pilot/TODO.md`.
+- **Never hide a missing feature.** Missing backends fail with errors. Keep
+  deferred work, unsupported workflows and unverified pilot behavior distinct
+  in the [pilot gap list](../../infra/k8s/upcloud-workspace/pilot/TODO.md).
 
 ## Request path
 

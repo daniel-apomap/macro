@@ -1,7 +1,9 @@
-# Pilot work deferred
+# Pilot gaps and deferred work
 
-These items are outside the current pilot scope.
+This list covers the company web pilot, not every upstream API. See the
+[release record](HANDOFF.md#combined-pilot-release) for installed components.
 
+## Deliberately deferred
 - Macro's password manager (Passwords). Leave the vault, employee route and browser flag off. Workspace sign-in does not use the vault.
 - Email inbox, contacts, calendar sync and scheduling. CRM email ingestion
   depends on the inbox.
@@ -10,12 +12,48 @@ These items are outside the current pilot scope.
 - Operator dashboards, health monitoring and alerts for the pilot (including upload failures, queue delays and overdue backups). One-time release checks do not install continuous monitoring.
 - AI features beyond the Mistral chat agent ([agents component](agents/)):
   - Inline AI editing in notes, Canvas and spreadsheets. Upstream runs it as a Cloudflare Worker that joins the hosted sync service; it needs a port to the private room service.
-  - Dictation and call transcription (OpenAI Whisper and Deepgram today); needs a Mistral speech adapter.
+  - General dictation. Call transcription is separate: the deployed worker
+    uses Voxtral only after an eligible participant opts in.
   - Duplicate-task detection (OpenAI embeddings and Cohere reranking); Mistral embeddings change the vector size and need a migration.
   - Automatic model choice, routine conditions, email Focus and the memory privacy check, which call a separate classification service.
   - Image generation (Gemini today); Mistral has no direct replacement.
 - External integrations and coding agents (Slack, connectors, Cursor, Codex, cloud computers). Keep Cursor and Codex disabled.
-- A three-party call check, once over UDP and once with UDP blocked.
+
+## Other known product gaps
+
+- **Drive and media:** [Office files](../../self-host/storage-api/drive-files/) are
+  preview-only; there is no OCR, PDF annotation write path or hosted citation
+  extraction. [Static attachments](../../self-host/static-files/#gaps) have
+  a 25 MiB limit, no resized variants, scanning, quarantine or abandoned-upload
+  cleanup. [Folder copying and permanent deletion](drive-lifecycle/) have
+  implementations but are not enabled in the recorded pilot.
+- **Search:** [PostgreSQL search](../../../../crates/search_service/SELF_HOST_SEARCH.md#search-contract)
+  does not cover call transcripts, chat-session message bodies, CRM contacts or
+  pipelines, recursive folders, or unified results for initiatives, forms and
+  databases. Database row search and in-channel message search are separate
+  working paths. Older binary uploads without version receipts are name-only.
+- **CRM and workspace switches:** company merge is supported, contact merge
+  is not. CRM email policy allows inspection and withdrawal, not authoring.
+  Routine icon edits, task Source, channel tags, time tracking and several
+  other [upstream feature switches](../../../../docs/agent-guide/self-hosted.md#workspace-feature-flags)
+  are not offered in pilot Settings.
+- **Agents and notifications:** [manual and scheduled routines](../../self-host/agents/#features-that-stay-off)
+  work; event triggers, routine templates, web search, prompt image attachments
+  and agent-finished notifications do not. [In-app notifications](../../self-host/notifications/)
+  do not provide mail digests, mobile push or automatic replay after a missed
+  live update. The deployed chat, captions and summaries use external Mistral;
+  they do not provide disconnected AI.
+- **Identity and calls:** no directory provisioning; enrollment and offboarding
+  are operator actions. Offboarding does not disconnect a participant already
+  on a call or revoke their standalone invite links. The pilot has no automatic
+  media autoscaling or room failover; its cap is 32, not the lab's 100.
+
+## Still to verify, not known missing
+
+- Signed-in pilot browser delivery of agent replies, opt-in captions and
+  generated summaries; guest, member and admin controls on real devices.
+- A three-party call over UDP and again with UDP blocked. The synthetic
+  [media tests](HANDOFF.md#combined-pilot-release) did not qualify this path.
 
 ## Accepted operating limits
 

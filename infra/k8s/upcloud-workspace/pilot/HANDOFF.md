@@ -49,7 +49,7 @@ Tasks/Projects, CRM merge and email-policy checks also used disposable data,
 not employee accounts. These were not signed-in pilot browser tests.
 
 The combined gateway checks (59 tests) and `bun run --cwd infra check`
-passed. The full diff against the previous release did not pass `just check`:
+passed. At deployment the full diff against the previous release did not pass `just check`:
 Biome reported six frontend formatting/import errors, and the runner's
 Node 20.9.0 could not launch the Oxlint entry point.
 
@@ -238,8 +238,9 @@ Verify each item before relying on it; it may have changed.
 
 ## 3. Cutover checkpoints
 
-Use `pilot-release-overlay` for what is actually live. A commit, candidate
-digest or successful container start is not an employee release.
+These are historical cutover checkpoints. For the later rollout, see the
+[combined pilot release](#combined-pilot-release); the cluster's
+`pilot-release-overlay` is the source of truth for what is currently installed.
 
 | Area | Implemented | Live gate |
 | --- | --- | --- |
@@ -315,10 +316,10 @@ future pilot inputs. If locking fails again, distinguish a signing failure or
 a readable orphaned lock from the earlier 412/404 before choosing a
 [recovery action](drive-objects/README.md#if-the-pilot-state-lock-fails).
 
-### Browser workflows outside the release checks
+### Browser workflows outside the earlier release checks
 
-The checkpoints above are not an upstream feature inventory. Keep these
-distinctions when deciding what employees can use:
+These notes describe the checkpoints above, before the combined release.
+For current limitations, see the [pilot gap list](TODO.md).
 
 - **Tasks > New project** creates an initiative, not a Drive folder. The
   [opt-in profile](../../self-host/storage-api/tasks-projects/README.md) needs
