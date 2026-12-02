@@ -9,8 +9,9 @@ are approved dependencies. Running an SMTP server is out of scope.
 ## Deliberately deferred
 - Macro's password manager (Passwords). Leave the vault, employee route and browser flag off. Workspace sign-in does not use the vault.
 - Email inbox, contacts, calendar sync and scheduling. CRM email ingestion
-  depends on the inbox.
-- Desktop and mobile apps against the private workspace.
+  depends on the inbox. Local Calendar Files previews `.ics`; it does not sync.
+- Desktop and mobile apps, [native and SDK sign-in](../../../../services/workspace-auth/README.md#not-supported),
+  and public MCP with OAuth against the private workspace.
 - Operator dashboards, health monitoring and alerts for the pilot (including upload failures, queue delays and overdue backups). One-time release checks do not install continuous monitoring.
 - AI features beyond the Mistral chat agent ([agents component](agents/)):
   - Inline AI editing in notes, Canvas and spreadsheets. Upstream runs it as a Cloudflare Worker that joins the hosted sync service; it needs a port to the private room service.
@@ -19,7 +20,9 @@ are approved dependencies. Running an SMTP server is out of scope.
   - Duplicate-task detection (OpenAI embeddings and Cohere reranking); Mistral embeddings change the vector size and need a migration.
   - Automatic model choice, routine conditions, email Focus and the memory privacy check, which call a separate classification service.
   - Image generation (Gemini today); Mistral has no direct replacement.
-- External integrations and coding agents (Slack, connectors, Cursor, Codex, cloud computers). Keep Cursor and Codex disabled.
+- External integrations and coding agents (Slack, SaaS imports and connectors,
+  Cursor, Codex, hosted teammates and cloud computers). Keep Cursor and Codex
+  disabled.
 
 ## Other known product gaps
 
@@ -29,25 +32,31 @@ are approved dependencies. Running an SMTP server is out of scope.
   a 25 MiB limit, no resized variants, scanning, quarantine or abandoned-upload
   cleanup. [Folder copying and permanent deletion](drive-lifecycle/) have
   implementations but are not enabled in the recorded pilot.
+- **Document portability:** no importer for existing hosted editor rooms and
+  Markdown export leaves out attachments, comments and edit history.
+  These are separate from editing new notes in the private room service.
 - **Search:** [PostgreSQL search](../../../../crates/search_service/SELF_HOST_SEARCH.md#search-contract)
   does not cover call transcripts, chat-session message bodies, CRM contacts or
   pipelines, recursive folders, or unified results for initiatives, forms and
   databases. Database row search and in-channel message search are separate
-  working paths. Older binary uploads without version receipts are name-only.
+  working paths. The newer typed operator UI and channel sender filter are
+  not qualified. Older binary uploads without version receipts are name-only.
 - **CRM and workspace switches:** company merge is supported, contact merge
   is not. CRM email policy allows inspection and withdrawal, not authoring.
   Routine icon edits, task Source, channel tags, time tracking and several
   other [upstream feature switches](../../../../docs/agent-guide/self-hosted.md#workspace-feature-flags)
   are not offered in pilot Settings.
 - **Agents and notifications:** [manual and scheduled routines](../../self-host/agents/#features-that-stay-off)
-  work; event triggers, routine templates, web search, prompt image attachments
-  and agent-finished notifications do not. [In-app notifications](../../self-host/notifications/)
+  work; event triggers (including task dates), routine templates and
+  suggestions, web search, prompt image attachments and agent-finished
+  notifications do not. [In-app notifications](../../self-host/notifications/)
   do not provide mail digests, mobile push or automatic replay after a missed
   live update.
-- **Identity and calls:** no directory provisioning; enrollment and offboarding
-  are operator actions. Offboarding does not disconnect a participant already
-  on a call or revoke their standalone invite links. The pilot has no automatic
-  media autoscaling or room failover; its cap is 32, not the lab's 100.
+- **Identity and calls:** no directory provisioning, domain auto-join,
+  additional team creation or team deletion. Enrollment and offboarding are
+  operator actions. Offboarding does not disconnect a participant already
+  on a call or revoke their standalone invite links. The pilot has no
+  automatic media autoscaling or room failover; its cap is 32, not the lab's 100.
 
 ## Still to verify, not known missing
 

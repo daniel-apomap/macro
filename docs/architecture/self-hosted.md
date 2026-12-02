@@ -101,6 +101,26 @@ Review the fork delta against the upstream commit it contains:
 against the last deployed commit separately. The former shows what the fork
 must maintain; the latter includes incoming upstream behavior and migrations.
 
+## Fork review at `1274bcdec7`
+
+The deployed fork delta (`1274bcdec7..5d25a96c01`) contains 1,258 paths,
+including 137 SQLx cache files and 27 fork migrations. Check generated
+workflow and dependency metadata with their generators. Review migrations
+as immutable history, not as ordinary code to reformat. The findings below
+cover the shared boundaries; they do not qualify every feature combination.
+
+| Area | Finding and maintenance decision |
+| --- | --- |
+| Gateway, identity and access | Better Auth projects a live session into the upstream auth contract. Preserve that boundary. The gateway must not become a second entity permission engine. `route-all` and the harness still have broad public-schema grants, including defaults for new tables. Measure the live query surface before narrowing them; do not extend those roles to optional services. |
+| Editing, Drive and search | `workspace-documents` is still needed for the Loro room protocol, legacy file/media and discussion routes, and room text projection. DSS owns the standard domain APIs, with version-pinned objects and its own PostgreSQL search adapter. Do not send new non-room features to the legacy router. Move any remaining shared write to its upstream domain before removing the old route or role. |
+| Chat, notifications and calls | Redis registration and the PostgreSQL queue replace transport dependencies rather than defining new message or notification types. Keep recipient, membership, consent and archive rules in the existing domains. Recording, speech and summary opt-ins have different data and retention boundaries. |
+| Agents and optional profiles | Keep chat and routines in the upstream harness. Mistral is a model adapter, while speech is a separate LiveKit worker. Some hosted clients still need unused startup configuration behind the closed network paths. Remove those requirements at their service composition boundaries as they are touched; do not add another agent runner. Keep Passwords, standalone text inference and other uninstalled profiles separate from pilot support claims. |
+| Web defaults and releases | The flag catalog and runtime settings already have one reader contract each. The build policy now checks all named remote flags rather than inheriting unnoticed defaults after a sync. Use the same pinned upstream and fork commits for the initial and final migration history checks. The review-only workflow is not a deploy pipeline. |
+
+Prioritize the duplicated document routes and default grants over formatting
+unrelated upstream files. The [pilot gap list](../../infra/k8s/upcloud-workspace/pilot/TODO.md)
+separates missing features from checks that are still open.
+
 ## Where things live
 
 | What | Where |
