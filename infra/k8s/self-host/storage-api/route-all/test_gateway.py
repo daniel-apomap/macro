@@ -391,7 +391,43 @@ class Gateway(unittest.TestCase):
         self.assertEqual(self.request("/notification/unknown").status, 404)
         self.assertEqual(self.served_by(), [])
 
-    # Routes only workspace-documents implements stay there.
+    def test_project_metadata_and_soft_trash_use_storage_session_checks(self):
+        project = f"/dss/projects/{UUID}"
+        for method, check in (
+            ("GET", "/_workspace/session/check-read"),
+            ("HEAD", "/_workspace/session/check-read"),
+            ("DELETE", "/_workspace/session/check"),
+        ):
+            with self.subTest(method=method):
+                self.setUp()
+                response = self.request(project, method=method, cookie=False)
+                self.assertEqual(response.status, 401)
+                self.assertEqual(self.served_by(), [])
+                self.setUp()
+
+                is_read = method in ("GET", "HEAD")
+                response = self.request(
+                    project, method=method,
+                    origin=None if is_read else ORIGIN, site="same-origin",
+                    headers={"Authorization": "Bearer ignored",
+                             "Cookie": f"macro-access-token={TOKEN}; other=1"},
+                )
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.getheader("Cache-Control"), "private, no-store")
+                self.assertIsNone(response.getheader("Set-Cookie"))
+                self.assertEqual(self.served_by(), "workspace-storage")
+                self.assertEqual(self.checks(), [check])
+                actual_method, path, headers, _ = self.last("workspace-storage")
+                self.assertEqual((actual_method, path), (method, project))
+                self.assertEqual(headers["cookie"], f"macro-access-token={TOKEN}")
+                self.assertNotIn("authorization", headers)
+
+        self.setUp()
+        response = self.request(project, method="DELETE", origin="https://other.test")
+        self.assertEqual(response.status, 401)
+        self.assertEqual(self.served_by(), [])
+
+    # Room routes and private lifecycle contracts stay in workspace-documents.
 
     def test_document_service_routes_stay(self):
         cases = [
@@ -403,6 +439,8 @@ class Gateway(unittest.TestCase):
             ("PUT", f"/dss/documents/{UUID}/media/a.png"),
             ("PATCH", f"/dss/documents/{UUID}"),
             ("PATCH", f"/dss/projects/{UUID}"),
+            ("GET", "/dss/projects/0190A3B4-1C2D-7E8F-9A0B-1C2D3E4F5A6B"),
+            ("DELETE", "/dss/projects/0190A3B4-1C2D-7E8F-9A0B-1C2D3E4F5A6B"),
             ("PUT", f"/dss/projects/{UUID}/revert_delete"),
             ("GET", f"/dss/properties/entities/DOCUMENT/{UUID}"),
         ]

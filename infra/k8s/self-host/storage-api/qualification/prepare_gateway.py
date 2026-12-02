@@ -8,6 +8,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path, help="Release snapshot with infra/k8s/self-host")
     parser.add_argument("output", type=Path, help="New disposable gateway directory")
+    parser.add_argument("--route-all", action="store_true", help="Include the upstream DSS routing profile")
     parser.add_argument("--channel-find", action="store_true", help="Include the opt-in Find route")
     parser.add_argument("--drive-processing", action="store_true", help="Include private Drive routes")
     args = parser.parse_args()
@@ -38,22 +39,24 @@ def main():
     ]
     if args.channel_find:
         files.append((storage / "channel-find/storage-channel-find.conf", routes))
-    drive_http = ""
-    if args.drive_processing:
-        drive = storage / "drive-files"
+    extra_http = []
+    if args.route_all or args.drive_processing:
         route_all = storage / "route-all"
         files.extend((route_all / name, routes) for name in (
             "dss-default.conf", "dss-default.inc", "dss-documents.inc", "dss-proxy.inc",
         ))
+        files.append((route_all / "dss-default-http.conf", gateway))
+        extra_http.append(f"include {gateway}/dss-default-http.conf;")
+    if args.drive_processing:
+        drive = storage / "drive-files"
         files.extend((drive / "browser" / name, routes) for name in (
             "drive-files.conf", "drive-file-headers.inc", "drive-file-read.inc",
         ))
         files.extend([
             (drive / "processing/drive-processing.conf", routes),
             (drive / "browser/drive-file-upstreams.conf", gateway),
-            (route_all / "dss-default-http.conf", gateway),
         ])
-        drive_http = f"include {gateway}/drive-file-upstreams.conf;\n    include {gateway}/dss-default-http.conf;"
+        extra_http.append(f"include {gateway}/drive-file-upstreams.conf;")
     # Older release snapshots predate the shared request guard. When it is
     # present, exercise both halves just as the base web ConfigMaps do.
     path_map = source / "web/request-path-map.conf"
@@ -79,7 +82,7 @@ http {{
     uwsgi_temp_path {gateway}/uwsgi;
     scgi_temp_path {gateway}/scgi;
     {http_guard}
-    {drive_http}
+    {" ".join(extra_http)}
     include {gateway}/session-token.conf;
     include {gateway}/default.conf;
 }}

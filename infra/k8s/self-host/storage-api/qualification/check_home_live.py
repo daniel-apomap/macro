@@ -74,15 +74,21 @@ class Fixture:
     def seed(self, sql, **params):
         self.psql("feature_macro", sql, **params)
 
-    def post(self, who, route, body):
+    def request(self, who, method, route, body=None):
         headers = {
-            "Cookie": self.cookies[who], "Origin": ORIGIN, "Content-Type": "application/json",
+            "Origin": ORIGIN, "Content-Type": "application/json",
         }
+        if who is not None:
+            headers["Cookie"] = self.cookies[who]
         with closing(HTTPConnection("127.0.0.1", self.port, timeout=8)) as conn:
-            conn.request("POST", route, json.dumps(body), headers)
+            conn.request(method, route, json.dumps(body) if body is not None else None, headers)
             res = conn.getresponse()
-            assert res.status == 200, f"{who} {route.split('?')[0]} returned {res.status}"
-            return json.loads(res.read())
+            return res.status, res.read()
+
+    def post(self, who, route, body):
+        status, response = self.request(who, "POST", route, body)
+        assert status == 200, f"{who} {route.split('?')[0]} returned {status}"
+        return json.loads(response)
 
     def gql(self, who, query, variables=None):
         response = self.post(who, GRAPHQL, {"query": query, "variables": variables or {}})
@@ -368,6 +374,56 @@ async def check(fixture, revoke_session):
         assert not failures, "; ".join(failures)
 
 
+def check_project_routes(fixture):
+    parent, name = fixture.create("project route parent")
+    child = fixture.post("owner", "/dss/projects", {
+        "name": name + " child", "projectParentId": parent,
+    })["data"]["id"]
+    route = f"/dss/projects/{parent}"
+    assert fixture.request(None, "GET", route)[0] == 401
+    status, meta = fixture.request("owner", "GET", route)
+    assert status == 200, f"Owner metadata read returned {status}"
+    assert json.loads(meta)["data"]["projectMetadata"]["name"] == name
+    assert fixture.request("owner", "HEAD", route) == (200, b"")
+    fixture.sharing(parent, "user", MEMBER)
+    assert fixture.request("member", "GET", route)[0] == 200
+    assert fixture.request("member", "DELETE", route)[0] in (401, 403)
+    fixture.seed("""
+        DELETE FROM entity_access WHERE entity_id = :'parent' AND entity_type = 'project'
+            AND source_type = 'user' AND source_id = :'viewer';
+    """, parent=parent, viewer=MEMBER)
+    assert fixture.request("member", "GET", route)[0] in (401, 403)
+
+    db, table, form, doc = (str(uuid4()) for _ in range(4))
+    owner = "macro|table-owner@example.test"
+    fixture.seed("""
+        BEGIN;
+        INSERT INTO databases (id) VALUES (:'db');
+        INSERT INTO database_entities (database_id, name, user_id, project_id)
+        VALUES (:'db', 'Fixture database', :'owner', :'child');
+        INSERT INTO database_tables (id, database_id, name, position)
+        VALUES (:'table', :'db', 'Responses', 'a0');
+        INSERT INTO forms (id, name, owner_id, database_id, table_id, project_id)
+        VALUES (:'form', 'Fixture form', :'owner', :'db', :'table', :'child');
+        INSERT INTO "Document" (id, name, "fileType", owner, "projectId")
+        VALUES (:'doc', 'Fixture note', 'md', :'owner', :'child');
+        INSERT INTO workspace_sync.rooms (document_id, checkpoint) VALUES (:'doc', '\\xab');
+        COMMIT;
+    """, db=db, table=table, form=form, owner=owner, child=child, doc=doc)
+    status, response = fixture.request("owner", "DELETE", route)
+    assert status == 200, f"Owner soft trash returned {status}"
+    deleted = json.loads(response)["data"]
+    assert set(deleted["project_ids"]) == {parent, child}
+    assert deleted["document_ids"] == [doc]
+    assert fixture.request("owner", "GET", route)[0] == 404
+    assert fixture.psql("feature_macro", """
+        SELECT project_id IS NULL FROM database_entities WHERE database_id = :'db';
+        SELECT project_id IS NULL FROM forms WHERE id = :'form';
+        SELECT EXISTS (SELECT 1 FROM workspace_sync.rooms WHERE document_id = :'doc');
+    """, db=db, form=form, doc=doc).splitlines() == ["t", "t", "t"]
+    print("DSS served fresh folder metadata, refused unauthorized trash, and soft-deleted the tree without removing room data.")
+
+
 def main():
     if not __debug__:
         sys.exit("Run with Python assertions enabled")
@@ -377,6 +433,8 @@ def main():
     parser.add_argument("pg_port", type=int)
     parser.add_argument("home_request", type=Path, help="Upstream home_signal_request.json")
     parser.add_argument("--expire-session", action="store_true", help="Expire fixture-member in feature_auth")
+    parser.add_argument("--project-routes", action="store_true",
+                        help="Also qualify project metadata and soft trash with the route-all gateway")
     args = parser.parse_args()
     if not args.pg_socket.is_dir():
         parser.error("pg_socket must be the disposable PostgreSQL socket directory")
@@ -388,7 +446,10 @@ def main():
     ):
         parser.error("stdin must contain the three fixture macro-access-token cookies as JSON")
     try:
-        asyncio.run(check(Fixture(args, cookies), args.expire_session))
+        fixture = Fixture(args, cookies)
+        if args.project_routes:
+            check_project_routes(fixture)
+        asyncio.run(check(fixture, args.expire_session))
     except ConnectionClosed as exc:
         code = exc.rcvd.code if exc.rcvd is not None else "no close frame"
         sys.exit(f"GraphQL socket closed unexpectedly: {code}")

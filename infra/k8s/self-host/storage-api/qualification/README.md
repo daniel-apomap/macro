@@ -162,3 +162,9 @@ reuses these auth fixtures and adds the parser, object store and Drive routes.
      "$FIXTURE/venv/bin/python" "$qualification/check_home_live.py" \
        15982 "$PGSOCKET" "$PGPORT" "$FIXTURE/home_signal_request.json" --expire-session
    ```
+
+For folder route qualification, prepare the gateway with `--route-all`,
+run DSS under the route-all runtime login, and also pass `--project-routes`
+to `check_home_live.py`. It checks GET/HEAD, denial after grant removal,
+owner-only recursive trash, and that filed forms and databases return to
+the root while document room data remains intact.
