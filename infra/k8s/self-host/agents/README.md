@@ -237,7 +237,8 @@ Only these families are forwarded ([`agents-http.conf`](agents-http.conf)):
   `extract`.
 - `/cognition/`: `chats`, `decisions`, `database-query`, `preview`,
   `attachments`, `citations`, `id_mapping`, `memory`, `onboarding`,
-  `activity`, `skills`, `ai-cost`. The legacy chat stream,
+  `activity`, `skills`, `ai-cost`. Only the single-decision route is
+  forwarded; the hosted batch classifier stays unrouted. The legacy chat stream,
   `/chat/completions` (a direct OpenAI proxy) and `structured-completion`
   stay unrouted: they gate models by plan, not by the workspace's AI model
   policy. `database-query` always runs on the fast tier, whatever model the

@@ -231,6 +231,7 @@ class Gateway(unittest.TestCase):
             ("POST", "/agent-harness/agent-models/load"),
             ("POST", "/agent-harness/universal_input/classify"),
             ("POST", "/cognition/database-query"),
+            ("POST", "/cognition/decisions"),
             ("DELETE", f"/cognition/chats/{UUID}"),
             ("POST", "/scheduled-action/scheduled-actions"),
             ("PUT", f"/scheduled-action/scheduled-actions/{UUID}"),
@@ -318,6 +319,7 @@ class Gateway(unittest.TestCase):
             ("POST", "/cognition/stream/chat/message"),
             ("POST", "/cognition/chat/completions"),
             ("POST", "/cognition/structured-completion"),
+            ("POST", "/cognition/decisions/batch"),
             # Runtime, computers and screens, teammates' voices, Claude sign-in.
             ("GET", "/agent-harness/runtime/ws"),
             ("POST", "/agent-harness/runtime/telemetry-assertion"),
