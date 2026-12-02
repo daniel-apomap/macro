@@ -78,11 +78,41 @@ digest and matched the local images before rollout.
 
 ## Current pilot release
 
-The release branch `fully-self-hosted-macro` reached `5d25a96c01`. The pilot
-serves `2.5.0+104f011596`; later commits in the release tree did not change
-the image inputs. The rollout updated nine Deployments and saved their
-digest pins in the installation's `pilot-release-overlay` ConfigMap.
-Keep the previous hashed gateway ConfigMap and image pins for rollback.
+The release branch `fully-self-hosted-macro` includes `a8a82976e3`. The pilot
+serves `2.5.0+a8a82976e3`. The maintenance release replaced DSS and the web
+gateway, and saved the digest pins in `pilot-release-overlay`. The harness
+still uses its `104f011596` image. The gateway now sends canonical folder
+metadata and soft trash to DSS; room and private routes stay in place.
+
+| Updated image | Manifest digest |
+| --- | --- |
+| Web | `sha256:d0716a83d6266acf32c4d865e73f39b2c12f29b17b179a6e6c5f1eca821c389c` |
+| DSS | `sha256:703fd4bf5ef2aaf178c7b1f15beff50088797e25ddaba6ac85d70e90c8eee085` |
+
+Both grant scripts ran together as the migration owner. All 1,012 migration
+checksums matched and no migrations ran. The DSS and harness logins lost
+their defaults for future public tables and sequences and their access to
+the migration ledger. Existing public application grants stayed unchanged.
+The ACL namespace, temporary registry publisher and runner `/32` were
+removed.
+
+Both running image IDs matched the qualified images. All 17 Deployments
+and 20 running pods were Ready. The public health, version and bundle
+checks passed. Signed-out agent and GraphQL routes returned `401`; the
+private GraphQL and verifier paths returned `404`. The previous ConfigMap
+and image pins remain available for rollback.
+
+The published digests passed the signed-in chat check on isolated
+dependencies with a loopback Mistral fixture. The browser read the model
+policy, created a chat, received the live reply and reopened it from
+history. A second viewer received batches only while granted access and
+received no new rows after revocation on the open socket. This did not
+send a prompt to the live provider.
+
+### Previous upstream rollout
+
+The earlier release `5d25a96c01` served `2.5.0+104f011596`. Its rollout
+updated nine Deployments and saved their digest pins in the overlay.
 
 The private point-in-time restore preserved both databases and three room
 checkpoints and their updates through the upgrade. There were no external
@@ -103,13 +133,13 @@ On the packaged harness, an isolated model turn through a loopback Mistral
 API fixture saved the streamed reply in its session log. That check did not
 call the live provider or use an employee browser.
 
-A later isolated run of the deployed web, DSS and harness images completed
-workspace OTP and created an AI chat. The deployed DSS refused the browser's
+A later isolated run of those web, DSS and harness images completed
+workspace OTP and created an AI chat. The old DSS refused the browser's
 `agentSessionLogAppended` subscription. Treat a successful create and a saved
 reply as separate evidence from delivery. See the [pilot gap list](TODO.md)
 and [signed-in release check](../../self-host/storage-api/README.md#enable-home-and-drive-subscriptions-separately).
 
-The candidate uses the existing single-session visibility read for each
+The maintenance release uses the existing single-session visibility read for each
 log batch. On PostgreSQL 18 with 10 million synthetic grants, 1.1 million
 sessions and 100,000 channel memberships, the single-ID query ran in under
 one millisecond with custom and generic plans. Both used the session primary
