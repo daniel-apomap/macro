@@ -478,8 +478,11 @@ Done when a worker pod pulls each reference with `imagePullPolicy: Always`.
    Storage starts background workers before it accepts traffic. When adding
    writes, grant the tables and sequences for the workflow and exercise
    its denied case. Do not grant access to the Better Auth database.
-   Do not grant DML on all tables or access to all future tables. No runtime
-   role should own objects or create in `public`.
+   Keep grants narrow in the base profile. The installed
+   [route-all component](../../self-host/storage-api/route-all/README.md#database-access)
+   deliberately gives DSS DML on current and future `public` tables; it
+   does not give that access to other service roles. No runtime role should
+   own objects or create in `public`.
 3. Keep `sslmode=verify-full` with the mounted CA, as the other roles do.
 
 Done when the read-only role connects from a pod over verified TLS, can

@@ -78,6 +78,29 @@ flowchart LR
   (`crates/macro_db_client/migrations`). Each service has its own non-owner
   login; grants live next to each component as `grants.sql`.
 
+## Boundaries for future changes
+
+| Area | Keep the upstream contract | Keep the private implementation separate |
+| --- | --- | --- |
+| Identity and admission | Entity access receipts, current membership and per-entity permissions | The gateway and `workspace-auth` verify sessions. Do not copy entity rules into the gateway or rely on a UI flag to grant access. |
+| Documents and files | Document IDs, Loro and Bebop, existing editor and download contracts | `workspace-documents` owns rooms. DSS owns publishing, file access and task metadata. A shared file URL must still check its parent, and a stored S3 version must never fall back to the latest bytes. |
+| Search, CRM and tasks | Existing request and response types, domain writes and current grants | PostgreSQL replaces OpenSearch only for the documented sources. Add an adapter and its restricted-role checks before enabling a new private filter or action. |
+| Chat and delivery | Channel membership, event payloads, notification recipient policy | Select Redis registration, private Kafka and the PostgreSQL queue at service startup; keep hosted provider behavior as the default. |
+| Calls and AI | Upstream call admission, call records and in-process agent sessions | Keep provider credentials and model policy in the installation. Capture consent, retention and outbound speech are separate settings. |
+| Web settings | Shared views and gates | Pin unsupported hosted options in `.env.selfhost`, not in a second UI. Enable workspace flags only when a matched backend and gateway route are installed. |
+
+Two boundaries are intentionally wider than their base profiles. The
+[route-all component](../../infra/k8s/self-host/storage-api/route-all/README.md)
+gives DSS DML on the `public` schema; another service must not inherit that
+role. The room service still serves legacy file and discussion routes.
+Retire a route only after checking the effective overlay and moving its
+callers, not by deleting the parallel code during an upstream merge.
+
+Review the fork delta against the upstream commit it contains:
+`git diff --name-status <pinned-upstream> HEAD`. Review the release delta
+against the last deployed commit separately. The former shows what the fork
+must maintain; the latter includes incoming upstream behavior and migrations.
+
 ## Where things live
 
 | What | Where |
