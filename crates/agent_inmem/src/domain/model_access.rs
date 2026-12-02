@@ -139,9 +139,15 @@ impl SessionModels {
     /// becomes the free model, or the workspace's default; with one, a model
     /// from another provider (saved before the key) becomes the first
     /// `supported` model the key can run.
+    /// On hosted plans, keep a saved Gemini 4 history on its original provider.
     #[must_use]
     pub fn default_model<'a>(&'a self, configured: &'a str, supported: &[&'a str]) -> &'a str {
         let configured = current_model(configured);
+        if !matches!(self.access, ModelAccess::Workspace(_))
+            && agent::requires_gemini_4_client(configured)
+        {
+            return configured;
+        }
         match self.agent_key {
             Some(_) if self.allows(configured) => configured,
             Some(_) => supported

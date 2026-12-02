@@ -38,7 +38,7 @@ pub(super) fn requested(req: &UnifiedSearchRequest) -> bool {
         return false;
     }
     let filters = SearchEntityFilters::from(req.filters.clone());
-    !filters.should_include_emails && !reaches_beyond_email(&filters, false)
+    !filters.should_include_emails && !reaches_beyond_email(&filters, false, false)
 }
 
 #[tracing::instrument(

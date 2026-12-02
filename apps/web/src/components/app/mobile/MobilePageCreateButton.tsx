@@ -141,7 +141,9 @@ export function MobilePageCreateButton() {
       when={
         foregroundView() !== 'agents' &&
         !virtualKeyboardVisible() &&
-        !(import.meta.env.MODE === 'selfhost' && foregroundView() === 'calendar')
+        !(
+          import.meta.env.MODE === 'selfhost' && foregroundView() === 'calendar'
+        )
       }
     >
       <Switch

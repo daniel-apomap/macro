@@ -18,12 +18,15 @@ export default {
   },
   fileSkipped: {
     one: 'Skipped {{count}} item that was recurring, invalid, or not supported.',
-    other: 'Skipped {{count}} items that were recurring, invalid, or not supported.',
+    other:
+      'Skipped {{count}} items that were recurring, invalid, or not supported.',
   },
   fileDownloadPrivacy:
     'The download contains the previewed dates and titles only. The file is not encrypted. Review it before you share or import it elsewhere.',
-  fileTooLarge: 'This calendar file exceeds the preview limits. Export a smaller calendar or date range.',
-  fileInvalid: 'This is not a readable iCalendar file. Export a new .ics file and try again.',
+  fileTooLarge:
+    'This calendar file exceeds the preview limits. Export a smaller calendar or date range.',
+  fileInvalid:
+    'This is not a readable iCalendar file. Export a new .ics file and try again.',
   fileUnsupported:
     'Choose an iCalendar 2.0 export, not an invitation, reply, or cancellation.',
   fileReadFailed: 'Could not read the file. Choose it again.',
@@ -49,6 +52,7 @@ export default {
   loadingBookingLinks: 'Loading booking links…',
   retryBookingLinks: 'Retry booking links',
   manageBookingLinks: 'Manage booking links',
+  noActiveBookingLinks: 'No active booking links',
   bookingLinkCopied: 'Booking link copied',
   bookingLinkCopyError: 'Could not copy booking link',
   copyAvailability: 'Copy availability',
@@ -58,10 +62,12 @@ export default {
   subscriptionCalendar: 'Subscription calendar',
   syncFailed: 'Sync failed: {{error}}',
   connectAccount: 'Connect a calendar account',
+  connectCalendar: 'Connect calendar',
   team: 'Team',
   options: 'Calendar options',
   color: 'Calendar color',
   namedColor: '{{name}} color',
+  colorFor: 'Color for {{name}} ({{address}})',
   showOnly: 'Show only this calendar',
   settingsTitle: 'Calendar settings',
   busyCalendars: 'Busy calendars',
@@ -163,6 +169,7 @@ export default {
   replyNo: 'No',
   retry: 'Retry',
   allDay: 'All day',
+  moreEvents: { one: '+{{count}} more', other: '+{{count}} more' },
   startTime: 'event start time',
   endTime: 'event end time',
   wheelHour: 'Hour',
@@ -243,6 +250,12 @@ export default {
   readingEventSuggestion: 'Reading the email for a time and place',
   description: 'Description',
   timeZone: 'Time zone',
+  yourTimeZone: 'Your time zone',
+  timeZoneUsedFor: 'Agents, routines and new events use it.',
+  timeZoneLoadFailed: 'Could not load your time zone.',
+  askWhenDeviceTimeZoneDiffers: 'Ask when this device is in another time zone',
+  // A composer's zone other than the device's: "New York (EST)".
+  timeZoneAway: '{{place}} ({{zone}})',
   visibility: 'Visibility',
   visibilityDefault: 'Calendar default',
   visibilityDefaultSummary: 'default visibility',

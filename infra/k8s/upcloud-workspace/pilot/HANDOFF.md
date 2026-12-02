@@ -9,6 +9,25 @@ Read first: [`README.md`](README.md) (pilot runbook),
 [`../../self-host/capabilities.md`](../../self-host/capabilities.md), and the
 repository's `CLAUDE.md` and `CODING.md`.
 
+## Upstream sync candidate
+
+The candidate includes upstream `1274bcdec7`. This section describes the
+source update, not the live installation below.
+
+| Area | What changes in the candidate |
+| --- | --- |
+| Workspace search | Search reads through empty pages and combines matches for the same result. If it stops before the last page, **Search further** continues the read. PostgreSQL still limits the indexed sources and filters. Channel Find keeps its literal matching and **Unavailable** state; upstream's sender filter needs a separate PostgreSQL implementation. |
+| Calls and chat | Upstream adjusts video layers to what each viewer displays, improves screen share quality and keeps a call connected when navigation leaves the current page unchanged. Chat restores the message position when returning to a channel. These changes do not raise the room limit or change capture consent or retention. |
+| Tasks, Projects and CRM | The task picker can create a project. Upstream adds project references and **Referenced by**, better links into CRM discussions and focus fixes for the merge dialog. Qualify the new GraphQL paths with restricted roles. The private merge profile still admits companies only. If its availability check fails, the action is refused with a retryable error. |
+| Documents | Word original downloads wait briefly while extraction is pending. A private PowerPoint download still exports the original PPTX, not its PDF preview. The shared sign-in card preserves installation branding and continues to use email OTP in the pilot. |
+| Agents and integrations | The private harness still uses the workspace Mistral policy, with no hosted brain credentials or bring-your-own agent keys. The new hosted teammate, import, mail, calendar and vault integrations are not enabled. Task-date event routines are not qualified for the private profile. |
+
+The migration set goes from 956 to 1,012 forward versions. Thirty-six of the
+incoming versions sort below the deployed high-water mark. The PostgreSQL 18
+rehearsal passed on synthetic data, including repeated SQLx application and
+comparison with a fresh schema. It does not replace the
+[coordinated restore and runtime qualification](../../self-host/upgrade/README.md#4-qualify-the-actual-release-before-promoting-it).
+
 ## Combined pilot release
 
 The installed release uses the web and Rust builds from `1ea1d051d6c7`.

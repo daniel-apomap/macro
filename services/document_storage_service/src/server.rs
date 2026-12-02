@@ -1399,13 +1399,21 @@ async fn run_server() -> anyhow::Result<()> {
         }),
         authorization: authorization_state.clone(),
     };
-    // The agent platform supplies the authoritative directory adapter; until it
-    // is composed, every agent call is `invalid_agent` with the flags on.
     let passwords_agent_state = passwords::inbound::agent_router::AgentRouterState {
         service: Arc::new(passwords::domain::agent::service::AgentVaultService {
             vault: passwords_state.service.clone(),
             agents: passwords_repository,
-            directory: Arc::new(passwords::outbound::agent_directory::NoAgents),
+            directory: Arc::new(
+                crate::outbound::agent_directory::AdmittedAgentDirectory::new(
+                    team_agents::domain::admission::AgentAdmission::new(
+                        team_agents::outbound::pg_team_agents_repo::PgTeamAgentsRepo::new(
+                            db.clone(),
+                        ),
+                        hosted_runtimes::outbound::pg::PgComputerAgents::new(db.clone()),
+                        agent_credentials::rollout::PgAgentCreators::new(db.clone()),
+                    ),
+                ),
+            ),
             availability: passwords_agent_availability,
             events: Arc::new(crate::outbound::passwords_access::PasswordAccessDelivery {
                 ingress: notification_ingress_service.clone(),
@@ -2247,11 +2255,11 @@ async fn run_server() -> anyhow::Result<()> {
             )
             .with_admission(admission.clone()),
         ),
-        Arc::new(channel_bots::outbound::PrimaryCalendarTimeZones::new(
-            Arc::new(calendar_events::domain::service::CalendarService::new(
+        Arc::new(channel_bots::outbound::CalendarTimeZones::new(Arc::new(
+            calendar_events::domain::service::CalendarService::new(
                 calendar_events::outbound::pg::PgCalendarRepository::new(readonly_db.clone()),
-            )),
-        )),
+            ),
+        ))),
         Arc::new(channel_bots::outbound::LexicalCommentMarks::new(
             (*lexical_client).clone(),
         )),
@@ -2490,6 +2498,24 @@ async fn run_server() -> anyhow::Result<()> {
         primary_entity_soup.clone(),
         contact_reads.clone(),
     );
+
+    // A name typed after a search operator names the people `contactsNamedBy`
+    // would, by the same per-viewer reads, run on the replica search reads.
+    let search_people_names: Arc<dyn search_service::SearchPeopleNames> =
+        Arc::new(search_service::ContactsPeopleNames(Arc::new(
+            contacts::domain::list_reads::FlaggedContactReads::new(
+                Arc::new(contacts::domain::service::ContactsDomainService {
+                    repository: contacts::outbound::repository::DbContactsRepository::new(
+                        readonly_db.clone(),
+                    ),
+                    notifier: None::<contacts::outbound::gateway::ConnectionGatewayNotifier>,
+                }),
+                Arc::new(contacts::outbound::repository::DbContactsRepository::new(
+                    readonly_db.clone(),
+                )),
+                contacts::domain::list_reads::ContactListReads::new(flags.clone()),
+            ),
+        )));
 
     // Directory refreshes follow contacts_invalidation immediately after writes.
     // Keep membership, lists and names on the primary, matching the legacy
@@ -2808,6 +2834,15 @@ async fn run_server() -> anyhow::Result<()> {
         }
     });
 
+    consumer_tracker.spawn(crate::imported_channel_updates::run(
+        db.clone(),
+        SoupRealtimeServiceImpl::new(
+            EntityAccessExpander::new(entity_access_service.as_ref().clone()),
+            KafkaSoupRealtimePublisher::new(macro_event_broker.clone()),
+        ),
+        consumer_cancellation_token.clone(),
+    ));
+
     let favorites_mutation_service = Arc::new(FavoritesMutationServiceImpl::new(
         favorites_service.clone(),
         entity_access_service.clone(),
@@ -3019,6 +3054,7 @@ async fn run_server() -> anyhow::Result<()> {
                 macro_event_broker.clone(),
             )),
             permanent_deletion,
+            initiative_service.clone(),
         )
         .with_private_drive_operations(private_file_deletion, private_folder_copy),
     );
@@ -3135,6 +3171,7 @@ async fn run_server() -> anyhow::Result<()> {
             search_service::LanePolicy::DEFAULT,
         )),
         api_key_search_buckets,
+        search_people_names,
         saved_views,
         sync_sessions,
         dictation_state,
@@ -3217,6 +3254,8 @@ async fn run_server() -> anyhow::Result<()> {
                 entity_access_service.as_ref().clone(),
             ),
         ),
+        graphql_database_references_context:
+            graphql_databases::DatabaseReferencesGraphqlContext::new(databases_service.clone()),
         graphql_primary_channel_soup: graphql_soup::PrimaryChannelSoup(primary_channel_soup),
         graphql_sync_stream_soup: graphql_soup::SyncStreamSoup(sync_stream_soup),
         graphql_primary_soup_item_loader: graphql_soup::PrimarySoupItemLoader::new(
@@ -3236,6 +3275,12 @@ async fn run_server() -> anyhow::Result<()> {
             email::outbound::FocusPgRepository(readonly_db.clone()),
         )),
         graphql_crm_context: graphql_crm::CrmGraphqlContext::new(pipeline_service.clone()),
+        graphql_crm_mutation_context: graphql_crm::CrmMutationContext::new(
+            Arc::new(crm_service.clone()),
+            entity_access_service.clone(),
+        )
+        .with_merge_service(merge_service.clone(), entity_access_service.clone())
+        .with_pipeline_service(pipeline_service.clone(), entity_access_service.clone()),
         graphql_initiative_context: graphql_initiative::InitiativeGraphqlContext::new(
             initiative_service.clone(),
             entity_access_service.clone(),

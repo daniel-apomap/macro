@@ -28,6 +28,11 @@ word docs, Illustrator/Photoshop files).
   Missing rows are false; read failures propagate. No viewer or content access.
 - `src/domain/purge.rs`: `DocumentPurger` refuses an existing document before
   enqueueing or removing rows if the host has no permanent cleanup backend.
+- `src/domain/service/upload_ready.rs`: `DocumentUploadReadyService`, behind
+  DSS's internal `POST /internal/documents/{id}/upload-ready`, marks a document
+  ready as soon as its uploader asks, once object storage holds the object at
+  the version its upload was signed for, by the upload finalizer's rule
+  (`upload_alone_makes_ready`). Markdown and Word stay with the finalizer.
 - `src/domain/content.rs`: document content storage model (markdown vs legacy
   Office formats, S3 locations).
 - `src/domain/pdf_read.rs`: private PDF location and range reads. Each request

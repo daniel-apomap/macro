@@ -108,6 +108,8 @@ threads, pins, recents, notifications, folders, activity.
   role access to the outbox. The worker uses the existing in-app ingress.
   It also builds the attention feeds (Home's work feed and the notifications
   inbox) from one set of `attention_feed` adapters, triggers and viewer lookup.
+- `src/imported_channel_updates.rs`: drains committed archive changes through
+  the existing Soup fanout with current channel membership.
 - `src/external_chat.rs`: composes `ExternalChatService<WhatsAppProvider>`,
   mounts `/external-chats` (`crates/external_chat`) and `/whatsapp`
   (`crates/whatsapp_linked`) and runs the notification/import worker (LISTEN
@@ -131,7 +133,8 @@ threads, pins, recents, notifications, folders, activity.
   its workspace's owner/admin role. It also runs the database expiry sweep.
   Keep the private meeting profile on this setting even with no worker.
 - `src/service/entity_mutation.rs`: generic entity-mutation plumbing used
-  across item types. Folder duplication, trash, restore and permanent delete
+  across item types. Document and initiative appearance reuse the owning
+  domain services and return updated Soup effects. Folder duplication, trash, restore and permanent delete
   run on their own task (`run_on_own_task`), so a dropped request cannot stop
   them partway. Hosted duplication copies documents and chats through
   `entity_mutation/project_contents.rs`, the projects domain's
@@ -350,6 +353,10 @@ Session-only PUT/DELETE `items/{item}/favorite` changes a viewer's private
 preference with view access; it bypasses credential leases and version guards.
 Postgres stores metadata; values stay in OpenBao. Admission checks current human
 account classification and membership, including session-shaped agent accounts.
+Agent routes admit agent teammates through `src/outbound/agent_directory.rs`, the
+vault's `AgentDirectory` over `team_agents` admission (agent account, membership,
+human creator or, once it is deleted, the team owner; live computer), read from
+the primary pool on every call.
 
 `src/passwords_cleanup.rs` retries explicit item deletion and TOTP generation erasure
 every minute. Empty passes require no provider configuration; retained work checks

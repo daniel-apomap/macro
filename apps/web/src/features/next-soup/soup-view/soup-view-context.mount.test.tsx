@@ -1,7 +1,11 @@
+import { MAX_PAGES_PER_LOAD } from '@app/features/email-view/queries/advance-empty-pages';
+import { ThrownResultError } from '@core/util/result';
 import { cleanup, render, screen } from '@solidjs/testing-library';
 import { QueryClient, QueryClientProvider } from '@tanstack/solid-query';
+import { createSignal } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NO_SEARCH_OPERATOR_NAMES } from '../core/search-operator-filters';
+import { SEARCH_INDEX_SEEDS } from '../core/search-query';
 import { SoupViewContextProvider, useSoupView } from './soup-view-context';
 
 // The provider builds its query options during setup. solid-query evaluates an
@@ -23,69 +27,151 @@ const mocks = vi.hoisted(() => {
     itemsOptionsEvaluated: vi.fn(),
     groupedOptionsEvaluated: vi.fn(),
     searchOptionsEvaluated: vi.fn(),
+    itemsInput: undefined as (() => unknown) | undefined,
     view: 'home',
+    typedSearch: true,
+    typedSearchAccessor: undefined as (() => boolean) | undefined,
+    serviceRows: undefined as unknown[] | undefined,
+    serviceError: null as unknown,
+    // Pages the view's own list or the service hands out: the first at
+    // once, then one per next-page read.
+    feedPages: undefined as unknown[][] | undefined,
+    servicePages: undefined as unknown[][] | undefined,
+    pageReads: 0,
+    // The next-page read, counted from 1, that fails once.
+    failRead: undefined as number | undefined,
   };
 });
 
-vi.mock('@queries/soup/items', () => ({
-  useSoupAstItemsQuery: (
-    args: () => unknown,
-    options?: () => { meta?: unknown }
-  ) => {
-    args();
-    mocks.itemsOptionsEvaluated(options?.());
-    return {
-      transport: 'rest',
-      data: undefined,
-      error: null,
-      isLoading: false,
-      isFetching: false,
-      isFetchingNextPage: false,
-      isPlaceholderData: false,
-      isEnabled: () => true,
-      hasNextPage: false,
-      fetchNextPage: vi.fn(),
-      refresh: vi.fn(),
-      resetToInitialPage: vi.fn(),
-    };
-  },
-}));
+vi.mock('@queries/soup/items', async () => {
+  const { createSignal } = await import('solid-js');
+  return {
+    useSoupItemsQuery: (
+      input: () => unknown,
+      options?: () => { meta?: unknown }
+    ) => {
+      input();
+      const evaluated = options?.();
+      // The view's own list is the one that resets its groups on refresh.
+      const ownList = !!evaluated && 'onBeforeGraphqlRefresh' in evaluated;
+      if (ownList) {
+        mocks.itemsInput = input;
+      }
+      mocks.itemsOptionsEvaluated(evaluated);
+      const pages = ownList ? mocks.feedPages : undefined;
+      if (pages) {
+        const [loaded, setLoaded] = createSignal(1);
+        return {
+          get data() {
+            return { entities: pages.slice(0, loaded()).flat() };
+          },
+          error: null,
+          isLoading: false,
+          isFetching: false,
+          isFetchingNextPage: false,
+          isPlaceholderData: false,
+          isEnabled: true,
+          get hasNextPage() {
+            return loaded() < pages.length;
+          },
+          fetchNextPage: async () => {
+            mocks.pageReads++;
+            setLoaded((count) => count + 1);
+          },
+          refresh: vi.fn(),
+          resetToInitialPage: vi.fn(),
+        };
+      }
+      return {
+        data: undefined,
+        error: null,
+        isLoading: false,
+        isFetching: false,
+        isFetchingNextPage: false,
+        isPlaceholderData: false,
+        isEnabled: () => true,
+        hasNextPage: false,
+        fetchNextPage: vi.fn(),
+        refresh: vi.fn(),
+        resetToInitialPage: vi.fn(),
+      };
+    },
+  };
+});
 
 vi.mock('@queries/soup/grouped/create-grouped-soup-queries', () => ({
   createGroupedSoupQueries: (args: {
-    groupByField: () => unknown;
     initialPage: () => unknown;
-    soupParams: () => unknown;
-    soupBody: () => unknown;
-    transport: () => unknown;
     queryOptions: () => { meta?: unknown };
   }) => {
-    args.groupByField();
     args.initialPage();
-    args.soupParams();
-    args.soupBody();
-    args.transport();
     mocks.groupedOptionsEvaluated(args.queryOptions());
     return { map: () => new Map(), resetToInitialPage: vi.fn() };
   },
 }));
 
-vi.mock('@queries/soup/search', () => ({
-  validateSearchServiceText: () => false,
-  useSearchSoupQuery: (args: () => unknown, options?: () => unknown) => {
-    args();
-    mocks.searchOptionsEvaluated(options?.());
-    return {
-      data: undefined,
-      error: null,
-      isLoading: false,
-      isFetching: false,
-      isFetchingNextPage: false,
-      hasNextPage: false,
-      fetchNextPage: vi.fn(),
-    };
-  },
-}));
+vi.mock('@queries/soup/search', async () => {
+  const { createSignal } = await import('solid-js');
+  return {
+    validateSearchServiceText: () =>
+      mocks.serviceRows !== undefined || mocks.servicePages !== undefined,
+    useSearchSoupQuery: (input: () => unknown, options?: () => unknown) => {
+      input();
+      mocks.searchOptionsEvaluated(options?.());
+      const pages = mocks.servicePages;
+      if (pages) {
+        const [loaded, setLoaded] = createSignal(1);
+        const [failed, setFailed] = createSignal(false);
+        return {
+          get data() {
+            return pages.slice(0, loaded()).flat();
+          },
+          get isSuccess() {
+            return !failed();
+          },
+          get isError() {
+            return failed();
+          },
+          get isFetchNextPageError() {
+            return failed();
+          },
+          isPlaceholderData: false,
+          error: null,
+          isLoading: false,
+          isFetching: false,
+          isFetchingNextPage: false,
+          isEnabled: true,
+          get hasNextPage() {
+            return loaded() < pages.length;
+          },
+          fetchNextPage: async () => {
+            mocks.pageReads++;
+            const fails = mocks.pageReads === mocks.failRead;
+            setFailed(fails);
+            if (!fails) setLoaded((count) => count + 1);
+          },
+        };
+      }
+      return {
+        get data() {
+          return mocks.serviceRows;
+        },
+        get isSuccess() {
+          return mocks.serviceRows !== undefined;
+        },
+        isPlaceholderData: false,
+        get error() {
+          return mocks.serviceError;
+        },
+        isLoading: false,
+        isFetching: false,
+        isFetchingNextPage: false,
+        hasNextPage: false,
+        fetchNextPage: vi.fn(),
+      };
+    },
+  };
+});
 vi.mock('@app/features/soup/search', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useSearchContext: () => ({
@@ -127,13 +213,48 @@ vi.mock('@app/features/next-soup/use-soup-filter-persistence', () => ({
   useSoupFilterPersistence: () => [vi.fn()],
 }));
 vi.mock('@app/lib/analytics/posthog', () => ({
-  useFeatureFlag: () => () => ({ enabled: false }),
+  useFeatureFlag: (flag: { key: string }) => () => ({
+    enabled:
+      flag.key === 'enable-search-operators' &&
+      (mocks.typedSearchAccessor?.() ?? mocks.typedSearch),
+  }),
 }));
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  mocks.view = 'home';
+  mocks.typedSearch = true;
+  mocks.typedSearchAccessor = undefined;
+  mocks.serviceRows = undefined;
+  mocks.serviceError = null;
+  mocks.feedPages = undefined;
+  mocks.servicePages = undefined;
+  mocks.pageReads = 0;
+  mocks.failRead = undefined;
+  vi.useRealTimers();
 });
+
+function mountSearchView() {
+  mocks.view = 'search';
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  let view: ReturnType<typeof useSoupView> | undefined;
+  const Probe = () => {
+    view = useSoupView();
+    return null;
+  };
+  render(() => (
+    <QueryClientProvider client={client}>
+      <SoupViewContextProvider>
+        <Probe />
+      </SoupViewContextProvider>
+    </QueryClientProvider>
+  ));
+  if (!view) throw new Error('no soup view');
+  return view;
+}
 
 describe('SoupViewContextProvider setup', () => {
   it('mounts with query options evaluated synchronously during setup', () => {
@@ -197,7 +318,7 @@ describe('SoupViewContextProvider setup', () => {
     }
   });
 
-  it('waits for a word in Search when a sender is all the operators set', () => {
+  it('lists a sender alone in Search through the service, without waiting for a word', () => {
     mocks.view = 'search';
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -223,11 +344,22 @@ describe('SoupViewContextProvider setup', () => {
       }));
       view?.setSearchText('type:channel');
       expect(view?.searchAwaitingInput()).toBe(false);
-      // The feed can't check who sent a channel's messages.
+      // The service lists what a sender sent, which the feed can't check.
       view?.setSearchText('type:channel from:me');
-      expect(view?.searchAwaitingInput()).toBe(true);
+      expect(view?.searchAwaitingInput()).toBe(false);
       view?.setSearchText('type:channel from:me launch');
       expect(view?.searchAwaitingInput()).toBe(false);
+      // A service from before senders listed alone refuses one: that reads as
+      // waiting for a word, as it did then, not as a failed search.
+      view?.setSearchText('type:channel from:me');
+      mocks.serviceError = new ThrownResultError([
+        {
+          code: 'OPERATORS_NEED_A_WORD',
+          message: 'type a word to search for beside the operators',
+        },
+      ]);
+      expect(view?.searchAwaitingInput()).toBe(true);
+      expect(view?.source.error()).toBeNull();
     } finally {
       mocks.view = 'home';
     }
@@ -268,5 +400,271 @@ describe('SoupViewContextProvider setup', () => {
     } finally {
       mocks.view = 'home';
     }
+  });
+
+  it('asks the server for names in the direction the viewer chose', () => {
+    mocks.view = 'companies';
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    let view: ReturnType<typeof useSoupView> | undefined;
+    const Probe = () => {
+      view = useSoupView();
+      return null;
+    };
+    render(() => (
+      <QueryClientProvider client={client}>
+        <SoupViewContextProvider>
+          <Probe />
+        </SoupViewContextProvider>
+      </QueryClientProvider>
+    ));
+
+    try {
+      view?.initialize();
+      view?.soup.sort.setAll(['name']);
+      expect(mocks.itemsInput?.()).toMatchObject({
+        limit: 100,
+        sortMethod: 'NAME',
+        sortDirection: 'ASC',
+      });
+
+      view?.soup.sort.flip('name');
+      expect(mocks.itemsInput?.()).toMatchObject({
+        limit: 100,
+        sortMethod: 'NAME',
+        sortDirection: 'DESC',
+      });
+
+      // Reversing a timestamp sort still only reorders the loaded rows.
+      view?.soup.sort.setAll(['updated_at']);
+      view?.soup.sort.flip('updated_at');
+      const latest = mocks.itemsInput?.() as { sortDirection?: string };
+      expect(latest).toMatchObject({ limit: 100, sortMethod: 'UPDATED_AT' });
+      expect(latest.sortDirection).toBeUndefined();
+    } finally {
+      mocks.view = 'home';
+    }
+  });
+});
+
+describe('Search without typed search', () => {
+  it('searches for what is typed, operators included', () => {
+    mocks.typedSearch = false;
+    const view = mountSearchView();
+    view.initialize();
+    view.provideOperatorLookup(() => NO_SEARCH_OPERATOR_NAMES);
+    expect(view.typedSearch()).toBe(false);
+
+    view.setSearchText('type:');
+    expect(view.searchAwaitingInput()).toBe(false);
+    view.setSearchText('type:channel from:me');
+    expect(view.searchAwaitingInput()).toBe(false);
+    view.setSearchText('-draft');
+    expect(view.searchAwaitingInput()).toBe(false);
+  });
+
+  it('opens on the filters it was given, as its filter row picks them', () => {
+    const taskFilters = SEARCH_INDEX_SEEDS.task;
+
+    mocks.typedSearch = false;
+    const plain = mountSearchView();
+    plain.initialize({ initialQuery: taskFilters });
+    expect(plain.queryFilters.state).toEqual(
+      expect.objectContaining({ include: taskFilters.include })
+    );
+    cleanup();
+
+    // Typed search keeps its filters in the field, so only the preset applies.
+    mocks.typedSearch = true;
+    const typed = mountSearchView();
+    typed.initialize({ initialQuery: taskFilters });
+    expect(typed.queryFilters.state).not.toEqual(
+      expect.objectContaining({ include: taskFilters.include })
+    );
+  });
+
+  // A flag that loads after Search opened mustn't leave filters the typed
+  // field can't show.
+  it('drops the filter row’s filters when typed search turns on', () => {
+    const taskFilters = SEARCH_INDEX_SEEDS.task;
+    const [typedSearch, setTypedSearch] = createSignal(false);
+    mocks.typedSearchAccessor = typedSearch;
+    const view = mountSearchView();
+    view.initialize({ initialQuery: taskFilters });
+    expect(view.queryFilters.state).toEqual(
+      expect.objectContaining({ include: taskFilters.include })
+    );
+
+    setTypedSearch(true);
+    expect(view.typedSearch()).toBe(true);
+    expect(view.queryFilters.state).not.toEqual(
+      expect.objectContaining({ include: taskFilters.include })
+    );
+  });
+});
+
+describe('Search results from the service', () => {
+  it('lists what the service found in a channel the channel list has not loaded yet', () => {
+    vi.useFakeTimers();
+    const message = {
+      type: 'channel_message',
+      id: 'channel-launch:message-1',
+      channelId: 'channel-launch',
+      channelName: 'Launch',
+      channelType: 'public',
+      messageId: 'message-1',
+      target: { messageId: 'message-1' },
+      senderId: 'macro|ana@example.com',
+      content: 'budget',
+      name: 'Launch',
+      ownerId: '',
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const task = {
+      type: 'document',
+      id: 'task-1',
+      name: 'budget',
+      subType: { type: 'task' },
+      fileType: 'md',
+      ownerId: '',
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    mocks.serviceRows = [message, task];
+    const view = mountSearchView();
+    view.initialize();
+    // The lookup knows no channel yet; the service resolved `launch` itself.
+    view.provideOperatorLookup(() => NO_SEARCH_OPERATOR_NAMES);
+
+    for (const typed of ['in:#launch budget', 'in:launch budget']) {
+      view.setSearchText(typed);
+      vi.advanceTimersByTime(400);
+      const ids = view.rows().map((row) => row.original.id);
+      expect(ids, typed).toContain('channel-launch:message-1');
+      // `in:` still keeps the results to the kinds it reaches.
+      expect(ids, typed).not.toContain('task-1');
+    }
+  });
+});
+
+describe('Operators alone while their names load', () => {
+  it('shows loading rather than nothing found until the names arrive', () => {
+    vi.useFakeTimers();
+    const [loaded, setLoaded] = createSignal(false);
+    const view = mountSearchView();
+    view.initialize();
+    view.provideOperatorLookup(() => ({
+      ...NO_SEARCH_OPERATOR_NAMES,
+      tags: (name) =>
+        loaded() && name === 'finance'
+          ? [{ propertyId: 'tags-1', optionId: 'finance-1' }]
+          : [],
+      pending: (kind) => kind === 'tag' && !loaded(),
+    }));
+    view.setSearchText('tag:finance');
+    vi.advanceTimersByTime(400);
+
+    expect(view.source.isFetching(), 'shown loading').toBe(true);
+    expect(view.source.isLoading(), 'the load trace waits too').toBe(true);
+    expect(view.rows()).toEqual([]);
+
+    setLoaded(true);
+    expect(view.source.isFetching()).toBe(false);
+    expect(view.source.isLoading()).toBe(false);
+  });
+});
+
+describe('Search reading on through pages without a row', () => {
+  const doc = (id: string) => ({
+    type: 'document',
+    id,
+    name: 'Report',
+    fileType: 'md',
+    ownerId: '',
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const ids = (view: ReturnType<typeof useSoupView>) =>
+    view.source.data().map((entity) => entity.id);
+  const searchFor = (text: string) => {
+    vi.useFakeTimers();
+    const view = mountSearchView();
+    view.initialize();
+    view.provideOperatorLookup(() => NO_SEARCH_OPERATOR_NAMES);
+    view.setSearchText(text);
+    vi.advanceTimersByTime(400);
+    return view;
+  };
+
+  it('reads past empty pages to the first row', async () => {
+    mocks.servicePages = [[], [], [], [doc('found')], [doc('later')]];
+    const view = searchFor('has:attachment');
+
+    await vi.waitFor(() => expect(ids(view)).toContain('found'));
+    expect(mocks.pageReads).toBe(3);
+    expect(ids(view)).not.toContain('later');
+    expect(view.source.isFetching()).toBe(false);
+    expect(view.source.stoppedShort?.()).toBe(false);
+  });
+
+  it('stops after a few empty pages, then reads on when asked', async () => {
+    mocks.servicePages = [[], [], [], [], [], [], [], [doc('found')]];
+    const view = searchFor('has:attachment');
+
+    await vi.waitFor(() => expect(view.source.stoppedShort?.()).toBe(true));
+    expect(mocks.pageReads).toBe(MAX_PAGES_PER_LOAD - 1);
+    expect(view.source.isFetching(), 'not nothing found').toBe(false);
+    expect(ids(view)).toEqual([]);
+
+    await view.source.fetchNextPage();
+    await vi.waitFor(() => expect(ids(view)).toContain('found'));
+    expect(view.source.stoppedShort?.()).toBe(false);
+  });
+
+  it('ends at the last page', async () => {
+    mocks.servicePages = [[], []];
+    const view = searchFor('has:attachment');
+
+    await vi.waitFor(() => expect(mocks.pageReads).toBe(1));
+    expect(view.source.hasNextPage()).toBe(false);
+    expect(view.source.isFetching()).toBe(false);
+    expect(view.source.stoppedShort?.()).toBe(false);
+  });
+
+  it('offers Search further to retry a page that failed', async () => {
+    mocks.servicePages = [[], [], [doc('found')]];
+    mocks.failRead = 1;
+    const view = searchFor('has:attachment');
+
+    await vi.waitFor(() => expect(view.source.stoppedShort?.()).toBe(true));
+    expect(mocks.pageReads).toBe(1);
+    expect(view.source.isFetching(), 'not loading forever').toBe(false);
+
+    await view.source.fetchNextPage();
+    await vi.waitFor(() => expect(ids(view)).toContain('found'));
+    expect(view.source.stoppedShort?.()).toBe(false);
+  });
+
+  it('reads no more pages when only the spacing changes', async () => {
+    mocks.servicePages = Array.from({ length: 8 }, () => []);
+    const view = searchFor('has:attachment');
+    await vi.waitFor(() => expect(view.source.stoppedShort?.()).toBe(true));
+
+    view.setSearchText('has:attachment ');
+    vi.advanceTimersByTime(400);
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(mocks.pageReads).toBe(MAX_PAGES_PER_LOAD - 1);
+    expect(view.source.stoppedShort?.()).toBe(true);
+  });
+
+  it('reads past empty pages of operators the list shows alone', async () => {
+    mocks.feedPages = [[], [], [doc('found')]];
+    const view = searchFor('type:doc');
+
+    await vi.waitFor(() => expect(ids(view)).toContain('found'));
+    expect(mocks.pageReads).toBe(2);
   });
 });

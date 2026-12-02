@@ -114,6 +114,44 @@ fn google_provider_without_a_client_is_unroutable() {
 }
 
 #[test]
+fn gemini_4_frontier_never_falls_back_to_the_shared_clients() {
+    let shared = gemini::Client::builder()
+        .api_key("fixture-shared")
+        .build()
+        .unwrap();
+    let router = test_router().with_gemini_client(shared);
+    for id in [crate::GEMINI_4_NEON, crate::GEMINI_4_CARBON] {
+        assert!(matches!(
+            router.route_or_default(id),
+            Err(crate::AgentError::UnknownModel(_))
+        ));
+    }
+    assert!(router.route("google/ignored/../gemini-4-neon").is_err());
+    assert!(router.route("google/gemini-4-%6eeon").is_err());
+    let frontier = gemini::Client::builder()
+        .api_key("fixture-frontier")
+        .build()
+        .unwrap();
+    let neon_only = router
+        .clone()
+        .with_gemini_4_client(frontier.clone(), &[crate::GEMINI_4_NEON]);
+    assert!(neon_only.route_or_default(crate::GEMINI_4_NEON).is_ok());
+    assert!(neon_only.route_or_default(crate::GEMINI_4_CARBON).is_err());
+    let router =
+        router.with_gemini_4_client(frontier, &[crate::GEMINI_4_NEON, crate::GEMINI_4_CARBON]);
+    for (id, slug) in [
+        (crate::GEMINI_4_NEON, "gemini-4-neon"),
+        (crate::GEMINI_4_CARBON, "gemini-4-carbon"),
+        ("google/gemini-4-hydrogen", "gemini-4-hydrogen"),
+        ("google/gemini-3.8-flash", "gemini-3.8-flash"),
+    ] {
+        let routed = router.route_or_default(id).unwrap();
+        assert!(matches!(routed, RoutedModel::Gemini(_)));
+        assert_eq!(routed.model_name(), slug);
+    }
+}
+
+#[test]
 fn selected_effort_is_mapped_to_each_provider_request_shape() {
     let router = test_router();
 

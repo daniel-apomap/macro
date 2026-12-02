@@ -11,8 +11,10 @@ import type { Accessor } from 'solid-js';
 import { invalidateAiBillingSummary } from '../auth';
 import { queryClient } from '../client';
 import { computerKeys } from '../computers/keys';
+import { invalidateHarnesses } from '../harnesses/harnesses';
 import { invalidateTeam } from '../team/teams';
 import { teamAgentKeys } from './keys';
+import { recordAgentTelemetryId } from './telemetry-id';
 
 const PROVISIONING_POLL_MS = 3_000;
 /**
@@ -84,7 +86,8 @@ export function useTeamAgentsQuery(
 }
 
 async function invalidateAfterAgentChange(teamId: string) {
-  // The agent is a team member with its own computer on the subscription.
+  // The agent is a team member with its own computer on the subscription,
+  // and that computer is one of the team's harnesses.
   await Promise.all([
     queryClient.invalidateQueries({
       queryKey: teamAgentKeys.list(teamId).queryKey,
@@ -92,6 +95,7 @@ async function invalidateAfterAgentChange(teamId: string) {
     invalidateTeam(teamId),
     queryClient.invalidateQueries({ queryKey: computerKeys.list.queryKey }),
     queryClient.invalidateQueries({ queryKey: computerKeys.offers.queryKey }),
+    invalidateHarnesses(),
     invalidateAiBillingSummary(),
   ]);
 }
@@ -131,14 +135,17 @@ async function inviteTeamAgent(vars: CreateTeamAgentArgs, span: Span) {
   span.setAttr('team.id', vars.teamId);
   span.setAttr('computer.size', vars.request.size);
   if (vars.request.voice) span.setAttr('voice.model', vars.request.voice);
+  let agent: TeamAgent;
   try {
-    const agent = await throwOnErr(() => teamAgentsClient.create(vars.request));
-    span.setAttr('agent.user_id', agent.userId);
-    return agent;
+    agent = await throwOnErr(() => teamAgentsClient.create(vars.request));
   } catch (error) {
     span.error('Agent invitation failed');
     throw error;
   }
+  if (agent.computerId) span.setAttr('computer.id', agent.computerId);
+  // Never rejects, so a failed digest can't fail the invite.
+  await recordAgentTelemetryId(span, agent.userId);
+  return agent;
 }
 
 export function useCreateTeamAgentMutation() {
@@ -159,8 +166,14 @@ export function useCreateTeamAgentMutation() {
 async function removeTeamAgent(vars: RemoveTeamAgentArgs) {
   return await Telemetry.span('team-agent.remove', async (span) => {
     span.setAttr('team.id', vars.teamId);
-    span.setAttr('agent.user_id', vars.userId);
-    await throwOnErr(() => teamAgentsClient.remove(vars.userId));
+    // Hashed alongside the request, which must start before any await to
+    // carry this span's trace. Never rejects, so it can't mask the result.
+    const recorded = recordAgentTelemetryId(span, vars.userId);
+    try {
+      await throwOnErr(() => teamAgentsClient.remove(vars.userId));
+    } finally {
+      await recorded;
+    }
   });
 }
 

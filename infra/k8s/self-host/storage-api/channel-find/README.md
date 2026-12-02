@@ -13,8 +13,10 @@ and the internal search mount private.
 
 Use a DSS image that accepts this backend selection before adding the route.
 Use a web bundle that shows **Unavailable** rather than an apparent zero
-count when the request fails. Keep [unified search](../search) on DSS. It is
-independent of channel Find and still uses its existing cursor formats.
+count when the request fails. The self-hosted Find field searches literal
+text and does not offer upstream's `from:` filter. Keep
+[unified search](../search) on DSS. It is independent of channel Find and
+still uses its existing cursor formats.
 
 To roll back Find, remove this component so the gateway no longer forwards
 this route and DSS returns to `DSS_SEARCH_BACKEND=postgres`.

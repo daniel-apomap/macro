@@ -377,7 +377,7 @@ export function renderCalendarFile(
       'BEGIN:VEVENT',
       `UID:${encodeText(snapshotId)}-${index}`,
       `DTSTAMP:${stamp}`,
-      `DTSTART${dateParameter}:${compactDateTime(event.start)}`,
+      `DTSTART${dateParameter}:${compactDateTime(event.start)}`
     );
     if (event.end !== event.start) {
       lines.push(`DTEND${dateParameter}:${compactDateTime(event.end)}`);

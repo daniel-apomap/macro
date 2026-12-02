@@ -4,7 +4,8 @@ use macro_user_id::user_id::MacroUserIdStr;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::domain::models::{AgentRepo, RepoTokenHash};
+use crate::domain::jobs::IndexedJob;
+use crate::domain::models::{AgentRepo, RepoTokenHash, StoredCloneToken};
 use crate::domain::ports::RepoRepository;
 
 /// Errors from [`PgRepoRepository`].
@@ -185,6 +186,167 @@ impl RepoRepository for PgRepoRepository {
         .execute(&self.pool)
         .await?;
 
+        Ok(())
+    }
+
+    #[tracing::instrument(name = "agent_git.clone_token.insert", skip_all, fields(repo_id = %agent_credentials::telemetry_id(agent_user_id.as_ref()), minted_by = %agent_credentials::telemetry_id(minted_by.as_ref()), %expires_at), err)]
+    async fn insert_clone_token(
+        &self,
+        agent_user_id: &MacroUserIdStr<'_>,
+        token_hash: &RepoTokenHash,
+        minted_by: &MacroUserIdStr<'_>,
+        expires_at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<(), PgRepoRepositoryError> {
+        sqlx::query!(
+            r#"
+            INSERT INTO agent_repo_clone_tokens (token_hash, agent_user_id, minted_by, expires_at)
+            VALUES ($1, $2, $3, $4)
+            "#,
+            token_hash.as_str(),
+            agent_user_id.as_ref(),
+            minted_by.as_ref(),
+            expires_at,
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    #[tracing::instrument(name = "agent_git.clone_token.find", skip_all, fields(found = tracing::field::Empty), err)]
+    async fn find_clone_token(
+        &self,
+        token_hash: &RepoTokenHash,
+    ) -> Result<Option<StoredCloneToken>, PgRepoRepositoryError> {
+        let row = sqlx::query!(
+            r#"
+            SELECT agent_user_id, minted_by, expires_at, spent_at
+            FROM agent_repo_clone_tokens
+            WHERE token_hash = $1
+            "#,
+            token_hash.as_str(),
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        tracing::Span::current().record("found", row.is_some());
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let agent_user_id = MacroUserIdStr::try_from(row.agent_user_id.clone())
+            .map_err(|_| PgRepoRepositoryError::MalformedUserId(row.agent_user_id))?;
+        let minted_by = MacroUserIdStr::try_from(row.minted_by.clone())
+            .map_err(|_| PgRepoRepositoryError::MalformedUserId(row.minted_by))?;
+        Ok(Some(StoredCloneToken {
+            agent_user_id,
+            minted_by,
+            expires_at: row.expires_at,
+            spent_at: row.spent_at,
+        }))
+    }
+
+    #[tracing::instrument(name = "agent_git.clone_token.spend", skip_all, fields(repo_id = %agent_credentials::telemetry_id(agent_user_id.as_ref()), spent = tracing::field::Empty), err)]
+    async fn spend_clone_token(
+        &self,
+        agent_user_id: &MacroUserIdStr<'_>,
+        token_hash: &RepoTokenHash,
+    ) -> Result<bool, PgRepoRepositoryError> {
+        let spent = sqlx::query!(
+            r#"
+            UPDATE agent_repo_clone_tokens
+            SET spent_at = now()
+            WHERE token_hash = $1
+              AND agent_user_id = $2
+              AND spent_at IS NULL
+              AND expires_at > now()
+            "#,
+            token_hash.as_str(),
+            agent_user_id.as_ref(),
+        )
+        .execute(&self.pool)
+        .await?
+        .rows_affected()
+            == 1;
+        tracing::Span::current().record("spent", spent);
+        Ok(spent)
+    }
+
+    #[tracing::instrument(skip_all, err)]
+    async fn indexed_jobs(
+        &self,
+        agent_user_id: &MacroUserIdStr<'_>,
+    ) -> Result<Vec<(String, String)>, PgRepoRepositoryError> {
+        let rows = sqlx::query!(
+            "SELECT job_id, blob_sha FROM agent_job_index WHERE agent_user_id = $1",
+            agent_user_id.as_ref(),
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.job_id, row.blob_sha))
+            .collect())
+    }
+
+    #[tracing::instrument(skip_all, fields(jobs = jobs.len(), removed = removed.len()), err)]
+    async fn replace_indexed_jobs(
+        &self,
+        agent_user_id: &MacroUserIdStr<'_>,
+        jobs: &[IndexedJob],
+        removed: &[String],
+    ) -> Result<(), PgRepoRepositoryError> {
+        let mut transaction = self.pool.begin().await?;
+        if !removed.is_empty() {
+            sqlx::query!(
+                "DELETE FROM agent_job_index WHERE agent_user_id = $1 AND job_id = ANY($2)",
+                agent_user_id.as_ref(),
+                removed,
+            )
+            .execute(&mut *transaction)
+            .await?;
+        }
+        for job in jobs {
+            let last = job.last_report.as_ref();
+            sqlx::query!(
+                r#"
+                INSERT INTO agent_job_index (
+                    agent_user_id, job_id, blob_sha, commit_sha, label, status,
+                    blocker_text, last_report_kind, last_report_text, last_report_at,
+                    macro_task_id, cost_usd, queued_at, updated_at
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                ON CONFLICT (agent_user_id, job_id) DO UPDATE SET
+                    blob_sha = EXCLUDED.blob_sha,
+                    commit_sha = EXCLUDED.commit_sha,
+                    label = EXCLUDED.label,
+                    status = EXCLUDED.status,
+                    blocker_text = EXCLUDED.blocker_text,
+                    last_report_kind = EXCLUDED.last_report_kind,
+                    last_report_text = EXCLUDED.last_report_text,
+                    last_report_at = EXCLUDED.last_report_at,
+                    macro_task_id = EXCLUDED.macro_task_id,
+                    cost_usd = EXCLUDED.cost_usd,
+                    queued_at = EXCLUDED.queued_at,
+                    updated_at = EXCLUDED.updated_at,
+                    indexed_at = now()
+                "#,
+                agent_user_id.as_ref(),
+                job.job_id,
+                job.blob_sha,
+                job.commit_sha,
+                job.label,
+                job.status.as_ref(),
+                job.blocker_text,
+                last.map(|report| report.kind.as_ref()),
+                last.map(|report| report.text.as_str()),
+                last.map(|report| report.at),
+                job.macro_task_id,
+                job.cost_usd,
+                job.queued_at,
+                job.updated_at,
+            )
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
         Ok(())
     }
 

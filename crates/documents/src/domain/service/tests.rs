@@ -17,6 +17,7 @@ use crate::domain::ports::{DocumentContentEventService, MockDocumentRepo};
 use super::*;
 
 mod sync_content;
+mod upload_ready;
 
 fn make_test_metadata() -> DocumentMetadata {
     DocumentMetadata {
@@ -128,6 +129,9 @@ impl PresignedUploadUrlPort for TestUploadUrlPort {
 
     async fn delete_object(&self, _key: &str) -> anyhow::Result<()> {
         Ok(())
+    }
+    async fn document_object_exists(&self, _key: &str) -> anyhow::Result<bool> {
+        Ok(false)
     }
     async fn put_document_storage_presigned_url(
         &self,
@@ -2204,7 +2208,9 @@ struct RecordingUploadUrlPort {
     copies: Arc<Mutex<Vec<(String, String)>>>,
     deletions: Arc<Mutex<Vec<String>>>,
     uploads: Arc<Mutex<Vec<(String, String)>>>,
+    lookups: Arc<Mutex<Vec<String>>>,
     fail_delete: bool,
+    stored: bool,
 }
 
 impl PresignedUploadUrlPort for RecordingUploadUrlPort {
@@ -2222,6 +2228,10 @@ impl PresignedUploadUrlPort for RecordingUploadUrlPort {
             anyhow::bail!("storage cleanup unavailable");
         }
         Ok(())
+    }
+    async fn document_object_exists(&self, key: &str) -> anyhow::Result<bool> {
+        self.lookups.lock().unwrap().push(key.to_string());
+        Ok(self.stored)
     }
     async fn put_document_storage_presigned_url(
         &self,

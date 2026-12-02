@@ -235,6 +235,7 @@ fn unified_hit(hit: SearchHit, terms: &[String]) -> UnifiedSearchResponseItem {
             owner_id: None,
             channel_id,
             channel_type,
+            channel_name: None,
             message_id: id,
             thread_id,
             sender_id: owner,

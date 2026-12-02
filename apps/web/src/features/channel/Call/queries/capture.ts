@@ -3,7 +3,7 @@ import { fetchWithToken } from '@core/util/fetchWithToken';
 import { throwOnErr } from '@core/util/result';
 import { safeFetch } from '@core/util/safeFetch';
 import { Telemetry } from '@macro-inc/observability';
-import { queryOptions } from '@tanstack/solid-query';
+import { type QueryKey, queryOptions } from '@tanstack/solid-query';
 import { z } from 'zod';
 
 const state = z.enum([
@@ -36,14 +36,14 @@ export async function readCaptureStatus(
   if ('callId' in target) {
     const url = `${host}/call/record/${encodeURIComponent(target.callId)}/capture`;
     return status.parse(
-      await throwOnErr(() => fetchWithToken<unknown>(url, { signal }))
+      await throwOnErr(() => fetchWithToken(url, { signal }))
     );
   }
   const token = encodeURIComponent(target.shareToken);
   if (target.member) {
     return status.parse(
       await throwOnErr(() =>
-        fetchWithToken<unknown>(`${host}/call/meetings/join/${token}/capture`, {
+        fetchWithToken(`${host}/call/meetings/join/${token}/capture`, {
           signal,
         })
       )
@@ -51,7 +51,7 @@ export async function readCaptureStatus(
   }
   return status.parse(
     await throwOnErr(() =>
-      safeFetch<unknown>(`${host}/call/join/${token}/capture`, {
+      safeFetch(`${host}/call/join/${token}/capture`, {
         signal,
         credentials: 'omit',
       })
@@ -60,7 +60,7 @@ export async function readCaptureStatus(
 }
 
 export function captureQueryOptions(
-  queryKey: ReadonlyArray<string | boolean | null | undefined>,
+  queryKey: QueryKey,
   target: CaptureTarget | undefined
 ) {
   return queryOptions({
@@ -85,7 +85,7 @@ export function startCallCapture(
     span.setAttr('call.id', callId);
     return status.parse(
       await throwOnErr(() =>
-        fetchWithToken<unknown>(
+        fetchWithToken(
           `${host}/call/record/${encodeURIComponent(callId)}/capture`,
           { method: 'POST', body: JSON.stringify(selection) }
         )

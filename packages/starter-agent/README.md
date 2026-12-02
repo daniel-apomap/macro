@@ -8,9 +8,11 @@ Each wake uses the agent's saved identity (`state/memory/identity/identity.md`)
 when present. With a name-only invite, the agent already knows its name from
 `agent.json` and DMs its owner to ask what to take on first.
 
-- `AGENT.md` is its charter: how it works. It says nothing about who it is.
-- `ARCHITECTURE.md` is how the code is laid out and the rules it keeps.
-- `ENGINEERING.md` is how a change or a bug fix is made.
+- What it does is the teammate package (`@macro-inc/teammate`, in
+  `node_modules`): its capabilities, prompts and charter, with their own
+  `ARCHITECTURE.md` and `ENGINEERING.md`.
+- `AGENT.md` is its owner's standing instructions, inside that charter. It
+  says nothing about who it is.
 - `CLAUDE.md` is where a Claude Code session in this repository starts.
 - This file is how one is made and run.
 
@@ -38,9 +40,10 @@ how it learns its purpose and how to talk. It writes what you tell it to
 | `people`    | Remember the people it talks with, in its private state                 | nothing                             |
 | `heartbeat` | Schedules, its own clock, and changing its own code (`commit`, `land`)  | nothing                             |
 | `tools`     | Its credentials, by name                                                | nothing                             |
-| `secrets`   | The team's vault: search, copy a field or TOTP code to the clipboard, create and update, request access; never a value | the `enable-agent-vault` flag on the team; `xclip` and `timeout` on the computer |
+| `secrets`   | The team's vault: search, copy a field or TOTP code to the clipboard, create and update, request access; never a value | `enable-agent-teammates` and `enable-passwords-v1` for the agent's creator; `xclip` and `timeout` on the computer |
 | `calls`     | Join, place and leave Macro calls with a voice; post in a call's chat   | nothing (speech is Macro's gateway) |
 | `browser`   | Its own browser on its screen: open, read, click, type, paste a vault secret into a login form, screenshot | `chromium` on the computer, `DISPLAY` |
+| `mailbox`   | Its own email address: read its mailbox, send and reply from it | nothing (Macro makes the mailbox on first use) |
 
 An area whose credentials are missing stays quiet: nothing fails, and the
 agent says which credential to add when asked to use it. "Credentials" below
@@ -57,9 +60,8 @@ its repository's, and, in Macro-credits mode, `ANTHROPIC_BASE_URL`,
 `ANTHROPIC_AUTH_TOKEN` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, the
 only ones Claude Code is given. They are read once, only read, used by name
 and never printed; the agent can't add one (its owner adds it to the
-enrollment). A self-hosted agent sets `MUPPET_CREDENTIALS=sops` instead, and
-keeps them in `secrets.enc.json`, encrypted with SOPS to its machine's age
-key, where its owner adds one with `sops`. `setCredential` and
+enrollment). Enrollment is the only source, wherever the agent runs: a Macro
+computer or its owner's machine. `setCredential` and
 `useCredential` refuse in a script's process, which is where the catalog runs
 them.
 
@@ -85,9 +87,9 @@ One process, `bin/agent run`, under the computer's agent service, which sets
 every wake gets (e.g. computer use), `MUPPET_MCP_SERVERS_JSON`. None has a
 default: a missing or invalid one exits 78, which the service retries (and
 rolls back only when the code changed since the last good boot). It runs Claude Code as the `claude` on PATH. It builds
-the behavior in `behavior/`, shows the agent online in Macro, and waits on its
+the teammate package's behavior, shows the agent online in Macro, and waits on its
 event sources. A handler decides cheaply what each event needs, and wakes the
-agent (Claude Code, with `AGENT.md` and who it is as its system prompt) only
+agent (Claude Code, with its charter and who it is as its system prompt) only
 when it is needed.
 
 A run that answers a message only talks. Anything longer the agent hands to
@@ -116,17 +118,13 @@ the same messages.
 
 ## Layout
 
-    index.ts, cli.ts, bin/agent    build the behavior; run the agent, or call any function
-    AGENT.md                       the charter: every run's system prompt
+    cli.ts, bin/agent              run the agent, or call any function (the teammate package's `cli.ts`)
+    package.json                   `teammate`: the package version this repository was made for
+    AGENT.md                       the owner's standing instructions, part of every run's charter
     agent.json                     who it is in Macro, who owns it, the name it commits under
-    secrets.enc.json, .sops.yaml   credentials, encrypted with SOPS (age)
-    behavior/
-      index.ts                     the whole behavior, composed from the areas
-      context/                     the one place IO happens: disk, clock, shell, credentials, Macro
-      agent/                       the agent as Claude Code, its limits per event, its guards
-      events/sources/<area>.ts     where events come from
-      events/handlers/<area>.ts    what happens when one fires
-      capabilities/<area>/         what it can do, its prompts, and all of the area's logic
+    config/screen.json             the relevance screen, which the agent tunes
+    config/persona.json            what the invite said about it (job, personality; voice and style as it grows), as data
+    capabilities/<name>/index.ts   capabilities it wrote for itself, in its catalog beside the package's
     state/
       memory/<owner>/              committed: what it knows
       private/<owner>/             committed: people, their messages
@@ -136,15 +134,15 @@ the same messages.
 ## The runtime contract (with the computer's image)
 
 The image's launcher clones this repository into `AGENT_WORKSPACE`, places
-`@macro-inc/muppet`, `@macro-inc/sdk`, `@macro-inc/observability` and the
-packages `bun.lock` locks in `node_modules`, and runs `bun cli.ts run` as the
+`@macro-inc/teammate`, `@macro-inc/muppet`, `@macro-inc/sdk`,
+`@macro-inc/observability` and the packages the teammate package's
+`bun.lock` locks in `node_modules`, and runs `bun cli.ts run` as the
 agent's service.
 
 | Variable | Required | What it is |
 | --- | --- | --- |
 | `AGENT_WORKSPACE` | yes | This repository. |
-| `MUPPET_CREDENTIALS_FILE` | yes (hosted) | The enrollment's `agent.env`, a systemd credential: `KEY="value"` lines. |
-| `MUPPET_CREDENTIALS` | no | `sops` for a self-hosted agent, which keeps `secrets.enc.json` instead. |
+| `MUPPET_CREDENTIALS_FILE` | yes | The enrollment's `agent.env`, a systemd credential: `KEY="value"` lines. |
 | `MUPPET_LAST_GOOD_FILE` | yes (`run`) | Written with HEAD after a healthy boot. |
 | `MUPPET_RESTART_FILE` | yes (`run`) | Touched after a land; the image restarts the service. |
 | `MUPPET_MCP_SERVERS_JSON` | no | Stdio MCP servers for every wake (`{name: {command, args?, env?}}`). |

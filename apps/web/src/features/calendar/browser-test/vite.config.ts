@@ -41,7 +41,8 @@ const STUBS: Record<string, string> = {
   ),
 };
 
-// Sidebar sections these pages never mount: each export renders nothing.
+// Sidebar sections these pages never mount: each listed export renders
+// nothing, and the module's other exports are inert placeholders.
 const EMPTY_COMPONENTS: Record<string, string[]> = {
   // The composer's rich description editor and its people search.
   [source(
@@ -55,9 +56,6 @@ const EMPTY_COMPONENTS: Record<string, string[]> = {
   ],
   [source('features/calendar/components/CalendarSettingsDropdown.tsx')]: [
     'CalendarSettingsDropdown',
-  ],
-  [source('features/calendar/components/SourceControls.tsx')]: [
-    'SourceControls',
   ],
   [source('features/routine-suggestions/routine-suggestions.tsx')]: [
     'SidebarRoutineSuggestions',
@@ -114,6 +112,7 @@ export default defineConfig({
       'composer.html',
       'grid.html',
       'tool-preview.html',
+      'colors.html',
     ],
     esbuildOptions: { target: 'esnext' },
   },

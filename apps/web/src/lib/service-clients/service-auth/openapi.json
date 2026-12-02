@@ -2588,7 +2588,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/TooManyPendingLinksResponse"
                 }
               }
             }
@@ -2756,7 +2756,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/TooManyPendingLinksResponse"
                 }
               }
             }
@@ -10898,6 +10898,17 @@
           "createdAt"
         ],
         "properties": {
+          "activity": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TeamAgentActivity",
+                "description": "The agent's last status line, if it ever wrote one."
+              }
+            ]
+          },
           "computerId": {
             "type": ["string", "null"],
             "format": "uuid",
@@ -10938,6 +10949,31 @@
             "description": "The agent's Macro user id (`macro|<email>`)."
           }
         }
+      },
+      "TeamAgentActivity": {
+        "type": "object",
+        "description": "The agent's last status line.",
+        "required": ["line", "kind", "at"],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the line was written."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TeamAgentActivityKind",
+            "description": "Whether a wake is running."
+          },
+          "line": {
+            "type": "string",
+            "description": "What the agent is doing, in at most eight words."
+          }
+        }
+      },
+      "TeamAgentActivityKind": {
+        "type": "string",
+        "description": "Whether the agent is at work or waiting.",
+        "enum": ["working", "idle"]
       },
       "TeamAgentErrorBody": {
         "type": "object",
@@ -11203,6 +11239,21 @@
           "allow_non_admin_invites": {
             "type": "boolean",
             "description": "Whether non-admin members may invite users to the team after the\ntoggle."
+          }
+        }
+      },
+      "TooManyPendingLinksResponse": {
+        "type": "object",
+        "description": "A Gmail or Outlook connect refused because the user already has as many\nconnect attempts pending as they may.",
+        "required": ["message", "retry_at"],
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "retry_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When enough pending attempts lapse for a new connect to start."
           }
         }
       },

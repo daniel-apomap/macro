@@ -2,7 +2,8 @@ vi.mock('@notifications/mark-row-seen', () => ({
   markRowNotificationsSeenOnOpen: vi.fn(),
 }));
 
-import { createRoot } from 'solid-js';
+import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
+import { createComponent, createRoot, createSignal } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -51,11 +52,45 @@ vi.mock('@core/hotkey/utils', () => ({ isScopeInActiveBranch: () => true }));
 vi.mock('@entity', () => ({
   filterNotDoneNotifications: vi.fn(),
   filterValidNotifications: vi.fn(),
-  isSearchEntity: () => false,
+  isEmailEntity: (entity: { type: string }) => entity.type === 'email',
+  isSearchEntity: (entity: object) => 'search' in entity,
   isWithNotification: () => false,
 }));
 vi.mock('@notifications', () => ({ openSingleStackNotification: vi.fn() }));
 
+// The Search field's editor menus need app providers; these tests open none.
+vi.mock('@core/component/LexicalMarkdown/component/menu/ActionsMenu', () => ({
+  ActionMenu: () => null,
+}));
+vi.mock('@core/component/LexicalMarkdown/component/menu/EmojiMenu', () => ({
+  EmojiMenu: () => null,
+}));
+vi.mock(
+  '@core/component/LexicalMarkdown/component/menu/FloatingFormatMenu',
+  () => ({ FloatingFormatMenu: () => null })
+);
+vi.mock(
+  '@core/component/LexicalMarkdown/component/menu/FloatingGifMenu',
+  () => ({ FloatingGifMenu: () => null })
+);
+vi.mock(
+  '@core/component/LexicalMarkdown/component/menu/FloatingLinkMenu',
+  () => ({ FloatingLinkMenu: () => null })
+);
+vi.mock('@core/component/LexicalMarkdown/component/menu/MentionsMenu', () => ({
+  MentionsMenu: () => null,
+}));
+vi.mock('@core/component/LexicalMarkdown/component/menu/SkillsMenu', () => ({
+  SkillsMenu: () => null,
+}));
+vi.mock('@core/component/LexicalMarkdown/component/menu/SnippetsMenu', () => ({
+  SnippetsMenu: () => null,
+}));
+vi.mock('@core/component/LexicalMarkdown/component/menu/TagsMenu', () => ({
+  TagsMenu: () => null,
+}));
+
+import { SearchbarInput } from './filters-bar/soup-view-search-bar';
 import { useSoupViewHotkeys } from './use-soup-view-hotkeys';
 
 let dispose: (() => void) | undefined;
@@ -64,7 +99,10 @@ afterEach(() => {
   mocks.open.mockClear();
 });
 
-function mountHotkeys(firstRow?: { index: number }) {
+function mountHotkeys(
+  firstRow?: { index: number },
+  item: object = { type: 'email', id: 'thread' }
+) {
   createRoot((cleanup) => {
     dispose = cleanup;
     useSoupViewHotkeys({
@@ -76,7 +114,7 @@ function mountHotkeys(firstRow?: { index: number }) {
             getIsGrouped: () => false,
             getIsLoadMore: () => false,
           }),
-          item: () => ({ type: 'email', id: 'thread' }),
+          item: () => item,
         },
       },
       splitHandle: {},
@@ -119,6 +157,34 @@ describe('native reminder Enter activation', () => {
   );
 });
 
+describe('Enter on a result with one hit', () => {
+  const hit = (type: string) => ({
+    type,
+    id: `${type}-1`,
+    search: {
+      contentHitData: [{ type: 'md', location: { type: 'md', nodeId: 'n1' } }],
+    },
+  });
+
+  it("leaves a document to the row's own rule, as a click does", () => {
+    mountHotkeys(undefined, hit('document'));
+    expect(mocks.enter?.()).toBe(true);
+    expect(mocks.open).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: 'document' }),
+      expect.objectContaining({ location: undefined })
+    );
+  });
+
+  it('opens an email at its one hit', () => {
+    mountHotkeys(undefined, hit('email'));
+    expect(mocks.enter?.()).toBe(true);
+    expect(mocks.open).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: 'email' }),
+      expect.objectContaining({ location: { type: 'md', nodeId: 'n1' } })
+    );
+  });
+});
+
 describe('go to first item', () => {
   it('answers whether the list had a row to land on', () => {
     mountHotkeys(undefined);
@@ -127,5 +193,53 @@ describe('go to first item', () => {
 
     mountHotkeys({ index: 0 });
     expect(mocks.goToFirst?.()).toBe(true);
+  });
+});
+
+describe("the Search field's x", () => {
+  // The Search view's Enter opens the highlighted result from the document's
+  // capture phase, before a focused button hears the key.
+  it('keeps its Enter, so the key clears the field rather than opening a result', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    mountHotkeys();
+    const [query, setQuery] = createSignal('frogs');
+    render(() =>
+      createComponent(SearchbarInput, {
+        label: 'Search',
+        get value() {
+          return query();
+        },
+        onChange: setQuery,
+      })
+    );
+    const clear = await screen.findByRole('button', { name: 'Clear search' });
+    clear.focus();
+    const event = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    let handled: boolean | undefined;
+    document.addEventListener(
+      'keydown',
+      (keydown) => {
+        handled = mocks.enter?.(keydown);
+      },
+      { capture: true, once: true }
+    );
+    clear.dispatchEvent(event);
+    expect(handled).toBe(false);
+    expect(event.defaultPrevented).toBe(false);
+    expect(mocks.open).not.toHaveBeenCalled();
+    // Left to the button, Enter clicks it.
+    fireEvent.click(clear);
+    await waitFor(() => expect(query()).toBe(''));
   });
 });
