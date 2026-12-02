@@ -14,12 +14,14 @@ than a gateway `404`.
 
 The self-hosted bundle never starts PostHog, so a remote feature flag reads
 its code default, which is usually off. Set flags in `apps/web/.env.selfhost`,
-which Vite loads for `MODE=selfhost`, not in upstream source. Generate it from
-a hosted session's flags with `infra/k8s/self-host/web/selfhost-flags.py`, and
-regenerate it after an upstream merge adds or retires a flag. Keep the fork's
-own choices below its `# Fork pins` line, which regeneration preserves. Six
-remote flags have no `env` name and stay off. Admins can change a curated set
-at runtime; see [workspace feature flags](#workspace-feature-flags).
+which Vite loads for `MODE=selfhost`, not in upstream source. After an upstream
+merge, run `python3 infra/k8s/self-host/web/selfhost-flags.py --check` and choose
+an explicit value for each new flag with an `env` name. A hosted flag export
+can seed the file, but cannot establish that the private backend supports the
+same features. Keep the fork's choices below `# Fork pins`, which generation
+preserves. Flags without an `env` name keep their code defaults. Admins can
+change a curated set at runtime; see
+[workspace feature flags](#workspace-feature-flags).
 
 Before replacing an upstream dependency, trace the user action through its
 handlers, stored data, and event consumers. Use upstream tests or a disposable

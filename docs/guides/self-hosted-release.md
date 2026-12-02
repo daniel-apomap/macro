@@ -23,6 +23,9 @@ How to change, build and ship the self-hosted pilot. Read
 - Export sources with `git -c core.autocrlf=false archive`; plain `git archive`
   on a CRLF checkout breaks shell scripts and SQL checksums.
 - Never build from a working tree containing `.claude/worktrees/`.
+- **Web flag policy**: run `python3 infra/k8s/self-host/web/selfhost-flags.py --check`.
+  Review new or retired upstream flags before building. Do not copy a hosted
+  enabled value without checking the private route and service.
 - **Storage**: `git -c core.autocrlf=false archive HEAD | docker build -f infra/k8s/self-host/web/storage.Dockerfile -t workspace-storage:<sha> -` (about 40 min cold).
 - **Auth**: `git -c core.autocrlf=false archive HEAD:services/workspace-auth | docker build -t workspace-auth:<sha> -`.
 - **Agents** (optional harness): `git -c core.autocrlf=false archive HEAD | docker build --build-arg CARGO_BUILD_JOBS=<n> -f infra/k8s/self-host/agents/harness.Dockerfile -t workspace-agents:<sha> -`
