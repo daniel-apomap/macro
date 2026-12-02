@@ -1,4 +1,4 @@
-# Pilot handoff: replace the private document service with the upstream one
+# Pilot handoff: upstream DSS and private document rooms
 
 This is a work plan for an agent with shell access to the pilot's runner. It
 records decisions already made by the installation's owner, the live state,
@@ -174,9 +174,11 @@ checks in this section are separate from the pilot checks above.
 
 Do not reopen these; the owner has answered each one.
 
-1. **Replace `services/workspace-documents` with the upstream
-   `services/document_storage_service`** (called "storage" below) behind
-   `/dss`. Simplify where upstream's infrastructure can be avoided.
+1. **Use upstream `services/document_storage_service`** (called "storage"
+   below) for `/dss` except where an explicit pilot route takes precedence.
+   Keep `services/workspace-documents` for private rooms and the routes still
+   assigned to it in the rendered gateway. Move callers before retiring those
+   routes.
 2. **Dependencies:** keep the existing UpCloud Managed PostgreSQL and UpCloud
    Managed Object Storage. Use UpCloud for managed runtime services except
    for the approved mail relay below. Moving these data services into

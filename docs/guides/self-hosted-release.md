@@ -52,6 +52,15 @@ an allow-list entry for the publisher's IP, both created with the UpCloud API
 (`UPCLOUD_API_TOKEN`) and deleted right after the push. Record the pushed
 digests.
 
+## Qualify and promote
+
+Run the [restore and runtime checks](../../infra/k8s/self-host/upgrade/README.md#4-qualify-the-actual-release-before-promoting-it)
+on the candidate before promoting it. Test the published image digests on
+isolated dependencies. A build or a signed-out health check is not runtime
+qualification. Fast-forward the release branch to the tested candidate only
+after the checks pass and the merge is approved. Deploy the tested digests
+without rebuilding them.
+
 ## Deploy
 
 1. Kubeconfig: `upctl kubernetes config <cluster-id> --write <file>`.
