@@ -71,9 +71,11 @@ without rebuilding them.
    `infra/k8s/` to a temp dir with LF endings, write the ConfigMap's files at
    its root, set the image digests, and run `kubectl kustomize`.
 3. `kubectl diff` the render; apply only the objects you meant to change.
-4. Migrations: run sqlx-cli 0.8.6 `migrate info`, then `migrate run`, as the
-   database owner from a short-lived pod (the database is private). Stop on
-   any checksum mismatch. Then apply the changed `grants.sql` files.
+4. Migrations: first remove the legacy [DSS and harness public defaults](../../infra/k8s/self-host/upgrade/README.md#public-runtime-grants)
+   on existing installs. Run sqlx-cli 0.8.6 `migrate info`, then `migrate run`,
+   as the database owner from a short-lived pod (the database is private).
+   Stop on any checksum mismatch. Then apply the changed `grants.sql` files
+   and named grants for new objects.
 5. Roll out, watch `kubectl logs` for errors, run signed-out probes
    (`/dss/*` → 401, private paths → 404).
 6. Write the changed overlay files back to `pilot-release-overlay` and record

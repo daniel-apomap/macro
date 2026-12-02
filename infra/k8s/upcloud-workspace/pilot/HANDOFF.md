@@ -557,9 +557,10 @@ Done when a worker pod pulls each reference with `imagePullPolicy: Always`.
    its denied case. Do not grant access to the Better Auth database.
    Keep grants narrow in the base profile. The installed
    [route-all component](../../self-host/storage-api/route-all/README.md#database-access)
-   deliberately gives DSS DML on current and future `public` tables; it
-   does not give that access to other service roles. No runtime role should
-   own objects or create in `public`.
+   uses a broad compatibility grant on existing application objects. Before
+   future migrations, remove the [old default grants](../../self-host/upgrade/README.md#public-runtime-grants)
+   and give each required new object to its service by name. No runtime
+   role should own objects or create in `public`.
 3. Keep `sslmode=verify-full` with the mounted CA, as the other roles do.
 
 Done when the read-only role connects from a pod over verified TLS, can

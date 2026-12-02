@@ -170,7 +170,9 @@ migrations, RustFS bytes, application behavior, or whether images can roll.
    owner, Better Auth's `migrate` command against its separate DB, then
    reapply the [runtime SQL grants](../web/documents-grants.sql) and the
    installed components' grant files. Do not grant the application
-   migration-owner privileges. Operators must also review obsolete grants.
+   migration-owner privileges. On an existing DSS route-all or harness
+   installation, remove legacy [public defaults](#public-runtime-grants)
+   before applying SQLx. Operators must also review obsolete grants.
 4. When old and new binaries can coexist, make additive changes first, roll
    readers/writers, backfill with restartable checkpoints and verify counts.
    Remove old columns/formats in a later release. Otherwise schedule a write
@@ -186,3 +188,35 @@ migrations, RustFS bytes, application behavior, or whether images can roll.
    old manifests; writes after the backup require replay or will be lost.
    Do not use `sqlx migrate revert` as a generic rollback. Dragonfly seeds
    are disposable; do not restore them as document history.
+
+## Public runtime grants
+
+The DSS route-all and agent harness logins used to receive DML on future
+`public` tables and sequences. Apply their repeatable grant files as the
+actual object-creating migration role **before** the next upgrade. They
+remove the configured owner's per-schema default ACLs and runtime access to
+the migration ledger. They refuse a global or other-owner default ACL
+that would still open new objects, or any remaining runtime right to the
+ledger. Review those ACLs before proceeding. Run the scripts with `psql -f`
+from a copy that preserves the file layout, so `\ir` finds the shared include.
+
+After migrations, grant new objects by name and only to the service that
+uses them. Reapplying the component files no longer sweeps `public`. Check
+the actual writer and reader logins with the old and new images. Revoking a
+default does not revoke privileges on previously created objects.
+
+For a **new** route-all or harness login on an already migrated, qualified
+database, run the one-time compatibility bootstrap before other public
+object grants for that login:
+
+```sh
+psql -X "$OWNER_URL" -v service_role="$SERVICE_ROLE" -v owner_role="$MIGRATION_OWNER" \
+  -f infra/k8s/self-host/upgrade/bootstrap-public-compatibility.sql
+```
+
+It refuses to reapply to an existing public object ACL. It provisions the
+broad compatibility profile for the migration owner's current application
+relations, apart from the ledger and extension objects. It is not a
+least-privilege inventory. Apply the installed components' named grants
+separately. Do not run the bootstrap during upgrades or use it to expand
+an existing role after a migration.

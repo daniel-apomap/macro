@@ -91,8 +91,11 @@ flowchart LR
 
 Two boundaries are intentionally wider than their base profiles. The
 [route-all component](../../infra/k8s/self-host/storage-api/route-all/README.md)
-gives DSS DML on the `public` schema; another service must not inherit that
-role. The room service still serves legacy file and discussion routes.
+uses a compatibility login with DML on existing `public` application objects.
+Another service must not inherit that role. The DSS and harness grant files
+remove default access to new public objects; future grants name the objects
+their service needs. Folder metadata and soft trash go to DSS. The room
+service still serves folder rename and restore, legacy file and discussion routes.
 Retire a route only after checking the effective overlay and moving its
 callers, not by deleting the parallel code during an upstream merge.
 
@@ -117,9 +120,17 @@ cover the shared boundaries; they do not qualify every feature combination.
 | Agents and optional profiles | Keep chat and routines in the upstream harness. Mistral is a model adapter, while speech is a separate LiveKit worker. Some hosted clients still need unused startup configuration behind the closed network paths. Remove those requirements at their service composition boundaries as they are touched; do not add another agent runner. Keep Passwords, standalone text inference and other uninstalled profiles separate from pilot support claims. |
 | Web defaults and releases | The flag catalog and runtime settings already have one reader contract each. The build policy now checks all named remote flags rather than inheriting unnoticed defaults after a sync. Use the same pinned upstream and fork commits for the initial and final migration history checks. The review-only workflow is not a deploy pipeline. |
 
-Prioritize the duplicated document routes and default grants over formatting
-unrelated upstream files. The [pilot gap list](../../infra/k8s/upcloud-workspace/pilot/TODO.md)
-separates missing features from checks that are still open.
+The cleanup moves canonical folder reads and soft trash to DSS without
+changing project permissions. Do not move the remaining duplicate writes
+just because their paths match. Folder restore has a different parent rule;
+document filing needs one transaction for the move and inherited grants;
+discussion writes must move with their subscription. Browser room grants,
+revisioned seeds and history forks still belong to the private room service.
+Narrowing the grants on existing tables needs a separate inventory of the
+enabled routes and background workers.
+
+The [pilot gap list](../../infra/k8s/upcloud-workspace/pilot/TODO.md) separates
+missing features from checks that are still open.
 
 ## Where things live
 

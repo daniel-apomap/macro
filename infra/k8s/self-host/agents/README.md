@@ -37,24 +37,27 @@ harness to the private database policy and the registry pull Secret.
      every chat prompt is composed by Lexical.
 3. **Migrations.** Apply the MacroDB migrations, including
    `20261130210125_workspace_ai_model_policy.sql`.
-4. **Database login.** Create a dedicated non-owner login (for example
-   `pilot_agents`) and, as the migration owner, run:
+4. **Database login.** Create a dedicated non-owner login with no role
+   memberships (for example `pilot_agents`). On a new login apply the
+   [one-time public compatibility bootstrap](../upgrade/README.md#public-runtime-grants).
+   As the migration owner, run:
 
    ```sh
-   psql -X "$OWNER_URL" -v agents_role=pilot_agents -v owner_role=<owner> \
+   psql -X "$OWNER_URL" -v agents_role=pilot_agents -v owner_role="$MIGRATION_OWNER" \
      -f infra/k8s/self-host/agents/grants.sql
    ```
 
-   It gives the login what upstream's service account has: read and write on
-   the application tables and sequences in `public`, including future ones,
-   but no DDL, ownership or TRUNCATE. In `workspace_ai` it may only read
-   `singleton`, `allowed_models` and `default_model` of `model_policy`. It gets
-   nothing in `workspace_auth` or `workspace_sync`. The script refuses a login
-   that is a superuser, can create roles or bypass row security, or is a member
-   of the owner, `pg_read_all_data` or `pg_write_all_data`.
+   The initial compatibility ACL covers current `public` application
+   objects, not the migration ledger. The repeatable grants remove legacy
+   defaults for new tables and sequences without revoking existing
+   application ACLs. In `workspace_ai` they grant only `singleton`,
+   `allowed_models` and `default_model` of `model_policy` for reads. They
+   grant nothing in `workspace_auth` or `workspace_sync`.
    Then rerun `services/workspace-auth/grants.sql` with its two roles: it ends
    with `workspace_auth.assert_team_bootstrap_grants`, which must still pass
-   with the new login present. Reapply both files on upgrades.
+   with the new login present. Before the next migrations, reapply the
+   harness grant file to stop default access. After migration, grant only
+   named new objects the harness needs, then reapply the installed grant files.
 5. **Kafka topics.** On a fresh broker, create the topics the harness reads
    before starting it, with the loop in the
    [storage dependencies guide](../storage-deps/README.md#pilot-checks-and-limits):

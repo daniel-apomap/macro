@@ -37,18 +37,30 @@ and column grants before it works.
 - The routes only `workspace-documents` implements stay there
   ([`dss-default.conf`](dss-default.conf)): `/dss/workspace/`, document
   discussions under `/dss/messages/`, editor permission tokens, cached
-  snapshots, note copies and media, folder metadata/rename/trash/restore and
-  native task property values. Shared form and project surface tokens, `/static-file/` and
+  snapshots, note copies and media, and native task property values.
+  For canonical lowercase folder IDs, metadata (`GET` and `HEAD`) and soft
+  trash (`DELETE`) use the shared project router in DSS. Mixed-case IDs keep
+  the room service's UUID normalization. Folder `PATCH` remains rename-only,
+  and the private restore still requires a live parent. Shared form and
+  project surface tokens, `/static-file/` and
   `/sync/document/` keep their own locations.
 
 ## Database access
 
-DSS's own authorization becomes the only check inside the app, as on the
-hosted service. Apply [`grants.sql`](grants.sql) as the MacroDB owner to give
-the DSS login read and write access to the application tables in `public`,
-including tables that later migrations create. The private `workspace_auth`
-and `workspace_sync` schemas keep their narrow grants; the Better Auth
-database stays out of reach.
+DSS applies upstream entity authorization behind the workspace session check.
+Use a dedicated non-owner login with no role memberships. On a new, migrated
+MacroDB, use the [one-time compatibility bootstrap](../../upgrade/README.md#public-runtime-grants)
+before applying the narrower component grants. It grants the current
+application objects, not the SQLx ledger or future tables. Prefer the
+[narrow runtime profile](../runtime/grants.sql) if the installation does not
+need route-all.
+
+On an existing route-all installation, run [`grants.sql`](grants.sql) before
+the next migrations. It removes the former default table and sequence grants
+and protects the migration ledger. It leaves other existing object ACLs and
+the private-schema grants alone. Reapplying it after migration does not grant
+unrelated new tables. Grant newly required objects by name after qualifying
+both the old and new images with the actual runtime logins.
 
 Features that need a service the installation lacks now fail with that
 service's error instead of `404` (for example email, calendar sync, AI, and
@@ -60,11 +72,14 @@ Render the installation, write the two gateway ConfigMaps' data to
 directories, and run [`test_gateway.py`](test_gateway.py) (see its
 docstring). The component suites (`data-workflows`, `connections/browser`,
 `browser-graphql`, `sync/browser`) load this component's files too.
+For project metadata and soft trash, also check the real DSS image with
+non-owner credentials. Verify the folder and children are trashed, filed
+forms and databases return to the root, and a member or revoked viewer
+cannot trash the folder. An HTTP success alone does not check unfiling.
 
 ## Rollback
 
 Remove the component from the overlay and apply it; the gateway returns to
-the previous routes. Revoke the table access with the inverse statements
-(`REVOKE … FROM <role>` and `ALTER DEFAULT PRIVILEGES … REVOKE …`), then
-reapply the narrow grants in `../runtime/grants.sql` and the installed
-components' grant files.
+the previous routes. Use a separate narrow runtime login or revoke broad
+existing object grants and reapply `../runtime/grants.sql` and the installed
+components' grant files. Do not restore automatic default grants.
