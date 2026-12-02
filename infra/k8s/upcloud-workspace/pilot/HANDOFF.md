@@ -46,6 +46,9 @@ comparison with a fresh schema. It does not replace the
   candidate schema. Folder writes, both live feeds, paging, revocation and
   session expiry passed. This checks the old storage image, not the
   compatibility of every old pod with new writes.
+- The packaged `104f011596` harness became ready without hosted provider
+  credentials. The scheduled one-shot fixture ran in Deno and saved the
+  expected result in its history. It used no Mistral requests or browser.
 - The installed Voxtral adapter produced a final segment from generated
   speech. That check did not join a room, publish live captions, generate
   a summary or exercise agent chat in a signed-in browser.
@@ -197,10 +200,12 @@ Do not reopen these; the owner has answered each one.
    Preserve their behavior when replacing a dependency: compare the same
    upstream request and expected data, including ordering and access changes.
 7. **Do not hide destinations** whose service is missing. Make them work.
-8. **Existing pilot notes and tasks need no migration.** They can be lost.
-9. **Deploy straight to the pilot and fix what breaks there.** Local testing
-   is optional. The owner tests the UI; do not spend time on browser suites.
-10. **Deferred, do not start:** everything in [`TODO.md`](TODO.md).
+8. **Preserve pilot data during upgrades.** Permission to discard the early
+   notes and tasks applied only to the original cutover.
+9. **Qualify before deploying to the pilot.** Follow the
+   [release guide](../../../../docs/guides/self-hosted-release.md#qualify-and-promote)
+   for automated runtime and recovery checks. The owner tests the UI.
+10. **Do not start** work listed as deliberately deferred in [`TODO.md`](TODO.md).
 
 ## 2. Live state when this was written
 
