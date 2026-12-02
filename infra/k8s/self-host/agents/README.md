@@ -284,7 +284,7 @@ installation: the pilot component adds the harness to
 | KMS-encrypted agent keys and MCP OAuth tokens | Decryption calls fail against the closed AWS endpoint. |
 | Web search, image generation | No Tavily or Gemini key: the tools report they are not configured; the routes are not exposed. |
 | Email, calendar, contacts, notifications over SQS | Calls to the closed endpoints fail and are logged; "agent finished" notifications are not delivered. |
-| PostHog flags and analytics | Unset: off. Routine templates are disabled, and event-triggered routines never fire because no owner has their flag; scheduled and manual runs work. |
+| PostHog flags and analytics | Unset: off. The private harness does not start event-trigger workers. The self-hosted web build pins `VITE_ENABLE_EVENT_ROUTINES=false` so it offers only supported triggers. Scheduled and manual runs remain available. Routine templates are off. |
 | TypeSafe classification (auto mode, routine conditions, memory saves, retitling) | Unset: those features answer 503 or keep their first result. |
 | Agent teammates' git repos | Kept in an `emptyDir`; nothing creates them. |
 | Image attachments in prompts | The static file origin is closed; such a turn fails. |
