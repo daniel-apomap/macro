@@ -28,6 +28,24 @@ rehearsal passed on synthetic data, including repeated SQLx application and
 comparison with a fresh schema. It does not replace the
 [coordinated restore and runtime qualification](../../self-host/upgrade/README.md#4-qualify-the-actual-release-before-promoting-it).
 
+### Recovery rehearsal and package checks
+
+- The private PostgreSQL clone restored both databases. The 956 source
+  migration checksums matched; applying the candidate to the clone brought
+  the ledger to 1,012. The media, folder-file, Drive version and static-file
+  tables had no references to verify at that restore point.
+- In two scratch buckets, the private object store copied the older of two
+  synthetic versions. The restored size and SHA-256 matched. The test did
+  not restore employee files or exercise access revocation through the app.
+- The packaged `104f011596` web build served `/app/`, a direct Drive link,
+  the manifest and six local call-background assets as UID 101 on a
+  read-only root. The web and Lexical images were verified by pulling their
+  published digests. The private UI no longer offers event triggers while
+  the harness's event workers are unavailable.
+- The installed Voxtral adapter produced a final segment from generated
+  speech. That check did not join a room, publish live captions, generate
+  a summary or exercise agent chat in a signed-in browser.
+
 ## Combined pilot release
 
 The installed release uses the web and Rust builds from `1ea1d051d6c7`.
