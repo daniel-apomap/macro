@@ -3,7 +3,6 @@ use crate::model::PredefinedModel;
 
 fn mistral() -> StrictRouting {
     StrictRouting::new(
-        "mistral",
         "mistral/deepseek-v4-1-flash-1017",
         "mistral/mistral-large-4-0",
     )
@@ -60,13 +59,10 @@ fn an_unknown_id_has_no_tier() {
 }
 
 #[test]
-fn the_provider_list_and_tiers_are_validated() {
-    assert!(StrictRouting::new(" , ", "mistral/a", "mistral/b").is_err());
-    // A tier on a provider the deployment does not list.
-    assert!(StrictRouting::new("mistral", "anthropic/claude-haiku-4-5", "mistral/b").is_err());
+fn the_tiers_are_validated() {
+    // A tier on a provider other than Mistral.
+    assert!(StrictRouting::new("anthropic/claude-haiku-4-5", "mistral/b").is_err());
     // A tier without a provider segment.
-    assert!(StrictRouting::new("mistral", "mistral/a", "large").is_err());
-
-    let routing = StrictRouting::new(" mistral , fireworks ", "mistral/a", "fireworks/b").unwrap();
-    assert_eq!(routing.providers(), ["mistral", "fireworks"]);
+    assert!(StrictRouting::new("mistral/a", "large").is_err());
+    assert!(StrictRouting::new(" mistral/a ", "mistral/b").is_ok());
 }
