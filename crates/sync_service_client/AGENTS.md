@@ -17,9 +17,6 @@ Object): document CRUD, state, surfaces, and wakeup calls.
 - `document_state::update_import_links` is the internal CAS for the active
   Notion import. It takes a signed owner token and the inspected revision.
   Ordinary callers use `update_document`.
-- `stage_folder_copy.rs` calls only the opt-in private workspace room listener
-  with a purpose-bound permit and returns an opaque ticket. Do not add a hosted
-  or raw-snapshot fallback or redirect the internal key and permit.
 
 ## Scope
 

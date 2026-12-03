@@ -27,7 +27,6 @@ use crate::{service::Lexical, workspace_session::WorkspaceSessionVerifier};
 
 mod browser;
 mod descriptions;
-mod folder_copy;
 mod forms;
 mod sessions;
 mod typed;
@@ -164,7 +163,6 @@ async fn internal_routes_require_the_key_and_share_the_durable_room(
         (Method::GET, "raw"),
         (Method::GET, "metadata"),
         (Method::POST, "copy"),
-        (Method::POST, "stage-folder-copy"),
         (Method::DELETE, "delete"),
         (Method::HEAD, "wakeup"),
     ] {

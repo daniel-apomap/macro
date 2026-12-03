@@ -24,7 +24,6 @@ use crate::{
     store::{self, management::RoomError, surface::Parent},
 };
 
-mod folder_copy;
 mod form;
 #[cfg(test)]
 mod test;
@@ -48,7 +47,6 @@ pub(crate) fn router(app: App, key: HeaderValue) -> Router {
         .route("/document/{id}/copy", post(copy))
         .route("/document/{id}/delete", delete(delete_room))
         .route("/document/{id}/wakeup", get(wakeup).post(wakeup))
-        .merge(folder_copy::routes())
         .merge(form::routes())
         .route_layer(middleware::from_fn_with_state(key, require_key))
         // DSS's sync_router forwards only the scoped token. An internal key

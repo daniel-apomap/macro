@@ -46,9 +46,6 @@ The gateway sends only these to the public listener (`api::router`):
   canonical seed; DSS's copy calls the internal `/document/{id}/copy`.
   DSS must purge the `Document` before calling the internal delete route;
   a tombstone keeps that ID from serving a different room.
-- `store/folder_copy.rs` stages one media-free Markdown note from a locked
-  durable revision and returns only a short-lived ticket. Never grant DSS
-  access to room bodies.
 - Form layout and initiative description rooms are separate opt-ins
   (`WORKSPACE_FORM_ROOMS_ENABLED`,
   `WORKSPACE_INITIATIVE_DESCRIPTION_ROOMS_ENABLED`) bound to

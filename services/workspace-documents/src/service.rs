@@ -32,7 +32,6 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 mod editor;
-mod folder_copy;
 pub(crate) use editor::EditorSession;
 
 pub(crate) type Access = EntityAccessServiceImpl<PgAccessRepository>;
@@ -106,7 +105,6 @@ pub struct Workspace {
     pub origin: String,
     pub(crate) form_rooms_enabled: bool,
     pub(crate) description_rooms_enabled: bool,
-    pub(crate) native_folder_copy_enabled: bool,
     cookie_key: DecodingKey,
     validation: Validation,
     session_verifier: WorkspaceSessionVerifier,
@@ -260,7 +258,6 @@ impl Workspace {
             origin,
             form_rooms_enabled: false,
             description_rooms_enabled: false,
-            native_folder_copy_enabled: false,
             cookie_key: DecodingKey::from_secret(key.as_bytes()),
             validation,
             session_verifier,

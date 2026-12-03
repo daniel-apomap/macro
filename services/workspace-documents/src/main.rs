@@ -83,16 +83,6 @@ async fn main() -> anyhow::Result<()> {
         !description_rooms_enabled || sync_key.is_some(),
         "project description rooms require the private sync listener"
     );
-    let native_folder_copy_enabled =
-        macro_env_var::optional_read_env_var("WORKSPACE_NATIVE_FOLDER_COPY_ENABLED")?
-            .map(|value| value.parse::<bool>())
-            .transpose()
-            .context("invalid WORKSPACE_NATIVE_FOLDER_COPY_ENABLED")?
-            .unwrap_or_default();
-    ensure!(
-        !native_folder_copy_enabled || sync_key.is_some(),
-        "native folder copy requires the private sync listener"
-    );
     let mut workspace = service::Workspace::new(
         pool,
         origin,
@@ -105,11 +95,8 @@ async fn main() -> anyhow::Result<()> {
     .await?;
     workspace.form_rooms_enabled = form_rooms_enabled;
     workspace.description_rooms_enabled = description_rooms_enabled;
-    workspace.native_folder_copy_enabled = native_folder_copy_enabled;
     let state = Arc::new(workspace);
     let indexer = tokio::spawn(search::run_indexer(state.clone()));
-    let copy_expiry = native_folder_copy_enabled
-        .then(|| tokio::spawn(store::folder_copy::run_expiry(state.pool.clone())));
     let port = macro_env_var::maybe_read_env("PORT").unwrap_or_else(|| "8080".into());
     let listener = TcpListener::bind(("0.0.0.0", port.parse::<u16>()?)).await?;
     let sync = if let Some(key) = sync_key {
@@ -129,9 +116,6 @@ async fn main() -> anyhow::Result<()> {
         Ok(())
     })?;
     indexer.abort();
-    if let Some(copy_expiry) = copy_expiry {
-        copy_expiry.abort();
-    }
     Ok(())
 }
 
