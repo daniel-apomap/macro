@@ -107,4 +107,3 @@ def pdf():
         f"trailer\n<< /Size {len(offsets) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
     )
     return result
-
