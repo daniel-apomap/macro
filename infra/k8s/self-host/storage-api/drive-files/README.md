@@ -194,29 +194,7 @@ timeout 60s python3 -B -m unittest discover -s "$drive" -p test_processing.py
   qualify the release image, Kubernetes seccomp or the site's CNI policy.
 - The processing suite checks the bounded ZIP protocol and PDF text
   extraction. See the [processing acceptance checks](processing/README.md#disposable-checks).
-- Generate synthetic files on the checkout only:
-  `python3 infra/k8s/self-host/storage-api/drive-files/make_fixtures.py /tmp/drive-fixtures`.
-  On a **disposable** local workspace with a versioned S3 emulator, this
-  component, the self-host web build, Chromium, and Mailpit with two enrolled
-  fixture accounts, run
-  `node infra/k8s/self-host/storage-api/drive-files/browser.mjs /tmp/drive-fixtures`.
-  Set `WORKSPACE_E2E_ORIGIN`, `WORKSPACE_E2E_MAILPIT`,
-  `WORKSPACE_E2E_OWNER_EMAIL`, `WORKSPACE_E2E_EDITOR_EMAIL`, and
-  `CHROMIUM_PATH` as for the existing workspace browser fixtures. Use a team
-  default of Off for the fixture's independent grant/revoke checks. Specify
-  `pdf`, `docx`, `pptx`, `png`, or `batch` after the directory to select checks. Use
-  `pdf-raster` without a worker to verify new Office upload rejection and PDF/PNG
-  success. Keep the Chromium renderer sandbox enabled. The check uses the
-  real Drive picker, reloads the folder, verifies that the viewer renders the
-  fixture, and checks range reads, the original Office bytes through export, and
-  access before and after direct or inherited grant revocation. When testing a
-  switch to the browser component, reopen and export synthetic DOCX and PPTX
-  published by the full component before the switch. Run the sync fixture
-  against the same render for native metadata, location and direct-grant
-  compatibility.
-
-The worker-free browser fixture exercises PDF and PNG. Qualify JPEG, GIF and
-WebP in the paired app before relying on them. The synthetic conversion
+Qualify JPEG, GIF and WebP in the paired app before relying on them. The synthetic conversion
 checks do not prove document or slide layout fidelity. The private upload path
 does not support Office editing, legacy `.doc` or `.ppt`, macro-enabled `.docm`
 or `.pptm`, or workbook conversion. The [offline import

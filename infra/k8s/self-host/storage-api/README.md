@@ -27,8 +27,7 @@ its [base runtime grants](runtime/grants.sql) to the service's dedicated
 non-owner login. Use the same grant file in development and production:
 it covers Home, Drive, and the Chat conversation list. Reapply it on
 upgrades before routing requests from a new web release. Add feature grants
-for the components you enable, such as the channel writer or the Passwords
-vault; do not use the migration owner's login for the application.
+for the components you enable, such as the channel writer; do not use the migration owner's login for the application.
 Supply both verified-TLS DSNs in the private Secret
 `workspace-storage-runtime-db`. They can point to one writable MacroDB; a
 replica is not required. This uses the upstream project service, not a
@@ -135,9 +134,6 @@ transcription, VoIP or OpenBao settings for this stage. The network policy
 is still required because some clients have hosted defaults. The S3 client
 uses path-style addressing and signs in `us-east-1`; use a private endpoint
 that accepts that region and whose HTTPS certificate the image trusts.
-The separate [Passwords component](passwords/README.md) supplies the private
-OpenBao configuration and vault-only database grants when needed. The base
-candidate does not enable Passwords.
 
 ### Startup and private read check
 
@@ -193,26 +189,6 @@ candidate does not enable Passwords.
   or logs. Before any public route change, also qualify cross-user grants
   and offboarding. A locally verified session is not a fresh membership
   check like the one in `workspace-documents`.
-
-For the signed-in check, use two disposable folders owned by someone other
-than the enrolled test reader. Confirm both exist in the owner's Drive. Share
-one directly with the reader and leave the other unshared. Use a reader with
-no other grant on either folder. On the operator's own workstation, run:
-
-```sh
-kubectl -n macro-pilot port-forward --address=127.0.0.1 deploy/workspace-storage 18080:8080
-# In another terminal in the checkout, set WORKSPACE_ORIGIN to the real HTTPS origin:
-python3 infra/k8s/self-host/storage-api/check_drive.py "$WORKSPACE_ORIGIN" 18080
-```
-
-The check signs the reader in through the normal email-code endpoint. Enter
-the code only in the local prompt. No cookie file or signing key is needed.
-Revoke the direct grant from the owner's session when prompted. The check
-repeats the same query with the same reader and requires a successful result
-with neither folder. Finish within the five-minute access token lifetime;
-an expired token or a GraphQL error does not count as revocation. Stop the
-port-forward afterwards. This tests a private read, not employee gateway
-logout enforcement, Home queries or writes.
 
 ## Before switching the employee GraphQL endpoint
 

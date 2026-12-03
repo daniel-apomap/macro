@@ -86,30 +86,3 @@ refresh the respondent projection too.
    The form fixture uses two room replicas and the upstream sync HTTP client.
    It checks one-shot initialization, cross-replica editing, stale and
    duplicate HTTP writes, stale-token revocation and denial at other routes.
-2. With a disposable combined gateway, DSS and room release, run
-   `python3 infra/k8s/self-host/storage-api/data-workflows/check_form_layout.py`
-   with the arguments for [`check_workflows.py`](../README.md#disposable-checks).
-   Apply `fixture-channel.sql` as for the form-sharing fixture. This checks
-   DSS initialization, replacement, respondent publication and the scoped
-   token endpoint using the two runtime roles.
-3. On the same disposable release with denied egress, enroll two test users
-   and put them in a fixture channel owned by the first user. Set
-   `WORKSPACE_E2E_ORIGIN` to its HTTPS origin, `WORKSPACE_E2E_MAILPIT` to the
-   test inbox URL, `WORKSPACE_E2E_OWNER_EMAIL` and `WORKSPACE_E2E_EDITOR_EMAIL`
-   to the two test accounts, and `WORKSPACE_E2E_FORM_CHANNEL_ID` to that
-   channel's UUID. With the workspace's Playwright dependencies and Chromium
-   installed (or `CHROMIUM_PATH` set), run from the repository root:
-
-   ```sh
-   node infra/k8s/self-host/storage-api/data-workflows/form-layout/check-browser.mjs
-   ```
-
-   If the disposable HTTPS endpoint uses an untrusted certificate, set
-   `WORKSPACE_E2E_DISPOSABLE_CA=true`. The check signs in with email codes,
-   creates a fresh form, and changes different section fields in two open
-   **Build** tabs. Both edits must reach the other editor and survive a cold
-   reopen. Replacing the channel's Edit grant with View in one request must
-   close the editor's socket and deny new draft access while keeping the
-   published respondent view readable. The browser must not contact another
-   origin. This check uses the channel-sharing API; it does not qualify the
-   Share dialog itself.

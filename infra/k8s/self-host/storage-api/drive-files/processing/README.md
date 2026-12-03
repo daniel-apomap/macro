@@ -91,11 +91,6 @@ Attachment search is off by default. It does not require
    Apply the MacroDB migrations and the Drive Files, Sync and PostgreSQL search
    grants. Apply [`search-grants.sql`](search-grants.sql) as the database owner
    for the dedicated DSS role. This does not grant object cleanup DML.
-   On a disposable installation without file cleanup or folder copy grants,
-   run [`check_search_grants.sql`](check_search_grants.sql) as the DSS login
-   with `psql -X -v auth_database=YOUR_AUTH_DATABASE -f check_search_grants.sql`.
-   The check requires the scoped receipt, projection and source proof
-   privileges and rejects room payload access and broader journal writes.
 2. On the approved canonical bucket policy, permit DSS `s3:GetObjectVersion`
    **only** on `arn:aws:s3:::<document-bucket>/macro|*/*/*`. Keep `ListBucket`,
    `ListBucketVersions`, cross-bucket accesses and anonymous access off.
@@ -141,60 +136,6 @@ until deletion and pending jobs can resume if re-enabled for the same store.
 - For this component, use `--processing` in the
   [pinned-image and CNI checks](../../../../upcloud-workspace/pilot/drive-objects/worker-qualification.md).
   An Office-only probe or successful image pull is not evidence for ZIP or text.
-- Run [`check_processing.py`](check_processing.py) against a disposable
-  loopback gateway on a stack with the real DSS, current auth verifier, a
-  versioned fixture bucket and the full processing and search opt-ins. Start
-  from the [two-user session fixture](../../qualification/README.md#reproduce).
-  Run `prepare_gateway.py` with `--drive-processing` and listen on loopback
-  port 15983 for the parser. Set `DSS_PRIVATE_PDF_READS=true`,
-  `DSS_PRIVATE_DRIVE_UPLOADS=true`, `DSS_PRIVATE_DRIVE_TEXT_ENABLED=true`,
-  `DSS_PRIVATE_DRIVE_SEARCH_ENABLED=true` and the loopback converter origin.
-  Set `WORKSPACE_DRIVE_PROCESSING=true` on the parser. Give DSS the scoped
-  files, sync and search grants. Keep `DSS_SEARCH_BACKEND=postgres` and omit
-  `OPENSEARCH_*`. Set the fixture team's link-sharing default to Off before
-  uploading. Otherwise a known link can remain readable without a direct
-  grant, while still being absent from search. Pipe the `cookies` output to:
-
-  ```sh
-  bun "$auth/session-fixture.mjs" cookies |
-    python3 -B "$drive/processing/check_processing.py" 15982 \
-      crates/search_service/fixtures/drive_folder_search_request.json
-  ```
-
-  The check requires a real publication from the ZIP response, an exact
-  original from export, a PDF range and a body-only search hit. It tests a
-  direct grant and its revocation with the same reader session. It does not
-  exercise OTP, the picker, or CNI. `--without-pptx` checks an older DSS
-  release and cannot qualify PPTX.
-- On PostgreSQL 18.7 with all 943 migrations from `9f762ab`, the attachment
-  search grant check passed with cleanup and copy grants absent. It failed
-  after adding journal `UPDATE (preview_version)`. With that extra grant
-  removed, the real claim, finish and body SQL passed as the restricted role
-  on synthetic PDF and DOCX receipts. Changing the PDF revision or the DOCX
-  preview receipt removed its match. This did not issue a versioned S3 GET or
-  test publication or extraction through DSS.
-- The local packaged processor
-  (`sha256:36a588223ebaad21ecfdd9787f201d781cd1e684478a7d825689f21384f3c997`)
-  parsed a PDF and a converted DOCX in the disposable sandbox. Nested Bubblewrap
-  could not mount its private `/proc` under the default OCI process masks.
-  Do not remove isolation controls to make the worker start. Qualify the approved
-  runtime and node profile before enabling either text option on an installation.
-- A separate service check paired that processor with DSS `9f762ab`, two
-  signed-in fixture users and a disposable versioned store. The gateway
-  rejected signed-out and cross-origin ZIPs. For an accepted folder ZIP, the
-  client published the extracted PDF and DOCX through DSS. Both opened as
-  PDFs, returned body text and matched a folder search on their contents.
-  The second user saw neither file's text before sharing or after revocation.
-  This exercised the indexer, not the browser picker or the pilot runtime.
-- On a disposable combined stack, use two fixture accounts and the packaged
-  browser. Pick or drop a directory with a nested PDF, DOCX and PPTX into an
-  editable folder. Reload, open the files, and download the Office originals.
-  Verify a View-only fixture cannot import into that destination. Check
-  `text-content` for all three files before and after granting
-  and revoking folder View. Ungranted and signed-out reads must fail. With
-  the worker unavailable, a new folder import must fail before publication,
-  and authorized reads of existing files must still work.
-
 The disposable checks do not qualify the full browser workflow, the live
 indexer's target store access, Office fidelity, or the site's CNI policy.
 Qualify those separately before enabling them. Disable this extension before

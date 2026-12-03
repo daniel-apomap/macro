@@ -34,45 +34,6 @@ The separate [Features profile](features/README.md) supplies the grants and
 checked routes for Start Date, task templates, colors and icons, Activity
 and team tag sharing. It does not enable them on an existing installation.
 
-## Disposable qualification
-
-Use the meetings-profile gateway, `browser-graphql` and the native editor
-browser component in the fixture overlay, then add `tasks-projects`. Use
-both DSS pools with the same dedicated `NOINHERIT` non-owner login and
-`DSS_FRESH_ACCESS_MEMBERSHIPS=true`. In the disposable MacroDB apply the
-[runtime](../runtime/grants.sql), [sync](../sync/grants.sql),
-[channel sharing](../sync/channel-sharing-grants.sql) and
-[Tasks/Projects](grants.sql) grants to that login. Do not install Database
-or Form grants to make this check pass. Use the
-[data workflow fixture](../data-workflows/README.md#disposable-checks) for
-the synthetic users, private channel, gateway and cookie input.
-
-The DSS candidate is `9f762ab2f4ee3d4307346e5e4ba6df236498231b`, Linux amd64
-OCI manifest `sha256:fb84a5a9a388f9b76103f54a2108c33a48ba111d80c7535bf975600c8f6df88b`.
-Use a matching packaged web build for browser qualification. A PostgreSQL
-check on the source checkout is not qualification of either release image.
-
-```sh
-storage=infra/k8s/self-host/storage-api
-python3 "$storage/browser-graphql/test_proxy.py"
-psql -X -h "$PGSOCKET" -p "$PGPORT" -d feature_macro -U "$DSS_ROLE" \
-  -v auth_database="$AUTH_DB_NAME" -f "$storage/tasks-projects/check_grants.sql"
-python3 "$storage/data-workflows/check_tasks_projects.py" \
-  "$GATEWAY_PORT" "$PGSOCKET" "$PGPORT" < "$FIXTURE_COOKIE_FILE"
-```
-
-The first check uses Nginx and fixture upstreams. The second checks the
-effective login privileges. The signed-in service check uses the web
-GraphQL documents for initiatives and saved views. It verifies cold reopen
-with a non-default status, independent team, collaborator and channel
-grant/revoke on list and detail, and denial for a nonmember. For each view
-kind it checks definition access and matching-item access separately. A
-seeded task and its direct grant isolate the latter check from room setup.
-The fixture works with or without description rooms. With rooms enabled,
-also run `check_project_descriptions.py` as described in the profile. Neither
-script drives the browser. In the packaged browser, repeat the
-core create, cold reopen, share and revoke paths in separate user contexts.
-
 ### Storage image required
 
 DSS `9f762ab` asks for Database rows even on an initiative-only load.

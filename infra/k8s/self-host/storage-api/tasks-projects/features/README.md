@@ -23,9 +23,6 @@ Qualify the overlay before making it available to employees. The browser
 keeps the switches off if the profile response is unavailable; the service's
 authorization still applies, regardless of UI switches.
 
-On the disposable combined release run
-[`check_task_features.py`](../../data-workflows/check_task_features.py) with
-the [data-workflow fixture arguments](../../data-workflows/README.md#disposable-checks).
 Use fresh synthetic accounts. In the packaged web client also check adding
 the date to a template and using it to create a task, live Activity updates,
 and saving/reopening an icon and color on a Markdown note, Form, Database,

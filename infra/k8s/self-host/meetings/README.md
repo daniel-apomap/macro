@@ -190,7 +190,5 @@ public guest routes, member routes behind the session and the private webhook
 paths on a rendered gateway. On a disposable installation, start a call as a
 member, join its link from a signed-out browser as a guest, chat both ways,
 share a screen, leave, and confirm the record in **Calls** lists the guest.
-Use [the disposable RTC and HTTP fixture](qualification/README.md) to check
-the server contracts without a microphone or camera.
 Repeat on actual employee devices from different networks; a cluster-local
 check does not validate your DNS, certificate distribution or perimeter firewall.

@@ -10,9 +10,6 @@ audio/video calls, with guests on meeting links, through upstream storage and
 a private LiveKit server with TURN/TLS.
 None requires an AWS account, FusionAuth, LocalStack
 or Doppler. The rest of Macro is not yet a disconnected application installer.
-The optional [Passwords profile](storage-api/passwords/README.md) uses the
-upstream storage service and checked browser routes. It requires a private
-OpenBao, either existing or run on the separate single-node profile.
 See the [capability inventory](capabilities.md) for what works in this profile,
 which upstream services still need ports, and which integrations inherently
 require a provider connection. For UpCloud Managed Kubernetes see the

@@ -53,7 +53,7 @@ Do not add plaintext values to any metadata record, errors or tracing fields.
 
 - Human admission evaluates `enable-passwords-v1` only for the authenticated user.
   Missing, disabled or failed evaluations deny requests; no service identity is evaluated.
-  Local composition enables both vault flags; [self-hosted DSS](../../infra/k8s/self-host/storage-api/passwords/README.md)
+  Local composition enables both vault flags; self-hosted DSS
   can select a static human-only snapshot. Provider configuration remains required.
 - Cleanup, reconciliation and trusted internal team purge never evaluate flags.
   Empty maintenance passes need no provider configuration; retained erasure work checks

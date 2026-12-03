@@ -23,16 +23,6 @@ initially off. DSS reads one boolean via `workspace_crm.merge_gate`;
 no row, `false`, or a failed read refuses merges. DSS does not get
 `USAGE` on `workspace_auth` or direct access to the settings table.
 
-On disposable data, reapply `services/workspace-auth/grants.sql` to rerun its
-bootstrap assertion. Run [`check-gate.sql`](check-gate.sql) as the actual
-DSS login with `-v expected=true` or `-v expected=false`. Start with the flag
-reset and run
-[`check_crm_merge.py`](../check_crm_merge.py) with the
-[data-workflow fixture arguments](../README.md#disposable-checks). It includes
-a company pipeline reference. Also qualify an ordinary database reference, a CRM saved list,
-discussion messages and a retained sharing rule. The gate check and SQL
-privilege tests do not qualify the combined image or those side effects.
-
 Removing this component closes the routes, including aliases, and hides
 the switch. Existing merged records and their aliases remain. Retire the
 additional grants separately.

@@ -108,7 +108,7 @@ erasure retains retry identities and the closed-team fence.
 Hosted human admission evaluates `enable-passwords-v1` for the authenticated
 user through the shared strict feature_flags transport. Disabled, missing or
 failed evaluations deny the request. Local composition enables the user flag.
-The opt-in [self-hosted backend](../../infra/k8s/self-host/storage-api/passwords/README.md)
+The opt-in self-hosted backend (`DSS_PASSWORDS_RUNTIME=selfhost`)
 evaluates a static human-only snapshot, without PostHog. All modes still require
 provider configuration and authorization; no service identity is evaluated.
 

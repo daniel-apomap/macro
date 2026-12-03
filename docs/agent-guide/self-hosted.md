@@ -46,10 +46,8 @@ The browser still uses [Better Auth email codes](login.md) for enrolled
 members. [Calls and meeting links](calls.md#self-hosted-meetings) use upstream
 storage; guests can join standalone links without an account. [Calendar Files](calendar.md#calendar-files-in-a-self-hosted-workspace)
 previews and exports `.ics` files locally without uploading them.
-The upstream [Passwords view](passwords.md) uses the optional [Passwords
-profile](../../infra/k8s/self-host/storage-api/passwords/README.md). Its gateway
-checks live sessions before handing requests to DSS. The base browser build
-does not enable it.
+The upstream [Passwords view](passwords.md) has no self-hosted profile; the
+gateway keeps `/dss/passwords` private and the browser build does not enable it.
 
 The opt-in [collaboration component](../../infra/k8s/self-host/connections/README.md)
 keeps the upstream Channels UI and uses the private connection gateway for

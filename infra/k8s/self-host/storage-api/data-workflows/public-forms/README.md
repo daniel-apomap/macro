@@ -50,11 +50,7 @@ them.
    changed in the gateway ConfigMap.
 3. Signed out, `GET /dss/forms/{id}` returns 200 for a public test form and 401
    for a members-only one; `POST .../responses` adds one row to the public
-   form's table. Run [`check_public_forms.py`](../check_public_forms.py)
-   using the [disposable stack arguments](../README.md#disposable-checks).
-   It also checks that changing back to members-only denies both requests,
-   that the stored answer has no respondent or participation receipt, and
-   that none of the signed-out requests can list rows or answers.
+   form's table.
 
 The gateway tests are `PublicFormsProxyTest` in
 [`../test_proxy.py`](../test_proxy.py).

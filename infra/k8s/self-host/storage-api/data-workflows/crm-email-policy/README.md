@@ -20,9 +20,4 @@ writes and versioned aliases remain closed. The self-hosted policy page
 does not offer Connect email or legacy policy commands.
 
 DSS reads mailbox identity and grant metadata, not mail content. It can
-cancel pending work but cannot create or advance it. On a disposable
-combined stack run [`check_crm_email_policy.py`](../check_crm_email_policy.py)
-with the [data-workflow fixture arguments](../README.md#disposable-checks).
-It uses a synthetic initialized grant with no mail provider and tests
-withdrawal, replay, owner-only history and absence of scheduled work.
-Do not add real mailboxes for this check.
+cancel pending work but cannot create or advance it.

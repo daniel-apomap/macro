@@ -345,9 +345,7 @@ together. Partial configuration fails startup; absent configuration denies vault
 Human requests evaluate `enable-passwords-v1` for their authenticated user only;
 missing, disabled or failed evaluations fail closed. Local explicitly enables it.
 `DSS_PASSWORDS_RUNTIME=selfhost` selects a static human-only snapshot and an
-HTTPS OpenBao transport restricted to `OPENBAO_CA_CERT_FILE`. Use the
-[self-host Passwords component](../../infra/k8s/self-host/storage-api/passwords/README.md)
-for trust and role prerequisites. This does not select local authentication.
+HTTPS OpenBao transport restricted to `OPENBAO_CA_CERT_FILE`. This does not select local authentication.
 Cleanup, reconciliation and internal team purge do not evaluate rollout flags.
 The session-only `/passwords/teams/{team}/imports/{import_id}/items` route accepts
 normalized import batches up to 4 MiB; its domain service reuses ordinary creation

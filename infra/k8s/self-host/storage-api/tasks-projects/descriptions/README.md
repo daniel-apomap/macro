@@ -35,11 +35,7 @@ On disposable PostgreSQL, run
 project fixture exercises the private and public listeners as distinct
 effective non-owner roles, including cross-replica edits, denial after a
 downgrade, reconnect, revocation and no DSS access to room bytes. The Form
-fixture leaves descriptions disabled. On the combined release also run
-[`check_project_descriptions.py`](../../data-workflows/check_project_descriptions.py)
-with the [data-workflow fixture](../../data-workflows/README.md#disposable-checks)
-arguments. That check uses the web's actual GraphQL mutations to seed and
-open a project and verifies live team sharing through the token endpoint.
+fixture leaves descriptions disabled.
 
 On the disposable 50,000-row seed, `EXPLAIN (ANALYZE, BUFFERS)` with a
 generic plan used point probes on `collab_surfaces_pkey`,
