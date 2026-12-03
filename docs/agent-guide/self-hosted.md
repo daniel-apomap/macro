@@ -10,6 +10,10 @@ destinations or point missing services at the hosted gateway. With
 answers every unrouted `/dss` request, so a missing feature fails with the
 service's own error rather than a gateway `404`.
 
+Hosted-only pages are the exception. Settings has no Usage, Billing or
+Downloads page, nor the Account plan card; their URLs open Account. The rail
+has no Downloads button.
+
 Members sign in with [email codes](login.md); there is no external sign-in.
 [Calls and meeting links](calls.md) run in DSS; guests can join standalone
 links without an account. [Calendar](calendar.md) is upstream's view; its
