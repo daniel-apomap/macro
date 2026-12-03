@@ -6,8 +6,7 @@ DSS's existing `POST /dss/search` accepts the upstream
 handles workspace Search, [Drive folder search](fixtures/drive_folder_search_request.json)
 and [My Tasks](fixtures/my_tasks_search_request.json). Search is partial by
 entity type. The response has no field for unsupported kinds; mixed requests
-return the supported kinds. OpenSearch mode and the legacy
-`workspace-documents` endpoint are unchanged.
+return the supported kinds. OpenSearch mode is unchanged.
 
 ## Search contract
 
@@ -134,9 +133,7 @@ Keep reading it across a sparse page.
    older room writer saves a native edit without enqueuing it, a fresh DSS
    search omits that body until a new writer enqueues a current revision. When
    rolling the room worker back, keep search on the DSS reader or close
-   `/dss/search`. Do not send traffic to a pre-projection `workspace-documents`
-   search handler while native projection rows exist. The new legacy handler
-   still returns only Markdown.
+   `/dss/search`. The room service no longer serves a search handler.
 
 ## In-channel Find
 
