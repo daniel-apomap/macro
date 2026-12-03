@@ -127,7 +127,10 @@ export const FooterActions = (props: {
         )}
       </Show>
       <DownloadsButton />
-      <HelpMenu />
+      {/* Its links reach the hosted Macro team, not the workspace's operator. */}
+      <Show when={import.meta.env.MODE !== 'selfhost'}>
+        <HelpMenu />
+      </Show>
       <SidebarOpenInSplitMenu
         content={() => SETTINGS_CONTENT}
         // Route through settings state so the menu reuses an open settings
