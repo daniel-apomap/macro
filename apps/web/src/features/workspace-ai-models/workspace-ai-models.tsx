@@ -73,7 +73,13 @@ export function WorkspaceAiModels() {
     return draft() ?? editableChoice(current, WORKSPACE_AI_MODEL_IDS);
   };
 
+  // The default model menu reports its value again whenever its options are
+  // rebuilt, which every edit does. Storing that unchanged choice would
+  // rebuild them once more, so each edit looped until the page gave up.
   const edit = (next: ModelChoice) => {
+    const current = choice();
+    if (current && !isChoiceChanged(next, current)) return;
+
     setDraft(next);
     setOutcome(undefined);
   };

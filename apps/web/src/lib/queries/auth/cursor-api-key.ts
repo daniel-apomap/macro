@@ -43,7 +43,8 @@ export function useCursorApiKeyStatusQuery(
 ) {
   return useQuery(() => ({
     queryKey: authKeys.cursorApiKeyStatus.queryKey,
-    enabled: enabled(),
+    // A self-hosted workspace has no Cursor integration to ask about.
+    enabled: enabled() && import.meta.env.MODE !== 'selfhost',
     queryFn: fetchCursorApiKeyStatus,
     placeholderData: NOT_CONNECTED,
   }));

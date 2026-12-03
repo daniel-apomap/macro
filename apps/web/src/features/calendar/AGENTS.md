@@ -22,7 +22,6 @@ Shared calendar rendering, event editing, preferences, and occurrence presentati
 | `primitives/create-calendar-panel-state.ts` | Exclusive sidebar card/editor occupancy. |
 | `primitives/create-calendar-panel-placement.ts` | Floating/pinned geometry and drag telemetry. |
 | `primitives/create-agenda-paging.ts` | Bounded Agenda windows and scroll anchors. |
-| `core/calendar-file.ts` | Bounded iCalendar file projection and snapshot export for the self-hosted route. |
 | `../calendar-view/views/mobile/month-bars.tsx` | Phone Month rendering and day-sheet focus. |
 | `../../components/date-time-range/DesktopCalendarTime.tsx` / `PhoneClockControls.tsx` | Shared event and availability clock controls. |
 | `availability/time-settings.tsx` | The availability field desktop/phone composition boundary. |
@@ -33,8 +32,6 @@ Shared calendar rendering, event editing, preferences, and occurrence presentati
 
 - Keep pure logic in `core/`, reactive behavior in `primitives/`, presentation in `components/`, and host composition in `views/`.
 - Reuse `../../lib/queries/calendar/`; never add a parallel event cache.
-- Keep `selfhost` Calendar Files pane-local and read-only. Reuse Agenda rows without provider queries, invitations, booking, persistence, or file-content telemetry.
-- Format Calendar Files' cross-day timed labels in the file preview; keep the shared Agenda row's default compact time range.
 - Keep Agenda on the navigation contract, never a FullCalendar view.
 - Keep Agenda route and in-window loading on shared ListSkeleton parts with the loaded heading and event-row geometry; keep empty days separate.
 - Compose phone settings inline with existing sheet parts and composer phone-menu choices; keep the shared clock controls for every availability time field.

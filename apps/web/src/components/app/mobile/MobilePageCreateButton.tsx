@@ -70,7 +70,6 @@ export function MobilePageCreateButton() {
       return { label: t('mobile.company'), onSelect: openCreateCompanyModal };
     }
     if (view === 'calendar') {
-      if (import.meta.env.MODE === 'selfhost') return undefined;
       return {
         label: t('mobile.event'),
         // Created away from the calendar, the event shows there next.
@@ -137,15 +136,7 @@ export function MobilePageCreateButton() {
   };
 
   return (
-    <Show
-      when={
-        foregroundView() !== 'agents' &&
-        !virtualKeyboardVisible() &&
-        !(
-          import.meta.env.MODE === 'selfhost' && foregroundView() === 'calendar'
-        )
-      }
-    >
+    <Show when={foregroundView() !== 'agents' && !virtualKeyboardVisible()}>
       <Switch
         fallback={
           <MobileCreateButton

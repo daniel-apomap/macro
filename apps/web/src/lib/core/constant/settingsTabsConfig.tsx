@@ -396,6 +396,19 @@ SETTINGS_SLUG_TO_TAB.set('team-connections', 'Connected');
  */
 const LEGACY_APP_SLUGS = new Set(['mobile-app', 'desktop-app']);
 
+/**
+ * A self-hosted workspace has no hosted plans, AI credits or app installers,
+ * so these pages and their links do not exist there.
+ */
+const SELFHOST_HIDDEN_TABS: ReadonlySet<SettingsTab> = new Set([
+  'Usage',
+  'Billing',
+  'Downloads',
+]);
+
+const isHiddenInSelfhost = (tab: SettingsTab): boolean =>
+  import.meta.env.MODE === 'selfhost' && SELFHOST_HIDDEN_TABS.has(tab);
+
 /** The URL slug for a settings tab (e.g. `Connected` → `connections`). */
 export const settingsTabToSlug = (tab: SettingsTab): string =>
   SETTINGS_TAB_SLUGS[tab];
@@ -405,10 +418,14 @@ export const settingsSlugToTab = (
   slug: string | null | undefined
 ): SettingsTab | undefined => {
   if (!slug) return undefined;
+
+  let tab = SETTINGS_SLUG_TO_TAB.get(slug);
   if (LEGACY_APP_SLUGS.has(slug)) {
-    return isPlatform('web') ? 'Downloads' : 'Native App';
+    tab = isPlatform('web') ? 'Downloads' : 'Native App';
   }
-  return SETTINGS_SLUG_TO_TAB.get(slug);
+  if (tab && isHiddenInSelfhost(tab)) return undefined;
+
+  return tab;
 };
 
 /**
@@ -422,6 +439,8 @@ export const useSettingsTabAvailable = () => {
   const workspaceSettings = useWorkspaceSettingsAvailable();
 
   return (tab: SettingsTab): boolean => {
+    if (isHiddenInSelfhost(tab)) return false;
+
     switch (tab) {
       case 'Appearance':
       case 'Account':

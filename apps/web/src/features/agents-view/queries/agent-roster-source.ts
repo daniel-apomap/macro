@@ -1,3 +1,4 @@
+import { CURSOR_BOT_ID } from '@core/constant/cursorAgent';
 import { useAgentsQuery } from '@queries/agents/agents';
 import { useAgentModelsQuery } from '@queries/agents/models';
 import { useCursorApiKeyStatusQuery } from '@queries/auth/cursor-api-key';
@@ -39,8 +40,8 @@ export function createAgentRosterSource(): AgentRosterSource {
   );
 
   const agents = () => (agentsQuery.isSuccess ? agentsQuery.data : []);
-  const roster = createMemo(() =>
-    buildAgentRoster({
+  const roster = createMemo(() => {
+    const everyone = buildAgentRoster({
       agents: agents(),
       runtimes: harnessesQuery.isSuccess ? harnessesQuery.data : [],
       cursorConnected: cursorConnected(),
@@ -54,14 +55,21 @@ export function createAgentRosterSource(): AgentRosterSource {
             ? (cursorDefaults.data.currentModel ?? undefined)
             : undefined))
         : undefined,
-    })
-  );
+    });
+
+    // A self-hosted workspace has no Cursor integration.
+    if (import.meta.env.MODE !== 'selfhost') return everyone;
+    return everyone.filter((agent) => agent.id !== CURSOR_BOT_ID);
+  });
 
   return {
     roster,
     loading: () => agentsQuery.isPending,
+    // The self-hosted build never asks for the Cursor status, so its
+    // placeholder never settles there.
     availabilityLoading: () =>
-      harnessesQuery.isPending || cursorStatus.isPlaceholderData,
+      harnessesQuery.isPending ||
+      (import.meta.env.MODE !== 'selfhost' && cursorStatus.isPlaceholderData),
     error: () => agentsQuery.isError,
     cursorConnected,
   };

@@ -64,28 +64,31 @@ export function AgentSetupStrips(props: {
 
   return (
     <section ref={setup} aria-label="Agent setup" class="flex flex-col gap-3">
-      <Show
-        when={cursorConnected()}
-        fallback={
+      {/* A self-hosted workspace has no Cursor integration. */}
+      <Show when={import.meta.env.MODE !== 'selfhost'}>
+        <Show
+          when={cursorConnected()}
+          fallback={
+            <SetupStrip
+              icon={<CursorIcon />}
+              title="Connect Cursor"
+              subject="Cursor"
+              description="Use your Cursor subscription to run agents in Macro."
+              action="Connect"
+              onAction={props.onCursor}
+            />
+          }
+        >
           <SetupStrip
             icon={<CursorIcon />}
-            title="Connect Cursor"
+            title="Cursor"
             subject="Cursor"
-            description="Use your Cursor subscription to run agents in Macro."
-            action="Connect"
+            description="Runs on your Cursor plan."
+            status="Connected"
+            action="Manage"
             onAction={props.onCursor}
           />
-        }
-      >
-        <SetupStrip
-          icon={<CursorIcon />}
-          title="Cursor"
-          subject="Cursor"
-          description="Runs on your Cursor plan."
-          status="Connected"
-          action="Manage"
-          onAction={props.onCursor}
-        />
+        </Show>
       </Show>
       <Show
         when={paired().length > 0}
