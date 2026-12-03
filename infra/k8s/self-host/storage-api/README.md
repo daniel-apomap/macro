@@ -45,8 +45,8 @@ Redis must support streams.
 
 With SQS consumers off, the reminder, webhook and delete pollers do not
 run unless the [queue component](queue/README.md) replaces them. Permanent
-deletion and folder duplication fail closed unless the
-[private lifecycle backends](file-lifecycle/README.md) are set.
+deletion and folder duplication are not available: DSS refuses them before
+changing any data.
 
 Create `workspace-ca` with the database CA's `ca.crt`; both DSNs use
 `sslmode=verify-full` and `sslrootcert=/trust/ca.crt` with the certificate's

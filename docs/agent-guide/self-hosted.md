@@ -162,12 +162,6 @@ direct user grants when restricting the link to Off or Team.
 uses two independent logins for the same account. It checks that logging out
 one session closes that session's room and the other session can still save.
 
-With the opt-in [private folder copy mode](../../infra/k8s/self-host/storage-api/file-lifecycle/README.md),
-Drive's existing **Duplicate** action supports a wholly owned folder with
-one media-free plain Markdown note. The copy starts private and contains the
-last committed text, not the original note's edit history. Unsupported items
-and edits that commit during the copy cause the whole copy to fail.
-
 ## Private feature test evidence
 
 Test backend behavior and access rules through signed-in API and socket

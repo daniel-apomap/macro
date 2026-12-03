@@ -78,15 +78,17 @@ a channel returns its computers to the default channel.
 
 Fork-only tables; back each up in the same MacroDB snapshot as what it references.
 
-- `workspace_sync.*`: private Loro rooms, form drafts, project descriptions and
-  folder-copy tickets. Never reinitialize a retired room ID.
+- `workspace_sync.*`: private Loro rooms, form drafts and project
+  descriptions. Never reinitialize a retired room ID.
+  `workspace_sync.folder_copy_tickets` and `install_folder_copy_room` are
+  unused.
 - `workspace_static_files.files`: upload purpose and first source; only the
   static-files component enables its binding triggers.
 - `bulk_upload_requests*`: folder archive status for the projects adapter; no
   DynamoDB backfill.
-- `private_drive_*`: pinned upload versions, optional text projection and copy
-  staging. No document FK on the version journal; never backfill from a bucket
-  listing. The document reference guards stay off by default.
+- `private_drive_*` tables, `private_drive_search_source` and the disabled
+  `private_drive_*_document_ref` guard triggers are unused; nothing reads or
+  writes them.
 - `workspace_queue`: `pg_queue` pending messages and dead letters.
 - `workspace_call_capture`: one capture attempt per live call; no audio or text.
 - `workspace_auth.*`: team bootstrap, member removal and feature flags; only the

@@ -4,8 +4,7 @@ Connects the Drive file picker, PDF viewer and Image block to upstream DSS.
 PNG, JPEG, GIF and WebP serve their original bytes. DOCX and PPTX open as PDF
 previews with the original available for download; Office formats are not
 editable. The [processing component](processing/README.md) adds folder ZIP
-import and text reads; permanent deletion and copy are the
-[lifecycle backends](../file-lifecycle/README.md).
+import and text reads. Permanent deletion and folder copy are not available.
 
 ## Install together
 
@@ -15,9 +14,7 @@ import and text reads; permanent deletion and copy are the
      `DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN` unset.
    - `drive-files`: also DOCX and PPTX, with the preview worker (steps 4-5).
 2. Apply [`grants.sql`](grants.sql) (the room schema reads for the share
-   projection) as the owner, on top of the route-all grants. Apply the
-   MacroDB migrations, including `support_private_drive_pptx`, before the
-   PPTX-capable DSS image.
+   projection) as the owner, on top of the route-all grants.
 3. Keep `OVERRIDE_APP_SERVICE_URL` equal to the workspace origin and
    `DSS_SQS_CONSUMERS_ENABLED=false`. Build the `MODE=selfhost` web image
    with `VITE_ENABLE_DOCX_TO_PDF=true` and both Office editors off.

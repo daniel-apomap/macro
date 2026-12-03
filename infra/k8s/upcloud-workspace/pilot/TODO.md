@@ -32,7 +32,7 @@ cluster's `pilot-release-overlay` records what is installed.
   PDF annotation writes or citation extraction.
   [Static attachments](../../self-host/static-files/README.md#gaps) have a
   25 MiB limit and no resized variants, scanning or abandoned-upload cleanup.
-  Folder copying and permanent deletion are not enabled.
+  Folder copying and permanent deletion are not available.
 - **Document portability:** no importer for hosted editor rooms; Markdown
   export leaves out attachments, comments and edit history.
 - **Search:** [PostgreSQL search](../../../../crates/search_service/SELF_HOST_SEARCH.md)

@@ -13,8 +13,8 @@ Selecting multiple files queues them in that tab. A failed upload does not
 cancel the rest of the selection.
 Drive checks direct and inherited folder grants each time it fetches preview
 bytes. A copied preview URL does not grant access. This profile does not
-enable access request submission or review, other file types or permanent file
-deletion by default. An installation can add [Drive processing](../../infra/k8s/self-host/storage-api/drive-files/processing/README.md)
+enable access request submission or review, other file types, permanent file
+deletion or folder copy. An installation can add [Drive processing](../../infra/k8s/self-host/storage-api/drive-files/processing/README.md)
 for permission-checked text reads of PDFs and Office previews.
 
 ## Files — `/app/component/documents`
@@ -51,11 +51,7 @@ permanent deletion and team sharing also use these mutations. A denied or failed
 GraphQL write must not retry through REST or report success; mixed bulk actions
 retain successful siblings. A self-hosted storage API without a permanent
 cleanup backend refuses permanent file, task and folder deletion and folder
-duplication. The owner can still move, trash or restore those items. The
-optional [private lifecycle backends](../../infra/k8s/self-host/storage-api/file-lifecycle/README.md)
-require a signed-in human session for Delete Forever on eligible, trashed
-private Drive uploads and for copying wholly owned folder trees. The selected
-copy mode determines which trees qualify. Neither backend enables folder deletion.
+duplication. The owner can still move, trash or restore those items.
 Chats can't be duplicated: the copy action skips them,
 and a bulk copy that includes one fails before any write. For a GraphQL delete,
 check that maintained lists stay hidden through the handoff from the optimistic

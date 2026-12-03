@@ -27,8 +27,7 @@ buckets, their credential, or their network policy.
    type and revision, and must name the exact version when compensating.
 
 `enable_drive_object_version_reads` adds only `s3:GetObjectVersion` on the
-same keys, for copying or indexing by recorded version. It does not replace
-checking the viewer's grant and revision.
+same keys. No current feature reads by recorded version.
 
 ### If the state lock fails
 
