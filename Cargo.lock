@@ -7228,7 +7228,6 @@ dependencies = [
  "email",
  "embedding",
  "entity_access",
- "entity_access_db_utils",
  "entity_access_management",
  "entity_mutation",
  "entity_registry",

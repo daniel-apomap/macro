@@ -178,32 +178,6 @@ pub enum CallSummarizerBackend {
     Mistral,
 }
 
-/// Private file publication and cleanup through the MacroDB outbox.
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum PrivateFileCleanupMode {
-    /// Do not record new object versions or run cleanup.
-    Disabled,
-    /// Record new versions and drain old work, without accepting new deletes.
-    Drain,
-    /// Also admit supported deletes on the existing GraphQL mutation.
-    Postgres,
-}
-
-/// Private folder duplication backend.
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PrivateFolderDuplication {
-    /// Atomically copy folder names and hierarchy only; reject filed content.
-    FoldersOnly,
-    /// Copy eligible private binaries and run staging cleanup.
-    Binary,
-    /// Also allow one checked, media-free plain Markdown note in a tree.
-    BinaryAndMarkdown,
-    /// Keep cleaning abandoned binary copies while admitting folder-only copies.
-    BinaryDrain,
-}
-
 /// The configuration parameters for the application.
 #[derive(macro_config::MacroConfig)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -359,18 +333,6 @@ pub struct Config {
     #[macro_config_default(false)]
     pub dss_private_drive_text_enabled: bool,
 
-    /// Persist bounded PDF and converted DOCX text for private PostgreSQL search.
-    #[macro_config_default(false)]
-    pub dss_private_drive_search_enabled: bool,
-
-    /// Optional private object version journal and cleanup worker.
-    #[macro_config_default(PrivateFileCleanupMode::Disabled)]
-    pub dss_private_file_cleanup: PrivateFileCleanupMode,
-
-    /// Optional private folder duplication and copy cleanup backend.
-    #[macro_config_default(None)]
-    pub dss_private_folder_duplication: Option<PrivateFolderDuplication>,
-
     /// Whether calendar events participate in search. Off by default so a
     /// deployed environment can carry the code before its calendar index has
     /// been created and backfilled — with this false, calendar events are
@@ -517,14 +479,6 @@ impl Config {
     /// Validate either private upload profile before creating its adapters.
     pub fn private_drive_converter_origin(&self) -> anyhow::Result<Option<reqwest::Url>> {
         anyhow::ensure!(
-            !self.dss_private_drive_search_enabled
-                || (matches!(
-                    self.dss_search_backend,
-                    SearchBackend::Postgres | SearchBackend::PostgresWithChannelFind
-                ) && self.dss_private_drive_converter_origin.is_some()),
-            "DSS_PRIVATE_DRIVE_SEARCH_ENABLED requires PostgreSQL search and the private Drive converter"
-        );
-        anyhow::ensure!(
             !self.private_drive_uploads_enabled()
                 || (self.dss_private_pdf_reads && !self.dss_sqs_consumers_enabled),
             "private Drive uploads require private PDF reads and disabled SQS consumers"
@@ -557,46 +511,6 @@ impl Config {
         anyhow::ensure!(
             endpoint.scheme() == "https" && is_bare_origin(&endpoint),
             "DSS_PRIVATE_PDF_READS requires a private S3 HTTPS origin"
-        );
-        Ok(())
-    }
-
-    /// The private backends must never replace or run beside hosted cleanup.
-    pub fn validate_private_drive_lifecycle(&self) -> anyhow::Result<()> {
-        let file_cleanup = !matches!(
-            self.dss_private_file_cleanup,
-            PrivateFileCleanupMode::Disabled
-        );
-        if !file_cleanup && self.dss_private_folder_duplication.is_none() {
-            return Ok(());
-        }
-        anyhow::ensure!(
-            self.production_auth() && !self.dss_sqs_consumers_enabled,
-            "private Drive lifecycle requires production authentication and disabled SQS consumers"
-        );
-        anyhow::ensure!(
-            !file_cleanup || self.dss_private_pdf_reads,
-            "private Drive cleanup requires the private PDF reads profile"
-        );
-        anyhow::ensure!(
-            !matches!(
-                self.dss_private_folder_duplication,
-                Some(
-                    PrivateFolderDuplication::Binary
-                        | PrivateFolderDuplication::BinaryAndMarkdown
-                        | PrivateFolderDuplication::BinaryDrain
-                )
-            ) || file_cleanup,
-            "binary folder copy and drain require the private file publication journal"
-        );
-        anyhow::ensure!(
-            !matches!(
-                self.dss_private_folder_duplication,
-                Some(
-                    PrivateFolderDuplication::Binary | PrivateFolderDuplication::BinaryAndMarkdown
-                )
-            ) || self.private_drive_uploads_enabled(),
-            "binary folder copy requires the Drive profile that can open the published files"
         );
         Ok(())
     }

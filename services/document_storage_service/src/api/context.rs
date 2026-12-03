@@ -1128,8 +1128,6 @@ pub(crate) struct ApiContext {
     pub properties_service: Arc<PropertiesService>,
     /// `None` means PostgreSQL search was selected at startup.
     pub opensearch_client: Option<Arc<OpensearchClient>>,
-    /// Optional store identity for checking private search text publications.
-    pub private_drive_search_store: Option<search_service::PrivateDriveSearchStore>,
     pub authorization_state: MacroAuthorizationState<AuthorizationService>,
     pub jwt_validation_args: JwtValidationArgs,
     pub config: Arc<Config>,
@@ -1213,7 +1211,6 @@ impl From<&ApiContext> for SearchHandlerState {
                 ctx.config.dss_search_backend,
                 crate::config::SearchBackend::PostgresWithChannelFind
             ),
-            private_drive_search_store: ctx.private_drive_search_store.clone(),
             entity_access_service: ctx.entity_access_service.clone(),
             authorization_state: ctx.authorization_state.clone(),
             agent_session_search_metadata: Arc::new(AgentSessionSearchMetadataServiceImpl::new(

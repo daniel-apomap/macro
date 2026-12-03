@@ -9,7 +9,6 @@ pub mod entity_mutation;
 pub mod filed_items;
 pub(crate) mod notifications;
 pub mod passwords_access;
-pub(crate) mod private_folder_copy;
 pub mod queues;
 pub mod replica_position;
 pub mod saved_view_changes;

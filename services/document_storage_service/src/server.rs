@@ -79,16 +79,10 @@ use connection_gateway_client::client::ConnectionGatewayClient;
 use documents_hex::domain::models::CloudFrontConfig;
 use documents_hex::domain::pdf_read::{PrivatePdfReads, PrivatePdfService};
 use documents_hex::domain::private_file::PrivateFileUploadService;
-use documents_hex::domain::private_file_deletion::{
-    PrivateFileCleanup, PrivateFileDeletion, PrivateFileDeletionService,
-};
-use documents_hex::domain::private_search_text::PrivateSearchTextWorker;
 use documents_hex::domain::service::DocumentServiceImpl;
 use documents_hex::inbound::axum_router::DocumentRouterState;
 use documents_hex::outbound::markdown_init::LexicalSyncMarkdownInitializer;
-use documents_hex::outbound::pg_document_repo::{PgDocumentRepo, PrivateFileStore};
-use documents_hex::outbound::pg_private_file_deletion::PgPrivateFileDeletion;
-use documents_hex::outbound::pg_private_search_text::PgPrivateSearchText;
+use documents_hex::outbound::pg_document_repo::PgDocumentRepo;
 use documents_hex::outbound::private_file::{HttpPrivateOfficeConverter, S3PrivateUploadObjects};
 use documents_hex::outbound::private_text::HttpPrivateTextExtractor;
 use documents_hex::outbound::s3_upload_url::S3UploadUrlAdapter;
@@ -252,7 +246,6 @@ async fn run_server() -> anyhow::Result<()> {
     let opensearch_config = config.opensearch_config()?;
     let private_s3_endpoint = macro_aws_config::s3_endpoint();
     config.validate_private_pdf_reads(private_s3_endpoint.as_deref())?;
-    config.validate_private_drive_lifecycle()?;
     let passwords_provider = config.passwords_provider()?;
     let private_drive_converter_origin = config.private_drive_converter_origin()?;
     let sqs_consumers_enabled = config.dss_sqs_consumers_enabled;
@@ -414,10 +407,9 @@ async fn run_server() -> anyhow::Result<()> {
     let conn_gateway_client =
         ConnectionGatewayClient::new(config.internal_api_key.to_string(), gateway_url.to_string());
 
-    let sync_service_url = SyncServiceUrl::new()?;
     let sync_service_client = Arc::new(SyncServiceClient::new(
         config.sync_service_auth_key.as_ref().to_string(),
-        sync_service_url.to_string(),
+        SyncServiceUrl::new()?.to_string(),
     ));
 
     let lexical_client = Arc::new(LexicalClient::new(
@@ -721,91 +713,6 @@ async fn run_server() -> anyhow::Result<()> {
         OwnedEntityRegistrar::new(OwnerGrantPolicy::new(PgBotsRepo::new(db.clone())));
     let document_repo = PgDocumentRepo::new(db.clone(), owned_entity_registrar.clone());
     let pdf_repo = config.dss_private_pdf_reads.then(|| document_repo.clone());
-    use crate::config::PrivateFileCleanupMode;
-    let cleanup_enabled = !matches!(
-        config.dss_private_file_cleanup,
-        PrivateFileCleanupMode::Disabled
-    );
-    let private_file_store = if cleanup_enabled || config.dss_private_drive_search_enabled {
-        Some(PrivateFileStore {
-            origin: reqwest::Url::parse(
-                private_s3_endpoint
-                    .as_deref()
-                    .context("missing private object endpoint")?,
-            )?
-            .origin()
-            .ascii_serialization(),
-            bucket: config.document_storage_bucket.to_string(),
-        })
-    } else {
-        None
-    };
-    let private_file_objects =
-        if config.private_drive_uploads_enabled() || private_file_store.is_some() {
-            Some(
-                S3PrivateUploadObjects::connect(
-                    macro_aws_config::s3_client().await,
-                    config.document_storage_bucket.to_string(),
-                )
-                .await?,
-            )
-        } else {
-            None
-        };
-
-    let private_file_deletion: Option<Arc<dyn PrivateFileDeletion>> = if let Some(store) =
-        private_file_store.clone().filter(|_| cleanup_enabled)
-    {
-        let queue = PgPrivateFileDeletion::new(db.clone(), store);
-        let objects = private_file_objects
-            .clone()
-            .context("missing private object adapter for cleanup")?;
-        consumer_tracker.spawn(service::private_file_cleanup::run(
-            PrivateFileCleanup::new(queue.clone(), objects, macro_event_broker.clone()),
-            consumer_cancellation_token.clone(),
-        ));
-        match config.dss_private_file_cleanup {
-            PrivateFileCleanupMode::Postgres => Some(Arc::new(PrivateFileDeletionService(queue))),
-            PrivateFileCleanupMode::Drain | PrivateFileCleanupMode::Disabled => None,
-        }
-    } else {
-        None
-    };
-    let (publication_repo, private_drive_search_store) = if config.dss_private_drive_search_enabled
-    {
-        let store = private_file_store
-            .clone()
-            .context("missing private search source store")?;
-        let origin = private_drive_converter_origin
-            .as_ref()
-            .context("missing private search parser origin")?;
-        let objects = private_file_objects
-            .clone()
-            .context("missing private search object adapter")?;
-        consumer_tracker.spawn(service::private_search_text::run(
-            PrivateSearchTextWorker::new(
-                PgPrivateSearchText::new(db.clone(), store.clone()),
-                objects,
-                HttpPrivateTextExtractor::new(origin)?,
-            ),
-            consumer_cancellation_token.clone(),
-        ));
-        let search_store = search_service::PrivateDriveSearchStore {
-            origin: store.origin.clone(),
-            bucket: store.bucket.clone(),
-        };
-        (
-            document_repo.clone().with_private_search_text(store),
-            Some(search_store),
-        )
-    } else {
-        (
-            document_repo
-                .clone()
-                .with_private_file_store(private_file_store.clone()),
-            None,
-        )
-    };
     let private_file_uploads = if config.private_drive_uploads_enabled() {
         use documents_hex::inbound::axum_router::private_file::PrivateFileRoutes;
 
@@ -822,10 +729,12 @@ async fn run_server() -> anyhow::Result<()> {
             "private Drive requires a 32-byte document permission key"
         );
         let uploads = PrivateFileUploadService::new(
-            publication_repo.clone(),
-            private_file_objects
-                .clone()
-                .context("missing private object adapter for upload")?,
+            document_repo.clone(),
+            S3PrivateUploadObjects::connect(
+                macro_aws_config::s3_client().await,
+                config.document_storage_bucket.to_string(),
+            )
+            .await?,
             private_drive_converter_origin
                 .as_ref()
                 .map(HttpPrivateOfficeConverter::new)
@@ -913,72 +822,9 @@ async fn run_server() -> anyhow::Result<()> {
             entity_access_management_service.clone(),
         ));
 
-    use crate::config::PrivateFolderDuplication;
-    use projects_hex::domain::duplicate::folders_only::{FolderOnlyCopyService, PrivateFolderCopy};
-    let project_repo = PgProjectRepo::new(db.clone(), owned_entity_registrar.clone());
-    let private_folder_copy: Option<Arc<dyn PrivateFolderCopy>> =
-        match config.dss_private_folder_duplication {
-            None => None,
-            Some(PrivateFolderDuplication::FoldersOnly) => Some(Arc::new(
-                FolderOnlyCopyService::new(project_repo.clone(), macro_event_broker.clone()),
-            )),
-            Some(
-                backend @ (PrivateFolderDuplication::Binary
-                | PrivateFolderDuplication::BinaryAndMarkdown
-                | PrivateFolderDuplication::BinaryDrain),
-            ) => {
-                let repo = outbound::private_folder_copy::PgPrivateFolderCopy::new(
-                    db.clone(),
-                    project_repo.clone(),
-                    publication_repo,
-                    private_file_store.context("missing private Drive copy store identity")?,
-                );
-                let objects =
-                    private_file_objects.context("missing private Drive copy object adapter")?;
-                consumer_tracker.spawn(service::private_folder_copy::cleanup::run(
-                    repo.clone(),
-                    objects.clone(),
-                    consumer_cancellation_token.clone(),
-                ));
-                if !matches!(backend, PrivateFolderDuplication::BinaryDrain) {
-                    let native: Option<Arc<dyn service::private_folder_copy::StageNativeCopy>> =
-                        if matches!(backend, PrivateFolderDuplication::BinaryAndMarkdown) {
-                            anyhow::ensure!(
-                                sync_service_url.inner().owned_inner().is_some(),
-                                "private Markdown folder copy requires OVERRIDE_SYNC_SERVICE_URL"
-                            );
-                            Some(Arc::new(outbound::private_folder_copy::RoomCopyStager {
-                                client: sync_service_client::FolderCopyClient::new(
-                                    &sync_service_url.to_string(),
-                                    config.sync_service_auth_key.as_ref(),
-                                )?,
-                                key: config.document_permission_jwt.to_string(),
-                            }))
-                        } else {
-                            None
-                        };
-                    Some(Arc::new(
-                        service::private_folder_copy::BinaryFolderCopy::new(
-                            repo,
-                            objects,
-                            outbound::private_folder_copy::EntityPrivateCopyAccess(
-                                entity_access_service.clone(),
-                            ),
-                            macro_event_broker.clone(),
-                        )
-                        .with_optional_native(native),
-                    ))
-                } else {
-                    Some(Arc::new(FolderOnlyCopyService::new(
-                        project_repo.clone(),
-                        macro_event_broker.clone(),
-                    )))
-                }
-            }
-        };
     let project_service = Arc::new(
         ProjectServiceImpl::new(
-            project_repo,
+            PgProjectRepo::new(db.clone(), owned_entity_registrar.clone()),
             S3ProjectUploadAdapter::new(
                 macro_aws_config::s3_client().await,
                 config.document_storage_bucket.as_ref(),
@@ -3035,8 +2881,7 @@ async fn run_server() -> anyhow::Result<()> {
             )),
             permanent_deletion,
             initiative_service.clone(),
-        )
-        .with_private_drive_operations(private_file_deletion, private_folder_copy),
+        ),
     );
 
     // Routine writes still use the scheduled-action service. Read from the
@@ -3384,7 +3229,6 @@ async fn run_server() -> anyhow::Result<()> {
         system_properties_service: system_properties_service.clone(),
         properties_service: properties_service.clone(),
         opensearch_client,
-        private_drive_search_store,
         passwords_state,
         passwords_agent_state,
         authorization_state: authorization_state.clone(),

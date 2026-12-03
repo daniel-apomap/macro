@@ -94,8 +94,6 @@ threads, pins, recents, notifications, folders, activity.
   them partway. Hosted duplication copies documents and chats through
   `entity_mutation/project_contents.rs`, the projects domain's
   `ProjectContentCopier` port.
-- `src/service/private_folder_copy.rs`: opt-in private folder copy; publishes
-  only a complete revalidated tree.
 - `GET /threads/{thread_id}/channel-shares` lists explicit grants for an
   authenticated thread owner. The read checks current membership in each
   returned channel and sends the channel metadata needed by the roster.
@@ -113,7 +111,6 @@ threads, pins, recents, notifications, folders, activity.
   drain with event broker publishes.
 - `src/service/delete_document_worker.rs`: background worker handling document
   deletion side effects (feature-gated: `delete_document_worker`).
-  `src/service/private_file_cleanup.rs` drains exact-version private deletes.
 - `src/released_attachments.rs`: drains `released_email_attachment_documents`
   on LISTEN `email_attachment_documents_released` and a one-minute sweep,
   through the documents domain's `ReleasedAttachmentService`, which trashes
