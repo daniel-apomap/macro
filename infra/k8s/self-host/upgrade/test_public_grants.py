@@ -9,6 +9,7 @@ from pathlib import Path
 
 UPGRADE = Path(__file__).resolve().parent
 SELF_HOST = UPGRADE.parent
+MIGRATIONS = SELF_HOST.parents[2] / "crates/macro_db_client/migrations"
 TOOLS = ("initdb", "pg_ctl", "createdb", "psql")
 ROLE_SCRIPTS = {
     "dss": ("storage_role", SELF_HOST / "storage-api/route-all/grants.sql"),
@@ -164,3 +165,47 @@ class PublicGrants(unittest.TestCase):
         self.psql("CREATE TABLE added_later (id int)")
         denied = self.psql("SELECT * FROM added_later", role="Mixed Runtime", check=False)
         self.assertIn("permission denied", denied.stderr)
+
+    def test_agent_owner_grants_without_temp_when_the_projection_is_off(self):
+        self.psql("""
+            REVOKE TEMPORARY ON DATABASE :"DBNAME" FROM PUBLIC;
+            CREATE TYPE "AccessLevel" AS ENUM ('owner');
+            CREATE TABLE "Document" (id text PRIMARY KEY, "updatedAt" timestamp, "deletedAt" timestamp);
+            CREATE TABLE "Chat" (LIKE "Document" INCLUDING ALL);
+            CREATE TABLE "Project" (LIKE "Document" INCLUDING ALL);
+            CREATE TABLE document_sub_type (document_id text, sub_type text);
+        """)
+        for migration in (
+            "20260331152752_add_entity_access_table.sql",
+            "20261118161741_source_items.sql",
+            "20261118162031_source_items_enable.sql",
+        ):
+            self.psql(args=("--single-transaction", "-f", MIGRATIONS / migration))
+        self.psql("""
+            GRANT SELECT, INSERT, UPDATE ON entity_access TO agents;
+            GRANT USAGE ON SEQUENCE entity_access_id_seq TO agents;
+            SELECT source_items_mark_backfilled(maintained_since) FROM source_items_control;
+        """)
+        self.assertEqual(self.psql("SELECT source_items_exact()").stdout.strip(), "t")
+
+        grant = """
+            INSERT INTO entity_access (entity_id, entity_type, source_id, source_type, access_level)
+            VALUES ('00000000-0000-4000-8000-000000000001', 'agent_session', 'fixture_owner', 'user', 'owner')
+            ON CONFLICT (entity_id, entity_type, source_id, source_type)
+            WHERE granted_from_project_id IS NULL
+            DO UPDATE SET access_level = EXCLUDED.access_level, updated_at = NOW()
+            WHERE entity_access.access_level != 'owner';
+        """
+        denied = self.psql(grant, role="agents", check=False)
+        self.assertNotEqual(denied.returncode, 0)
+        self.assertIn("permission denied to create temporary tables", denied.stderr)
+
+        for _ in range(2):
+            self.psql(args=("-f", UPGRADE / "disable-source-items.sql"))
+            self.psql(grant, role="agents")
+        status = self.psql("SELECT source_items_enabled_triggers(), source_items_exact()")
+        self.assertEqual(status.stdout.strip(), "0|f")
+        self.assertEqual(self.psql("SELECT count(*) FROM entity_access").stdout.strip(), "1")
+        still_denied = self.psql("CREATE TEMP TABLE scratch (id int)", role="agents", check=False)
+        self.assertNotEqual(still_denied.returncode, 0)
+        self.assertIn("permission denied to create temporary tables", still_denied.stderr)

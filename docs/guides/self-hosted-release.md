@@ -77,8 +77,10 @@ approved. Deploy the tested digests without rebuilding them.
 4. Migrations: first remove the legacy [DSS and harness public defaults](../../infra/k8s/self-host/upgrade/README.md#public-runtime-grants)
    on existing installs. Run sqlx-cli 0.8.6 `migrate info`, then `migrate run`,
    as the database owner from a short-lived pod (the database is private).
-   Stop on any checksum mismatch. Then apply the changed `grants.sql` files
-   and named grants for new objects.
+   Stop on any checksum mismatch. If Soup does not use `source_items`,
+   [disable its write triggers](../../infra/k8s/self-host/upgrade/README.md#optional-soup-listing-projection)
+   before applying the changed `grants.sql` files and named grants for new
+   objects.
 5. Roll out, watch `kubectl logs` for errors, run signed-out probes
    (`/dss/*` → 401, private paths → 404).
 6. Write the changed overlay files back to `pilot-release-overlay` and record

@@ -170,7 +170,8 @@ migrations, RustFS bytes, application behavior, or whether images can roll.
    route-all or harness installation, remove legacy
    [public defaults](#public-runtime-grants) before applying SQLx. Run SQLx as
    the migration owner and Better Auth's `migrate` against its separate DB.
-   Then reapply the [runtime SQL grants](../web/documents-grants.sql) and the
+   Turn off [unused `source_items` maintenance](#optional-soup-listing-projection)
+   before reapplying the [runtime SQL grants](../web/documents-grants.sql) and the
    installed components' grant files. Do not grant the application
    migration-owner privileges. Review obsolete grants separately.
 4. When old and new binaries can coexist, make additive changes first, roll
@@ -220,3 +221,30 @@ relations, apart from the ledger and extension objects. It is not a
 least-privilege inventory. Apply the installed components' named grants
 separately. Do not run the bootstrap during upgrades or use it to expand
 an existing role after a migration.
+
+## Optional Soup listing projection
+
+The upstream enable migration `20261118162031_source_items_enable.sql`
+installs write triggers even when `SOUP_SOURCE_ITEMS_ENABLED` is off. The
+`entity_access` trigger prepares temporary tables before it filters to the
+tracked entity kinds. An agent session creation therefore fails on a
+restricted harness login without `TEMPORARY`, even though the projection
+does not track agent sessions.
+
+If all DSS readers leave `SOUP_SOURCE_ITEMS_ENABLED` off, run the upstream
+disable procedure after SQLx and before qualifying or rolling out the
+services. Do not grant temporary tables as a workaround for an unused
+projection. From the repository root, as the MacroDB migration owner:
+
+```sh
+psql -X "$OWNER_URL" -f infra/k8s/self-host/upgrade/disable-source-items.sql
+```
+
+The procedure takes brief `SHARE ROW EXCLUSIVE` locks on the five inputs.
+Run it in a quiet window. The transaction aborts if it cannot acquire the
+locks in time. It changes no user rows or grants, and `source_items_exact()`
+must return false afterward. Qualify new AI chats with the actual restricted
+harness login and check Home and Drive against canonical reads. To opt in
+later, follow the [upstream runbook](../../../../docs/runbooks/source-items.md)
+to qualify writer privileges, install the triggers, backfill, and audit
+before enabling the read flag.

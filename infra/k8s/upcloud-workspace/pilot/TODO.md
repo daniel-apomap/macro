@@ -52,6 +52,11 @@ are approved dependencies. Running an SMTP server is out of scope.
   notifications do not. [In-app notifications](../../self-host/notifications/)
   do not provide mail digests, mobile push or automatic replay after a missed
   live update.
+- **AI tab on the pilot:** Session creation can fail before the provider call.
+  The upstream grant trigger requires temporary tables even though the pilot
+  does not read the `source_items` projection. Apply the
+  [projection opt-out](../../self-host/upgrade/README.md#optional-soup-listing-projection)
+  without widening privileges, then retry a signed-in chat.
 - **Identity and calls:** no directory provisioning, domain auto-join,
   additional team creation or team deletion. Enrollment and offboarding are
   operator actions. Offboarding does not disconnect a participant already
@@ -75,6 +80,10 @@ are approved dependencies. Running an SMTP server is out of scope.
 
 ## Maintenance follow-ups
 
+- PostgreSQL reached its ordinary connection limit during the AI
+  investigation. Set a connection budget across services and leave room for
+  auth and operator connections. Investigate any remaining session or model
+  settings `503`s separately from chat creation.
 - The private connection gateway starts the upstream frecency aggregator, but
   its [database role](../../self-host/connections/gateway-grants.sql) only
   records events. The pilot logs show `frecency_events` permission errors.

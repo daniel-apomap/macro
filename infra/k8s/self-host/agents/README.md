@@ -39,7 +39,9 @@ harness to the private database policy and the registry pull Secret.
      upstream sends `INTERNAL_API_KEY`, which the private Lexical refuses, and
      every chat prompt is composed by Lexical.
 3. **Migrations.** Apply the MacroDB migrations, including
-   `20261130210125_workspace_ai_model_policy.sql`.
+   `20261130210125_workspace_ai_model_policy.sql`. For installations not
+   using `source_items`, [disable its write triggers](../upgrade/README.md#optional-soup-listing-projection)
+   so chat creation does not require `TEMPORARY`.
 4. **Database login.** Create a dedicated non-owner login with no role
    memberships (for example `pilot_agents`). On a new login apply the
    [one-time public compatibility bootstrap](../upgrade/README.md#public-runtime-grants).

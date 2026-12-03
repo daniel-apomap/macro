@@ -20,7 +20,9 @@ below. An older upstream image will not become private just because it
 receives these variables.
 
 Before scaling to one replica, apply the MacroDB migrations as the migration
-owner. Include `self-host/storage-api/runtime` after this component and apply
+owner. If the deployment leaves `SOUP_SOURCE_ITEMS_ENABLED` off, also
+[turn off maintenance for the unused projection](../upgrade/README.md#optional-soup-listing-projection).
+Include `self-host/storage-api/runtime` after this component and apply
 its [base runtime grants](runtime/grants.sql) to the service's dedicated
 non-owner login. Use the same grant file in development and production:
 it covers Home, Drive, and the Chat conversation list. Reapply it on
