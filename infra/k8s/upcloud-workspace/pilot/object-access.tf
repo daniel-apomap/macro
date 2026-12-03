@@ -14,7 +14,6 @@ resource "upcloud_managed_object_storage_policy" "documents" {
       Effect = "Allow"
       Action = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]
       Resource = [
-        "arn:aws:s3:::${upcloud_managed_object_storage_bucket.app["files"].name}/private-files/*",
         "arn:aws:s3:::${upcloud_managed_object_storage_bucket.app["media"].name}/private-documents/*",
       ]
     }]
