@@ -17,7 +17,7 @@ const brandColors = {
 export const workspaceLightTheme = {
   ...macroLightTheme,
   id: 'workspace-light',
-  name: 'apomap Light',
+  name: 'apomap',
   colorTokens: {
     ...macroLightTheme.colorTokens,
     ...brandColors,
@@ -44,7 +44,7 @@ export const workspaceLightTheme = {
 export const workspaceDarkTheme = {
   ...macroDarkTheme,
   id: 'workspace-dark',
-  name: 'apomap Dark',
+  name: 'apomap',
   colorTokens: {
     ...macroDarkTheme.colorTokens,
     ...brandColors,
