@@ -491,7 +491,7 @@ For current limitations, see the [pilot gap list](TODO.md).
   [static file component](../../self-host/static-files/README.md) and the
   matching `workspace-auth` release.
 - **Forms and CRM** support [company Archive and
-  Restore](../../self-host/storage-api/data-workflows/README.md#company-archive-and-restore)
+  Restore](../../self-host/storage-api/data-workflows/README.md)
   for admins and owners. Restoring a company makes all its contacts visible
   again without restarting email sync. Company merge stays closed. Live
   Forms still require sign-in; the public form opt-in is a candidate only.

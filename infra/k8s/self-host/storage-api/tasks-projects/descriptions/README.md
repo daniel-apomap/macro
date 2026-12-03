@@ -1,52 +1,26 @@
 # Private project descriptions
 
 An initiative's Markdown description uses its canonical `collab_surfaces`
-binding and a separate Loro room. It is not a Drive folder or a `Document`.
-DSS owns the binding. Only `workspace-documents` reads and writes room
-snapshots; DSS can seed one over private sync and check existence. The
-private raw, metadata and form state handlers cannot return description
-payloads to DSS.
+binding and a separate Loro room, not a Drive folder or a `Document`. DSS
+owns the binding and can seed a room over private sync; only
+`workspace-documents` reads and writes room snapshots.
 
 1. Apply `20261201093345_workspace_initiative_description_rooms.sql` with the
-   MacroDB migrations. Back up these rows with their surface bindings and
-   initiatives. A ready surface without a private room is not initialized
-   from a blank description. This does not import hosted rooms.
-2. Install the [private sync](../../sync/README.md) and
-   [Tasks and Projects](../README.md) prerequisites. With the base DSS
-   and room grants in place, apply [`grants.sql`](grants.sql) with
-   `-v storage_role=<DSS login> -v documents_role=<room login>` as the schema
-   owner. Use separate non-owner logins. Do not grant DSS room payload access.
-3. Upgrade all room replicas before adding `tasks-projects/descriptions`.
-   It sets `WORKSPACE_INITIATIVE_DESCRIPTION_ROOMS_ENABLED=true`; without
-   it the service refuses project description initialization and tokens.
-   `storage-api/sync` provides the one checked
-   `POST /dss/collab_surfaces/{id}/token` route shared with Forms. Keep
-   `WORKSPACE_FORM_ROOMS_ENABLED` and the Form grants separate.
+   MacroDB migrations. Back up these rooms with their bindings and
+   initiatives. There is no hosted import.
+2. Install [`storage-api/sync`](../../sync/README.md), which owns the
+   `POST /dss/collab_surfaces/{id}/token` route. Apply [`grants.sql`](grants.sql)
+   to the room login as the owner:
+   `psql -X -v documents_role=<room login> -f grants.sql`.
+3. Upgrade all room replicas, then add `tasks-projects/descriptions`. It sets
+   `WORKSPACE_INITIATIVE_DESCRIPTION_ROOMS_ENABLED=true`.
 
-The token binds the current browser session and the surface ID. A project
-viewer or commenter can read. A write requires Edit now and an editor token
-that still permits Edit. Revoking View closes the old socket on the next
-access recheck and blocks reconnect. The room commits before acknowledging
-or notifying another replica. This component does not add the hosted
-agent Markdown read of a room or generic surface routes.
+The token binds the browser session and the surface. Viewers and commenters
+can read; a write needs current Edit. Revoking View closes the socket on its
+next recheck. `cargo test -p workspace_documents --locked internal_sync::test`
+on disposable PostgreSQL covers cross-replica edits, downgrade, revocation
+and no DSS access to room bytes.
 
-On disposable PostgreSQL, run
-`cargo test -p workspace_documents --locked internal_sync::test`. The
-project fixture exercises the private and public listeners as distinct
-effective non-owner roles, including cross-replica edits, denial after a
-downgrade, reconnect, revocation and no DSS access to room bytes. The Form
-fixture leaves descriptions disabled.
-
-On the disposable 50,000-row seed, `EXPLAIN (ANALYZE, BUFFERS)` with a
-generic plan used point probes on `collab_surfaces_pkey`,
-`initiative_description_rooms_pkey` and `idx_document_id_covering`. The
-seed insert uses the room's primary key for conflict detection. A room
-write locks only the matching room and binding. The production room pool
-limits statements to five seconds. The creation migration's foreign key
-takes `ShareRowExclusiveLock` on `collab_surfaces` under a two-second
-lock timeout; the new table has no data to scan.
-
-Removing the component turns off this room type and leaves Forms enabled if
-installed. This does not erase existing descriptions. Do not switch an
-installation with active description writers back to an older room service
-without closing and draining those writers first.
+Removing the component turns off this room type and keeps existing
+descriptions. Drain active description writers before switching to an older
+room service.

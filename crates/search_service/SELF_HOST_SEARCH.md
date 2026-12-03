@@ -105,8 +105,6 @@ Keep reading it across a sparse page.
    existing `workspace-documents` projection worker. Deploy the new room
    binary to all replicas. New, edited and copied native rooms enqueue at
    their committed revision; no deployment-time backfill scans old rooms.
-   The optional [operator backfill](../../infra/k8s/self-host/storage-api/sync/README.md#optional-backfill-for-older-spreadsheets-and-canvas)
-   queues at most 64 rooms per page without moving `wanted` backwards.
    Install the optional Drive projection only after qualifying its sandbox
    and exact-version object access.
 2. Apply the standard
@@ -125,15 +123,13 @@ Keep reading it across a sparse page.
 4. On a disposable installation, send the fixture body as two authenticated
    users to `/dss/search?page_size=100`. Revoke a direct grant, team membership
    or channel membership and repeat with a fresh request and a prior cursor.
-   This validates the DSS route. To switch the browser request, include
-   [`self-host/storage-api/search`](../../infra/k8s/self-host/storage-api/search/kustomization.yaml)
-   after `browser-graphql`. It checks the live session and forwards exactly
-   `POST /dss/search`, including both PostgreSQL cursor formats.
-   Remove the component to route search back to the previous handler before
-   rolling DSS back. Restart in-flight searches without their cursors. If an
-   older room writer saves a native edit without enqueuing it, a fresh DSS
-   search omits that body until a new writer enqueues a current revision. When
-   rolling the room worker back, keep search on the DSS reader or close
+   This validates the DSS route. The
+   [route-all component](../../infra/k8s/self-host/storage-api/route-all/README.md)
+   forwards `POST /dss/search` with the live session check. Restart in-flight
+   searches without their cursors when rolling DSS back. If an older room
+   writer saves a native edit without enqueuing it, a fresh DSS search omits
+   that body until a new writer enqueues a current revision. When rolling
+   the room worker back, keep search on the DSS reader or close
    `/dss/search`. Do not send traffic to a pre-projection `workspace-documents`
    search handler while native projection rows exist. The new legacy handler
    still returns only Markdown.

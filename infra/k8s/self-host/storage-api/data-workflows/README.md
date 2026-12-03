@@ -1,164 +1,43 @@
 # Private Databases, Forms and CRM
 
-This opt-in connects selected browser requests to the existing DSS routers.
-It doesn't change the web app, models or authorization rules. The gateway
-checks the live Better Auth session and forwards the same `macro-access-token`.
-DSS still checks database grants, form access and CRM team eligibility.
+Gives the existing DSS Databases, Forms and CRM routers a gateway namespace
+for `/dss/databases`, `/dss/entities/database`, `/dss/forms`, `/dss/crm`,
+`/dss/task_templates` and the `…/appearance` writes. It doesn't change the
+web app or authorization: the gateway checks the live session and forwards
+the same `macro-access-token`, and DSS checks database grants, form access
+and CRM eligibility.
 
-## What the component owns
+The method/path pairs in [`data-workflows-map.conf`](data-workflows-map.conf)
+(and in opt-ins' `.routes` files) use a 2 MiB body limit; every other pair in
+the namespace goes to the [route-all](../route-all/README.md) default with
+the same verifiers. CRM merge, email privacy, task templates and appearance
+writes reach DSS only through their opt-in's listed pairs.
 
-All paths below start with `/dss` and require an employee session unless
-the public form component applies. The router matches the original method
-and URI. Unlisted pairs are subject to the checked `route-all` fallback,
-not the component's allowlist. CRM merge and email-privacy paths, including
-versioned aliases, are explicitly blocked from fallback.
+## Install
 
-| Workflow | Requests sent to `workspace-storage` |
+Add `self-host/storage-api/data-workflows` after `browser-graphql` and
+`route-all`. DSS uses the route-all grants. Render and check that only the
+two gateway ConfigMaps change. Remove the component to roll back.
+
+## Optional workflow extensions
+
+Add these after `data-workflows`:
+
+| Component | Adds |
 | --- | --- |
-| Databases | `GET`, `POST /databases`; `GET /databases/{id}`; `POST /databases/{id}/ops`; `GET /databases/{id}/tables/{table}/changes?since={version}`. Row reads use `databaseViewRows` on the existing `browser-graphql` POST, not a new SQL or GraphQL proxy. |
-| Forms | `POST /forms`; `GET /forms?databaseId={id}` and `/forms/accessible`; `GET`, `PATCH /forms/{id}`; `POST /forms/{id}/responses`; `GET`, `PUT /forms/{id}/responses/mine`; `GET /forms/{id}/responses/summary`. |
-| CRM pipelines | `GET /crm/member-access`; `GET`, `POST /crm/pipelines`; `GET /crm/pipelines/{id}`, `/{id}/table` and `/{id}/stage-requirements` under the same prefix; `POST /crm/pipelines/{id}/rows` and `/{id}/ops`; `PUT /crm/pipelines/{id}/name`, `/{id}/sharing` and `/{id}/trash`. |
+| `access-requests` | `DSS_IN_APP_ACCESS_REQUEST_DELIVERY=true` and the encoded-recipient path rule for Database direct grants. Requires private in-app notifications and the connection gateway. |
+| [`crm-merge`](crm-merge/README.md) | Company merge routes and switch. |
+| [`crm-email-policy`](crm-email-policy/README.md) | One's own initialized email policy: inspect and withdraw. |
+| [`form-layout`](form-layout/README.md) | Collaborative form authoring in the room service. |
+| [`public-forms`](public-forms/README.md) | Signed-out answers to public forms. |
+| [`tasks-projects/features`](../tasks-projects/features/README.md) | Task templates and appearance writes. |
 
-Without the optional [`public-forms`](public-forms/README.md) component, the
-form routes always require a live employee session, even when an owner sets
-the audience to `public`. With it, a signed-out visitor can read and answer a
-public form through exactly `GET /forms/{id}` and `POST /forms/{id}/responses`,
-rate-limited at the gateway. The form's **Anonymous responses** setting hides
-respondent identity from the answer row and response ledger. It keeps a separate
-participation receipt to prevent duplicate submissions; it does not allow
-signed-out access.
+The access-request dispatcher consumes the existing PostgreSQL outbox for
+**all** entity types. Before its first rollout, check
+`entity_access_request_event` for `delivered_at IS NULL` and review any
+backlog with the installation owner; never mark old events delivered.
+Removing the component stops the dispatcher but keeps grants and events.
 
-Keep database webhooks, database SQL, form collaboration, mail contribution,
-provider callbacks and DSS internal routes off these components. Database sharing requires the
-optional component below.
-
-### Optional workflow extensions
-
-Add any of these after `self-host/storage-api/data-workflows`. They extend the
-same method/path allowlist and use the same session gate and DSS login. Apply
-their additional grants, if required, before adding their routes.
-
-| Component suffix | Added requests | Extra grants |
-| --- | --- | --- |
-| `database-sharing` | `GET` and `PATCH /databases/{id}/permissions`; `GET /entities/database/{id}/access-requests?offset={offset}` and `GET /entities/database/{id}/direct-access`. | [Database sharing grants](database-sharing/grants.sql) for team-share state and read-only request metadata. |
-| `access-requests` | Database request submission, cancellation and review; setting and removing a direct grant. Requires `database-sharing`, private in-app notifications and the connection gateway. | [Request and dispatcher grants](access-requests/grants.sql). |
-| `crm-pipelines` | `GET /crm/pipelines/{id}/rows` with optional `after`, `/{id}/views/{view}/positions`, and `/{id}/permissions`; `PUT /crm/pipelines/{id}/stage-requirements`; `PATCH /crm/pipelines/{id}/permissions`. | [Pipeline grants](crm-pipelines/grants.sql) for replacing stage rules. |
-| `crm-records` | `POST /crm/companies`, `/crm/contacts`, and `/crm/previews`; `GET /crm/companies/{id}`, `/crm/contacts/{id}`, `/crm/companies/by-domain`, `/crm/contacts/by-email`, `/crm/contacts` (search), and `/crm/companies/{id}/contacts` or `/contacts/page`; `POST /crm/companies/{id}/contacts`; `PUT /crm/companies/{id}/name` and `/crm/contacts/{id}/name`. | [Manual records grants](crm-records/grants.sql). PostgreSQL needs column-level `UPDATE` on `team.language` even though this workflow only locks the team row. No route edits team settings, company sync or mailbox consent. |
-| `crm-archive` | `PUT /crm/companies/{id}/hidden` for company Archive and Restore. Requires `crm-records`. | [Company archive grants](crm-archive/grants.sql) for the existing visibility transaction. |
-| `crm-merge` | Exact POST review and commit for [company merge](crm-merge/README.md). | The separate gate and transaction grants. |
-| `crm-email-policy` | Inspect and withdraw one's own [initialized email policy](crm-email-policy/README.md), no activation or ingestion. | The separate read and withdrawal grants. |
-| `form-sharing` | `GET` and `PATCH /forms/{id}/permissions` for an owner's channel grants. | None. |
-| `public-forms` | Signed-out `GET /forms/{id}` and `POST /forms/{id}/responses`, for public forms only, with no cookie forwarded and a gateway rate limit. | None. |
-
-Database **Share** uses the upstream owner-only permissions handlers. Channel
-and team grants control Database detail, listing and row reads. A copied URL
-does not grant access. People selected in the share composer are reached
-through Chat, not through a new direct-user grant. The picker, recipient names
-and message delivery use the existing [Chat routes](../../connections/README.md).
-The team control needs the signed-in `/auth/team` read.
-
-The two roster reads use existing DSS authorization. The owner can read the
-request and direct-grant lists. Other eligible viewers can read only their own
-request state or grant. `database-sharing` alone leaves request writes and
-direct-grant changes closed. Channel and team grant changes still use
-`/databases/{id}/permissions`.
-
-Before adding `access-requests`, install a DSS image that supports
-`DSS_IN_APP_ACCESS_REQUEST_DELIVERY` and both the [private notification
-grants](../../notifications/storage-grants.sql) and the request grants above.
-The worker consumes the existing PostgreSQL outbox for **all entity types**,
-not just the Database routes in this component. As the database operator,
-check for `delivered_at IS NULL` in `entity_access_request_event` before the
-first rollout. Review the backlog with the installation owner if it is nonempty.
-Do not clear or mark old events delivered as part of installation.
-
-The component selects private delivery explicitly. The worker persists
-notifications and sends realtime changes through the private connection gateway
-without enabling SQS, email, or mobile push. Keep the existing session checks
-and shared request-path guard. Only the grant recipient segment can carry the
-URL escapes from the upstream client. Remove the component to stop new
-requests and stop its private dispatcher. This retains saved grants and
-pending events; do not roll back by deleting either table.
-
-Apply or reapply the Database sharing grants to the dedicated DSS login after
-the base grants and before routing. The team writer can update only the
-permission pointer and canonical team-share columns, not link settings.
-The roster grants do not allow request or outbox writes. No new migration is
-needed. Removing the component closes the routes but does not revoke shares
-already saved. If rolling back access as well as routing, clear the channel and
-team shares through the upstream dialog first. Retire the additional ACLs
-separately and preserve any that other enabled profiles still need.
-
-The CRM extensions do not open individual contact archive, contact merge,
-email contribution, provider import, or company metadata enrichment.
-The company merge and policy profiles require the matched image and their
-own grants. Neither makes a mailbox send, fetch or share mail.
-DSS uses its existing no-op metadata resolver. A company may have a pending
-directory entry and a manually supplied name without contacting an outside
-provider. The browser's full Sales workspace also depends on shared Soup,
-settings and realtime paths not qualified here.
-
-### Company archive and restore
-
-Apply the company archive grants after `crm-records/grants.sql` on the same
-dedicated DSS login, then add the `crm-archive` component. The gateway requires
-the exact-origin write verifier. DSS requires current CRM access and a team
-admin or owner role for the target company.
-
-`{"hidden": true}` archives the company and all its contacts and turns company
-email sync off. A connected primary mailbox on a matching domain blocks the
-change. `{"hidden": false}` restores all the contacts, including contacts that
-were individually archived before the company. It does not restart email sync.
-Neither action deletes records. These requests set the desired visibility;
-they do not carry a revision.
-
-The database role can lock membership and mailbox metadata but does not need
-mail content or consent access. The archive transaction can invalidate count
-previews and enqueue matching-source events for existing rules. It cannot edit
-rules or claim the events. The component does not enable a mail worker.
-Removing it closes the route without changing saved visibility. Retire its
-grants separately and keep any that other enabled profiles still need.
-
-### Collaborative form authoring
-
-The base opt-in does not open the authoring routes. The separate
-[`form-layout` component](form-layout/README.md) persists the draft under its
-real surface ID, supports revisioned updates and uses a form-scoped grant on
-the direct browser socket. It does not substitute a document row or require
-the public multiplex socket. Apply its migration and both roles' grants, then
-upgrade all room replicas before routing `POST /forms/{id}/collaboration` and
-`PUT /forms/{id}/layout`. Qualify two editors and a view-only respondent:
-draft edits must converge, the published layout must reload, and a revoked
-editor must lose access to the draft.
-
-## Installation prerequisites
-
-Use an installation overlay that already includes `self-host/meetings` as a
-resource and `self-host/storage-api`, `self-host/storage-api/runtime`, and
-`self-host/storage-api/browser-graphql` as components. Qualify them first. In
-particular, use the version of `browser-graphql` with both
-`/_workspace/authorize-storage` and `/_workspace/authorize-storage-read`, backed
-by the live workspace-auth verifiers. A browser `GET` can omit `Origin`; POST
-row queries and writes still take the exact-origin verifier. Auth failures
-don't fall back. The gateway forwards the checked cookie, content type,
-traceparent and CRM access signal. It drops caller-supplied Authorization,
-internal service and acting-user headers.
-
-Apply [the shared runtime grants](../runtime/grants.sql), then
-[`grants.sql`](grants.sql) with `psql -X -v storage_role=<login>` as the
-migration owner. Use the same dedicated non-owner login on both DSS pools.
-Do not let it connect to Better Auth or grant it mailbox data, schema creation,
-or unqualified background-worker privileges. Shared property and access tables
-are not row-scoped by these grants. The upstream DSS authorization and the
-private service boundary are both required.
-
-Add `self-host/storage-api/data-workflows` after `browser-graphql`.
-Render with `kubectl kustomize` and check the two gateway ConfigMaps, the shared
-gateway/storage policies, and the unchanged private storage Service and replica
-settings. This component doesn't add network egress or switch any other
-paths. Remove it to restore the previous gateway routing. Retire its ACLs
-separately, without revoking grants needed by other enabled components.
-
-## Export
-
-The upstream Database export writes a CSV of the table's cell values.
+The CRM routes do not open contact archive or merge, email contribution,
+provider import or company enrichment; no route makes a mailbox send, fetch
+or share mail.
