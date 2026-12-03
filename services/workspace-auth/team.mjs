@@ -2,9 +2,7 @@ import {
   jsonObject,
   languageChoice,
   onlyFields,
-  queryFields,
   RequestError,
-  uuidPattern,
 } from './http.mjs';
 import { assertPrimary, transaction } from './macrodb.mjs';
 import { primaryProfile, profileKey } from './profile.mjs';
@@ -141,11 +139,7 @@ export async function lockAdminTeam(db, profile, expectedId) {
   return { team, role };
 }
 
-export async function removeTeamMember({ url, writer, profile, targetId }) {
-  const { team_id: teamId } = queryFields(url, ['team_id']);
-  if (!uuidPattern.test(teamId ?? ''))
-    throw new RequestError(400, 'Expected a team id');
-
+export async function removeTeamMember({ writer, profile, targetId }) {
   let userId;
   try {
     userId = decodeURIComponent(targetId);
@@ -160,10 +154,14 @@ export async function removeTeamMember({ url, writer, profile, targetId }) {
     throw new RequestError(400, 'Invalid member id');
   }
 
+  // The function rechecks this team, the caller's authority and the target
+  // under the team lock, so a membership change in between fails with 409.
+  const current = await currentTeam(writer, profile.id);
+  if (!current) throw new RequestError(403, 'Cannot remove this team member');
   try {
     await writer.query(
       'SELECT workspace_auth.remove_team_member($1, $2, $3, $4, $5)',
-      [...profileKey(profile), teamId, userId],
+      [...profileKey(profile), current.team.id, userId],
     );
   } catch (error) {
     if (error.code === 'WA403')

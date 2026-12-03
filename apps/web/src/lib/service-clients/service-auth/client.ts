@@ -1578,14 +1578,7 @@ export const authServiceClient = {
     );
   },
 
-  async removeUserFromTeam(userId: string, teamId: string) {
-    if (import.meta.env.MODE === 'selfhost') {
-      const path = `/team/remove/${encodeURIComponent(userId)}`;
-      const query = new URLSearchParams({ team_id: teamId });
-      return (
-        await authApiFetch<{}>(`${path}?${query}`, { method: 'DELETE' })
-      ).map(() => undefined);
-    }
+  async removeUserFromTeam(userId: string) {
     return (
       await fetchWithAuth<{}>(`${authHost}/team/remove/${userId}`, {
         method: 'DELETE',
