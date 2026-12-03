@@ -45,7 +45,7 @@ export async function addPrimary(db, email) {
     'INSERT INTO macro_user_email_verification VALUES ($1, $2, true)',
     [subject, email]
   );
-  return { id, subject };
+  return { id, subject, email };
 }
 
 export async function workspace(t, {
@@ -206,6 +206,9 @@ export async function workspace(t, {
           .map(([key, value]) => `${key}=${value}`)
           .join('; '),
         'content-type': 'application/json',
+        'sec-fetch-site': 'same-origin',
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-dest': 'empty',
       });
       for (const [key, value] of Object.entries(extraHeaders ?? {})) {
         if (value == null) headers.delete(key);
@@ -248,6 +251,24 @@ export async function workspace(t, {
     return { ...client, id, subject, email };
   }
 
+  async function addTeam(owner, members = []) {
+    const id = randomUUID();
+    await db.query(
+      "INSERT INTO team (id, owner_id, name, slug, seat_count) VALUES ($1, $2, 'Test team', 'TEST', $3)",
+      [id, owner.id, members.length + 1]
+    );
+    await db.query(
+      `INSERT INTO team_user (team_id, user_id, team_role)
+       SELECT $1, unnest($2::text[]), unnest($3::team_role[])`,
+      [
+        id,
+        [owner.id, ...members.map(([user]) => user.id)],
+        ['owner', ...members.map(([, role]) => role)],
+      ]
+    );
+    return id;
+  }
+
   async function designate({ subject }) {
     const { rowCount } = await db.query(
       'UPDATE workspace_auth.team_bootstrap SET operator_subject = $1 WHERE singleton AND NOT closed',
@@ -257,11 +278,15 @@ export async function workspace(t, {
   }
 
   return {
+    addTeam,
     authDb,
     browser,
+    config,
     db,
     designate,
     enrollPerson,
+    handle,
+    inbox,
     provision,
     reader,
     writer,
@@ -274,19 +299,13 @@ export async function workspace(t, {
 // member route tests act as.
 export async function workspaceTeam(t, options) {
   const provisioned = await workspace(t, options);
-  const { db, enrollPerson } = provisioned;
+  const { addTeam, enrollPerson } = provisioned;
   const owner = await enrollPerson('owner@example.test');
   const admin = await enrollPerson('admin@example.test');
   const member = await enrollPerson('member@example.test');
-  const teamId = randomUUID();
-  await db.query(
-    "INSERT INTO team (id, name, slug, owner_id, seat_count) VALUES ($1, 'Team', 'TEAM', $2, 3)",
-    [teamId, owner.id]
-  );
-  await db.query(
-    `INSERT INTO team_user (user_id, team_id, team_role)
-     VALUES ($1, $4, 'owner'), ($2, $4, 'admin'), ($3, $4, 'member')`,
-    [owner.id, admin.id, member.id, teamId]
-  );
+  await addTeam(owner, [
+    [admin, 'admin'],
+    [member, 'member'],
+  ]);
   return { ...provisioned, owner, admin, member };
 }

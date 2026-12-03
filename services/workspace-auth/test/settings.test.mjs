@@ -1,166 +1,12 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { getMigrations } from 'better-auth/db/migration';
-import pg from 'pg';
-import { authOptions, workspaceAuth } from '../auth.mjs';
-import { enroll, offboard } from '../profile.mjs';
-import { addPrimary, workspace as provisionedWorkspace } from './provisioned-workspace.mjs';
-
-const origin = 'https://workspace.example.test';
-const fixtures = readFileSync(
-  new URL('./fixtures.sql', import.meta.url),
-  'utf8',
-);
-
-async function workspace(t, overrides = {}) {
-  const connectionString = process.env.TEST_DATABASE_URL;
-  assert.ok(
-    connectionString,
-    'set TEST_DATABASE_URL to a disposable PostgreSQL database',
-  );
-  const suffix = randomBytes(6).toString('hex');
-  const authSchema = `auth_${suffix}`;
-  const macroSchema = `macro_${suffix}`;
-  const pool = (schema) =>
-    new pg.Pool({
-      connectionString,
-      options: `-c search_path=${schema}`,
-      statement_timeout: 5000,
-    });
-  const authDb = pool(authSchema);
-  const db = pool(macroSchema);
-  t.after(async () => {
-    try {
-      await db.query(
-        `DROP SCHEMA IF EXISTS ${authSchema}, ${macroSchema} CASCADE`,
-      );
-    } finally {
-      await Promise.all([db.end(), authDb.end()]);
-    }
-  });
-  await db.query(`CREATE SCHEMA ${authSchema}; CREATE SCHEMA ${macroSchema}`);
-  await db.query(fixtures);
-
-  const inbox = new Map();
-  const config = {
-    origin,
-    tenant: 'local',
-    audience: 'workspace-api',
-    authDb,
-    macroDb: db,
-    settingsDb: db,
-    sessionSecret: randomBytes(32).toString('hex'),
-    accessSecret: randomBytes(32).toString('hex'),
-    deliver: async (email, code) => {
-      inbox.set(email, code);
-    },
-    ...overrides,
-  };
-  await (await getMigrations(authOptions(config))).runMigrations();
-  const handle = workspaceAuth(config);
-
-  let nextPeer = 1;
-  function browser() {
-    const peer = `127.0.0.${nextPeer++}`;
-    const cookies = new Map();
-    async function request(path, method = 'GET', body, headers) {
-      const requestHeaders = new Headers({
-        origin,
-        cookie: [...cookies]
-          .map(([name, value]) => `${name}=${value}`)
-          .join('; '),
-        'content-type': 'application/json',
-        'sec-fetch-site': 'same-origin',
-        'sec-fetch-mode': 'cors',
-        'sec-fetch-dest': 'empty',
-      });
-      for (const [name, value] of Object.entries(headers ?? {})) {
-        if (value === undefined) requestHeaders.delete(name);
-        else requestHeaders.set(name, value);
-      }
-      const res = await handle(
-        new Request(origin + path, {
-          method,
-          headers: requestHeaders,
-          body: body === undefined ? undefined : JSON.stringify(body),
-        }),
-        peer,
-      );
-      for (const header of res.headers.getSetCookie()) {
-        const cookie = header.split(';')[0];
-        const eq = cookie.indexOf('=');
-        cookies.set(cookie.slice(0, eq), cookie.slice(eq + 1));
-      }
-      return res;
-    }
-    return { request, cookies };
-  }
-
-  async function addUser(email, { session = true } = {}) {
-    const subject = randomUUID();
-    const id = `macro|${email}`;
-    await db.query('INSERT INTO macro_user (id, email) VALUES ($1, $2)', [
-      subject,
-      email,
-    ]);
-    await db.query(
-      'INSERT INTO "User" (id, email, macro_user_id) VALUES ($1, $2, $3)',
-      [id, email, subject],
-    );
-    await db.query(
-      'INSERT INTO macro_user_email_verification VALUES ($1, $2, true)',
-      [subject, email],
-    );
-    const client = browser();
-    if (session) {
-      await enroll(authDb, db, subject, email);
-      assert.equal(
-        (await client.request('/auth/login/passwordless', 'POST', { email }))
-          .status,
-        200,
-      );
-      const code = inbox.get(email);
-      assert.ok(code);
-      assert.equal(
-        (
-          await client.request('/auth/login/verify-code', 'POST', {
-            email,
-            code,
-          })
-        ).status,
-        200,
-      );
-    }
-    return { ...client, email, id, subject };
-  }
-
-  async function addTeam(owner, members = []) {
-    const id = randomUUID();
-    await db.query(
-      "INSERT INTO team (id, owner_id, name, slug, seat_count) VALUES ($1, $2, 'Test team', 'TEST', $3)",
-      [id, owner.id, members.length + 1],
-    );
-    await db.query(
-      'INSERT INTO team_user (team_id, user_id, team_role) VALUES ($1, $2, $3)',
-      [id, owner.id, 'owner'],
-    );
-    for (const [user, role] of members) {
-      await db.query(
-        'INSERT INTO team_user (team_id, user_id, team_role) VALUES ($1, $2, $3)',
-        [id, user.id, role],
-      );
-    }
-    return id;
-  }
-
-  return { addTeam, addUser, authDb, browser, config, db, inbox };
-}
+import { offboard } from '../profile.mjs';
+import { addPrimary, origin, workspace } from './provisioned-workspace.mjs';
 
 test('account name writes the current primary profile and preserves omitted fields', async (t) => {
-  const { addUser } = await workspace(t);
-  const { request, subject } = await addUser('profile@example.test');
+  const { enrollPerson } = await workspace(t);
+  const { request, subject } = await enrollPerson('profile@example.test');
   const path = '/auth/user/name';
   assert.deepEqual(await (await request(path)).json(), {
     id: subject,
@@ -200,8 +46,8 @@ test('account name writes the current primary profile and preserves omitted fiel
 });
 
 test('language, tutorial and consent use their real account fields and validate the payload', async (t) => {
-  const { addUser } = await workspace(t);
-  const { request } = await addUser('preferences@example.test');
+  const { enrollPerson } = await workspace(t);
+  const { request } = await enrollPerson('preferences@example.test');
   const path = '/auth/user/language';
   assert.deepEqual(await (await request(path)).json(), { language: null });
   assert.equal((await request(path, 'PUT', { language: 'pt-PT' })).status, 204);
@@ -245,8 +91,8 @@ test('language, tutorial and consent use their real account fields and validate 
 });
 
 test('settings require a current Better Auth session, not a valid Macro access cookie', async (t) => {
-  const { addUser, authDb, browser, db } = await workspace(t);
-  const user = await addUser('session@example.test');
+  const { enrollPerson, authDb, browser, db } = await workspace(t);
+  const user = await enrollPerson('session@example.test');
   const cookie = [...user.cookies]
     .map(([name, value]) => `${name}=${value}`)
     .join('; ');
@@ -306,8 +152,8 @@ test('settings require a current Better Auth session, not a valid Macro access c
 });
 
 test('offboarding invalidates a current session even when the Better Auth login cannot be deleted', async (t) => {
-  const { addUser, addTeam, authDb, db } = await workspace(t);
-  const owner = await addUser('offboard@example.test');
+  const { enrollPerson, addTeam, authDb, db } = await workspace(t);
+  const owner = await enrollPerson('offboard@example.test');
   await addTeam(owner);
   await authDb.query(`CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql AS
     'BEGIN RAISE EXCEPTION ''test refusal''; END';
@@ -322,7 +168,7 @@ test('offboarding invalidates a current session even when the Better Auth login 
 });
 
 test('profile directory does not disclose unrelated, blocked, linked or unverified profiles', async (t) => {
-  const { enrollPerson, db } = await provisionedWorkspace(t);
+  const { enrollPerson, db } = await workspace(t);
   const owner = await enrollPerson('directory-owner@example.test');
   const peer = await addPrimary(db, 'directory-peer@example.test');
   const outside = await addPrimary(db, 'directory-outsider@example.test');
@@ -421,10 +267,10 @@ test('profile directory does not disclose unrelated, blocked, linked or unverifi
 });
 
 test('team reads return no content for no team and scope roster and permissions to the caller', async (t) => {
-  const { addTeam, addUser, db } = await workspace(t);
-  const owner = await addUser('roster-owner@example.test');
-  const member = await addUser('roster-member@example.test');
-  const other = await addUser('roster-outside@example.test');
+  const { addTeam, enrollPerson, db } = await workspace(t);
+  const owner = await enrollPerson('roster-owner@example.test');
+  const member = await enrollPerson('roster-member@example.test');
+  const other = await enrollPerson('roster-outside@example.test');
   assert.equal((await other.request('/auth/team')).status, 204);
   assert.deepEqual(await (await other.request('/auth/team/user')).json(), []);
   const teamId = await addTeam(owner, [[member, 'member']]);
@@ -474,11 +320,11 @@ test('team reads return no content for no team and scope roster and permissions 
 });
 
 test('team patch rechecks live roles and applies owner changes or a role batch atomically', async (t) => {
-  const { addTeam, addUser, db } = await workspace(t);
-  const owner = await addUser('patch-owner@example.test');
-  const admin = await addUser('patch-admin@example.test');
-  const member = await addUser('patch-member@example.test');
-  const other = await addUser('patch-outside@example.test', { session: false });
+  const { addTeam, enrollPerson, db } = await workspace(t);
+  const owner = await enrollPerson('patch-owner@example.test');
+  const admin = await enrollPerson('patch-admin@example.test');
+  const member = await enrollPerson('patch-member@example.test');
+  const other = await addPrimary(db, 'patch-outside@example.test');
   const teamId = await addTeam(owner, [
     [admin, 'admin'],
     [member, 'member'],
@@ -560,15 +406,15 @@ test('team patch rechecks live roles and applies owner changes or a role batch a
 
 test('only the current admin can send, list and cancel team invitations', async (t) => {
   const delivered = [];
-  const { addTeam, addUser, db } = await workspace(t, {
+  const { addTeam, enrollPerson, db } = await workspace(t, {
     deliverInvite: async (to, link) => {
       delivered.push({ to, link });
     },
   });
-  const owner = await addUser('inviting-owner@example.test');
-  const admin = await addUser('inviting-admin@example.test');
-  const member = await addUser('inviting-member@example.test');
-  const outsider = await addUser('inviting-outside@example.test');
+  const owner = await enrollPerson('inviting-owner@example.test');
+  const admin = await enrollPerson('inviting-admin@example.test');
+  const member = await enrollPerson('inviting-member@example.test');
+  const outsider = await enrollPerson('inviting-outside@example.test');
   const teamId = await addTeam(owner, [
     [admin, 'admin'],
     [member, 'member'],
@@ -672,14 +518,14 @@ test('invite delivery failure is not success and explicit resend preserves the p
   const failed = 'failure@example.test';
   const delivered = [];
   let unavailable = true;
-  const { addTeam, addUser, db } = await workspace(t, {
+  const { addTeam, enrollPerson, db } = await workspace(t, {
     deliverInvite: async (address) => {
       if (unavailable && address === failed)
         throw new Error('SMTP test rejection');
       delivered.push(address);
     },
   });
-  const owner = await addUser('sender@example.test');
+  const owner = await enrollPerson('sender@example.test');
   await addTeam(owner);
   const good = 'delivered@example.test';
   const invites = [{ email: good }, { email: failed }];
@@ -707,15 +553,13 @@ test('invite delivery failure is not success and explicit resend preserves the p
 });
 
 test('accept requires a live matching mailbox and a same-origin fetch, then joins the roster and auto-join channels', async (t) => {
-  const { addTeam, addUser, browser, db, inbox } = await workspace(t, {
+  const { addTeam, enrollPerson, browser, db, inbox } = await workspace(t, {
     deliverInvite: async () => {},
   });
-  const owner = await addUser('join-owner@example.test');
-  const recipient = await addUser('join-recipient@example.test');
-  const outsider = await addUser('join-outsider@example.test');
-  const notEnrolled = await addUser('unprovisioned@example.test', {
-    session: false,
-  });
+  const owner = await enrollPerson('join-owner@example.test');
+  const recipient = await enrollPerson('join-recipient@example.test');
+  const outsider = await enrollPerson('join-outsider@example.test');
+  const notEnrolled = await addPrimary(db, 'unprovisioned@example.test');
   const teamId = await addTeam(owner);
   const autoJoin = randomUUID();
   const optIn = randomUUID();
@@ -769,7 +613,7 @@ test('accept requires a live matching mailbox and a same-origin fetch, then join
   assert.equal((await recipient.request('/auth/team')).status, 204);
   assert.equal(
     (
-      await notEnrolled.request('/auth/login/passwordless', 'POST', {
+      await browser().request('/auth/login/passwordless', 'POST', {
         email: notEnrolled.email,
       })
     ).status,
@@ -815,13 +659,13 @@ test('accept requires a live matching mailbox and a same-origin fetch, then join
 });
 
 test('cancelled, expired and declined invitations cannot change membership', async (t) => {
-  const { addTeam, addUser, db } = await workspace(t, {
+  const { addTeam, enrollPerson, db } = await workspace(t, {
     deliverInvite: async () => {},
   });
-  const owner = await addUser('decline-owner@example.test');
-  const revoked = await addUser('revoked-invite@example.test');
-  const expired = await addUser('expired-invite@example.test');
-  const decline = await addUser('declined-invite@example.test');
+  const owner = await enrollPerson('decline-owner@example.test');
+  const revoked = await enrollPerson('revoked-invite@example.test');
+  const expired = await enrollPerson('expired-invite@example.test');
+  const decline = await enrollPerson('declined-invite@example.test');
   await addTeam(owner);
   assert.equal(
     (
@@ -862,12 +706,12 @@ test('cancelled, expired and declined invitations cannot change membership', asy
 });
 
 test('joining refuses a demoted inviter, paid team and already assigned user without consuming the invite', async (t) => {
-  const { addTeam, addUser, db } = await workspace(t, {
+  const { addTeam, enrollPerson, db } = await workspace(t, {
     deliverInvite: async () => {},
   });
-  const owner = await addUser('blocked-invite-owner@example.test');
-  const admin = await addUser('blocked-invite-admin@example.test');
-  const recipient = await addUser('blocked-invite-recipient@example.test');
+  const owner = await enrollPerson('blocked-invite-owner@example.test');
+  const admin = await enrollPerson('blocked-invite-admin@example.test');
+  const recipient = await enrollPerson('blocked-invite-recipient@example.test');
   const teamId = await addTeam(owner, [[admin, 'admin']]);
   const body = { invites: [{ email: recipient.email }] };
   assert.equal(
@@ -906,11 +750,11 @@ test('joining refuses a demoted inviter, paid team and already assigned user wit
 });
 
 test('a failed channel join rolls back the membership, seat count and invite consumption', async (t) => {
-  const { addTeam, addUser, db } = await workspace(t, {
+  const { addTeam, enrollPerson, db } = await workspace(t, {
     deliverInvite: async () => {},
   });
-  const owner = await addUser('rollback-inviter@example.test');
-  const recipient = await addUser('rollback-recipient@example.test');
+  const owner = await enrollPerson('rollback-inviter@example.test');
+  const recipient = await enrollPerson('rollback-recipient@example.test');
   const teamId = await addTeam(owner);
   await db.query(
     'INSERT INTO comms_channels (id, team_id, auto_join_team) VALUES ($1,$2,true)',
@@ -945,12 +789,12 @@ test('a failed channel join rolls back the membership, seat count and invite con
 });
 
 test('concurrent acceptance cannot add the same account to two teams', async (t) => {
-  const { addTeam, addUser, db } = await workspace(t, {
+  const { addTeam, enrollPerson, db } = await workspace(t, {
     deliverInvite: async () => {},
   });
-  const first = await addUser('race-first@example.test');
-  const second = await addUser('race-second@example.test');
-  const recipient = await addUser('race-recipient@example.test');
+  const first = await enrollPerson('race-first@example.test');
+  const second = await enrollPerson('race-second@example.test');
+  const recipient = await enrollPerson('race-recipient@example.test');
   await addTeam(first);
   await addTeam(second);
   const body = { invites: [{ email: recipient.email }] };

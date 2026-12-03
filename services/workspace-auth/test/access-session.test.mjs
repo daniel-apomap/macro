@@ -1,72 +1,24 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { betterAuth } from 'better-auth';
-import { getMigrations } from 'better-auth/db/migration';
 import { jwtVerify, SignJWT } from 'jose';
-import pg from 'pg';
-import { authOptions, workspaceAuth } from '../auth.mjs';
+import { authOptions } from '../auth.mjs';
 import { enroll } from '../profile.mjs';
+import { addPrimary, origin, workspace } from './provisioned-workspace.mjs';
 
-const origin = 'https://workspace.example.test';
 const email = 'session-member@example.test';
 const path = '/_workspace/session/check';
 const header = 'x-workspace-session-token';
 
 async function fixture(t) {
-  const connectionString = process.env.TEST_DATABASE_URL;
-  assert.ok(
-    connectionString,
-    'set TEST_DATABASE_URL to a disposable PostgreSQL database',
-  );
-  const schema = `access_test_${randomBytes(6).toString('hex')}`;
-  const db = new pg.Pool({
-    connectionString,
-    options: `-c search_path=${schema}`,
-    statement_timeout: 5000,
-  });
-  t.after(async () => {
-    try {
-      await db.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-    } finally {
-      await db.end();
-    }
-  });
-  const subject = randomUUID();
-  const inbox = [];
-  const config = {
-    origin,
-    tenant: 'local',
-    audience: 'workspace-api',
-    authDb: db,
-    macroDb: db,
-    sessionSecret: randomBytes(32).toString('hex'),
-    accessSecret: randomBytes(32).toString('hex'),
-    deliver: async (_address, otp) => {
-      inbox.push(otp);
-    },
-  };
-  await db.query(`CREATE SCHEMA ${schema}`);
-  await db.query(
-    readFileSync(new URL('./fixtures.sql', import.meta.url), 'utf8'),
-  );
-  await (await getMigrations(authOptions(config))).runMigrations();
-  await db.query('INSERT INTO macro_user (id, email) VALUES ($1,$2)', [
-    subject,
-    email,
+  const { authDb, config, db, handle, inbox } = await workspace(t);
+  const { subject } = await addPrimary(db, email);
+  await db.query('UPDATE "User" SET "organizationId" = 17 WHERE id = $1', [
+    `macro|${email}`,
   ]);
-  await db.query(
-    'INSERT INTO "User" (macro_user_id, email, id, "organizationId") VALUES ($1,$2,$3,17)',
-    [subject, email, `macro|${email}`],
-  );
-  await db.query(
-    'INSERT INTO macro_user_email_verification VALUES ($1,$2,true)',
-    [subject, email],
-  );
-  await enroll(db, db, subject, email);
+  await enroll(authDb, db, subject, email);
 
-  const handle = workspaceAuth(config);
   const provider = betterAuth(authOptions(config));
   const key = new TextEncoder().encode(config.accessSecret);
   const request = (pathname, method = 'GET', headers, body) =>
@@ -78,7 +30,7 @@ async function fixture(t) {
       }),
       '127.0.0.1',
     );
-  const post = (pathname, body, cookie = '') =>
+  const post = (pathname, body, cookie = '', headers) =>
     request(
       pathname,
       'POST',
@@ -86,6 +38,7 @@ async function fixture(t) {
         origin,
         cookie,
         'content-type': 'application/json',
+        ...headers,
       },
       body,
     );
@@ -115,6 +68,7 @@ async function fixture(t) {
     return {
       cookie: cookies.join('; '),
       token: access.slice('macro-access-token='.length),
+      setCookies: res.headers.getSetCookie(),
     };
   }
 
@@ -125,7 +79,7 @@ async function fixture(t) {
     );
     const res = await post(
       '/auth/login/verify-code',
-      { email, code: inbox.at(-1) },
+      { email, code: inbox.get(email) },
       incomingCookie,
     );
     assert.equal(res.status, 200);
@@ -142,11 +96,13 @@ async function fixture(t) {
     ).session;
 
   return {
+    authDb,
     check,
     credentials,
     db,
     decode,
     getProviderSession,
+    inbox,
     key,
     login,
     post,
@@ -156,9 +112,9 @@ async function fixture(t) {
 }
 
 test('OTP selects its own session and refresh signs the same row ID with the real expiry', async (t) => {
-  const { check, credentials, db, decode, getProviderSession, login, post } =
+  const { authDb, check, credentials, decode, getProviderSession, login, post } =
     await fixture(t);
-  await db.query(`
+  await authDb.query(`
     CREATE FUNCTION cap_session() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN NEW."expiresAt" := statement_timestamp() + interval '2 minutes'; RETURN NEW; END
     $$;
@@ -180,7 +136,7 @@ test('OTP selects its own session and refresh signs the same row ID with the rea
 
   // The old row is still the newest by both timestamps and is also the
   // incoming browser session. OTP must select neither shortcut.
-  await db.query(
+  await authDb.query(
     `UPDATE "session" SET "createdAt" = now() + interval '1 hour',
     "updatedAt" = now() + interval '1 hour' WHERE id = $1`,
     [firstSession.id],
@@ -237,7 +193,7 @@ test('only a read subrequest accepts a same-origin fetch without Origin', async 
 });
 
 test('the verifier rejects both blocked sessions and revokes only the session that logs out', async (t) => {
-  const { check, db, login, post } = await fixture(t);
+  const { authDb, check, db, login, post } = await fixture(t);
   const first = await login();
   const second = await login();
   for (const { token } of [first, second]) {
@@ -250,7 +206,7 @@ test('the verifier rejects both blocked sessions and revokes only the session th
   await db.query('INSERT INTO "BlockedEmail" VALUES ($1)', [email]);
   assert.equal((await check(first.token)).status, 401);
   assert.equal((await check(second.token)).status, 401);
-  assert.equal((await db.query('SELECT 1 FROM "session"')).rowCount, 2);
+  assert.equal((await authDb.query('SELECT 1 FROM "session"')).rowCount, 2);
   await db.query('DELETE FROM "BlockedEmail" WHERE email = $1', [email]);
   assert.equal((await check(first.token)).status, 204);
   assert.equal((await post('/auth/logout', null, first.cookie)).status, 200);
@@ -337,15 +293,15 @@ test('the verifier accepts only one designated JWT and rejects conflicting claim
 });
 
 test('the verifier rejects a shortened session expiry or changed profile binding', async (t) => {
-  const { check, credentials, db, decode, login, post, subject } =
+  const { authDb, check, credentials, db, decode, login, post, subject } =
     await fixture(t);
   const { token, cookie } = await login();
   const { sid } = await decode(token);
-  await db.query('UPDATE "user" SET "emailVerified" = false WHERE id = $1', [
+  await authDb.query('UPDATE "user" SET "emailVerified" = false WHERE id = $1', [
     subject,
   ]);
   assert.equal((await check(token)).status, 401);
-  await db.query('UPDATE "user" SET "emailVerified" = true WHERE id = $1', [
+  await authDb.query('UPDATE "user" SET "emailVerified" = true WHERE id = $1', [
     subject,
   ]);
   await db.query(
@@ -375,12 +331,12 @@ test('the verifier rejects a shortened session expiry or changed profile binding
   assert.equal((await decode(refreshed.token)).macro_organization_id, null);
   assert.equal((await check(refreshed.token)).status, 204);
 
-  await db.query(
+  await authDb.query(
     `UPDATE "session" SET "expiresAt" = now() + interval '60 seconds' WHERE id = $1`,
     [sid],
   );
   assert.equal((await check(refreshed.token)).status, 401);
-  await db.query(
+  await authDb.query(
     `UPDATE "session" SET "expiresAt" = now() - interval '1 second' WHERE id = $1`,
     [sid],
   );
@@ -388,11 +344,14 @@ test('the verifier rejects a shortened session expiry or changed profile binding
 });
 
 test('session and profile database failures return an empty non-cacheable 503', async (t) => {
-  const { check, db, login } = await fixture(t);
+  const { authDb, check, db, login } = await fixture(t);
   const { token } = await login();
   assert.equal((await check(token)).status, 204);
-  for (const table of ['"session"', '"User"']) {
-    await db.query(`ALTER TABLE ${table} RENAME TO unavailable`);
+  for (const [pool, table] of [
+    [authDb, '"session"'],
+    [db, '"User"'],
+  ]) {
+    await pool.query(`ALTER TABLE ${table} RENAME TO unavailable`);
     try {
       const res = await check(token);
       assert.equal(res.status, 503);
@@ -400,8 +359,55 @@ test('session and profile database failures return an empty non-cacheable 503', 
       assert.equal(res.headers.get('cache-control'), 'no-store');
       assert.equal(res.headers.getSetCookie().length, 0);
     } finally {
-      await db.query(`ALTER TABLE unavailable RENAME TO ${table}`);
+      await pool.query(`ALTER TABLE unavailable RENAME TO ${table}`);
     }
   }
   assert.equal((await check(token)).status, 204);
+});
+
+test('browser sign-in refuses other callers, unknown addresses, replayed codes and an unconfirmed sign-out', async (t) => {
+  const { authDb, db, inbox, login, post, request, subject } = await fixture(t);
+  await enroll(authDb, db, subject, email);
+  await assert.rejects(() => enroll(authDb, db, randomUUID(), email));
+  assert.equal((await post('/auth/jwt/refresh', null)).status, 401);
+  assert.equal((await post('/auth/provider/sign-up/email', {})).status, 404);
+  for (const headers of [
+    { origin: 'https://other.example.test' },
+    { 'x-macro-code-execution': '1' },
+  ]) {
+    const res = await post('/auth/login/passwordless', { email }, '', headers);
+    assert.equal(res.status, 403);
+  }
+  const absent = { email: 'absent@example.test' };
+  assert.equal((await post('/auth/login/passwordless', absent)).status, 200);
+  assert.equal(inbox.size, 0);
+
+  const { cookie, setCookies } = await login();
+  assert.ok(
+    setCookies.some(
+      (value) =>
+        value.startsWith('macro-access-token=') &&
+        value.includes('HttpOnly') &&
+        value.includes('Secure') &&
+        value.includes('Path=/;'),
+    ),
+  );
+  const replay = { email, code: inbox.get(email) };
+  assert.equal((await post('/auth/login/verify-code', replay)).status, 401);
+  const me = await request('/auth/user/legacy_user_permissions', 'GET', {
+    cookie,
+  });
+  assert.equal(me.status, 200);
+  assert.deepEqual((await me.json()).permissions, []);
+
+  // A database policy that silently refuses the delete must not clear the
+  // only credential the browser can use to retry the revocation.
+  await authDb.query(`
+    CREATE FUNCTION keep_session() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END';
+    CREATE TRIGGER keep_session BEFORE DELETE ON "session"
+    FOR EACH ROW EXECUTE FUNCTION keep_session()
+  `);
+  const refused = await post('/auth/logout', null, cookie);
+  assert.equal(refused.status, 503);
+  assert.equal(refused.headers.getSetCookie().length, 0);
 });
