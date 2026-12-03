@@ -121,8 +121,6 @@ env_vars! {
 maybe_env_vars! {
     /// Separate outbound credential when the private Lexical service is installed.
     pub struct LexicalServiceAuthKey;
-    /// Dedicated evictable cache for published editor seeds. Unset keeps S3.
-    pub struct SnapshotCacheUrl;
     /// Passwords vault endpoint; provision together with issuer and signing key.
     pub struct OpenbaoAddress;
     /// Read-only CA bundle that the self-hosted OpenBao transport exclusively trusts.
@@ -157,14 +155,6 @@ maybe_env_vars! {
     pub struct MetaTestEventCode;
     /// PostHog host; defaults to the project's US region.
     pub struct PosthogHost;
-}
-
-/// Storage for folder archive request state.
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BulkUploadRequestBackend {
-    DynamoDb,
-    Postgres,
 }
 
 /// Transport for the queues DSS both produces and consumes.
@@ -214,27 +204,10 @@ pub enum PrivateFolderDuplication {
     BinaryDrain,
 }
 
-pub struct StorageBackends<'a> {
-    pub opensearch: Option<OpenSearchConfig<'a>>,
-    pub dynamodb_table: Option<&'a str>,
-}
-
-impl BulkUploadRequestBackend {
-    fn dynamodb_table(self, table: Option<&str>) -> anyhow::Result<Option<&str>> {
-        match self {
-            Self::DynamoDb => Ok(Some(
-                table.context("missing required value: BULK_UPLOAD_REQUESTS_TABLE")?,
-            )),
-            Self::Postgres => Ok(None),
-        }
-    }
-}
-
 /// The configuration parameters for the application.
 #[derive(macro_config::MacroConfig)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub struct Config {
-    pub snapshot_cache_url: SnapshotCacheUrl,
     pub openbao_address: OpenbaoAddress,
     pub openbao_ca_cert_file: OpenbaoCaCertFile,
     pub passwords_jwt_issuer: PasswordsJwtIssuer,
@@ -274,8 +247,7 @@ pub struct Config {
     pub document_storage_service_cloudfront_signer_public_key_id:
         DocumentStorageServiceCloudfrontSignerPublicKeyId,
     pub redis_uri: RedisUri,
-    #[macro_config_default(BulkUploadRequestBackend::DynamoDb)]
-    pub bulk_upload_request_backend: BulkUploadRequestBackend,
+    /// ZIP extraction starts only when its DynamoDB table is configured.
     pub bulk_upload_requests_table: Option<BulkUploadRequestsTable>,
     pub upload_staging_bucket: UploadStagingBucket,
     pub sync_service_auth_key: LocalOrRemoteSecret<SyncServiceAuthKey>,
@@ -366,10 +338,6 @@ pub struct Config {
     /// Wait for sync-service to store initial Markdown content before returning.
     #[macro_config_default(false)]
     pub dss_await_markdown_initialization: bool,
-
-    /// Start documents without link sharing unless the creation operation sets it explicitly.
-    #[macro_config_default(false)]
-    pub dss_default_document_link_share_off: bool,
 
     /// Deliver ready PDFs on the workspace origin instead of returning S3 URLs.
     #[macro_config_default(false)]
@@ -633,17 +601,12 @@ impl Config {
         Ok(())
     }
 
-    pub fn storage_backends(&self) -> anyhow::Result<StorageBackends<'_>> {
-        Ok(StorageBackends {
-            opensearch: self.dss_search_backend.opensearch_config(
-                self.opensearch_url.as_deref(),
-                self.opensearch_username.as_deref(),
-                self.opensearch_password.as_deref(),
-            )?,
-            dynamodb_table: self
-                .bulk_upload_request_backend
-                .dynamodb_table(self.bulk_upload_requests_table.as_deref())?,
-        })
+    pub fn opensearch_config(&self) -> anyhow::Result<Option<OpenSearchConfig<'_>>> {
+        self.dss_search_backend.opensearch_config(
+            self.opensearch_url.as_deref(),
+            self.opensearch_username.as_deref(),
+            self.opensearch_password.as_deref(),
+        )
     }
 
     /// The AI pricing every billing component is composed with. Every value

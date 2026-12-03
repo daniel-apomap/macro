@@ -141,7 +141,7 @@ use opensearch_client::OpensearchClient;
 use projects_hex::{
     domain::service::ProjectServiceImpl,
     inbound::axum_router::ProjectRouterState,
-    outbound::{BulkUploadRequestAdapter, PgProjectRepo, S3ProjectUploadAdapter, ShaCountAdapter},
+    outbound::{DynamoBulkUploadAdapter, PgProjectRepo, S3ProjectUploadAdapter, ShaCountAdapter},
 };
 use properties::{
     NotificationServiceImpl, PermissionServiceImpl, PropertiesPgRepo, PropertiesServiceImpl,
@@ -507,7 +507,7 @@ pub(crate) type DocumentsState =
 pub(crate) type ProjectService = ProjectServiceImpl<
     PgProjectRepo<PgBotsRepo>,
     S3ProjectUploadAdapter,
-    BulkUploadRequestAdapter,
+    DynamoBulkUploadAdapter,
     ShaCountAdapter,
     EntityAccessManagementService,
     crate::outbound::queues::QueueProjectSearchIndexer<DssEventBroker>,

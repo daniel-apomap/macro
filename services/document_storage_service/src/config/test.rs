@@ -1,25 +1,4 @@
-use super::{BulkUploadRequestBackend, Config, SearchBackend};
-
-#[test]
-fn only_postgres_can_boot_without_a_bulk_upload_table() {
-    assert!(
-        BulkUploadRequestBackend::DynamoDb
-            .dynamodb_table(None)
-            .is_err()
-    );
-    assert_eq!(
-        BulkUploadRequestBackend::DynamoDb
-            .dynamodb_table(Some("uploads"))
-            .unwrap(),
-        Some("uploads")
-    );
-    assert_eq!(
-        BulkUploadRequestBackend::Postgres
-            .dynamodb_table(None)
-            .unwrap(),
-        None
-    );
-}
+use super::{Config, SearchBackend};
 
 #[test]
 fn missing_posthog_key_fails_config_loading() {

@@ -164,8 +164,8 @@ use projects_hex::{
     domain::service::ProjectServiceImpl,
     inbound::axum_router::ProjectRouterState,
     outbound::{
-        BulkUploadRequestAdapter, DynamoBulkUploadAdapter, PgBulkUploadAdapter, PgProjectRepo,
-        S3ProjectUploadAdapter, ShaCountAdapter, SqsProjectSearchIndexer,
+        DynamoBulkUploadAdapter, PgProjectRepo, S3ProjectUploadAdapter, ShaCountAdapter,
+        SqsProjectSearchIndexer,
     },
 };
 use properties::{
@@ -249,7 +249,7 @@ async fn run_server() -> anyhow::Result<()> {
         .await
         .context("expected to be able to resolve config secrets")?;
     let non_user_owners = config.non_user_owners()?;
-    let backends = config.storage_backends()?;
+    let opensearch_config = config.opensearch_config()?;
     let private_s3_endpoint = macro_aws_config::s3_endpoint();
     config.validate_private_pdf_reads(private_s3_endpoint.as_deref())?;
     config.validate_private_drive_lifecycle()?;
@@ -342,23 +342,16 @@ async fn run_server() -> anyhow::Result<()> {
             &readonly_db.connect_options(),
         ));
 
-    let (bulk_upload_requests, archive_extraction_available) = match backends.dynamodb_table {
-        Some(table) => {
-            let client = DynamodbClient::new_from_client(
-                aws_sdk_dynamodb::Client::new(&aws_config),
-                Some(table.to_owned()),
-            );
-            (
-                BulkUploadRequestAdapter::DynamoDb(DynamoBulkUploadAdapter::new(client)),
-                true,
-            )
-        }
-        None => (
-            BulkUploadRequestAdapter::Postgres(PgBulkUploadAdapter::new(db.clone())),
-            // The deployed extractor still reads and writes DynamoDB.
-            false,
-        ),
-    };
+    // The deployed extractor reads and writes DynamoDB, so ZIP extraction
+    // starts only when its table is configured.
+    let archive_extraction_available = config.bulk_upload_requests_table.is_some();
+    let dynamodb_client = DynamodbClient::new_from_client(
+        aws_sdk_dynamodb::Client::new(&aws_config),
+        config
+            .bulk_upload_requests_table
+            .as_ref()
+            .map(|table| table.to_string()),
+    );
 
     let s3_client = macro_aws_config::s3_client().await;
 
@@ -514,7 +507,7 @@ async fn run_server() -> anyhow::Result<()> {
         hosted_runtimes::outbound::pg::PgComputerAgents::new(db.clone()),
     );
 
-    let opensearch_client = if let Some(search) = backends.opensearch {
+    let opensearch_client = if let Some(search) = opensearch_config {
         let client = OpensearchClient::new(
             search.url.to_owned(),
             search.username.to_owned(),
@@ -872,12 +865,6 @@ async fn run_server() -> anyhow::Result<()> {
         config.document_storage_bucket.as_ref(),
         config.docx_document_upload_bucket.as_ref(),
     );
-    let s3_upload_adapter = match config.snapshot_cache_url.value() {
-        Some(uri) => s3_upload_adapter.with_snapshot_cache(
-            documents_hex::outbound::s3_upload_url::SnapshotCache::new(uri)?,
-        ),
-        None => s3_upload_adapter,
-    };
     let markdown_initializer = if config.dss_await_markdown_initialization {
         LexicalSyncMarkdownInitializer::new(
             lexical_client.as_ref().clone(),
@@ -1001,7 +988,7 @@ async fn run_server() -> anyhow::Result<()> {
                 config.docx_document_upload_bucket.as_ref(),
                 config.upload_staging_bucket.as_ref(),
             ),
-            bulk_upload_requests,
+            DynamoBulkUploadAdapter::new(dynamodb_client),
             ShaCountAdapter::new(Redis::new(redis_client.clone())),
             entity_access_management_service.clone(),
             outbound::queues::QueueProjectSearchIndexer::new(
@@ -1022,24 +1009,21 @@ async fn run_server() -> anyhow::Result<()> {
         .with_permanent_deletion(permanent_deletion),
     );
 
-    let document_service = Arc::new(
-        DocumentServiceImpl::new(
-            document_repo,
-            cloudfront_config,
-            sync_service_client.as_ref().clone(),
-            s3_upload_adapter,
-            TaskPropertiesAdapter {
-                system_properties: system_properties_service.clone(),
-                properties: properties_service.clone(),
-                entity_access_service: entity_access_service.clone(),
-            },
-            connection_service,
-            entity_access_management_service.clone(),
-            ForeignEntityServiceImpl::new(PgForeignEntityRepo::new(db.clone())),
-            macro_event_broker.clone(),
-        )
-        .with_default_link_share_off(config.dss_default_document_link_share_off),
-    );
+    let document_service = Arc::new(DocumentServiceImpl::new(
+        document_repo,
+        cloudfront_config,
+        sync_service_client.as_ref().clone(),
+        s3_upload_adapter,
+        TaskPropertiesAdapter {
+            system_properties: system_properties_service.clone(),
+            properties: properties_service.clone(),
+            entity_access_service: entity_access_service.clone(),
+        },
+        connection_service,
+        entity_access_management_service.clone(),
+        ForeignEntityServiceImpl::new(PgForeignEntityRepo::new(db.clone())),
+        macro_event_broker.clone(),
+    ));
 
     let foreign_entity_service = Arc::new(ForeignEntityServiceImpl::new(PgForeignEntityRepo::new(
         db.clone(),

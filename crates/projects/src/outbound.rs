@@ -1,10 +1,7 @@
 //! Outbound adapters for the projects domain.
 
-mod bulk_upload;
 /// DynamoDB bulk-upload request adapter.
 pub mod dynamo_bulk_upload;
-/// PostgreSQL bulk-upload request adapter.
-pub mod pg_bulk_upload;
 /// PostgreSQL project repository.
 pub mod pg_project_repo;
 /// S3 project-upload URL adapter.
@@ -14,9 +11,7 @@ pub mod sha_counter;
 /// Kafka search-cleanup and SQS document-deletion adapter.
 pub mod sqs_search_indexer;
 
-pub use bulk_upload::BulkUploadRequestAdapter;
 pub use dynamo_bulk_upload::DynamoBulkUploadAdapter;
-pub use pg_bulk_upload::PgBulkUploadAdapter;
 pub use pg_project_repo::PgProjectRepo;
 pub use s3_upload_urls::S3ProjectUploadAdapter;
 pub use sha_counter::ShaCountAdapter;
