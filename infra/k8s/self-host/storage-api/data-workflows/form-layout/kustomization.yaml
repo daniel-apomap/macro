@@ -1,11 +1,7 @@
-# Add after the base data-workflows and sync components. Apply both runtime
-# roles' form-layout grants and roll all room replicas before routing requests.
+# Add after storage-api/sync. Apply grants.sql and roll all room replicas
+# first; route-all sends the authoring routes to DSS.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
-configMapGenerator:
-  - name: workspace-gateway-nginx
-    behavior: merge
-    files: [data-workflows-form-layout.routes]
 patches:
   - target:
       kind: Deployment

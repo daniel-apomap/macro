@@ -1,7 +1,0 @@
-# Add after the parent data-workflows component and apply grants.sql first.
-apiVersion: kustomize.config.k8s.io/v1alpha1
-kind: Component
-configMapGenerator:
-  - name: workspace-gateway-nginx
-    behavior: merge
-    files: [data-workflows-database-sharing.routes]

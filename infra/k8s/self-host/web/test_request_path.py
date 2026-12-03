@@ -15,12 +15,13 @@ from urllib.parse import quote
 WEB = Path(__file__).resolve().parent
 STORAGE = WEB.parent / "storage-api"
 GRAPHQL = STORAGE / "browser-graphql"
-PASSWORDS = STORAGE / "passwords" / "gateway"
+ROUTE_ALL = STORAGE / "route-all"
 DOCUMENT = "018f0000-0000-7000-8000-000000000001"
 APP_HTML = b"<html>workspace app fixture</html>"
 
 # The installation replaces default.conf, but still mounts the two merged
 # ConfigMaps. This server does not copy the request gate from the base.
+# Both servers use the route-all DSS default.
 INSTALLATION_DEFAULT = """
 server {
     listen 8080;
@@ -31,7 +32,7 @@ server {
     location = / { return 302 /app/; }
     location = /app { return 308 /app/; }
     location /app/ { try_files $uri $uri/ /app/index.html; }
-    location /dss/ { proxy_pass http://workspace-legacy:8080; }
+    location /dss/ { include /etc/nginx/workspace-routes/dss-default.inc; }
     include /etc/nginx/workspace-routes/*.conf;
     location / { return 404; }
 }
@@ -65,7 +66,7 @@ class GatewayRequestPathTest(unittest.TestCase):
 
         cls.calls = []
         upstreams = {}
-        for service in ("auth", "storage", "documents", "legacy"):
+        for service in ("auth", "storage", "documents"):
             server = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
             server.service = service
             server.status = 204 if service == "auth" else 200
@@ -84,19 +85,16 @@ class GatewayRequestPathTest(unittest.TestCase):
         for fragment in (
             WEB / "request-path-map.conf",
             GRAPHQL / "session-token.conf",
-            PASSWORDS / "passwords-map.conf",
+            ROUTE_ALL / "dss-default-http.conf",
         ):
             (conf / fragment.name).write_text(localize(fragment.read_text()))
         for fragment in (
             WEB / "00-request-path.conf",
-            WEB / "dss-default.inc",
             GRAPHQL / "storage-graphql.conf",
-            GRAPHQL / "storage-post.inc",
-            GRAPHQL / "storage-checked-post.inc",
-            PASSWORDS / "passwords.conf",
-            PASSWORDS / "passwords-proxy.inc",
-            STORAGE / "search" / "storage-search.conf",
-            STORAGE / "sync" / "browser" / "document-create.conf",
+            ROUTE_ALL / "dss-default.inc",
+            ROUTE_ALL / "dss-default.conf",
+            ROUTE_ALL / "dss-proxy.inc",
+            ROUTE_ALL / "dss-documents.inc",
         ):
             (routes / fragment.name).write_text(localize(fragment.read_text()))
 
@@ -177,10 +175,10 @@ class GatewayRequestPathTest(unittest.TestCase):
                     self.assertNotIn("Location", headers)
                     self.assertEqual(self.calls, [])
 
-    def test_canonical_component_routes_and_encoded_cursors_reach_their_upstreams(self):
+    def test_canonical_routes_and_encoded_cursors_reach_dss(self):
         for profile in self.addresses:
             for method, target, check in (
-                ("GET", "/dss/passwords/teams", "check-read"),
+                ("GET", "/dss/fixture/leaf", "check-read"),
                 ("POST", "/dss/search?page_size=40&cursor=pg-search-v2%3Afixture_-", "check"),
                 ("POST", "/dss/search?page_size=50&cursor=pg-company-v1%3Afixture_-", "check"),
                 ("POST", "/dss/items/soup/ast?cursor=fixture%2B%2F%3D", "check"),
@@ -194,15 +192,8 @@ class GatewayRequestPathTest(unittest.TestCase):
                     ])
                     self.calls.clear()
 
-            self.assertEqual(self.request(profile, "GET", "/dss/fixture/leaf")[0], 200)
-            self.assertEqual(self.calls, [
-                ("documents" if profile == "base" else "legacy", "GET", "/dss/fixture/leaf"),
-            ])
-            self.calls.clear()
-
-    def test_encoded_document_and_project_recipients_reach_legacy_verbatim(self):
+    def test_encoded_document_and_project_recipients_reach_dss_verbatim(self):
         for profile in self.addresses:
-            upstream = "documents" if profile == "base" else "legacy"
             for kind in ("document", "project"):
                 for recipient in (
                     "macro|recipient@example.com",
@@ -213,7 +204,10 @@ class GatewayRequestPathTest(unittest.TestCase):
                     for method in ("PUT", "DELETE"):
                         with self.subTest(profile=profile, kind=kind, method=method, recipient=recipient):
                             self.assertEqual(self.request(profile, method, target)[0], 200)
-                            self.assertEqual(self.calls, [(upstream, method, target)])
+                            self.assertEqual(self.calls, [
+                                ("auth", "GET", "/_workspace/session/check"),
+                                ("storage", method, target),
+                            ])
                             self.calls.clear()
 
                     # The exception is for mutations with a single recipient segment only.

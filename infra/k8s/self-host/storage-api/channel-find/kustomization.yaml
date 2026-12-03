@@ -13,7 +13,3 @@ patches:
               - name: api
                 env:
                   - {name: DSS_SEARCH_BACKEND, value: postgres_with_channel_find}
-configMapGenerator:
-  - name: workspace-meeting-routes
-    behavior: merge
-    files: [storage-channel-find.conf]

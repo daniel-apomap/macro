@@ -20,4 +20,4 @@ configMapGenerator:
     files: [drive-file-upstreams.conf]
   - name: workspace-meeting-routes
     behavior: merge
-    files: [drive-files.conf, drive-file-headers.inc, drive-file-read.inc]
+    files: [drive-files.conf, drive-file-headers.inc]

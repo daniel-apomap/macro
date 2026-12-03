@@ -1,5 +1,0 @@
-"~^GET:/dss/crm/pipelines/[0-9A-Fa-f-]{36}/rows(?:\?after=[0-9A-Fa-f-]{36})?$" read;
-"~^GET:/dss/crm/pipelines/[0-9A-Fa-f-]{36}/views/[0-9A-Fa-f-]{36}/positions$" read;
-"~^GET:/dss/crm/pipelines/[0-9A-Fa-f-]{36}/permissions$" read;
-"~^PUT:/dss/crm/pipelines/[0-9A-Fa-f-]{36}/stage-requirements$" write;
-"~^PATCH:/dss/crm/pipelines/[0-9A-Fa-f-]{36}/permissions$" write;

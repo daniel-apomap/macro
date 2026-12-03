@@ -1,4 +1,4 @@
-# Add after sync and tasks-projects and only after both roles have room grants.
+# Add after storage-api/sync, and only after the room login has its grants.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 patches:

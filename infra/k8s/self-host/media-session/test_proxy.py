@@ -45,8 +45,6 @@ ROUTES = [
     "web/00-request-path.conf",
     "web/dss-default.inc",
     "storage-api/browser-graphql/storage-graphql.conf",
-    "storage-api/browser-graphql/storage-post.inc",
-    "storage-api/browser-graphql/storage-checked-post.inc",
     "media-session/media-session.conf",
     "static-files/static-files.conf",
     "static-files/static-file-proxy.inc",
