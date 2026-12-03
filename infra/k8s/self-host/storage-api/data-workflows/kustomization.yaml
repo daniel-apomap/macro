@@ -1,5 +1,5 @@
-# Requires meetings, storage-api, runtime, and browser-graphql (including
-# its shared live-session gates and gateway/storage network policies).
+# Requires meetings, storage-api, runtime, browser-graphql (its live-session
+# gates and network policies) and route-all (the fallback for unlisted pairs).
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 configMapGenerator:

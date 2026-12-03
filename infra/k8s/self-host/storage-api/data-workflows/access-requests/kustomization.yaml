@@ -15,4 +15,4 @@ patches:
 configMapGenerator:
   - name: workspace-gateway-nginx
     behavior: merge
-    files: [data-workflows-access-requests.routes, direct-recipient-database.types]
+    files: [direct-recipient-database.types]

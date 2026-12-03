@@ -22,8 +22,8 @@ channel's messages.
 - Use separate non-owner logins for DSS and `workspace-notification`
   (`NOINHERIT`, no memberships, no `BYPASSRLS`), with verified TLS and only
   the database endpoint in the egress rule.
-- As the migration owner run `psql -X -v notification_role=... -f rest-grants.sql`,
-  and after the normal DSS grants `psql -X -v storage_role=... -f storage-grants.sql`.
+- As the migration owner run `psql -X -v notification_role=... -f rest-grants.sql`.
+  DSS's notification reads and writes are covered by route-all's broad grants.
   [`check-login.sql`](check-login.sql) checks a login's attributes.
 - Precreate `macro.notifications`, `macro.soup`, `macro.activity` and
   `macro.channels`.

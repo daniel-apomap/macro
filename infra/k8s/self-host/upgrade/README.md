@@ -88,8 +88,9 @@ psql -X "$OWNER_URL" -v service_role="$SERVICE_ROLE" -v owner_role="$MIGRATION_O
 ```
 
 It grants the upstream-equivalent profile on current application relations
-and refuses to run on a login that already has public object ACLs. Do not use
-it during upgrades.
+and refuses to run on a login that already has public object ACLs. Then apply
+the installed components' grant files, which cover only private schemas,
+functions and the room service login. Do not use it during upgrades.
 
 ## Optional Soup listing projection
 

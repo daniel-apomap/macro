@@ -1,9 +1,6 @@
 """Synthetic Drive files. No office application or sample data is needed."""
 
-from base64 import b64decode
 import io
-from pathlib import Path
-import sys
 from xml.sax.saxutils import escape
 import zipfile
 
@@ -110,19 +107,3 @@ def pdf():
         f"trailer\n<< /Size {len(offsets) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
     )
     return result
-
-
-if __name__ == "__main__":
-    directory = Path(sys.argv[1])
-    directory.mkdir(exist_ok=True)
-    # Do not replace any existing files in an operator's output directory.
-    # 1x1 red RGB PNG, including valid chunk checksums.
-    png = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
-    for name, data in [
-        ("sample.pdf", pdf()),
-        ("sample.docx", docx()),
-        ("sample.pptx", pptx()),
-        ("sample.png", png),
-    ]:
-        with (directory / name).open("xb") as output:
-            output.write(data)

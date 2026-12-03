@@ -63,16 +63,13 @@ OpenSearch mode is unchanged.
    rooms at their committed revision; an
    [operator backfill](../../infra/k8s/self-host/storage-api/sync/README.md)
    can enqueue older ones.
-2. Apply the [DSS runtime grants](../../infra/k8s/self-host/storage-api/runtime/grants.sql)
+2. Apply the [route-all grants](../../infra/k8s/self-host/upgrade/README.md#public-runtime-grants)
    and, as the MacroDB owner,
    `psql -X -v storage_role=YOUR_DSS_ROLE -f crates/search_service/self_host_search_grants.sql`.
    The room grant covers only `document_id` and `head`.
 3. Set `DSS_SEARCH_BACKEND=postgres` and omit `OPENSEARCH_*`.
-4. Route the browser with
-   [`storage-api/search`](../../infra/k8s/self-host/storage-api/search/kustomization.yaml)
-   after `browser-graphql`. Remove it before rolling DSS back. While native
-   projection rows exist, do not send traffic to the older
-   `workspace-documents` search handler.
+4. [route-all](../../infra/k8s/self-host/storage-api/route-all/README.md)
+   forwards `POST /dss/search` with the live session check.
 
 ## In-channel Find
 

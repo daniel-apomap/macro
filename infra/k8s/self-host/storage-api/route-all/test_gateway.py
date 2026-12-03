@@ -302,6 +302,8 @@ class Gateway(unittest.TestCase):
 
     def test_signed_out_and_program_requests_are_refused(self):
         self.assertEqual(self.request("/dss/crm/settings", cookie=False).status, 401)
+        twice = {"Cookie": f"macro-access-token={TOKEN}; macro-access-token={TOKEN}"}
+        self.assertEqual(self.request("/dss/crm/settings", headers=twice).status, 401)
         self.assertEqual(self.request("/dss/x", method="POST", headers={"X-Macro-Code-Execution": "1"}).status, 403)
         self.assertEqual(self.served_by(), [])
 
@@ -392,13 +394,14 @@ class Gateway(unittest.TestCase):
         self.assertEqual(self.served_by(), [])
 
     def test_project_metadata_and_soft_trash_use_storage_session_checks(self):
-        project = f"/dss/projects/{UUID}"
-        for method, check in (
-            ("GET", "/_workspace/session/check-read"),
-            ("HEAD", "/_workspace/session/check-read"),
-            ("DELETE", "/_workspace/session/check"),
+        for project, method, check in (
+            (f"/dss/projects/{UUID}", "GET", "/_workspace/session/check-read"),
+            (f"/dss/projects/{UUID}", "HEAD", "/_workspace/session/check-read"),
+            (f"/dss/projects/{UUID}", "DELETE", "/_workspace/session/check"),
+            (f"/dss/projects/{UUID.upper()}", "GET", "/_workspace/session/check-read"),
+            (f"/dss/projects/{UUID.upper()}", "DELETE", "/_workspace/session/check"),
         ):
-            with self.subTest(method=method):
+            with self.subTest(project=project, method=method):
                 self.setUp()
                 response = self.request(project, method=method, cookie=False)
                 self.assertEqual(response.status, 401)
@@ -423,7 +426,7 @@ class Gateway(unittest.TestCase):
                 self.assertNotIn("authorization", headers)
 
         self.setUp()
-        response = self.request(project, method="DELETE", origin="https://other.test")
+        response = self.request(f"/dss/projects/{UUID}", method="DELETE", origin="https://other.test")
         self.assertEqual(response.status, 401)
         self.assertEqual(self.served_by(), [])
 
@@ -435,14 +438,11 @@ class Gateway(unittest.TestCase):
             ("GET", f"/dss/messages/document/{UUID}"),
             ("POST", f"/dss/documents/permissions_token/{UUID}"),
             ("GET", f"/dss/documents/{UUID}/cached_snapshot_url"),
-            ("POST", f"/dss/documents/{UUID}/copy"),
             ("PUT", f"/dss/documents/{UUID}/media/a.png"),
             ("PATCH", f"/dss/documents/{UUID}"),
             ("PATCH", f"/dss/projects/{UUID}"),
-            ("GET", "/dss/projects/0190A3B4-1C2D-7E8F-9A0B-1C2D3E4F5A6B"),
-            ("DELETE", "/dss/projects/0190A3B4-1C2D-7E8F-9A0B-1C2D3E4F5A6B"),
+            ("PATCH", f"/dss/projects/{UUID.upper()}"),
             ("PUT", f"/dss/projects/{UUID}/revert_delete"),
-            ("GET", f"/dss/properties/entities/DOCUMENT/{UUID}"),
         ]
         for method, path in cases:
             with self.subTest(method=method, path=path):
@@ -450,6 +450,20 @@ class Gateway(unittest.TestCase):
                 self.assertEqual(self.request(path, method=method, body=b"{}" if method != "GET" else None).status, 200)
                 self.assertEqual(self.served_by(), "workspace-documents")
                 self.assertEqual(self.last("workspace-documents")[:2], (method, path))
+
+    def test_upstream_document_routes_use_storage(self):
+        cases = [
+            ("POST", f"/dss/documents/{UUID}/copy", "/_workspace/session/check"),
+            ("GET", f"/dss/properties/entities/DOCUMENT/{UUID}", "/_workspace/session/check-read"),
+            ("PUT", f"/dss/properties/entities/DOCUMENT/{UUID}/{UUID}", "/_workspace/session/check"),
+            ("POST", f"/dss/projects/{UUID}", "/_workspace/session/check"),
+        ]
+        for method, path, check in cases:
+            with self.subTest(method=method, path=path):
+                self.setUp()
+                self.assertEqual(self.request(path, method=method, body=b"{}" if method != "GET" else None).status, 200)
+                self.assertEqual(self.served_by(), "workspace-storage")
+                self.assertEqual(self.checks(), [check])
 
     # Calls run in storage; with the meetings storage component, guests reach
     # only the meeting-link routes without a session.

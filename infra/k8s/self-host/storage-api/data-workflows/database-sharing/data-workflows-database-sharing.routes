@@ -1,6 +1,0 @@
-"~^GET:/dss/databases/[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}/permissions$" read;
-"~^PATCH:/dss/databases/[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}/permissions$" write;
-
-# Read the upstream request state and direct roster without opening their writes.
-"~^GET:/dss/entities/database/[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}/access-requests\?offset=(?:0|[1-9][0-9]{0,9})$" read;
-"~^GET:/dss/entities/database/[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}/direct-access$" read;

@@ -52,11 +52,8 @@ GET is admitted; DSS still requires current participation.
 
 Build the web app with `VITE_ENABLE_UPSTREAM_WORKSPACE_CHANNELS=true` for this
 overlay; keep `VITE_ENABLE_BEARER_TOKEN_AUTH` off. Channel lists read
-`ChannelListSoup` through DSS GraphQL with the
-[base DSS grants](../storage-api/runtime/grants.sql). Posting and roster
-changes need [`channel-writer-grants.sql`](channel-writer-grants.sql)
-(`-v storage_role=<DSS login>`), applied after the DSS and notification
-grants; it also covers the call-status columns a timeline reads.
+`ChannelListSoup` through DSS GraphQL. Reads, posting and roster changes
+use route-all's broad DSS grants.
 
 Presence uses current MacroDB participants, so a removed member drops out on
 the next publication, even from another replica.

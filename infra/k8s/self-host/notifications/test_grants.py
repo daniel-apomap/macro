@@ -11,8 +11,6 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parents[3]
 NOTIFICATION_REPO = REPO / "crates/notification/src/outbound/repository.rs"
-CHANNEL_GRANTS = ROOT.parent / "connections/channel-writer-grants.sql"
-STORAGE_GRANTS = ROOT.parent / "storage-api/runtime/grants.sql"
 VIEWER = "macro|reader@example.com"
 OTHER = "macro|other@example.com"
 NONRECIPIENT = "macro|nonrecipient@example.test"
@@ -51,9 +49,12 @@ def run(dsn, scripts, repo):
 
     psql(sql=f"CREATE ROLE {storage_role} NOINHERIT LOGIN; CREATE ROLE {rest_role} NOINHERIT LOGIN;")
     try:
-        psql("-v", f"storage_role={storage_role}", "-f", STORAGE_GRANTS)
-        psql("-v", f"storage_role={storage_role}", "-f", scripts / "storage-grants.sql")
-        psql("-v", f"storage_role={storage_role}", "-f", CHANNEL_GRANTS)
+        # DSS uses route-all's broad public grants, like upstream's single login.
+        psql(sql=f"""
+            GRANT USAGE ON SCHEMA public TO {storage_role};
+            GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {storage_role};
+            GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO {storage_role};
+        """)
         psql("-v", f"notification_role={rest_role}", "-f", scripts / "rest-grants.sql")
         psql(login=storage_role, sql=f"""
             INSERT INTO comms_channels (id, name, owner_id, channel_type)

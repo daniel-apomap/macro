@@ -1,5 +1,5 @@
-# Add after sync/browser, tasks-projects and data-workflows. Apply the
-# dedicated grants and qualify the workflows before offering the switches.
+# Add after data-workflows and route-all. Qualify the workflows before
+# offering the switches.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 configMapGenerator:
