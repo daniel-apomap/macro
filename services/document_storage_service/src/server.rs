@@ -515,13 +515,9 @@ async fn run_server() -> anyhow::Result<()> {
         )
         .context("unable to create opensearch client")?;
 
-        // Preserve the local health warning, but never switch search backends
-        // when a hosted OpenSearch cluster fails its health check.
-        if let Err(error) = client.health().await {
-            tracing::error!(?error, "error connecting to opensearch");
-            if !matches!(config.environment, Environment::Local) {
-                return Err(error);
-            }
+        if let Err(e) = client.health().await {
+            tracing::error!(error=?e, "error connecting to opensearch");
+            return Err(e);
         }
         tracing::trace!("initialized opensearch client");
         Some(Arc::new(client))
