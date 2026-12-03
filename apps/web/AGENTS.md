@@ -8,7 +8,7 @@
 - Use the shared Home, Drive and folder composer in `selfhost`. Do not hide
   destinations whose backend is missing or fall back to a hosted service.
   Meetings use upstream's call screens, including guest joins on standalone
-  links; keep the local Calendar Files preview. See the
+  links. Calendar is upstream's view; its integration is deferred. See the
   [self-hosted web guide](../../docs/agent-guide/self-hosted.md).
 - Keep self-hosted call backgrounds on the assets packaged by
   `scripts/selfhost-background-assets.ts`; do not open the gateway's browser

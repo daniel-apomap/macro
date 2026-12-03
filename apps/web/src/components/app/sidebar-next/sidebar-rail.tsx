@@ -153,7 +153,6 @@ export const SidebarRail = () => {
                   <Match
                     when={
                       item.id === 'calendar' &&
-                      import.meta.env.MODE !== 'selfhost' &&
                       calendarPreferences.showNextMeetingBadge
                     }
                   >

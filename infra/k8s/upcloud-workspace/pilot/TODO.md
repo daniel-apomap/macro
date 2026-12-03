@@ -7,8 +7,8 @@ cluster's `pilot-release-overlay` records what is installed.
 
 - Macro's password manager (Passwords). Leave the vault, route and browser
   flag off. Workspace sign-in does not use it.
-- Email inbox, contacts, calendar sync and scheduling. CRM email ingestion
-  depends on the inbox. Calendar Files previews `.ics` locally; it does not sync.
+- Email inbox, contacts, calendar and scheduling. CRM email ingestion
+  depends on the inbox.
 - Desktop and mobile apps, [native and SDK sign-in](../../../../services/workspace-auth/README.md),
   and public MCP with OAuth.
 - Operator dashboards, monitoring and alerts (upload failures, queue delays,
