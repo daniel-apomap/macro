@@ -2862,8 +2862,8 @@ async fn run_server() -> anyhow::Result<()> {
         project_service.clone(),
     );
 
-    let graphql_entity_mutation_service = Arc::new(
-        service::entity_mutation::DssEntityMutationService::new(
+    let graphql_entity_mutation_service =
+        Arc::new(service::entity_mutation::DssEntityMutationService::new(
             document_service.clone(),
             chat_mutation_service,
             channels_service.clone(),
@@ -2881,8 +2881,7 @@ async fn run_server() -> anyhow::Result<()> {
             )),
             permanent_deletion,
             initiative_service.clone(),
-        ),
-    );
+        ));
 
     // Routine writes still use the scheduled-action service. Read from the
     // primary pool here so the GraphQL list cannot restore stale state after

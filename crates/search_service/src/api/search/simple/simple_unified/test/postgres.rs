@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt as _;
 
-
 const VIEWER: &str = "macro|viewer@example.com";
 const OWNER: &str = "macro|owner@example.com";
 const OUTSIDER: &str = "macro|outsider@example.com";
