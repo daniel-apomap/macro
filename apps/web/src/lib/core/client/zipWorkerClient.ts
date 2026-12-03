@@ -5,36 +5,18 @@ import {
 } from '@core/component/UploadProgress/uploadProgress';
 import { humanFileSize } from '@core/util/humanFileSize';
 import { holdAutomaticReload } from '@core/util/reloadForNewerBuild';
-import { cacheSessionGeneration } from '@graphql-cache/session-generation';
 import { Telemetry } from '@macro-inc/observability';
-import { cachedUserId } from '@queries/auth/cached-user-id';
 import { match } from 'ts-pattern';
 import type {
   ZipWorkerRequest,
   ZipWorkerResponse,
 } from '../../workers/folder-upload/zip-worker';
 import ZipWorker from '../../workers/folder-upload/zip-worker?worker';
-import {
-  PRIVATE_FOLDER_BYTES,
-  PRIVATE_FOLDER_ENTRIES,
-} from './folderUploadLimits';
 import { joinZipPath } from './folderUploadPaths';
 
-const privateDrive = import.meta.env.MODE === 'selfhost';
-const MAX_FOLDER_FILE_COUNT = privateDrive ? PRIVATE_FOLDER_ENTRIES : 10_000;
-// Folders are zipped without compression. In private mode the ZIP headers
-// count toward the server's limit too, checked on the finished archive.
-const MAX_FOLDER_BYTE_SIZE = privateDrive
-  ? PRIVATE_FOLDER_BYTES
-  : 3 * 1000 * 1000 * 1000;
-const privateFolderSessions = new WeakMap<File, () => boolean>();
-
-/** A self-hosted folder can only be published by the session that picked it. */
-export function getPrivateFolderSession(
-  file: File
-): (() => boolean) | undefined {
-  return privateFolderSessions.get(file);
-}
+const MAX_FOLDER_FILE_COUNT = 10_000;
+// Folders are zipped without compression, so this is also the upload's size.
+const MAX_FOLDER_BYTE_SIZE = 3 * 1000 * 1000 * 1000; // 3GB
 
 export class DirectoryFileCountExceededError extends Error {
   public limit: number;
@@ -223,24 +205,10 @@ async function prepareFolder(
   folderName: string,
   prepare: (progress: UploadProgressHandle) => Promise<File>
 ): Promise<File> {
-  const user = privateDrive ? cachedUserId() : undefined;
-  const generation = privateDrive
-    ? cacheSessionGeneration.capture()
-    : undefined;
   const progress = trackUpload(folderName, 0);
   const releaseReloadHold = holdAutomaticReload();
   try {
-    const file = await prepare(progress);
-    if (privateDrive) {
-      const isCurrent = () =>
-        !!user &&
-        cachedUserId() === user &&
-        cacheSessionGeneration.isCurrent(generation);
-      if (!isCurrent())
-        throw new Error('Session changed during folder preparation');
-      privateFolderSessions.set(file, isCurrent);
-    }
-    return file;
+    return await prepare(progress);
   } finally {
     progress.done();
     releaseReloadHold();
@@ -367,6 +335,22 @@ export function getFolderZipSha256(file: File): string | undefined {
   return folderZipHashes.get(file);
 }
 
+/** A folder's picked files and folders, each path starting with its name. */
+export interface PickedFolder {
+  files: File[];
+  fileDetails: FileDetail[];
+  folderPaths: string[];
+}
+
+// Self-hosted storage has no server-side unzip, so a folder is uploaded file
+// by file. Its empty placeholder `.zip` travels the folder upload path.
+const pickedFolders = new WeakMap<File, PickedFolder>();
+
+/** The picked folder behind a self-hosted folder placeholder. */
+export function getPickedFolder(file: File): PickedFolder | undefined {
+  return pickedFolders.get(file);
+}
+
 export function zipFiles(
   folderName: string,
   files: File[],
@@ -386,11 +370,8 @@ async function writeFolderZip(
   progress: UploadProgressHandle
 ): Promise<File> {
   // check file count
-  const entryCount = privateDrive
-    ? files.length + folderPaths.length
-    : files.length;
-  if (entryCount > MAX_FOLDER_FILE_COUNT) {
-    throw new DirectoryFileCountExceededError(folderName, entryCount);
+  if (files.length > MAX_FOLDER_FILE_COUNT) {
+    throw new DirectoryFileCountExceededError(folderName, files.length);
   }
 
   // check file size
@@ -400,6 +381,14 @@ async function writeFolderZip(
     if (totalBytes > MAX_FOLDER_BYTE_SIZE) {
       throw new DirectoryFileSizeExceededError(folderName);
     }
+  }
+
+  if (import.meta.env.MODE === 'selfhost') {
+    const placeholder = new File([], `${folderName}.zip`, {
+      type: 'application/zip',
+    });
+    pickedFolders.set(placeholder, { files, fileDetails, folderPaths });
+    return placeholder;
   }
 
   return Telemetry.span('folder_upload.zip', async (span) => {

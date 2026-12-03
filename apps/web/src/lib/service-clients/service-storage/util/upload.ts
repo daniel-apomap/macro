@@ -2,7 +2,8 @@ import { analytics } from '@app/lib/analytics';
 import type { FileTypeString, MimeType } from '@core/block';
 import {
   getFolderZipSha256,
-  getPrivateFolderSession,
+  getPickedFolder,
+  type PickedFolder,
 } from '@core/client/zipWorkerClient';
 import { toast } from '@core/component/Toast/Toast';
 import {
@@ -21,7 +22,6 @@ import {
 import { fireAndForget } from '@core/util/fireAndForget';
 import { holdAutomaticReload } from '@core/util/reloadForNewerBuild';
 import type { ResultError } from '@core/util/result';
-import { cacheSessionGeneration } from '@graphql-cache/session-generation';
 import { Telemetry } from '@macro-inc/observability';
 import { cachedUserId } from '@queries/auth/cached-user-id';
 import { waitForDocumentContentReady } from '@queries/storage/document-location';
@@ -43,7 +43,6 @@ import {
   readPendingFolderUploads,
   rememberPendingFolderUpload,
 } from './pendingFolderUploads';
-import { uploadPrivateFolder } from './privateFolderUpload';
 import { uploadDocx } from './uploadDocx';
 
 /**
@@ -148,8 +147,7 @@ async function uploadWithProgress(
   file: File,
   name: string,
   options: UploadFileOptions | undefined,
-  progress: UploadProgressHandle | undefined,
-  assertCurrent?: () => void
+  progress: UploadProgressHandle | undefined
 ): Promise<UploadSuccess> {
   const { showPaywall } = usePaywallState();
 
@@ -266,7 +264,6 @@ async function uploadWithProgress(
   }
 
   // Create document
-  assertCurrent?.();
   const newfile = await storageServiceClient.createDocument({
     sha,
     documentName: file.name,
@@ -274,7 +271,6 @@ async function uploadWithProgress(
     projectId: options?.projectId,
     fileType: options?.fileType,
   });
-  assertCurrent?.();
 
   if (newfile.isErr()) {
     return handleUploadError(newfile.error);
@@ -309,7 +305,6 @@ async function uploadWithProgress(
       return false;
     }
   );
-  assertCurrent?.();
   if (!sent) {
     console.error('failed to upload', documentId, 'removing...');
     if (privateUploadUrl) {
@@ -369,25 +364,17 @@ async function uploadFolderZip(
   progress: UploadProgressHandle | undefined,
   handleUploadError: (err: ResultError<string>[] | Error | string) => never
 ): Promise<PendingFolderUploadResult> {
-  const sha = getFolderZipSha256(file);
-  if (!sha) return handleUploadError('Folder was not prepared for upload');
-
-  if (import.meta.env.MODE === 'selfhost') {
-    const isCurrent = getPrivateFolderSession(file);
-    if (!isCurrent?.())
-      return handleUploadError('Session changed before uploading the folder');
+  const picked = getPickedFolder(file);
+  if (import.meta.env.MODE === 'selfhost' && picked) {
     return {
       type: 'folder',
       name,
-      projectId: settlePrivateFolderZip(
-        file,
-        name,
-        options.projectId,
-        progress,
-        isCurrent
-      ),
+      projectId: uploadPickedFolder(picked, options.projectId, progress),
     };
   }
+
+  const sha = getFolderZipSha256(file);
+  if (!sha) return handleUploadError('Folder was not prepared for upload');
 
   const requestId = await Telemetry.span('folder_upload.send', async (span) => {
     span.setAttr('folder_upload.zip_bytes', file.size);
@@ -437,74 +424,64 @@ async function uploadFolderZip(
   };
 }
 
-async function settlePrivateFolderZip(
-  archive: File,
-  name: string,
-  parentId: string | undefined,
-  progress: UploadProgressHandle | undefined,
-  sameSession: () => boolean
+/**
+ * Uploads a self-hosted picked folder one file at a time: each folder on a
+ * path is created once, under the destination, before the files inside it.
+ * Resolves to the top folder's id, or undefined if it could not be created.
+ */
+async function uploadPickedFolder(
+  { files, fileDetails, folderPaths }: PickedFolder,
+  destinationId: string | undefined,
+  progress: UploadProgressHandle | undefined
 ): Promise<string | undefined> {
-  const assertCurrent = () => {
-    if (!sameSession()) throw new Error('Session changed during folder upload');
-  };
+  // A reload into a newer build would cut the remaining files off.
   const releaseReloadHold = holdAutomaticReload();
-  const controller = new AbortController();
-  const unsubscribe = cacheSessionGeneration.onChanged(() =>
-    controller.abort()
-  );
-  try {
-    return await privateUploadSlot.runExclusive(async () => {
-      assertCurrent();
-      const timeout = setTimeout(() => controller.abort(), 35_000);
-      const outcome = await uploadPrivateFolder({
-        archive,
-        root: name,
-        parentId,
-        signal: controller.signal,
-        assertCurrent,
-        async createFolder(folderName, projectParentId) {
-          // After extraction each ordinary upload has its own deadline.
-          clearTimeout(timeout);
-          const result = await storageServiceClient.projects.create({
-            name: folderName,
-            projectParentId,
-          });
-          assertCurrent();
-          if (result.isErr()) throw new Error('Could not create the folder');
-          return result.value.id;
-        },
-        async uploadFile(file, projectId) {
-          await uploadWithProgress(
-            file,
-            filenameWithoutExtension(file.name) ?? file.name,
-            { projectId, skipAnalytics: true },
-            undefined,
-            assertCurrent
-          );
-        },
-        sending: () => progress?.sending(null),
-        processing: (fraction) => progress?.processing(fraction),
-      }).finally(() => clearTimeout(timeout));
-      if (outcome.failed) {
-        toast.alert(
-          `Created ${name}, but ${outcome.failed} of ${outcome.total} items could not be uploaded`
-        );
-      } else {
-        toast.success(`Uploaded ${name}`);
-      }
-      return outcome.projectId;
+  const folderIds = new Map<string, string>();
+  const folderId = async (path: string): Promise<string> => {
+    const known = folderIds.get(path);
+    if (known) return known;
+
+    const slash = path.lastIndexOf('/');
+    const parentId =
+      slash < 0 ? destinationId : await folderId(path.slice(0, slash));
+    const created = await storageServiceClient.projects.create({
+      name: path.slice(slash + 1),
+      projectParentId: parentId,
     });
-  } catch (error) {
-    if (sameSession()) {
-      const message =
-        error instanceof Error && error.name === 'Error'
-          ? error.message
-          : 'Folder extraction failed';
-      toast.failure(message);
+    if (created.isErr()) throw new Error(`Could not create ${path}`);
+    folderIds.set(path, created.value.id);
+    return created.value.id;
+  };
+
+  const rootPath = (fileDetails[0]?.path ?? folderPaths[0]).split('/')[0];
+  let failed = 0;
+  try {
+    const rootId = await folderId(rootPath);
+    for (const path of folderPaths) {
+      await folderId(path).catch(() => failed++);
     }
+    for (const [index, file] of files.entries()) {
+      const path = fileDetails[index].path;
+      try {
+        const projectId = await folderId(path.slice(0, path.lastIndexOf('/')));
+        await upload(file, {
+          projectId,
+          hideProgressIndicator: true,
+          skipAnalytics: true,
+        });
+      } catch {
+        failed++;
+      }
+      progress?.processing((index + 1) / files.length);
+    }
+    if (failed) {
+      toast.alert(`${failed} items in ${rootPath} could not be uploaded`);
+    }
+    return rootId;
+  } catch {
+    toast.failure(`Could not upload ${rootPath}`);
     return undefined;
   } finally {
-    unsubscribe();
     releaseReloadHold();
   }
 }
