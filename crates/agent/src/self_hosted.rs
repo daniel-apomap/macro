@@ -12,7 +12,7 @@ use serde::Deserialize;
 
 use crate::error::AgentError;
 use crate::model::router::ModelRouter;
-use crate::model::strict_routing::{MODEL_PROVIDERS, StrictRouting};
+use crate::model::strict_routing::model_providers;
 
 #[cfg(test)]
 mod test;
@@ -34,14 +34,11 @@ pub struct CatalogModel {
 }
 
 /// Whether this process routes models strictly: `MODEL_PROVIDERS` is set, so
-/// only the providers it lists are reachable and only catalog models are
-/// offered to members.
+/// only Mistral is reachable and only catalog models are offered to members.
 #[must_use]
 pub fn strict_routing() -> bool {
     static STRICT: OnceLock<bool> = OnceLock::new();
-    *STRICT.get_or_init(|| {
-        macro_env_var::maybe_read_env(MODEL_PROVIDERS).is_some_and(|value| !value.trim().is_empty())
-    })
+    *STRICT.get_or_init(|| model_providers().is_some())
 }
 
 /// Build the model router now when routing is strict, so a missing key or tier
@@ -57,8 +54,7 @@ pub fn check_model_routing() -> Result<(), AgentError> {
 /// Validate the strict Mistral-only configuration before enabling a feature
 /// that is not allowed to send content to any other provider.
 pub fn check_mistral_only_model_routing() -> Result<(), AgentError> {
-    let routing = StrictRouting::from_env()?;
-    if !routing.is_some_and(|routing| routing.providers() == ["mistral"]) {
+    if !strict_routing() {
         return Err(AgentError::Other(anyhow::anyhow!(
             "this feature requires MODEL_PROVIDERS=mistral"
         )));

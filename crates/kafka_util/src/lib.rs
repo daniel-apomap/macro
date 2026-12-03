@@ -1,22 +1,20 @@
 #![deny(missing_docs)]
 //! Environment-aware Kafka producer and consumer transports.
 //!
-//! These adapters default to plaintext locally and MSK IAM otherwise.
-//! `KAFKA_TRANSPORT=plaintext` opts a process into unauthenticated, unencrypted
-//! Kafka on a private network without changing its `ENVIRONMENT`.
-//! Application inbound adapters retain responsibility for decoding, retries,
-//! poison-message handling, and deciding when to commit.
+//! These adapters centralize the repository's plaintext-local versus MSK-IAM
+//! transport setup. `KAFKA_TRANSPORT=plaintext` opts a process into
+//! unauthenticated Kafka on a private network without changing its
+//! `ENVIRONMENT`. Application inbound adapters retain responsibility for
+//! decoding, retries, poison-message handling, and deciding when to commit.
 
 #[cfg(test)]
 mod test;
 
 use std::collections::HashMap;
 use std::marker::PhantomData;
-use std::sync::LazyLock;
 use std::time::Duration;
 
 use either::Either;
-use macro_config::{ConfigLoader, MacroConfig, MacroConfigError};
 use macro_env::Environment;
 use opentelemetry::propagation::{Extractor, Injector};
 use rdkafka::config::RDKafkaLogLevel;
@@ -138,41 +136,10 @@ pub fn record_span_error(span: &tracing::Span, error: &(impl std::fmt::Display +
     span.record("otel.status_description", tracing::field::display(error));
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum KafkaTransport {
-    Plaintext,
-    MskIam,
-}
-
-#[derive(MacroConfig)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-struct KafkaConfig {
-    kafka_transport: Option<KafkaTransport>,
-}
-
-impl KafkaConfig {
-    fn transport(self, environment: Environment) -> KafkaTransport {
-        self.kafka_transport.unwrap_or(match environment {
-            Environment::Local => KafkaTransport::Plaintext,
-            Environment::Develop | Environment::Production => KafkaTransport::MskIam,
-        })
-    }
-}
-
-// Consumers can be rebuilt on retry. Use the same transport as the startup
-// producer instead of re-reading the process configuration for each client.
-static KAFKA_TRANSPORT: LazyLock<Result<KafkaTransport, MacroConfigError>> = LazyLock::new(|| {
-    ConfigLoader::load::<KafkaConfig>().map(|config| config.transport(Environment::new_or_prod()))
-});
-
 /// Failure to construct an environment-specific Kafka consumer.
 #[derive(Debug, thiserror::Error)]
 pub enum KafkaConsumerError {
-    /// An invalid transport override was supplied.
-    #[error("invalid Kafka transport configuration")]
-    Configuration(#[from] &'static MacroConfigError),
-    /// Failed to create the unauthenticated consumer.
+    /// Failed to create the unauthenticated local consumer.
     #[error("failed to create plaintext Kafka consumer")]
     Plaintext(#[source] KafkaError),
     /// Failed to create the TLS and MSK-IAM authenticated consumer.
@@ -183,10 +150,7 @@ pub enum KafkaConsumerError {
 /// Failure to construct an environment-specific Kafka producer.
 #[derive(Debug, thiserror::Error)]
 pub enum KafkaProducerError {
-    /// An invalid transport override was supplied.
-    #[error("invalid Kafka transport configuration")]
-    Configuration(#[from] &'static MacroConfigError),
-    /// Failed to create the unauthenticated producer.
+    /// Failed to create the unauthenticated local producer.
     #[error("failed to create plaintext Kafka producer")]
     Plaintext(#[source] KafkaError),
     /// Failed to create the TLS and MSK-IAM authenticated producer.
@@ -337,15 +301,19 @@ fn ungrouped_config(brokers: &str) -> ClientConfig {
     config
 }
 
-fn create_consumer<T>(
-    mut config: ClientConfig,
+/// Plaintext locally and wherever `KAFKA_TRANSPORT=plaintext`; MSK IAM otherwise.
+fn plaintext_transport() -> bool {
+    matches!(Environment::new_or_prod(), Environment::Local)
+        || macro_env_var::maybe_read_env("KAFKA_TRANSPORT").as_deref() == Some("plaintext")
+}
+
+fn create_consumer_from_env<T>(
+    config: ClientConfig,
     observer: Option<ConsumerStatistics>,
-    transport: KafkaTransport,
 ) -> Result<KafkaEventConsumer<T>, KafkaConsumerError> {
-    let consumer = match transport {
-        KafkaTransport::Plaintext => Either::Left(
+    let consumer = match plaintext_transport() {
+        true => Either::Left(
             config
-                .set("security.protocol", "PLAINTEXT")
                 .create_with_context(StatisticsContext {
                     inner: DefaultConsumerContext,
                     observer,
@@ -353,7 +321,7 @@ fn create_consumer<T>(
                 })
                 .map_err(KafkaConsumerError::Plaintext)?,
         ),
-        KafkaTransport::MskIam => {
+        false => {
             let config = configure_sasl_iam(config);
             Either::Right(
                 config
@@ -373,18 +341,12 @@ fn create_consumer<T>(
     })
 }
 
-fn create_producer(
-    mut config: ClientConfig,
-    transport: KafkaTransport,
+fn create_producer_from_env(
+    config: ClientConfig,
 ) -> Result<KafkaEventProducer, KafkaProducerError> {
-    let producer = match transport {
-        KafkaTransport::Plaintext => Either::Left(
-            config
-                .set("security.protocol", "PLAINTEXT")
-                .create()
-                .map_err(KafkaProducerError::Plaintext)?,
-        ),
-        KafkaTransport::MskIam => {
+    let producer = match plaintext_transport() {
+        true => Either::Left(config.create().map_err(KafkaProducerError::Plaintext)?),
+        false => {
             let config = configure_sasl_iam(config);
             Either::Right(
                 config
@@ -459,12 +421,12 @@ where
 }
 
 impl KafkaEventProducer {
-    /// Creates a producer using the process's Kafka transport configuration.
+    /// Creates a producer, selecting plaintext or MSK IAM transport from the runtime environment.
     ///
     /// Producer creation is lazy: no broker connection or IAM token is created
     /// until a message is sent.
     pub fn from_env(brokers: &str) -> Result<Self, KafkaProducerError> {
-        create_producer(producer_config(brokers), *KAFKA_TRANSPORT.as_ref()?)
+        create_producer_from_env(producer_config(brokers))
     }
 
     /// Sends a keyed payload to `topic` and waits for delivery confirmation.
@@ -558,13 +520,10 @@ impl<T> KafkaEventConsumer<T> {
 }
 
 impl<T: GroupName> KafkaEventConsumer<T> {
-    /// Creates a named-group consumer using the process's Kafka transport configuration.
+    /// Creates a named-group consumer, selecting plaintext or MSK IAM transport
+    /// from the runtime environment.
     pub fn from_env(brokers: &str) -> Result<Self, KafkaConsumerError> {
-        create_consumer(
-            grouped_config::<T>(brokers),
-            None,
-            *KAFKA_TRANSPORT.as_ref()?,
-        )
+        create_consumer_from_env(grouped_config::<T>(brokers), None)
     }
 
     /// Subscribes the consumer to exactly the provided topics.
@@ -597,11 +556,12 @@ impl<T: GroupName> KafkaEventConsumer<T> {
 }
 
 impl KafkaEventConsumer<Ungrouped> {
-    /// Creates an ungrouped consumer using the process's Kafka transport configuration.
+    /// Creates an ungrouped consumer, selecting plaintext or MSK IAM transport
+    /// from the runtime environment.
     ///
     /// Call [`Self::assign_topics`] before receiving messages.
     pub fn from_env(brokers: &str) -> Result<Self, KafkaConsumerError> {
-        create_consumer(ungrouped_config(brokers), None, *KAFKA_TRANSPORT.as_ref()?)
+        create_consumer_from_env(ungrouped_config(brokers), None)
     }
 
     /// Creates an independent consumer with statistics sampled every ten seconds.
@@ -612,7 +572,7 @@ impl KafkaEventConsumer<Ungrouped> {
     ) -> Result<Self, KafkaConsumerError> {
         let mut config = ungrouped_config(brokers);
         config.set("statistics.interval.ms", "10000");
-        create_consumer(config, Some(observer), *KAFKA_TRANSPORT.as_ref()?)
+        create_consumer_from_env(config, Some(observer))
     }
 
     /// Manually assigns every current partition of `topics` at `initial_offset`.

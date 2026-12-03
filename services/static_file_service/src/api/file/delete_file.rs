@@ -50,9 +50,6 @@ pub async fn handle_delete_file(
     // Skip owner check for internal requests
     let is_internal = user.authorization.caller == UserOrInternalCaller::Internal;
     if !is_internal && metadata.owner_id != user.authorization.user.macro_user_id.as_ref() {
-        if matches!(metadata_client, MetadataClient::Postgres(_)) {
-            return Err((StatusCode::NOT_FOUND, "not found").into_response());
-        }
         tracing::warn!("delete requested by non-owner");
         return Err((StatusCode::FORBIDDEN, "access denied").into_response());
     }
@@ -79,6 +76,8 @@ pub async fn handle_delete_file(
             }
         })?;
 
+    // Same-origin files have no scaled variants, and their bucket identity
+    // cannot list.
     if matches!(metadata_client, MetadataClient::DynamoDb(_)) {
         let scaled_prefix = format!("file/{file_id}/");
         storage_client

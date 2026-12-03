@@ -102,15 +102,32 @@ async fn main() -> Result<()> {
         ])
         .allow_origin(ORIGINS);
 
-    let redis_client =
-        Arc::new(redis::Client::open(config.redis_host.as_ref()).context("invalid Redis config")?);
+    let dynamodb_client = aws_sdk_dynamodb::Client::new(&aws_config);
+
+    let redis_client = Arc::new(
+        redis::Client::open(config.redis_host.as_ref())
+            .inspect(|client| {
+                client
+                    .get_connection()
+                    .map(|_| tracing::trace!("initialized redis connection"))
+                    .inspect_err(|e| {
+                        tracing::error!(error=?e, "failed to connect to redis");
+                    })
+                    .ok();
+            })
+            .context("failed to connect to redis")?,
+    );
+
+    // A connection manager reconnects after a Redis restart, which the Redis
+    // registry's leases need.
     let redis_connection = redis_client
         .get_connection_manager()
         .await
-        .context("failed to connect to Redis for the message relay")?;
+        .context("failed to create shared redis connection")?;
+
     let connection_manager = match config.connection_registry {
         ConnectionRegistry::DynamoDb => {
-            create_dynamo_db_connection_manager(aws_sdk_dynamodb::Client::new(&aws_config)).await?
+            create_dynamo_db_connection_manager(dynamodb_client.clone()).await?
         }
         ConnectionRegistry::Redis => {
             ConnectionManager::new(RedisConnectionRepo::new(redis_connection.clone()))
@@ -120,7 +137,7 @@ async fn main() -> Result<()> {
     let last_online_connection = redis_client
         .get_multiplexed_async_connection()
         .await
-        .context("failed to connect to Redis for last-online tracking")?;
+        .context("failed to create shared redis connection")?;
     let last_online_worker = Arc::new(LastOnlineWorker::new(LastOnlineService::new(
         LastOnlineDefaultTime,
         RedisLastOnlineRepo::new(last_online_connection),

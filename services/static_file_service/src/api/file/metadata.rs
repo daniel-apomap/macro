@@ -24,7 +24,7 @@ pub struct Params {
     (status = 500, body=String)
     )
 )]
-#[tracing::instrument(skip(state, user))]
+#[tracing::instrument(skip(state, user), fields(actor = %user.acting_entity()))]
 pub async fn handle_get_metadata(
     State(state): State<AppState>,
     user: MacroAuthorizationExtractor<AuthorizationService, UserOrInternal>,

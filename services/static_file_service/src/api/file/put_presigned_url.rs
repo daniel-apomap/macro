@@ -30,7 +30,7 @@ pub struct ReservationQuery {
     (status = 500, body=String),
   ),
 )]
-#[tracing::instrument(skip_all)]
+#[tracing::instrument(skip(ctx, user, uri), fields(actor = %user.acting_entity()))]
 pub async fn put_presigned_url(
     State(ctx): State<AppState>,
     user: MacroAuthorizationExtractor<AuthorizationService, UserOrInternal>,
@@ -65,7 +65,7 @@ pub async fn put_presigned_url(
     }?;
 
     let mut purpose = Purpose::Private;
-    if ctx.private_reads.is_some() {
+    if ctx.same_origin.is_some() {
         let Query(query) =
             Query::<ReservationQuery>::try_from_uri(&uri).map_err(IntoResponse::into_response)?;
         match query.purpose.as_deref() {
@@ -92,7 +92,7 @@ pub async fn put_presigned_url(
 
     let request_content_length = request.content_length;
 
-    let id = if ctx.private_reads.is_some() {
+    let id = if ctx.same_origin.is_some() {
         Uuid::now_v7()
     } else {
         Uuid::new_v4()
@@ -123,7 +123,7 @@ pub async fn put_presigned_url(
         .put_metadata(metadata, request_content_length, purpose)
         .await
         .map_err(|err| {
-            tracing::error!(error=?err, "could not create metadata");
+            tracing::error!(error=?err, "coult not create metadata");
             (StatusCode::INTERNAL_SERVER_ERROR, "internal server error").into_response()
         })?;
 

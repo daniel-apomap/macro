@@ -121,8 +121,6 @@ env_vars! {
 maybe_env_vars! {
     /// Separate outbound credential when the private Lexical service is installed.
     pub struct LexicalServiceAuthKey;
-    /// Dedicated evictable cache for published editor seeds. Unset keeps S3.
-    pub struct SnapshotCacheUrl;
     /// Passwords vault endpoint; provision together with issuer and signing key.
     pub struct OpenbaoAddress;
     /// Read-only CA bundle that the self-hosted OpenBao transport exclusively trusts.
@@ -157,14 +155,6 @@ maybe_env_vars! {
     pub struct MetaTestEventCode;
     /// PostHog host; defaults to the project's US region.
     pub struct PosthogHost;
-}
-
-/// Storage for folder archive request state.
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BulkUploadRequestBackend {
-    DynamoDb,
-    Postgres,
 }
 
 /// Transport for the queues DSS both produces and consumes.
@@ -214,27 +204,10 @@ pub enum PrivateFolderDuplication {
     BinaryDrain,
 }
 
-pub struct StorageBackends<'a> {
-    pub opensearch: Option<OpenSearchConfig<'a>>,
-    pub dynamodb_table: Option<&'a str>,
-}
-
-impl BulkUploadRequestBackend {
-    fn dynamodb_table(self, table: Option<&str>) -> anyhow::Result<Option<&str>> {
-        match self {
-            Self::DynamoDb => Ok(Some(
-                table.context("missing required value: BULK_UPLOAD_REQUESTS_TABLE")?,
-            )),
-            Self::Postgres => Ok(None),
-        }
-    }
-}
-
 /// The configuration parameters for the application.
 #[derive(macro_config::MacroConfig)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub struct Config {
-    pub snapshot_cache_url: SnapshotCacheUrl,
     pub openbao_address: OpenbaoAddress,
     pub openbao_ca_cert_file: OpenbaoCaCertFile,
     pub passwords_jwt_issuer: PasswordsJwtIssuer,
@@ -274,8 +247,7 @@ pub struct Config {
     pub document_storage_service_cloudfront_signer_public_key_id:
         DocumentStorageServiceCloudfrontSignerPublicKeyId,
     pub redis_uri: RedisUri,
-    #[macro_config_default(BulkUploadRequestBackend::DynamoDb)]
-    pub bulk_upload_request_backend: BulkUploadRequestBackend,
+    /// ZIP extraction starts only when its DynamoDB table is configured.
     pub bulk_upload_requests_table: Option<BulkUploadRequestsTable>,
     pub upload_staging_bucket: UploadStagingBucket,
     pub sync_service_auth_key: LocalOrRemoteSecret<SyncServiceAuthKey>,
@@ -366,10 +338,6 @@ pub struct Config {
     /// Wait for sync-service to store initial Markdown content before returning.
     #[macro_config_default(false)]
     pub dss_await_markdown_initialization: bool,
-
-    /// Start documents without link sharing unless the creation operation sets it explicitly.
-    #[macro_config_default(false)]
-    pub dss_default_document_link_share_off: bool,
 
     /// Deliver ready PDFs on the workspace origin instead of returning S3 URLs.
     #[macro_config_default(false)]
@@ -482,14 +450,28 @@ pub struct Config {
     pub meta_test_event_code: MetaTestEventCode,
 }
 
+/// Whether `url` is a bare origin: a host and nothing after it.
+pub(crate) fn is_bare_origin(url: &reqwest::Url) -> bool {
+    url.host().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none()
+}
+
 impl Config {
+    /// Production authentication, which the private backends require.
+    pub(crate) fn production_auth(&self) -> bool {
+        matches!(self.environment, Environment::Production) && !cfg!(feature = "local_auth")
+    }
+
     pub(crate) fn passwords_provider(&self) -> anyhow::Result<Arc<dyn SecretProvider>> {
         let selfhost = matches!(self.dss_passwords_runtime, PasswordsRuntime::Selfhost);
         let ca_file = self.openbao_ca_cert_file.value();
         if selfhost {
             anyhow::ensure!(
-                matches!(self.environment, Environment::Production)
-                    && !cfg!(feature = "local_auth"),
+                self.production_auth(),
                 "DSS_PASSWORDS_RUNTIME=selfhost requires production authentication without local_auth"
             );
             anyhow::ensure!(
@@ -554,13 +536,7 @@ impl Config {
         let origin =
             reqwest::Url::parse(value).context("invalid DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN")?;
         anyhow::ensure!(
-            matches!(origin.scheme(), "http" | "https")
-                && origin.host().is_some()
-                && origin.username().is_empty()
-                && origin.password().is_none()
-                && origin.path() == "/"
-                && origin.query().is_none()
-                && origin.fragment().is_none(),
+            matches!(origin.scheme(), "http" | "https") && is_bare_origin(&origin),
             "DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN must be a bare internal HTTP(S) origin"
         );
         Ok(Some(origin))
@@ -572,20 +548,14 @@ impl Config {
             return Ok(());
         }
         anyhow::ensure!(
-            matches!(self.environment, Environment::Production) && !cfg!(feature = "local_auth"),
+            self.production_auth(),
             "DSS_PRIVATE_PDF_READS requires production authentication without local_auth"
         );
         let endpoint = s3_endpoint
             .and_then(|value| reqwest::Url::parse(value).ok())
             .context("DSS_PRIVATE_PDF_READS requires AWS_ENDPOINT_URL_S3")?;
         anyhow::ensure!(
-            endpoint.scheme() == "https"
-                && endpoint.host().is_some()
-                && endpoint.username().is_empty()
-                && endpoint.password().is_none()
-                && endpoint.path() == "/"
-                && endpoint.query().is_none()
-                && endpoint.fragment().is_none(),
+            endpoint.scheme() == "https" && is_bare_origin(&endpoint),
             "DSS_PRIVATE_PDF_READS requires a private S3 HTTPS origin"
         );
         Ok(())
@@ -601,9 +571,7 @@ impl Config {
             return Ok(());
         }
         anyhow::ensure!(
-            matches!(self.environment, Environment::Production)
-                && !cfg!(feature = "local_auth")
-                && !self.dss_sqs_consumers_enabled,
+            self.production_auth() && !self.dss_sqs_consumers_enabled,
             "private Drive lifecycle requires production authentication and disabled SQS consumers"
         );
         anyhow::ensure!(
@@ -633,17 +601,12 @@ impl Config {
         Ok(())
     }
 
-    pub fn storage_backends(&self) -> anyhow::Result<StorageBackends<'_>> {
-        Ok(StorageBackends {
-            opensearch: self.dss_search_backend.opensearch_config(
-                self.opensearch_url.as_deref(),
-                self.opensearch_username.as_deref(),
-                self.opensearch_password.as_deref(),
-            )?,
-            dynamodb_table: self
-                .bulk_upload_request_backend
-                .dynamodb_table(self.bulk_upload_requests_table.as_deref())?,
-        })
+    pub fn opensearch_config(&self) -> anyhow::Result<Option<OpenSearchConfig<'_>>> {
+        self.dss_search_backend.opensearch_config(
+            self.opensearch_url.as_deref(),
+            self.opensearch_username.as_deref(),
+            self.opensearch_password.as_deref(),
+        )
     }
 
     /// The AI pricing every billing component is composed with. Every value

@@ -1,4 +1,4 @@
-use crate::api::same_origin::{UploadTarget, WorkspaceFileReads};
+use crate::api::same_origin::SameOriginFiles;
 use crate::config::Config;
 use crate::service::metadata::MetadataClient;
 use crate::service::s3::client::S3Client;
@@ -22,7 +22,7 @@ pub struct AppState {
     /// Base that permalinks are stamped with.
     pub public_url: Arc<StaticFilePublicUrl>,
     pub authorization_state: MacroAuthorizationState<AuthorizationService>,
-    /// Where uploads go: presigned S3 URLs, or this service.
-    pub upload_target: UploadTarget,
-    pub private_reads: Option<Arc<WorkspaceFileReads>>,
+    /// Set with PostgreSQL metadata: uploads and reads go through this
+    /// service instead of presigned S3 URLs.
+    pub same_origin: Option<Arc<SameOriginFiles>>,
 }

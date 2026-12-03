@@ -56,8 +56,7 @@ fn service() -> Router {
             macro_authorization::NoBotAuthorizer,
             macro_authorization::NoUserApiKeyAuthorizer,
         ))),
-        upload_target: same_origin::UploadTarget::Presigned,
-        private_reads: None,
+        same_origin: None,
     };
     app(state, jwt)
 }

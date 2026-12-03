@@ -175,7 +175,8 @@ class Transcriber(Agent):
                 "deepgram/nova-3",
                 language="multi",
                 extra_kwargs={
-                    # Preserve the hosted per-turn diarization fallback and endpointing.
+                    # ms of silence before Deepgram finalizes an utterance.
+                    # Library default is 25ms, which cuts hesitant speakers mid-thought.
                     "endpointing": 400,
                     "smart_format": False,
                     "punctuate": True,
@@ -183,6 +184,8 @@ class Transcriber(Agent):
                     "numerals": True,
                     "interim_results": True,
                     "no_delay": True,
+                    # Keep provider speaker labels as a fallback for very short
+                    # turns where Resemblyzer cannot produce a stable embedding.
                     "diarize": True,
                 },
             )
@@ -552,7 +555,7 @@ class MultiUserTranscriber:
         if identity in self._sessions or identity in self._starting:
             return
 
-        logger.info("starting transcription session")
+        logger.info(f"starting transcription session for {participant.identity}")
         self._starting.add(identity)
         task = asyncio.create_task(self._start_session(participant))
         self._tasks.add(task)
@@ -582,7 +585,7 @@ class MultiUserTranscriber:
         if session is None:
             return
 
-        logger.info("closing transcription session")
+        logger.info(f"closing transcription session for {participant.identity}")
         self._schedule_close(session)
 
     def _schedule_close(self, session: AgentSession):
@@ -626,11 +629,9 @@ class MultiUserTranscriber:
         return session
 
     async def _close_session(self, session: AgentSession):
-        try:
-            if TRANSCRIPTION_PROVIDER == "deepgram":
-                await session.drain()
-        finally:
-            await session.aclose()
+        if TRANSCRIPTION_PROVIDER == "deepgram":
+            await session.drain()
+        await session.aclose()
 
 
 async def report_capture(http_client: httpx.AsyncClient, room: str, status: str) -> bool:
