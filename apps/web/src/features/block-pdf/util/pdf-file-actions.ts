@@ -1,8 +1,7 @@
 import { toast } from '@core/component/Toast/Toast';
 import { downloadFile } from '@filesystem/download';
-import { downloadExportedDocument } from '@service-storage/util/downloadExportedDocument';
-import { formatDocumentName } from '@service-storage/util/filename';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
+import { fetchExportedDocx } from '../queries/export-docx';
 import { exportPdf } from '../websocket/export';
 import { doPrint } from './printUtil';
 
@@ -69,25 +68,32 @@ export async function downloadPdfDocument(
   await downloadFile(exportFile, fileNameWithExtension);
 }
 
-export async function downloadOfficeDocument(
+/**
+ * The Office original a PDF view can also download. Only self-hosted Drive
+ * opens converted PPTX in the PDF viewer (see `fileTypeToBlockName`).
+ */
+export function originalOfficeType(
+  fileType: string | null | undefined
+): 'docx' | 'pptx' | undefined {
+  if (fileType === 'docx') return 'docx';
+  if (import.meta.env.MODE === 'selfhost' && fileType === 'pptx') return 'pptx';
+  return undefined;
+}
+
+export async function downloadDocxDocument(
   auth: PdfFileActionAuth & {
     documentId: string;
     fileName: string;
-    fileType: 'docx' | 'pptx';
+    extension?: 'docx' | 'pptx';
   }
 ) {
   if (!requireAuth(auth)) return;
 
+  const fileNameWithExtension = `${auth.fileName}.${auth.extension ?? 'docx'}`;
+
   try {
-    const bytes = await downloadExportedDocument({
-      documentId: auth.documentId,
-    });
-    const { saved } = await downloadFile(
-      new Blob([bytes.slice().buffer]),
-      formatDocumentName(auth.fileName, auth.fileType, {
-        caseInsensitiveSuffix: true,
-      })
-    );
+    const blob = await fetchExportedDocx(auth.documentId);
+    const { saved } = await downloadFile(blob, fileNameWithExtension);
     if (saved) toast.success('File downloaded successfully');
   } catch (error) {
     console.error('Download failed:', error);
