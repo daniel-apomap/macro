@@ -319,7 +319,6 @@ async fn mutation_results_return_typed_errors() {
     let actor = EntityMutationActor {
         user_id: MacroUserIdStr::parse_from_str("macro|graphql-test@example.com").unwrap(),
         organization_id: Some(42),
-        has_verified_human_session: false,
     };
     let request = Request::new(
         r#"
@@ -379,7 +378,6 @@ async fn unsupported_soup_deletion_is_a_graphql_error() {
     let actor = EntityMutationActor {
         user_id: MacroUserIdStr::parse_from_str("macro|graphql-test@example.com").unwrap(),
         organization_id: Some(42),
-        has_verified_human_session: false,
     };
     let response = Schema::build(QueryRoot, async_graphql::EmptyMutation, EmptySubscription)
         .finish()
@@ -506,7 +504,6 @@ async fn database_and_form_effects_have_no_soup_patches() {
     let actor = EntityMutationActor {
         user_id: MacroUserIdStr::parse_from_str("macro|graphql-test@example.com").unwrap(),
         organization_id: Some(42),
-        has_verified_human_session: false,
     };
     let response = Schema::build(QueryRoot, async_graphql::EmptyMutation, EmptySubscription)
         .finish()
@@ -798,7 +795,6 @@ async fn batch_span_records_per_item_failures() {
     let actor = EntityMutationActor {
         user_id: MacroUserIdStr::parse_from_str("macro|graphql-test@example.com").unwrap(),
         organization_id: Some(42),
-        has_verified_human_session: false,
     };
     let response = Schema::build(
         QueryRoot,

@@ -15,9 +15,7 @@ entity kind generically.
   `DeleteEntityPermanently`, `UpdateEntitySharePolicy`) — implemented by each
   entity domain crate, not by anything here.
 - `src/models.rs`: shared request/effect/error types
-  (`EntityMutationEffect`, `EntityMutationErrorCode`). Inbound adapters set
-  `EntityMutationActor`'s session provenance from verified credentials, never
-  from the acting-user ID alone.
+  (`EntityMutationEffect`, `EntityMutationErrorCode`).
 - `src/permanent_deletion.rs`: `PermanentDeletionAvailability` is the shared
   cleanup capability for irreversible operations on hosts without a worker.
 - `src/ports.rs`: `EntityMutationService`, the router-facing port.
