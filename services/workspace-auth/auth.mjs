@@ -7,7 +7,7 @@ import {
   workspaceAccess,
 } from './access-session.mjs';
 import { workspaceFeatureKeys } from './features.mjs';
-import { reply, RequestError } from './http.mjs';
+import { jsonObject, reply, RequestError } from './http.mjs';
 import { workspaceProfile } from './profile.mjs';
 import { settingsRoute } from './settings.mjs';
 
@@ -131,18 +131,20 @@ export function workspaceAuth(config) {
       ) {
         return reply(403, { error: 'Browser sign-in only' });
       }
-      if (
-        req.headers.get('content-type')?.split(';')[0] !== 'application/json'
-      ) {
-        return reply(415, { error: 'Expected JSON' });
-      }
       let body;
       try {
-        body = await req.json();
-      } catch {
-        return reply(400, { error: 'Invalid JSON' });
+        // The hosted client also sends its redirect, referral and agent fields.
+        body = await jsonObject(req, [
+          'email',
+          'code',
+          'redirect_uri',
+          'referral_code',
+          'is_agent',
+        ]);
+      } catch (error) {
+        return reply(error.status, { error: error.message });
       }
-      if (typeof body?.email !== 'string')
+      if (typeof body.email !== 'string')
         return reply(400, { error: 'Expected email' });
       const email = body.email.trim().toLowerCase();
       if (pathname.endsWith('/passwordless')) {
