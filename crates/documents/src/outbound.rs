@@ -17,12 +17,6 @@ pub mod markdown_init;
 pub mod mention_tracker;
 #[cfg(feature = "outbound")]
 pub mod pg_document_repo;
-/// PostgreSQL outbox for private Drive file deletion.
-#[cfg(all(feature = "purge", feature = "document_create"))]
-pub mod pg_private_file_deletion;
-/// PostgreSQL queue for private Drive search text.
-#[cfg(all(feature = "outbound", feature = "document_create"))]
-pub mod pg_private_search_text;
 #[cfg(feature = "outbound")]
 pub mod pg_released_attachments;
 /// Private Drive file and conversion adapters.

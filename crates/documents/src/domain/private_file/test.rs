@@ -162,11 +162,7 @@ impl PrivateUploadPublication for Publication {
         }
     }
 
-    async fn mark_ready(
-        &mut self,
-        _: &WrittenVersion,
-        _: Option<&WrittenVersion>,
-    ) -> anyhow::Result<()> {
+    async fn mark_ready(&mut self) -> anyhow::Result<()> {
         self.publish = true;
         Ok(())
     }

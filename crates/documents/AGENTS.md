@@ -32,8 +32,7 @@ word docs, Illustrator/Photoshop files).
   (`upload_alone_makes_ready`). Markdown and Word stay with the finalizer.
 - `src/domain/content.rs`: document content storage model (markdown vs legacy
   Office formats, S3 locations).
-- Self-hosted private Drive (`domain/pdf_read.rs`, `private_file.rs`,
-  `private_file_deletion.rs`, `private_search_text.rs`, `private_file/copy.rs`):
+- Self-hosted private Drive (`domain/pdf_read.rs`, `private_file.rs`):
   every read rechecks View, revision and the exact S3 version; never fall back
   to the latest object or a signed URL, and keep these lanes separate from the
   SQS purge and attachment paths.

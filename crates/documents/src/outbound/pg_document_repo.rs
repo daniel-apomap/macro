@@ -34,21 +34,15 @@ use crate::domain::models::{
 use crate::domain::ports::DocumentRepo;
 
 #[cfg(feature = "document_create")]
-mod private_copy;
-#[cfg(feature = "document_create")]
 mod private_file;
 
 pub use markdown_backfill::PgMarkdownBackfillRepo;
-#[cfg(feature = "document_create")]
-pub use private_file::PrivateFileStore;
 
 /// PostgreSQL-backed document repository.
 #[derive(Clone)]
 pub struct PgDocumentRepo<B> {
     pool: PgPool,
     registrar: OwnedEntityRegistrar<B>,
-    #[cfg(feature = "document_create")]
-    private_file_publication: Option<private_file::PublicationProfile>,
 }
 
 impl<B: BotFacts + 'static> PgDocumentRepo<B> {
@@ -57,12 +51,7 @@ impl<B: BotFacts + 'static> PgDocumentRepo<B> {
     /// Created and copied documents register their owner grants through
     /// `registrar`.
     pub fn new(pool: PgPool, registrar: OwnedEntityRegistrar<B>) -> Self {
-        Self {
-            pool,
-            registrar,
-            #[cfg(feature = "document_create")]
-            private_file_publication: None,
-        }
+        Self { pool, registrar }
     }
 
     /// File a UUID document as its recorded human owner. The caller has

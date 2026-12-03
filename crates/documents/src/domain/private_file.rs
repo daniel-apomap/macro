@@ -25,8 +25,6 @@ use super::{
 #[cfg(test)]
 mod test;
 
-pub mod copy;
-
 /// Both limits apply independently of browser and gateway limits.
 pub const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
 /// Maximum size of a converted preview.
@@ -147,13 +145,8 @@ pub enum PrivateUploadError {
 pub trait PrivateUploadPublication: Send {
     /// The persisted lifecycle state under the lock.
     fn state(&self) -> DocumentContentState;
-    /// Write readiness and, when configured, pin the successful object writes.
-    /// Do not commit yet.
-    fn mark_ready(
-        &mut self,
-        original: &WrittenVersion,
-        preview: Option<&WrittenVersion>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send;
+    /// Write readiness. Do not commit yet.
+    fn mark_ready(&mut self) -> impl Future<Output = anyhow::Result<()>> + Send;
     /// Trash a pending upload using the canonical document lifecycle.
     fn trash(&mut self) -> impl Future<Output = anyhow::Result<()>> + Send;
     /// Commit the write. On an indeterminate outcome, do not delete objects.
@@ -332,7 +325,7 @@ impl<
             // still names the same live folder.
             self.check_folder(document, owner).await?;
             locked
-                .mark_ready(&original, preview.as_ref())
+                .mark_ready()
                 .await
                 .map_err(|_| PrivateUploadError::Unavailable)
         }
