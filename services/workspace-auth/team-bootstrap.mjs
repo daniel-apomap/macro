@@ -2,15 +2,12 @@ import { randomUUIDv7 } from 'node:crypto';
 import { jsonObject, queryFields, RequestError } from './http.mjs';
 import { transaction } from './macrodb.mjs';
 import { profileKey } from './profile.mjs';
-import { currentTeam } from './team.mjs';
+import { currentTeam, teamName } from './team.mjs';
 
 export async function createFirstTeam({ req, url, profile, writer }) {
   queryFields(url, []);
   const body = await jsonObject(req, ['name', 'allow_domain_join']);
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  if (!name || name.length > 50 || /\p{Cc}/u.test(name)) {
-    throw new RequestError(400, 'Invalid team name');
-  }
+  const name = teamName(body.name);
   // Onboarding sends this hosted option by default. The private deployment
   // never honors it and reports no join domain to the client.
   if (

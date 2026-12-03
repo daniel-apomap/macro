@@ -3,6 +3,7 @@ import {
   languageChoice,
   queryFields,
   RequestError,
+  uuidSource,
 } from './http.mjs';
 import { assertPrimary, transaction } from './macrodb.mjs';
 import { boundProfile, primaryProfile, profileKey } from './profile.mjs';
@@ -45,10 +46,7 @@ export async function putName({ writer, profile, url }) {
   return [200, {}];
 }
 
-const pictureIdPattern = '[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}';
-const pictureFile = new RegExp(
-  `^/static-file/file/(${pictureIdPattern})$`,
-);
+const pictureFile = new RegExp(`^/static-file/file/(${uuidSource})$`);
 
 export async function putPicture({ writer, profile, url, origin }) {
   const { url: value } = queryFields(url, ['url']);
@@ -192,7 +190,7 @@ export const getPictures = directory(
   `SELECT visible.id, info.profile_picture AS url, info.profile_picture_hash AS checksum
    FROM visible JOIN macro_user_info info ON info.macro_user_id = visible.subject
    JOIN workspace_static_files.files f
-     ON f.file_id = substring(info.profile_picture FROM '/static-file/file/(${pictureIdPattern})$')::uuid
+     ON f.file_id = substring(info.profile_picture FROM '/static-file/file/(${uuidSource})$')::uuid
      AND f.owner_id = visible.id AND f.profile_subject = visible.subject
      AND f.purpose = 'profile_picture' AND f.is_uploaded`,
   (rows, origin) => {

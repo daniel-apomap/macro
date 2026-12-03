@@ -6,11 +6,7 @@ import {
   RequestError,
   uuidPattern,
 } from './http.mjs';
-import {
-  assertPrimary,
-  preferIndexScans,
-  transaction,
-} from './macrodb.mjs';
+import { assertPrimary, transaction } from './macrodb.mjs';
 import { primaryProfile, profileKey } from './profile.mjs';
 
 const isAdmin = (role) => role === 'admin' || role === 'owner';
@@ -71,7 +67,6 @@ export async function getTeam({ reader, profile }) {
       if (!current) return [204];
 
       const { team } = current;
-      await preferIndexScans(db);
       const { rows } = await db.query(
         `SELECT user_id, team_id, team_role AS role, plan, (crm_access OR team_role <> 'member') AS crm_access
        FROM team_user WHERE team_id = $1 LIMIT 501`,
@@ -93,6 +88,14 @@ export async function getTeam({ reader, profile }) {
     },
     { readOnly: true },
   );
+}
+
+export function teamName(value) {
+  const name = typeof value === 'string' ? value.trim() : '';
+  if (!name || name.length > 50 || /\p{Cc}/u.test(name)) {
+    throw new RequestError(400, 'Invalid team name');
+  }
+  return name;
 }
 
 export function assertTeamAdmin(current, expectedId) {
@@ -191,15 +194,7 @@ export async function patchTeam({ req, writer, profile }) {
     throw new RequestError(422, 'This team setting is not supported');
   }
 
-  let name;
-  if ('name' in patch) {
-    if (typeof patch.name !== 'string')
-      throw new RequestError(400, 'Invalid team name');
-    name = patch.name.trim();
-    if (!name || name.length > 50 || /\p{Cc}/u.test(name)) {
-      throw new RequestError(400, 'Invalid team name');
-    }
-  }
+  const name = 'name' in patch ? teamName(patch.name) : undefined;
 
   let slug;
   if ('slug' in patch) {

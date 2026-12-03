@@ -9,15 +9,6 @@ export async function assertPrimary(db, profile) {
   if (rowCount !== 1) throw new RequestError(401, 'No workspace session');
 }
 
-// The capped team lists use existing scope indexes. When old statistics say
-// most rows belong to one team, Postgres can instead scan the whole table for
-// an empty list. Prefer incremental index scans only in the list transaction.
-export async function preferIndexScans(db) {
-  await db.query(
-    'SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off',
-  );
-}
-
 export async function transaction(pool, run, { readOnly = false } = {}) {
   const db = await pool.connect();
   let broken = false;

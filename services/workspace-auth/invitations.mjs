@@ -7,11 +7,7 @@ import {
   RequestError,
   uuidPattern,
 } from './http.mjs';
-import {
-  assertPrimary,
-  preferIndexScans,
-  transaction,
-} from './macrodb.mjs';
+import { assertPrimary, transaction } from './macrodb.mjs';
 import { boundProfile, primaryProfile, profileKey } from './profile.mjs';
 import {
   assertTeamAdmin,
@@ -88,7 +84,6 @@ export async function getTeamInvites({ profile, reader, url }) {
       const current = await currentTeam(db, profile.id);
       assertTeamAdmin(current, teamId);
 
-      await preferIndexScans(db);
       const { rows } = await db.query(
         `SELECT ${inviteFields} FROM team_invite WHERE team_id = $1 LIMIT ${maxPending + 1}`,
         [current.team.id],
@@ -153,8 +148,6 @@ export async function inviteToTeam({
     ),
   ];
   const teamId = expectedTeam(body.team_id);
-  if (!deliverInvite)
-    throw new RequestError(503, 'Invitation delivery is not configured');
 
   const invites = await transaction(writer, async (db) => {
     const { team } = await lockAdminTeam(db, profile, teamId);
@@ -167,7 +160,6 @@ export async function inviteToTeam({
     if (present.rowCount)
       throw new RequestError(409, 'A recipient is already on this team');
 
-    await preferIndexScans(db);
     const { rows: pending } = await db.query(
       `SELECT email FROM team_invite WHERE team_id = $1 LIMIT ${maxPending + 1}`,
       [team.id],
@@ -289,7 +281,6 @@ export async function acceptInvite({ req, origin, profile, writer, inviteId }) {
         'The invitation needs a current team administrator to resend it',
       );
 
-    await preferIndexScans(db);
     const roster = await db.query(
       'SELECT 1 FROM team_user WHERE team_id = $1 LIMIT 500',
       [team.id],
