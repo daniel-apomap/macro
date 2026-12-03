@@ -7,7 +7,7 @@ guide covers how the code is laid out, the patterns to copy, how deploys happen,
 and the traps. To add a whole service, follow the
 [new service guide](../guides/new-service.md).
 
-For the fork's Kubernetes data services and the boundaries of the self-hosted
+For the fork's Kubernetes manifests and the boundaries of the self-hosted
 application, see [Self-hosting](../../infra/k8s/self-host/README.md).
 
 > **Agents never deploy.** Do not run `pulumi up`, `pulumi destroy`,
