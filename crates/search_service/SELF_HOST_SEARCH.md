@@ -12,7 +12,7 @@ OpenSearch mode is unchanged.
 
 | Source | Available matches and filters | Omitted |
 | --- | --- | --- |
-| Documents and tasks | Uploaded, non-trashed titles; current Markdown, Spreadsheet and Canvas room text; optional version-pinned PDF, DOCX and PPTX text. Live direct, inherited, team and channel grants; viewer notification states; IDs, owners, file types, attachment presence, task subtype, direct folder scope, explicit tag options (`any`/`all`). Task filters cover assignees, status, priority, project references and start/due dates. | Other body formats, jumps inside the editor, favorites, typed tag names. |
+| Documents and tasks | Uploaded, non-trashed titles; current Markdown, Spreadsheet and Canvas room text. Live direct, inherited, team and channel grants; viewer notification states; IDs, owners, file types, attachment presence, task subtype, direct folder scope, explicit tag options (`any`/`all`). Task filters cover assignees, status, priority, project references and start/due dates. | Other body formats (PDF, DOCX and PPTX match by title only), jumps inside the editor, favorites, typed tag names. |
 | Folders | Non-trashed, uploaded projects: title, owner, notification state and tag options. `project_ids` matches immediate children; `include_root` adds the selected folders. | Recursive search, other folder properties. |
 | Chats | Granted chat names, IDs, owners and notification states. | Message text, role and folder filters. |
 | Agent sessions | Granted, listed session names, IDs and owners. | Hidden sessions and folded messages. |
@@ -40,9 +40,6 @@ OpenSearch mode is unchanged.
   covers visible sheet names and literal cells, not formulas or hidden
   content; Canvas covers text and shape labels. Room excerpts carry no editor
   node ID, so they are not jump targets.
-- Drive attachment text (up to 64 KiB) is an opt-in on the human-session
-  endpoint only, checked against the current revision and exact object
-  receipt. Older uploads without receipts stay filename-only.
 - Bounded windows: up to 257 grant rows per source and type, 16,384 grants
   across 128 sources, 256 distinct entities, 16 property clauses and 32 tag
   options, and 129 timeline keys in up to 128 channels. An undecidable

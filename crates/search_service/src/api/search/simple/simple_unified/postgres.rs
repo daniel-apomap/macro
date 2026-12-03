@@ -8,15 +8,13 @@ use super::{
     draw_search_allowance, draws_api_key_allowance, drop_wordless_terms, read_query, search_caller,
     split_search_terms, take_search_turn, time_zone, trimmed_query,
 };
-use crate::PrivateDriveSearchStore;
 use crate::domain::postgres::{
     Kind, KindFilter, MessageStart, Position, PostgresSearchError, PropertyCondition,
     PropertyFilters, SearchPage, SearchQuery, SearchText, ThreadFilter,
 };
-use axum::http::HeaderMap;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use item_filters::{TagFilterMode, ast::document::resolve_file_types};
-use macro_authorization::{MacroUserAuthentication, is_program_run};
+use macro_authorization::MacroUserAuthentication;
 use macro_user_id::user_id::MacroUserIdStr;
 use models_properties::shared::EntityType as PropertyEntityType;
 use models_search::unified::{SearchEntityFilters, UnifiedSearchRequest, UnifiedSearchResponse};
@@ -39,16 +37,11 @@ pub(in crate::api::search) async fn search_unified(
     user: &MacroUserAuthentication,
     paging: SearchPaginationParams,
     req: UnifiedSearchRequest,
-    headers: &HeaderMap,
 ) -> Result<UnifiedSearchResponse, SearchError> {
     if company::requested(&req) {
         return company::search(ctx, user, paging, req).await;
     }
-    let drive = ctx
-        .private_drive_search_store
-        .as_ref()
-        .filter(|_| user.is_human_session() && !is_program_run(user.attribution(), headers));
-    Ok(search(ctx, user, paging, req, drive).await?.into_unified())
+    Ok(search(ctx, user, paging, req).await?.into_unified())
 }
 
 #[tracing::instrument(
@@ -72,7 +65,6 @@ pub(in crate::api::search) async fn search(
     user: &MacroUserAuthentication,
     paging: SearchPaginationParams,
     req: UnifiedSearchRequest,
-    drive: Option<&PrivateDriveSearchStore>,
 ) -> Result<PostgresSearchPage, SearchError> {
     let limit = page_size(&paging)?;
     let position = match paging.cursor {
@@ -94,7 +86,7 @@ pub(in crate::api::search) async fn search(
     }
     let _turn = take_search_turn(&ctx.search_lanes, search_caller(user)).await?;
     let page = ctx
-        .postgres_search(drive)
+        .postgres_search()
         .search(viewer, query, position, limit as usize)
         .await
         .map_err(|error| match error {

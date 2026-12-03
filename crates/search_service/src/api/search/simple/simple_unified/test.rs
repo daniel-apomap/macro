@@ -1305,7 +1305,6 @@ pub(in crate::api::search) fn unreachable_state(lanes: SearchLanes) -> SearchHan
         db: readonly_pool::ReadOnlyPool(pool.clone()),
         crm_db: pool.clone(),
         postgres_channel_find: false,
-        private_drive_search_store: None,
         opensearch_client: Some(std::sync::Arc::new(
             opensearch_client::OpensearchClient::new(
                 "http://127.0.0.1:1".to_string(),

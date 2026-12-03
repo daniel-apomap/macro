@@ -10,8 +10,6 @@ use opensearch_client::OpensearchClient;
 use readonly_pool::ReadOnlyPool;
 use std::sync::Arc;
 
-use crate::PrivateDriveSearchStore;
-
 /// Concrete entity-access service backing the team receipt extractor. Same
 /// type the parent app constructs, so its `Arc` can be passed in directly.
 pub type SearchEntityAccessService = EntityAccessServiceImpl<PgAccessRepository>;
@@ -32,8 +30,6 @@ pub struct SearchHandlerState {
     /// Whether the PostgreSQL installation opts into bounded exact channel Find.
     #[from_ref(skip)]
     pub postgres_channel_find: bool,
-    /// Set only when the private Drive search projection is installed.
-    pub private_drive_search_store: Option<PrivateDriveSearchStore>,
     /// Resolves the caller's team membership to mint CRM capability receipts.
     pub entity_access_service: Arc<SearchEntityAccessService>,
     /// Authorization state used to authenticate search requests.
@@ -66,11 +62,9 @@ impl SearchHandlerState {
     /// Assemble PostgreSQL search on the primary, where committed revocations are visible.
     pub(crate) fn postgres_search(
         &self,
-        drive: Option<&PrivateDriveSearchStore>,
     ) -> crate::domain::postgres::PostgresSearch<crate::outbound::postgres::PgSearchSource> {
         crate::domain::postgres::PostgresSearch(crate::outbound::postgres::PgSearchSource {
             pool: self.crm_db.clone(),
-            drive: drive.cloned(),
         })
     }
 

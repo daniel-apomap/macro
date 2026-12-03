@@ -21,18 +21,8 @@ const MAX_SOURCES: i64 = 128;
 const CHANNEL_NOTIFICATION_WINDOW: i64 = 128;
 const MAX_BODY_CHARS: i32 = 65_536;
 
-/// The canonical store whose verified private Drive uploads can be searched.
-#[derive(Clone)]
-pub struct PrivateDriveSearchStore {
-    /// Normalized HTTPS origin used by the publisher.
-    pub origin: String,
-    /// The publisher's canonical document bucket.
-    pub bucket: String,
-}
-
 pub(crate) struct PgSearchSource {
     pub pool: PgPool,
-    pub drive: Option<PrivateDriveSearchStore>,
 }
 
 impl SearchSource for PgSearchSource {
@@ -59,8 +49,7 @@ impl SearchSource for PgSearchSource {
             && (within.is_none() || item_end.is_some())
             && !query.filters.is_empty()
         {
-            window =
-                read_items(&mut tx, viewer, query, after, item_end, self.drive.as_ref()).await?;
+            window = read_items(&mut tx, viewer, query, after, item_end).await?;
         }
         let message_end = within.and_then(|bounds| bounds.message_end);
         if let Some(threads) = query.threads.as_ref()
@@ -90,7 +79,6 @@ async fn read_items(
     query: &SearchQuery,
     after: Uuid,
     through: Option<Uuid>,
-    drive: Option<&PrivateDriveSearchStore>,
 ) -> Result<Window, PostgresSearchError> {
     let (kinds, state_masks): (Vec<_>, Vec<_>) = query
         .filters
@@ -128,7 +116,6 @@ async fn read_items(
     }
 
     let mut document_ids = Vec::new();
-    let mut private_drive_ids = Vec::new();
     for row in rows {
         let (Some(id), Some(kind), Some(name), Some(owner), Some(created_at), Some(updated_at)) = (
             row.id,
@@ -190,14 +177,9 @@ async fn read_items(
                 file_type: Some(file_type),
                 ..
             } = &item.details
+            && matches!(file_type.as_str(), "md" | "spreadsheet" | "canvas")
         {
-            match file_type.as_str() {
-                "md" | "spreadsheet" | "canvas" => document_ids.push(id.to_string()),
-                "pdf" | "docx" | "pptx" if drive.is_some() => {
-                    private_drive_ids.push(id.to_string())
-                }
-                _ => {}
-            }
+            document_ids.push(id.to_string());
         }
         window.items.push(ScannedItem {
             item,
@@ -207,7 +189,7 @@ async fn read_items(
         });
     }
 
-    // Only keys admitted in this primary snapshot reach either projection.
+    // Only keys admitted in this primary snapshot reach the projection.
     let mut bodies = HashMap::new();
     if !document_ids.is_empty() {
         let rows = sqlx::query_file!(
@@ -217,27 +199,6 @@ async fn read_items(
             &query.text.excluded_terms,
             query.text.case_sensitive,
             MAX_BODY_CHARS,
-        )
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(database_error)?;
-        bodies.extend(
-            rows.into_iter()
-                .map(|row| (row.id, (row.excerpt, row.excluded))),
-        );
-    }
-    if let Some(drive) = drive
-        && !private_drive_ids.is_empty()
-    {
-        let rows = sqlx::query_file!(
-            "src/outbound/postgres/private_drive_bodies.sql",
-            &private_drive_ids,
-            &query.text.terms,
-            &query.text.excluded_terms,
-            query.text.case_sensitive,
-            drive.origin,
-            drive.bucket,
-            viewer.as_ref(),
         )
         .fetch_all(&mut *tx)
         .await
