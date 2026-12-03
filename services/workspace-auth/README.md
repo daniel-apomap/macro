@@ -181,20 +181,17 @@ catalog order. Stored ids the catalog no longer lists are not returned, and a
 dropped default reads as `null`.
 
 The chat agent service reads the same row through its own login and enforces
-it. Here, only the settings writer can read or write it, so both routes return
-503 without the writer URL. When upgrading, apply the MacroDB migrations and
+it. Here, only the settings writer can read or write it. When upgrading, apply the MacroDB migrations and
 rerun `grants.sql` before rolling out this image. Until then the routes
 return 503.
 
 ## Database access
 
 Keep `BETTER_AUTH_DATABASE_URL` in its own database. In MacroDB, keep
-`MACRO_PROFILE_DATABASE_URL` on the dedicated read-only role. For writes, set
-`MACRO_SETTINGS_DATABASE_URL` on the server to a different dedicated runtime
-role. Both connection strings must verify the server hostname against the
-trusted CA (`sslmode=verify-full`). Without the writer URL, login and other
-reads still work; settings writes and workspace feature and AI model reads
-return 503.
+`MACRO_PROFILE_DATABASE_URL` on the dedicated read-only role. The server also
+requires `MACRO_SETTINGS_DATABASE_URL`, on a different dedicated runtime role,
+for writes. Both connection strings must verify the server hostname against
+the trusted CA (`sslmode=verify-full`).
 
 After applying the normal MacroDB migrations, use a MacroDB owner connection
 to run [grants.sql](grants.sql) with `psql -X -v profile_role=workspace_profile
@@ -204,8 +201,7 @@ an operator role or have schema creation privileges. The script grants only
 the required columns and does not undo inherited or pre-existing grants.
 The writer gets narrowly scoped `EXECUTE` on the removal function, not `DELETE`
 on `team_user`. It also reads and writes `workspace_auth.feature_flags` and
-`workspace_ai.model_policy`, so the feature and AI model routes return 503
-without the writer URL; the reader has no access to either schema. The chat
+`workspace_ai.model_policy`; the reader has no access to either schema. The chat
 agent service's login gets `USAGE` on `workspace_ai` and `SELECT` on that
 table from the agent component's own grants. That is expected and does not
 affect the provisioning checks below. Only the settings service

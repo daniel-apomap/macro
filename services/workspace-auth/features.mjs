@@ -1,6 +1,6 @@
 import catalog from './feature-flags.json' with { type: 'json' };
 import { jsonObject, onlyFields, queryFields, RequestError } from './http.mjs';
-import { requireWriter, transaction } from './macrodb.mjs';
+import { transaction } from './macrodb.mjs';
 import { lockAdminTeam } from './team.mjs';
 
 // The web app reads the same catalog. Profiles only make a switch available;
@@ -31,7 +31,7 @@ async function featureValues(db, { base, available }) {
 
 export async function getFeatures({ url, writer, features }) {
   queryFields(url, []);
-  return [200, await featureValues(requireWriter(writer), features)];
+  return [200, await featureValues(writer, features)];
 }
 
 // `true` or `false` stores the workspace value; `null` returns the key to the
@@ -52,7 +52,7 @@ export async function putFeatures({ req, url, writer, profile, features }) {
     else throw new RequestError(400, 'Expected true, false or null');
   }
 
-  return transaction(requireWriter(writer), async (db) => {
+  return transaction(writer, async (db) => {
     await lockAdminTeam(db, profile);
     if (stored.length) {
       // The writer may read only key and enabled, so the update takes the

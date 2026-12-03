@@ -558,28 +558,6 @@ test('team patch rechecks live roles and applies owner changes or a role batch a
   assert.equal((await patch(owner, { name: 'Inconsistent' })).status, 409);
 });
 
-test('missing writer configuration leaves reads and sign-in available and writes fail closed', async (t) => {
-  const { addUser } = await workspace(t, { settingsDb: undefined });
-  const { request } = await addUser('readonly@example.test');
-  assert.equal((await request('/auth/user/language')).status, 200);
-  assert.equal(
-    (await request('/auth/user/language', 'PUT', { language: 'en' })).status,
-    503,
-  );
-  // The AI model policy is readable only through the writer.
-  const model = 'mistral/mistral-large-4-0';
-  assert.equal((await request('/auth/workspace/ai-models')).status, 503);
-  assert.equal(
-    (
-      await request('/auth/workspace/ai-models', 'PUT', {
-        allowed: [model],
-        default: model,
-      })
-    ).status,
-    503,
-  );
-});
-
 test('only the current admin can send, list and cancel team invitations', async (t) => {
   const delivered = [];
   const { addTeam, addUser, db } = await workspace(t, {

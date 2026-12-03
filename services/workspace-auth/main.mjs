@@ -68,12 +68,10 @@ try {
           : 'Workspace sign-in enrolled',
       );
     } else {
-      if (process.env.MACRO_SETTINGS_DATABASE_URL !== undefined) {
-        settingsDb = databasePool('MACRO_SETTINGS_DATABASE_URL', {
-          max: 4,
-          idle_in_transaction_session_timeout: 10000,
-        });
-      }
+      settingsDb = databasePool('MACRO_SETTINGS_DATABASE_URL', {
+        max: 4,
+        idle_in_transaction_session_timeout: 10000,
+      });
       const relay = workspaceRelay(required('WORKSPACE_SMTP_URL'));
       const from = required('WORKSPACE_SMTP_FROM');
       const behindGateway = process.env.WORKSPACE_TRUST_GATEWAY === 'true';

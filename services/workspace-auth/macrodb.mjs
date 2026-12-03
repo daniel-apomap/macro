@@ -1,12 +1,6 @@
 import { RequestError } from './http.mjs';
 import { boundProfile, profileKey } from './profile.mjs';
 
-export function requireWriter(writer) {
-  if (!writer)
-    throw new RequestError(503, 'Workspace settings writes are not configured');
-  return writer;
-}
-
 export async function assertPrimary(db, profile) {
   const { rowCount } = await db.query(
     `SELECT 1 ${boundProfile}`,

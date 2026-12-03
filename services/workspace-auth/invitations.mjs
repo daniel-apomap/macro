@@ -10,7 +10,6 @@ import {
 import {
   assertPrimary,
   preferIndexScans,
-  requireWriter,
   transaction,
 } from './macrodb.mjs';
 import { boundProfile, primaryProfile, profileKey } from './profile.mjs';
@@ -157,7 +156,7 @@ export async function inviteToTeam({
   if (!deliverInvite)
     throw new RequestError(503, 'Invitation delivery is not configured');
 
-  const invites = await transaction(requireWriter(writer), async (db) => {
+  const invites = await transaction(writer, async (db) => {
     const { team } = await lockAdminTeam(db, profile, teamId);
     requireUnbilledTeam(team);
 
@@ -221,7 +220,7 @@ export async function inviteToTeam({
 }
 
 export async function cancelInvite({ profile, writer, inviteId }) {
-  return transaction(requireWriter(writer), async (db) => {
+  return transaction(writer, async (db) => {
     const { team } = await lockAdminTeam(db, profile);
     const { rowCount } = await db.query(
       `DELETE FROM team_invite WHERE id = $1 AND team_id = $2`,
@@ -233,7 +232,7 @@ export async function cancelInvite({ profile, writer, inviteId }) {
 }
 
 export async function declineInvite({ profile, writer, inviteId }) {
-  const { rowCount } = await requireWriter(writer).query(
+  const { rowCount } = await writer.query(
     `DELETE FROM team_invite WHERE id = $4 AND email = $3 AND ${humanInvite}
        AND EXISTS (SELECT 1 ${boundProfile})`,
     [...profileKey(profile), inviteId],
@@ -252,7 +251,7 @@ export async function acceptInvite({ req, origin, profile, writer, inviteId }) {
       'Invitation acceptance requires a same-origin fetch',
     );
   }
-  return transaction(requireWriter(writer), async (db) => {
+  return transaction(writer, async (db) => {
     const {
       rows: [invite],
     } = await db.query(

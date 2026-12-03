@@ -4,7 +4,7 @@ import {
   queryFields,
   RequestError,
 } from './http.mjs';
-import { assertPrimary, requireWriter, transaction } from './macrodb.mjs';
+import { assertPrimary, transaction } from './macrodb.mjs';
 import { boundProfile, primaryProfile, profileKey } from './profile.mjs';
 import { currentTeam } from './team.mjs';
 
@@ -33,7 +33,7 @@ export async function putName({ writer, profile, url }) {
       throw new RequestError(400, 'Invalid name');
     }
   }
-  const { rowCount } = await requireWriter(writer).query(
+  const { rowCount } = await writer.query(
     `INSERT INTO macro_user_info (macro_user_id, first_name, last_name)
      SELECT m.id, $4, $5 ${boundProfile}
      ON CONFLICT (macro_user_id) DO UPDATE SET
@@ -64,7 +64,7 @@ export async function putPicture({ writer, profile, url, origin }) {
   }
   // The upload purpose cannot be changed here. A private attachment cannot
   // become a workspace-visible picture, even when the caller uploaded it.
-  const { rowCount } = await requireWriter(writer).query(
+  const { rowCount } = await writer.query(
     `INSERT INTO macro_user_info (macro_user_id, profile_picture, profile_picture_hash)
      SELECT m.id, $4, '000' ${boundProfile}
        AND ($5::uuid IS NULL OR EXISTS (
@@ -96,7 +96,7 @@ function profileSetting(field, column, valueFor, status) {
   // The column comes from the fixed route declarations below, never the body.
   return async ({ writer, profile, req }) => {
     const body = await jsonObject(req, [field]);
-    const { rowCount } = await requireWriter(writer).query(
+    const { rowCount } = await writer.query(
       `UPDATE "User" target SET ${column} = $4
        WHERE target.id = $1 AND target.macro_user_id = $2 AND target.email = $3
          AND EXISTS (SELECT 1 ${boundProfile})`,

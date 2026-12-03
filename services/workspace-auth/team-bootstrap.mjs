@@ -1,6 +1,6 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { jsonObject, queryFields, RequestError } from './http.mjs';
-import { requireWriter, transaction } from './macrodb.mjs';
+import { transaction } from './macrodb.mjs';
 import { profileKey } from './profile.mjs';
 import { currentTeam } from './team.mjs';
 
@@ -21,7 +21,7 @@ export async function createFirstTeam({ req, url, profile, writer }) {
   }
 
   try {
-    return await transaction(requireWriter(writer), async (db) => {
+    return await transaction(writer, async (db) => {
       const {
         rows: [{ id }],
       } = await db.query(
