@@ -1,7 +1,5 @@
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
-resources:
-  - network.yaml
 patches:
   # Match the resource IDs so Kustomize fails if a required Deployment is
   # missing, rather than adding routes with no parser behind them.

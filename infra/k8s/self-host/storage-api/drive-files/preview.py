@@ -8,7 +8,6 @@ the bounded output. The client can immediately submit its next file.
 
 import ctypes
 import http.server
-import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -41,7 +40,6 @@ MAX_MANIFEST = 512 * 1024
 MAX_ENTRIES = 2048
 BODY_SECONDS = 10
 CONVERT_SECONDS = 37  # CLI conversion itself has a 30 second deadline.
-PYTHON_ADDRESS_SPACE = 512 * 1024 * 1024
 CONVERTER = "/usr/local/bin/convert_service"
 LOK_PATH = "/usr/lib/libreoffice/program"
 SCRATCH = Path("/scratch")
@@ -130,8 +128,6 @@ def jail_command(operation, converter, limit, cpu_seconds):
     if operation in OFFICE_MAIN_PARTS:
         program = [*python, str(HERE / "preview.py"), "render", converter, operation]
         address_space = 0
-    elif operation == "unpack":
-        program, address_space = [*python, str(HERE / "folder_archive.py")], PYTHON_ADDRESS_SPACE
     elif operation == "text":
         # Read only the first 100 pages. Poppler writes UTF-8 output directly
         # to the bounded stdout file, with no shell or user-controlled options.
@@ -279,8 +275,6 @@ class PreviewRequest(http.server.BaseHTTPRequestHandler):
             result_file.seek(0)
             if size < 9 or result_file.read(5) != b"%PDF-":
                 return 503
-        if operation == "unpack" and size < 6:
-            return 503
         return 200
 
 
@@ -297,13 +291,7 @@ class PreviewServer(http.server.ThreadingHTTPServer):
             "/convert": (OFFICE_INPUT_TYPES, PDF, MAX_UPLOAD, MAX_PREVIEW, CONVERT_SECONDS),
         }
         if processing:
-            # -I omits the script directory. Resolve this image-owned module
-            # there explicitly, rather than taking imports from the environment.
-            spec = importlib.util.spec_from_file_location("folder_archive", HERE / "folder_archive.py")
-            archive = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(archive)
             self.operations.update({
-                "/unpack": ({ZIP: "unpack"}, BINARY, archive.MAX_BYTES, archive.MAX_REPLY_BYTES, 10),
                 "/text": ({PDF: "text"}, TEXT, MAX_PREVIEW, MAX_TEXT, 15),
             })
 

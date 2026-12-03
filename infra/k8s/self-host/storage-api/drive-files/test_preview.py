@@ -70,7 +70,6 @@ class PreviewTest(PreviewFixture):
         self.assertEqual(self.convert(b"", **{"Content-Length": str(preview.MAX_UPLOAD + 1)})[0], 413)
 
     def test_processing_routes_are_off_by_default(self):
-        self.assertEqual(self.post("/unpack", b"archive", **{"Content-Type": preview.ZIP})[0], 404)
         self.assertEqual(self.post("/text", b"document", **{"Content-Type": preview.PDF})[0], 404)
 
     def test_jail_has_no_network_environment_or_debugger(self):

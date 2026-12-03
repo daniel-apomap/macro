@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && useradd --uid 10090 --user-group --no-create-home --home-dir /scratch \
          --shell /usr/sbin/nologin drive-parser
 COPY --from=converter --chmod=0555 convert_service /usr/local/bin/convert_service
-COPY --chmod=0555 preview.py jail.py folder_archive.py /usr/local/lib/drive-parser/
+COPY --chmod=0555 preview.py jail.py /usr/local/lib/drive-parser/
 ENV TMPDIR=/scratch
 USER 10090:10090
 EXPOSE 8090

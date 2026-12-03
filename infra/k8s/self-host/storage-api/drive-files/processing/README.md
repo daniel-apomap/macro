@@ -3,24 +3,10 @@
 Add `self-host/storage-api/drive-files/processing` after the **full**
 `drive-files` component (Kustomize rejects it otherwise), only on nodes that
 passed the [preview worker qualification](../README.md#install-together). It
-sets `DSS_PRIVATE_DRIVE_TEXT_ENABLED=true` and adds two gateway routes:
-`POST /_workspace/drive/unpack`, which checks the session and Origin and
-forwards only the ZIP bytes to the worker, and
-`GET /dss/documents/{id}/text-content` to DSS with the read verifier.
-
-## Folder upload
-
-Drive's **Upload folder** and folder drop zip the directory in the browser.
-The worker validates the archive and returns a bounded manifest and inert
-file bytes; the browser then creates folders and files through the ordinary
-DSS routes, which check Edit access, ownership and checksums. The hosted
-`upload_extract` flow (S3 staging, DynamoDB, Lambda) stays off.
-
-Limits: one top-level folder, 25 MiB input and expanded, 64 nodes, 12 levels,
-10 seconds of parsing; Store and Deflate; PDF, DOCX, PPTX, PNG, JPEG, GIF and
-WebP. Traversal, links, duplicates, encryption, nested archives and other
-extensions are rejected. There is no atomic tree commit or resume: items
-published before an interruption stay.
+sets `DSS_PRIVATE_DRIVE_TEXT_ENABLED=true` and routes
+`GET /dss/documents/{id}/text-content` to DSS with the read verifier. Folder
+uploads need no worker: the self-hosted web app creates each folder and
+uploads each file through the ordinary DSS routes.
 
 ## Attachment text
 

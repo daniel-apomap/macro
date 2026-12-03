@@ -170,32 +170,6 @@ class DriveProxyTest(unittest.TestCase):
         self.assertEqual(self.request("PUT", path, b"", **(headers | {"Content-Length": str(25 * 1024 * 1024 + 1)}))[0], 413)
         self.assertEqual(self.request("PUT", path + "&other=1", b"", **headers)[0], 400)
 
-    def test_zip_worker_only_receives_a_checked_raw_body(self):
-        path = "/_workspace/drive/unpack"
-        zip_headers = {"Cookie": COOKIE, "Origin": ORIGIN, "Content-Type": "application/zip"}
-        self.assertEqual(self.request("POST", path, b"zip", **{"Content-Type": "application/zip"})[0], 401)
-        self.assertEqual(self.request("POST", path, b"zip", **(zip_headers | {"Origin": "https://other.example.test"}))[0], 401)
-        self.assertEqual(self.request("POST", path + "?extra=1", b"zip", **zip_headers)[0], 400)
-        self.assertEqual(self.request("POST", path, b"zip", **(zip_headers | {"Content-Encoding": "gzip"}))[0], 415)
-        self.assertEqual(self.request("GET", path, **zip_headers)[0], 405)
-        self.assertFalse(any(record[0] == "processor" for record in self.requests))
-
-        code, response = self.request("POST", path, b"zip", **(zip_headers | {
-            "Authorization": "not forwarded", "X-Internal-Auth-Key": "not forwarded",
-            "X-Workspace-Session-Token": "not forwarded",
-        }))
-        self.assertEqual(code, 200)
-        auth, parser = self.requests[-2:]
-        self.assertEqual(auth[2], "/_workspace/session/check")
-        self.assertEqual(parser[:3], ("processor", "POST", "/unpack"))
-        self.assertEqual(parser[4], b"zip")
-        self.assertEqual(parser[3]["content-type"], "application/zip")
-        for header in ("cookie", "authorization", "origin", "x-internal-auth-key", "x-workspace-session-token"):
-            self.assertNotIn(header, parser[3])
-        self.assertNotIn("Set-Cookie", response)
-        self.assertIn("no-store", response["Cache-Control"])
-        self.assertEqual(response["Content-Disposition"], "attachment")
-
 
 if __name__ == "__main__":
     unittest.main()
