@@ -13,9 +13,6 @@ word docs, Illustrator/Photoshop files).
 - `outbound/s3_upload_url/snapshot_cache.rs` (under `src/`): optional Dragonfly
   store for shallow editor seeds. A miss must not affect live sync, permission
   checks, or object uploads. Never put durable room updates here.
-- `PgDocumentRepo` also exposes the transactional creation operation to
-  `workspace_documents`. It adds the private room to that transaction rather
-  than inventing a second set of owner, version, and sharing rows.
 - `PgDocumentRepo::move_owned_note` files a private note and replaces only
   its inherited folder grants in one transaction. The caller checks destination
   Edit access; the write locks the live destination and verifies the persisted owner.

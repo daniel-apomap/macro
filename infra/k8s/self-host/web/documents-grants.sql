@@ -74,10 +74,7 @@ GRANT SELECT, INSERT, UPDATE ON workspace_sync.rooms, workspace_sync.media,
 GRANT SELECT, INSERT, DELETE ON workspace_sync.updates TO :"documents_role";
 GRANT SELECT, INSERT ON workspace_sync.peers TO :"documents_role";
 -- The in-app projection runs as the outbox writer, in the grant transaction.
--- It never acknowledges hosted delivery.
-GRANT SELECT, INSERT, DELETE ON workspace_sync.share_notifications TO :"documents_role";
-GRANT UPDATE (dismissed_at) ON workspace_sync.share_notifications TO :"documents_role";
-GRANT EXECUTE ON FUNCTION workspace_sync.capture_direct_document_share() TO :"documents_role";
+-- It never acknowledges hosted delivery. This service writes no share events.
 SET LOCAL lock_timeout = '2s';
 CREATE OR REPLACE TRIGGER workspace_direct_document_share
     AFTER INSERT ON public.entity_access_request_event
