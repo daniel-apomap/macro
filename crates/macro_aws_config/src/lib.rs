@@ -27,26 +27,12 @@ pub fn is_localstack_s3() -> bool {
     is_local_aws() && s3_endpoint().is_none()
 }
 
-/// Creates an S3 client without changing any other service's endpoint or identity.
+/// Creates an S3 client. The SDK reads `AWS_ENDPOINT_URL_S3` itself; a
+/// private store is addressed by path so its bucket stays on that host.
 #[cfg(feature = "s3")]
 pub async fn s3_client() -> aws_sdk_s3::Client {
-    if let Some(endpoint) = s3_endpoint() {
-        // Private stores get their own injected access keys. Never look for
-        // Amazon credentials via STS, container metadata or instance metadata.
-        let config = sdk_defaults()
-            .credentials_provider(
-                aws_config::environment::credentials::EnvironmentVariableCredentialsProvider::new(),
-            )
-            .load()
-            .await;
-        let config = aws_sdk_s3::config::Builder::from(&config)
-            .endpoint_url(endpoint)
-            .force_path_style(true)
-            .build();
-        return aws_sdk_s3::Client::from_conf(config);
-    }
     let s3_config = aws_sdk_s3::config::Builder::from(&get_macro_aws_config().await)
-        .force_path_style(is_local_aws())
+        .force_path_style(is_local_aws() || s3_endpoint().is_some())
         .build();
     aws_sdk_s3::Client::from_conf(s3_config)
 }
@@ -65,12 +51,11 @@ pub async fn get_macro_aws_config() -> aws_config::SdkConfig {
     if let Some(local_aws_url) = LocalAwsUrl::new() {
         local_aws_config(local_aws_url.as_ref()).await
     } else {
-        sdk_defaults().load().await
+        aws_config::defaults(aws_config::BehaviorVersion::latest())
+            .region("us-east-1")
+            .load()
+            .await
     }
-}
-
-fn sdk_defaults() -> aws_config::ConfigLoader {
-    aws_config::defaults(aws_config::BehaviorVersion::latest()).region("us-east-1")
 }
 
 /// Creates an AWS SDK config pointed at a LocalStack endpoint.
