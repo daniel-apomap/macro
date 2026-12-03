@@ -450,14 +450,28 @@ pub struct Config {
     pub meta_test_event_code: MetaTestEventCode,
 }
 
+/// Whether `url` is a bare origin: a host and nothing after it.
+pub(crate) fn is_bare_origin(url: &reqwest::Url) -> bool {
+    url.host().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none()
+}
+
 impl Config {
+    /// Production authentication, which the private backends require.
+    pub(crate) fn production_auth(&self) -> bool {
+        matches!(self.environment, Environment::Production) && !cfg!(feature = "local_auth")
+    }
+
     pub(crate) fn passwords_provider(&self) -> anyhow::Result<Arc<dyn SecretProvider>> {
         let selfhost = matches!(self.dss_passwords_runtime, PasswordsRuntime::Selfhost);
         let ca_file = self.openbao_ca_cert_file.value();
         if selfhost {
             anyhow::ensure!(
-                matches!(self.environment, Environment::Production)
-                    && !cfg!(feature = "local_auth"),
+                self.production_auth(),
                 "DSS_PASSWORDS_RUNTIME=selfhost requires production authentication without local_auth"
             );
             anyhow::ensure!(
@@ -522,13 +536,7 @@ impl Config {
         let origin =
             reqwest::Url::parse(value).context("invalid DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN")?;
         anyhow::ensure!(
-            matches!(origin.scheme(), "http" | "https")
-                && origin.host().is_some()
-                && origin.username().is_empty()
-                && origin.password().is_none()
-                && origin.path() == "/"
-                && origin.query().is_none()
-                && origin.fragment().is_none(),
+            matches!(origin.scheme(), "http" | "https") && is_bare_origin(&origin),
             "DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN must be a bare internal HTTP(S) origin"
         );
         Ok(Some(origin))
@@ -540,20 +548,14 @@ impl Config {
             return Ok(());
         }
         anyhow::ensure!(
-            matches!(self.environment, Environment::Production) && !cfg!(feature = "local_auth"),
+            self.production_auth(),
             "DSS_PRIVATE_PDF_READS requires production authentication without local_auth"
         );
         let endpoint = s3_endpoint
             .and_then(|value| reqwest::Url::parse(value).ok())
             .context("DSS_PRIVATE_PDF_READS requires AWS_ENDPOINT_URL_S3")?;
         anyhow::ensure!(
-            endpoint.scheme() == "https"
-                && endpoint.host().is_some()
-                && endpoint.username().is_empty()
-                && endpoint.password().is_none()
-                && endpoint.path() == "/"
-                && endpoint.query().is_none()
-                && endpoint.fragment().is_none(),
+            endpoint.scheme() == "https" && is_bare_origin(&endpoint),
             "DSS_PRIVATE_PDF_READS requires a private S3 HTTPS origin"
         );
         Ok(())
@@ -569,9 +571,7 @@ impl Config {
             return Ok(());
         }
         anyhow::ensure!(
-            matches!(self.environment, Environment::Production)
-                && !cfg!(feature = "local_auth")
-                && !self.dss_sqs_consumers_enabled,
+            self.production_auth() && !self.dss_sqs_consumers_enabled,
             "private Drive lifecycle requires production authentication and disabled SQS consumers"
         );
         anyhow::ensure!(

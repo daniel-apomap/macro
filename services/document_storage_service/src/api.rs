@@ -70,8 +70,7 @@ pub(crate) async fn setup_and_serve(state: ApiContext) -> anyhow::Result<()> {
         .as_deref()
         .map(|endpoint| {
             anyhow::ensure!(
-                matches!(state.config.environment, macro_env::Environment::Production)
-                    && !cfg!(feature = "local_auth"),
+                state.config.production_auth(),
                 "DSS_WORKSPACE_GRAPHQL_SESSION_CHECK_URL requires production auth without local_auth"
             );
             WorkspaceSessionVerifier::new(endpoint)

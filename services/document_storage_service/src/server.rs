@@ -806,13 +806,7 @@ async fn run_server() -> anyhow::Result<()> {
         let origin =
             reqwest::Url::parse(app_url.as_ref()).context("invalid private Drive app origin")?;
         anyhow::ensure!(
-            origin.scheme() == "https"
-                && origin.host().is_some()
-                && origin.username().is_empty()
-                && origin.password().is_none()
-                && origin.path() == "/"
-                && origin.query().is_none()
-                && origin.fragment().is_none(),
+            origin.scheme() == "https" && crate::config::is_bare_origin(&origin),
             "private Drive requires an HTTPS app origin"
         );
         let key = config.document_permission_jwt.as_ref();
