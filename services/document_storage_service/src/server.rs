@@ -373,6 +373,13 @@ async fn run_server() -> anyhow::Result<()> {
         Arc::new(sqs_client.clone()),
         db.clone(),
     );
+    let webhook_event_queue = outbound::queues::WebhookQueue::new(
+        queue_backend,
+        Arc::new(sqs_client.clone()),
+        db.clone(),
+        config.webhook_queue_max_messages,
+        config.webhook_queue_wait_time_seconds,
+    )?;
 
     let contacts_ingress = Arc::new(contacts::domain::service::SqsContactsIngress {
         queue: contacts::outbound::ingress::SqsContactsQueue::new(
@@ -1550,80 +1557,75 @@ async fn run_server() -> anyhow::Result<()> {
         }
     });
 
-    if queue_consumers_enabled {
-        let webhook_event_queue = outbound::queues::WebhookQueue::new(
-            queue_backend,
-            Arc::new(sqs_client.clone()),
-            db.clone(),
-            config.webhook_queue_max_messages,
-            config.webhook_queue_wait_time_seconds,
-        )?;
-        let webhook_ingestion_service =
-            webhook::domain::ingestion::WebhookEventIngestionServiceImpl::new(
-                entity_access_service.clone(),
-                webhook_repository,
-                webhook_event_queue.clone(),
-            );
-        let webhook_delivery_repository =
-            webhook::outbound::PgWebhookDeliveryRepository::new(db.clone());
-        let webhook_delivery_service =
-            webhook::domain::delivery::WebhookEventDeliveryServiceImpl::new(
-                webhook_delivery_repository,
-                webhook_http_client,
-            );
-        let webhook_worker = webhook::inbound::worker::WebhookEventWorker::new(
-            webhook_event_queue,
-            webhook_delivery_service,
+    let webhook_ingestion_service =
+        webhook::domain::ingestion::WebhookEventIngestionServiceImpl::new(
+            entity_access_service.clone(),
+            webhook_repository,
+            webhook_event_queue.clone(),
         );
-        let webhook_worker_task = tokio::spawn(async move {
-            tracing::info!("starting webhook event worker");
-            webhook_worker.run().await;
-        });
-        tokio::spawn(async move {
-            match webhook_worker_task.await {
-                Ok(()) => tracing::error!("webhook event worker exited unexpectedly"),
-                Err(error) => {
-                    tracing::error!(error = ?error, "webhook event worker exited unexpectedly");
+    let webhook_delivery_repository =
+        webhook::outbound::PgWebhookDeliveryRepository::new(db.clone());
+    let webhook_delivery_service = webhook::domain::delivery::WebhookEventDeliveryServiceImpl::new(
+        webhook_delivery_repository,
+        webhook_http_client,
+    );
+    let webhook_worker = webhook::inbound::worker::WebhookEventWorker::new(
+        webhook_event_queue,
+        webhook_delivery_service,
+    );
+    let webhook_worker_task = async move {
+        tracing::info!("starting webhook event worker");
+        webhook_worker.run().await;
+    };
+    let webhook_worker_watch = async move {
+        match tokio::spawn(webhook_worker_task).await {
+            Ok(()) => tracing::error!("webhook event worker exited unexpectedly"),
+            Err(error) => {
+                tracing::error!(error = ?error, "webhook event worker exited unexpectedly");
+            }
+        }
+    };
+
+    let webhook_consumer_brokers = config.kafka_brokers.as_ref().to_string();
+    let webhook_consumer = {
+        let cancellation_token = consumer_cancellation_token.clone();
+        async move {
+            loop {
+                if cancellation_token.is_cancelled() {
+                    break;
+                }
+
+                tracing::info!("starting webhook event consumer");
+                let result = webhook::inbound::kafka_consumer::run_webhook_event_consumer(
+                    &webhook_consumer_brokers,
+                    webhook_ingestion_service.clone(),
+                    cancellation_token.cancelled(),
+                )
+                .await;
+
+                if cancellation_token.is_cancelled() {
+                    break;
+                }
+
+                match result {
+                    Ok(()) => tracing::error!("webhook event consumer exited unexpectedly"),
+                    Err(error) => {
+                        tracing::error!(error = ?error, "webhook event consumer exited unexpectedly");
+                    }
+                }
+
+                tokio::select! {
+                    biased;
+                    _ = cancellation_token.cancelled() => break,
+                    _ = tokio::time::sleep(Duration::from_secs(5)) => {}
                 }
             }
-        });
-
-        let webhook_consumer_brokers = config.kafka_brokers.as_ref().to_string();
-        consumer_tracker.spawn({
-            let cancellation_token = consumer_cancellation_token.clone();
-            async move {
-                loop {
-                    if cancellation_token.is_cancelled() {
-                        break;
-                    }
-
-                    tracing::info!("starting webhook event consumer");
-                    let result = webhook::inbound::kafka_consumer::run_webhook_event_consumer(
-                        &webhook_consumer_brokers,
-                        webhook_ingestion_service.clone(),
-                        cancellation_token.cancelled(),
-                    )
-                    .await;
-
-                    if cancellation_token.is_cancelled() {
-                        break;
-                    }
-
-                    match result {
-                        Ok(()) => tracing::error!("webhook event consumer exited unexpectedly"),
-                        Err(error) => {
-                            tracing::error!(error = ?error, "webhook event consumer exited unexpectedly");
-                        }
-                    }
-
-                    tokio::select! {
-                        biased;
-                        _ = cancellation_token.cancelled() => break,
-                        _ = tokio::time::sleep(Duration::from_secs(5)) => {}
-                    }
-                }
-            }
-        });
+        }
+    };
+    // Without SQS or the PostgreSQL queue there is nothing to consume.
+    if queue_consumers_enabled {
+        tokio::spawn(webhook_worker_watch);
+        consumer_tracker.spawn(webhook_consumer);
     }
 
     let (timeline_publisher, timeline_delivery) = crate::service::activity::TimelinePublisher::new(
@@ -2897,74 +2899,78 @@ async fn run_server() -> anyhow::Result<()> {
         ),
     );
 
+    // Reminder dispatch. An EventBridge rule drops a sweep tick on this queue
+    // every minute; the sweep fans one message out per due firing, onto the
+    // same queue, and every task in the pool delivers them in parallel.
+    let reminder_dispatch_worker = {
+        let queue = outbound::queues::ReminderQueue::new(
+            queue_backend,
+            aws_sdk_sqs::Client::new(&aws_config),
+            db.clone(),
+        );
+        let dispatch_service = ReminderDispatchService::new(
+            PgRemindersRepo::new(db.clone()),
+            NotificationReminderNotifier::new((*notification_ingress_service).clone()),
+            queue.clone(),
+        );
+        DispatchWorker::new(
+            reminders::domain::email_followup::dispatch::EmailReminderDispatch::new(
+                dispatch_service,
+                email_followups.clone(),
+            ),
+            queue,
+        )
+    };
+
+    let reminder_dispatch = {
+        let cancellation_token = consumer_cancellation_token.clone();
+        async move {
+            tracing::info!("starting reminder dispatch worker");
+            reminder_dispatch_worker.run(cancellation_token).await;
+            tracing::info!("reminder dispatch worker stopped");
+        }
+    };
+
+    // Calendar event reminder dispatch: same sweep/deliver shape as reminders,
+    // on its own queue. Behind a master switch — when off, the worker drains
+    // the minutely tick so the queue neither backs up nor dead-letters.
+    let calendar_reminder_dispatch_worker = {
+        let queue = outbound::queues::CalendarReminderQueue::new(
+            queue_backend,
+            aws_sdk_sqs::Client::new(&aws_config),
+            db.clone(),
+        );
+        let dispatch_service = CalendarReminderDispatchService::new(
+            calendar_events::outbound::pg::PgCalendarRepository::new(db.clone()),
+            NotificationCalendarReminderNotifier::new((*notification_ingress_service).clone()),
+            queue.clone(),
+        );
+        CalendarReminderDispatchWorker::new(dispatch_service, queue)
+    };
+
+    let calendar_reminder_dispatch = {
+        let cancellation_token = consumer_cancellation_token.clone();
+        let enabled = config.calendar_reminder_dispatch_enabled;
+        async move {
+            if enabled {
+                tracing::info!("starting calendar reminder dispatch worker");
+                calendar_reminder_dispatch_worker
+                    .run(cancellation_token)
+                    .await;
+                tracing::info!("calendar reminder dispatch worker stopped");
+            } else {
+                tracing::info!("calendar reminder dispatch disabled; draining its queue");
+                calendar_reminder_dispatch_worker
+                    .drain(cancellation_token)
+                    .await;
+            }
+        }
+    };
+
+    // Without SQS or the PostgreSQL queue there is nothing to consume.
     if queue_consumers_enabled {
-        // Reminder dispatch. An EventBridge rule drops a sweep tick on this queue
-        // every minute; the sweep fans one message out per due firing, onto the
-        // same queue, and every task in the pool delivers them in parallel.
-        let reminder_dispatch_worker = {
-            let queue = outbound::queues::ReminderQueue::new(
-                queue_backend,
-                aws_sdk_sqs::Client::new(&aws_config),
-                db.clone(),
-            );
-            let dispatch_service = ReminderDispatchService::new(
-                PgRemindersRepo::new(db.clone()),
-                NotificationReminderNotifier::new((*notification_ingress_service).clone()),
-                queue.clone(),
-            );
-            DispatchWorker::new(
-                reminders::domain::email_followup::dispatch::EmailReminderDispatch::new(
-                    dispatch_service,
-                    email_followups.clone(),
-                ),
-                queue,
-            )
-        };
-
-        consumer_tracker.spawn({
-            let cancellation_token = consumer_cancellation_token.clone();
-            async move {
-                tracing::info!("starting reminder dispatch worker");
-                reminder_dispatch_worker.run(cancellation_token).await;
-                tracing::info!("reminder dispatch worker stopped");
-            }
-        });
-
-        // Calendar event reminder dispatch: same sweep/deliver shape as reminders,
-        // on its own queue. Behind a master switch — when off, the worker drains
-        // the minutely tick so the queue neither backs up nor dead-letters.
-        let calendar_reminder_dispatch_worker = {
-            let queue = outbound::queues::CalendarReminderQueue::new(
-                queue_backend,
-                aws_sdk_sqs::Client::new(&aws_config),
-                db.clone(),
-            );
-            let dispatch_service = CalendarReminderDispatchService::new(
-                calendar_events::outbound::pg::PgCalendarRepository::new(db.clone()),
-                NotificationCalendarReminderNotifier::new((*notification_ingress_service).clone()),
-                queue.clone(),
-            );
-            CalendarReminderDispatchWorker::new(dispatch_service, queue)
-        };
-
-        consumer_tracker.spawn({
-            let cancellation_token = consumer_cancellation_token.clone();
-            let enabled = config.calendar_reminder_dispatch_enabled;
-            async move {
-                if enabled {
-                    tracing::info!("starting calendar reminder dispatch worker");
-                    calendar_reminder_dispatch_worker
-                        .run(cancellation_token)
-                        .await;
-                    tracing::info!("calendar reminder dispatch worker stopped");
-                } else {
-                    tracing::info!("calendar reminder dispatch disabled; draining its queue");
-                    calendar_reminder_dispatch_worker
-                        .drain(cancellation_token)
-                        .await;
-                }
-            }
-        });
+        consumer_tracker.spawn(reminder_dispatch);
+        consumer_tracker.spawn(calendar_reminder_dispatch);
 
         // Without EventBridge, every task schedules the shared minutely ticks.
         if matches!(queue_backend, QueueBackend::Postgres) {
