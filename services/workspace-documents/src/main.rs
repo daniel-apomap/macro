@@ -1,19 +1,15 @@
 //! Private workspace composition root. No cloud clients or hosted URL defaults.
 mod api;
-mod conversations;
-mod delivery;
 mod discussions;
 mod filing;
 mod folders;
 mod history;
-mod home_saved_views;
 mod internal_sync;
 mod media;
 mod search;
 mod service;
 mod socket;
 mod store;
-mod tasks;
 mod workspace_session;
 
 use std::sync::Arc;

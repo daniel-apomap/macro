@@ -14,15 +14,13 @@ async fn retry_and_cold_replica_cross_checkpoint_without_another_edit(
     pool: PgPool,
 ) -> anyhow::Result<()> {
     let id = "d0000000-0000-0000-0000-000000000001";
-    let mut tx = pool.begin().await?;
     sqlx::query!(
         r#"UPDATE "Document" SET "fileType" = 'md' WHERE id = $1"#,
         id
     )
-    .execute(&mut *tx)
+    .execute(&pool)
     .await?;
-    initialize(&mut tx, id, SEED).await?;
-    tx.commit().await?;
+    management::initialize(&pool, id, SEED).await?;
     let owner = User::try_from("macro|user@example.com".to_owned())?;
     let receipt = EntityAccessReceipt::<ViewAccessLevel>::try_new_authenticated_user(
         owner,
