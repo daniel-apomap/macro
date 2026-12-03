@@ -62,9 +62,11 @@ cluster's `pilot-release-overlay` records what is installed.
 
 ## Maintenance follow-ups
 
-- Apply the 4 GiB database plan in `main.tf`.
-- Apply the updated [gateway grants](../../self-host/connections/gateway-grants.sql)
-  so the connection gateway can aggregate frecency, as upstream does.
+- Release the cleanup branch from the cloud runner. `pilot-release-overlay`
+  already omits the eight route components it deletes, so render it only
+  against that commit; `pilot-release-overlay-a8a82976e3` renders the
+  running release for rollback. Dragonfly's snapshot volume and the frecency
+  grant are already live.
 - Reapply workspace feature settings on OTP completion, before the first
   signed-in route mounts; the startup read can run signed out.
 - Refresh Pending invitations when SMTP delivery is unconfirmed.

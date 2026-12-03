@@ -33,8 +33,8 @@ The cluster, not Git, records what is deployed.
   write each `data` entry of `pilot-release-overlay` as a file at the top of
   that copy, and run `kubectl kustomize` there.
 - Always `kubectl diff` before `kubectl apply`, then write the changed overlay
-  files back to the ConfigMap. Keep the previous ConfigMap and digests outside
-  the cluster for rollback.
+  files back to the ConfigMap. Before changing it, copy it to
+  `pilot-release-overlay-<previous release>` for rollback.
 - The namespace denies all ingress and egress by default
   ([`cluster/isolation.yaml`](cluster/isolation.yaml)); every new pod needs
   explicit policies, including DNS.
