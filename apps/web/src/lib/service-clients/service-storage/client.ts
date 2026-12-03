@@ -1552,11 +1552,33 @@ export const storageServiceClient = {
     });
   },
 
-  async createSpreadsheetDocument(request: CreateSpreadsheetRequest) {
+  async createSelfhostSpreadsheet(request: CreateSpreadsheetRequest) {
     return dssFetch<CreateSpreadsheetResponse>(
       '/documents/create_spreadsheet',
       { method: 'POST', body: JSON.stringify(request) }
     );
+  },
+
+  async createSpreadsheetDocument(request: {
+    documentName: string;
+    projectId?: string;
+    sha: string;
+  }) {
+    const result = await dssFetch<CreateDocumentResponse>('/documents', {
+      method: 'POST',
+      body: JSON.stringify({ ...request, fileType: 'spreadsheet' }),
+    });
+    return result.andThen(({ data }) => {
+      if (data.presignedUrl) {
+        return err([
+          {
+            code: 'INVALID_RESPONSE' as const,
+            message: 'The server does not support native spreadsheets yet.',
+          },
+        ]);
+      }
+      return ok({ metadata: data.documentMetadata });
+    });
   },
 
   /**

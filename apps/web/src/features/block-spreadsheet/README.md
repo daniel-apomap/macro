@@ -24,10 +24,6 @@ Excel and CSV downloads and stays visible beside horizontally scrolling sheet ta
 
 ## Ownership and integration
 
-Workbook creation uses `POST /documents/create_spreadsheet`, which returns the
-document ID after DSS initializes its native sync room. It does not use the
-generic object upload creator.
-
 The block follows the markdown block's document loading, permissions, sharing,
 presence, and collaboration infrastructure. Its implementation uses the current
 frontend feature layers:
