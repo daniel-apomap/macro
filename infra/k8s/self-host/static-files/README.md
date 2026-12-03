@@ -63,7 +63,7 @@ else is sent as an attachment, and every file carries
 the files share the app's origin. The gateway and static file service return
 `Cache-Control: private, no-store` so browser and proxy caches cannot answer a
 later read after revocation. Bytes a client has already downloaded cannot be
-recalled. Do not roll back to the older candidate that cached files for a day.
+recalled.
 
 ## Enable
 

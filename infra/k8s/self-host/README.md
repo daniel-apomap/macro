@@ -88,7 +88,7 @@ client; outside that policy leave `WORKSPACE_TRUST_GATEWAY` unset.
 | `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Private S3 endpoint and a key limited to `private-documents/*` and `private-files/*`. |
 | `SNAPSHOT_CACHE_URL` | Optional `rediss://` Dragonfly seed cache; flush it after a point-in-time restore. |
 
-## Routing
+## Browser routing
 
 The gateway (`web/default.conf`) serves the `selfhost` web bundle at `/app/`
 and checks every API request against `workspace-auth`'s session verifiers,
