@@ -1,39 +1,13 @@
-//! Reuse the project service for the same rename and recursive trash/restore
-//! semantics as DSS. Permanent deletion is deliberately not routed here.
+//! Reuse the project service for the same rename and recursive restore
+//! semantics as DSS. Trash and permanent deletion go to DSS.
 use super::*;
 use axum::response::{IntoResponse, Response};
-use databases::outbound::pg_databases_repo::PgDatabaseFolders;
 use entity_access::domain::models::OwnerAccessLevel;
-use forms::outbound::pg_forms_repo::PgFormsRepo;
 use model::{
     project::{BasicProject, request::PatchProjectRequestV2},
     response::{GenericSuccessResponse, SuccessResponse},
 };
-use projects::{
-    domain::{models::ProjectError, ports::FiledItemsUnfiler},
-    inbound::axum_router::delete_project::{ProjectDeleteResponse, ProjectDeleteResponseData},
-};
-use tracing::Instrument;
-
-pub struct FiledItems {
-    databases: PgDatabaseFolders,
-    forms: PgFormsRepo,
-}
-impl FiledItems {
-    pub(super) fn new(pool: &PgPool) -> Self {
-        Self {
-            databases: PgDatabaseFolders::new(pool.clone()),
-            forms: PgFormsRepo::new(pool.clone()),
-        }
-    }
-}
-impl FiledItemsUnfiler for FiledItems {
-    async fn unfile_from_projects(&self, projects: Vec<String>) -> anyhow::Result<()> {
-        self.databases.unfile_from_projects(&projects).await?;
-        self.forms.unfile_from_projects(&projects).await?;
-        Ok(())
-    }
-}
+use projects::domain::models::ProjectError;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -109,38 +83,6 @@ pub(super) async fn rename(
         .await
         .map_err(IntoResponse::into_response)?;
     Ok(success())
-}
-
-#[tracing::instrument(skip_all,fields(project.id=%id))]
-pub(super) async fn trash(
-    State(app): State<Arc<Workspace>>,
-    member: Member,
-    Path(id): Path<Uuid>,
-) -> Result<Json<ProjectDeleteResponse>, Response> {
-    let (receipt, row) = app
-        .folder_for_mutation::<OwnerAccessLevel>(&member.user, id)
-        .await?;
-    // The service unfiles databases and forms after the tree commit. Finish
-    // those calls even when the browser closes before it receives a response.
-    let deleted = tokio::spawn(
-        async move {
-            app.folders
-                .soft_delete_project(receipt, row, member.user.to_string())
-                .await
-        }
-        .in_current_span(),
-    )
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?
-    .map_err(IntoResponse::into_response)?;
-    Ok(Json(ProjectDeleteResponse {
-        error: false,
-        data: ProjectDeleteResponseData {
-            project_ids: deleted.project_ids,
-            document_ids: deleted.document_ids,
-            chat_ids: deleted.chat_ids,
-        },
-    }))
 }
 
 #[tracing::instrument(skip_all,fields(project.id=%id))]
