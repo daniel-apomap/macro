@@ -10,14 +10,15 @@ use rootcause::Report;
 /// TTL for last_online keys: 30 days
 const TTL_SECONDS: u64 = 30 * 24 * 60 * 60;
 
-/// Redis-backed implementation of [LastOnlineRepo]
-pub struct RedisLastOnlineRepo {
-    conn: MultiplexedConnection,
+/// Redis-backed implementation of [LastOnlineRepo]. Pass a
+/// [redis::aio::ConnectionManager] to reconnect after a Redis restart.
+pub struct RedisLastOnlineRepo<C = MultiplexedConnection> {
+    conn: C,
 }
 
-impl RedisLastOnlineRepo {
+impl<C> RedisLastOnlineRepo<C> {
     /// Create a new [RedisLastOnlineRepo] with the given Redis connection
-    pub fn new(conn: MultiplexedConnection) -> Self {
+    pub fn new(conn: C) -> Self {
         Self { conn }
     }
 
@@ -26,7 +27,10 @@ impl RedisLastOnlineRepo {
     }
 }
 
-impl LastOnlineRepo for RedisLastOnlineRepo {
+impl<C> LastOnlineRepo for RedisLastOnlineRepo<C>
+where
+    C: redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
+{
     async fn set_last_online(
         &self,
         user: MacroUserIdStr<'_>,

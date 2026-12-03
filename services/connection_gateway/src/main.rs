@@ -119,7 +119,7 @@ async fn main() -> Result<()> {
     );
 
     // A connection manager reconnects after a Redis restart, which the Redis
-    // registry's leases need.
+    // registry's leases and the last-online tracker need.
     let redis_connection = redis_client
         .get_connection_manager()
         .await
@@ -134,13 +134,9 @@ async fn main() -> Result<()> {
         }
     };
 
-    let last_online_connection = redis_client
-        .get_multiplexed_async_connection()
-        .await
-        .context("failed to create shared redis connection")?;
     let last_online_worker = Arc::new(LastOnlineWorker::new(LastOnlineService::new(
         LastOnlineDefaultTime,
-        RedisLastOnlineRepo::new(last_online_connection),
+        RedisLastOnlineRepo::new(redis_connection.clone()),
     )));
     let pgpool = PgPoolOptions::new()
         .min_connections(3)
