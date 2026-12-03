@@ -37,7 +37,7 @@ import { createCanvasState } from './primitives/create-canvas-state';
 import { createCanvasInsertState } from './primitives/create-insert-state';
 import { observeObjectSnapping } from './primitives/observe-object-snapping';
 import { importTextClipboard } from './primitives/text-lexical';
-import { createCanvasAssetSource } from './queries/assets';
+import { canvasAssetSource, selfhostCanvasAssetSource } from './queries/assets';
 import type { CanvasSession } from './queries/canvas-session';
 import { CanvasReadOnlyView } from './views/canvas-read-only-view';
 import { CanvasView } from './views/canvas-view';
@@ -179,7 +179,9 @@ function EditableCanvasNext(props: {
   observeObjectSnapping(editor, props.documentId);
   const assets = createAssetState(
     state,
-    createCanvasAssetSource(props.documentId)
+    import.meta.env.MODE === 'selfhost'
+      ? selfhostCanvasAssetSource(props.documentId)
+      : canvasAssetSource
   );
   const insert = createCanvasInsertState(editor.getCamera);
   const { openWithSplit } = useSplitLayout();

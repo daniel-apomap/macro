@@ -6,6 +6,27 @@ import { fetchBinaryDocumentData } from '@queries/storage/binary-document';
 import { uploadWorkspaceDocumentMedia } from '@queries/storage/document-media';
 import type { CanvasAssetSource, PreparedMedia } from '../core/assets';
 
+/** Self-hosted canvases keep new media as the document's own private media. */
+export function selfhostCanvasAssetSource(
+  documentId: string
+): CanvasAssetSource {
+  return {
+    ...canvasAssetSource,
+    upload: (file, onPreview) =>
+      uploadCanvasAsset(file, onPreview, async (media) => {
+        const converted = heicConversionService.canConvert(media)
+          ? await heicConversionService.convertFile(media)
+          : media;
+        const result = await uploadWorkspaceDocumentMedia(
+          documentId,
+          converted
+        );
+        if (result.isErr()) throw new Error('Could not upload canvas media');
+        return result.value.id;
+      }),
+  };
+}
+
 async function dimensions(url: string, type: 'image' | 'video') {
   return new Promise<{ width: number; height: number }>((resolve, reject) => {
     const element =
@@ -50,32 +71,11 @@ async function dimensions(url: string, type: 'image' | 'video') {
     element.src = url;
   });
 }
-export function createCanvasAssetSource(documentId: string): CanvasAssetSource {
-  return {
-    upload: (file, onPreview) => uploadCanvasAsset(documentId, file, onPreview),
-    async media(asset): Promise<PreparedMedia> {
-      const type = fileTypeToBlockName(asset.fileType);
-      if (type !== 'image' && type !== 'video')
-        throw new Error('Not an image or video');
-      const result = await fetchBinaryDocumentData(asset.id);
-      if (result.isErr()) throw new Error('Unable to load this media file');
-      const size = await dimensions(result.value.blobUrl, type);
-      return {
-        type,
-        geometry: {
-          ...size,
-          source: { type: 'document', id: asset.id },
-          name: asset.name,
-        },
-      };
-    },
-  };
-}
-
+/** Previews `file`, saves it with `store`, and measures the saved media. */
 async function uploadCanvasAsset(
-  documentId: string,
   file: File,
-  onPreview: Parameters<CanvasAssetSource['upload']>[1]
+  onPreview: Parameters<CanvasAssetSource['upload']>[1],
+  store: (file: File) => Promise<string>
 ): Promise<PreparedMedia> {
   const type = fileTypeToBlockName(file.name.split('.').pop());
   const kind =
@@ -105,7 +105,7 @@ async function uploadCanvasAsset(
       URL.revokeObjectURL(url);
     }
   }
-  const id = await storeCanvasMedia(documentId, file);
+  const id = await store(file);
   const size = await dimensions(staticFileIdEndpoint(id), kind);
   return {
     type: kind,
@@ -117,21 +117,30 @@ async function uploadCanvasAsset(
   };
 }
 
-async function storeCanvasMedia(
-  documentId: string,
-  file: File
-): Promise<string> {
-  if (import.meta.env.MODE === 'selfhost') {
-    const media = heicConversionService.canConvert(file)
-      ? await heicConversionService.convertFile(file)
-      : file;
-    const result = await uploadWorkspaceDocumentMedia(documentId, media);
-    if (result.isErr()) throw new Error('Could not upload canvas media');
-    return result.value.id;
-  }
-  const result = await uploadFile(file, 'static', {
-    hideProgressIndicator: true,
-  });
-  if (result.failed) throw result.error;
-  return result.id;
-}
+export const canvasAssetSource: CanvasAssetSource = {
+  upload: (file, onPreview) =>
+    uploadCanvasAsset(file, onPreview, async (media) => {
+      // The shared uploader handles validation and HEIC conversion.
+      const result = await uploadFile(media, 'static', {
+        hideProgressIndicator: true,
+      });
+      if (result.failed) throw result.error;
+      return result.id;
+    }),
+  async media(asset): Promise<PreparedMedia> {
+    const type = fileTypeToBlockName(asset.fileType);
+    if (type !== 'image' && type !== 'video')
+      throw new Error('Not an image or video');
+    const result = await fetchBinaryDocumentData(asset.id);
+    if (result.isErr()) throw new Error('Unable to load this media file');
+    const size = await dimensions(result.value.blobUrl, type);
+    return {
+      type,
+      geometry: {
+        ...size,
+        source: { type: 'document', id: asset.id },
+        name: asset.name,
+      },
+    };
+  },
+};
