@@ -6,7 +6,9 @@
   cookies, never hosted SSO or browser-stored refresh tokens. Keep hosted
   analytics and gateway preconnect off in this mode.
 - Use the shared Home, Drive and folder composer in `selfhost`. Do not hide
-  destinations whose backend is missing or fall back to a hosted service.
+  destinations whose backend is missing or fall back to a hosted service;
+  hide only the hosted-only surfaces the guide lists (billing, downloads,
+  Help, Cursor).
   Meetings use upstream's call screens, including guest joins on standalone
   links. Calendar is upstream's view; its integration is deferred. See the
   [self-hosted web guide](../../docs/agent-guide/self-hosted.md).
