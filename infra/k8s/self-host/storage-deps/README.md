@@ -14,8 +14,9 @@ Add `self-host/storage-deps` to `resources` in the pilot release overlay when
 the overlay is at the top of a copy of `infra/k8s/`. Keep the pilot isolation
 policy. The dependencies have their own ingress allowlists and deny outbound
 connections. Before applying, check the worker capacity. Together the pods
-request 350m CPU, 768 MiB of memory, and 288 MiB of node ephemeral storage. This
-base provisions no nodes, load balancers, or persistent volumes. For an
+request 350m CPU, 768 MiB of memory, and 288 MiB of node ephemeral storage.
+Dragonfly snapshots to a 1 GiB volume every minute and reloads it on restart,
+standing in for upstream's durable MemoryDB. For an
 existing pilot, use the [Kafka durability runbook](kafka-durable/README.md) to
 move Kafka state to a retained volume without losing the old Pod's data. The
 component is opt-in. Do not use a routine release apply for the first cutover.

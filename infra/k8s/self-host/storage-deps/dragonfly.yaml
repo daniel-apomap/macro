@@ -28,8 +28,11 @@ spec:
             - --maxmemory=256mb
             # This instance holds Redis streams. Reject writes at capacity instead of evicting keys.
             - --cache_mode=false
-            - --dbfilename=
-            - --dir=/tmp
+            # Upstream runs this store on durable MemoryDB. Snapshot every
+            # minute and reload on restart instead of losing the streams.
+            - --dbfilename=dump
+            - --dir=/data
+            - --snapshot_cron=* * * * *
             - --force_epoll
             - --logtostderr
           ports: [{name: redis, containerPort: 6379}]
@@ -38,8 +41,15 @@ spec:
             requests: {cpu: 100m, memory: 256Mi, ephemeral-storage: 32Mi}
             limits: {cpu: "1", memory: 512Mi, ephemeral-storage: 64Mi}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ["ALL"]}}
-          volumeMounts: [{name: tmp, mountPath: /tmp}]
-      volumes: [{name: tmp, emptyDir: {sizeLimit: 32Mi}}]
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes: [{name: data, persistentVolumeClaim: {claimName: workspace-dragonfly-data}}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: workspace-dragonfly-data}
+spec:
+  accessModes: [ReadWriteOncePod]
+  resources: {requests: {storage: 1Gi}}
 ---
 apiVersion: v1
 kind: Service

@@ -100,8 +100,6 @@ The owner accepted these for the pilot. Revisit them before wider rollout.
   connection gateway, the notification service and LiveKit run one replica
   each; a restart or node drain interrupts them briefly. Only the web gateway,
   `workspace-auth` and `workspace-documents` run two.
-- **Dragonfly has no persistence.** It holds live streams, pub/sub and
-  counters; a restart drops them, and clients reconnect.
 - **No telemetry collector.** Services try to export OTLP traces and log
   export failures; ignore those until monitoring (above) adds a collector, then
   point the exporters at it.
