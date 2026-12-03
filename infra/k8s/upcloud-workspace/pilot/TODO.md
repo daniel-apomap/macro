@@ -1,103 +1,84 @@
 # Pilot gaps and deferred work
 
-This list covers the company web pilot, not every upstream API. See the
-[release record](HANDOFF.md#current-pilot-release) for installed components.
-
-External AI models and the [SMTP relay](HANDOFF.md#2-live-state-when-this-was-written)
-are approved dependencies. Running an SMTP server is out of scope.
+This list covers the company web pilot, not every upstream API. The
+cluster's `pilot-release-overlay` records what is installed.
 
 ## Deliberately deferred
-- Macro's password manager (Passwords). Leave the vault, employee route and browser flag off. Workspace sign-in does not use the vault.
+
+- Macro's password manager (Passwords). Leave the vault, route and browser
+  flag off. Workspace sign-in does not use it.
 - Email inbox, contacts, calendar sync and scheduling. CRM email ingestion
-  depends on the inbox. Local Calendar Files previews `.ics`; it does not sync.
-- Desktop and mobile apps, [native and SDK sign-in](../../../../services/workspace-auth/README.md#not-supported),
-  and public MCP with OAuth against the private workspace.
-- Operator dashboards, health monitoring and alerts for the pilot (including upload failures, queue delays and overdue backups). One-time release checks do not install continuous monitoring.
-- AI features beyond the Mistral chat agent ([agents component](agents/)):
-  - Inline AI editing in notes, Canvas and spreadsheets. Upstream runs it as a Cloudflare Worker that joins the hosted sync service; it needs a port to the private room service.
-  - General dictation. Call transcription is separate: the deployed worker
-    uses Voxtral only after an eligible participant opts in.
-  - Duplicate-task detection (OpenAI embeddings and Cohere reranking); Mistral embeddings change the vector size and need a migration.
-  - Automatic model choice, routine conditions, email Focus and the memory privacy check, which call a separate classification service.
-  - Image generation (Gemini today); Mistral has no direct replacement.
-- External integrations and coding agents (Slack, SaaS imports and connectors,
-  Cursor, Codex, hosted teammates and cloud computers). Keep Cursor and Codex
-  disabled.
+  depends on the inbox. Calendar Files previews `.ics` locally; it does not sync.
+- Desktop and mobile apps, [native and SDK sign-in](../../../../services/workspace-auth/README.md),
+  and public MCP with OAuth.
+- Operator dashboards, monitoring and alerts (upload failures, queue delays,
+  overdue backups).
+- AI beyond the Mistral chat agent ([agents component](../../self-host/agents/README.md)):
+  - Inline AI editing in notes, Canvas and spreadsheets (upstream runs it as a
+    Cloudflare Worker joined to the hosted sync service).
+  - General dictation. Call transcription is a separate Voxtral opt-in.
+  - Duplicate-task detection (OpenAI embeddings and Cohere reranking);
+    Mistral embeddings change the vector size and need a migration.
+  - Automatic model choice, routine conditions, email Focus and the memory
+    privacy check, which need a separate classification service.
+  - Image generation; Mistral has no direct replacement.
+- External integrations and coding agents (Slack, imports, connectors,
+  Cursor, Codex, hosted teammates, cloud computers).
 
-## Other known product gaps
+## Known product gaps
 
-- **Drive and media:** [Office files](../../self-host/storage-api/drive-files/) are
-  preview-only; there is no OCR, PDF annotation write path or hosted citation
-  extraction. [Static attachments](../../self-host/static-files/#gaps) have
-  a 25 MiB limit, no resized variants, scanning, quarantine or abandoned-upload
-  cleanup. [Folder copying and permanent deletion](drive-lifecycle/) have
-  implementations but are not enabled in the recorded pilot.
-- **Document portability:** no importer for existing hosted editor rooms and
-  Markdown export leaves out attachments, comments and edit history.
-  These are separate from editing new notes in the private room service.
-- **Search:** [PostgreSQL search](../../../../crates/search_service/SELF_HOST_SEARCH.md#search-contract)
-  does not cover call transcripts, chat-session message bodies, CRM contacts or
+- **Drive and media:** [Office files](../../self-host/storage-api/drive-files/)
+  are preview-only and need a parser worker the pilot does not run; no OCR,
+  PDF annotation writes or citation extraction.
+  [Static attachments](../../self-host/static-files/README.md#gaps) have a
+  25 MiB limit and no resized variants, scanning or abandoned-upload cleanup.
+  Folder copying and permanent deletion are not enabled.
+- **Document portability:** no importer for hosted editor rooms; Markdown
+  export leaves out attachments, comments and edit history.
+- **Search:** [PostgreSQL search](../../../../crates/search_service/SELF_HOST_SEARCH.md)
+  does not cover call transcripts, chat message bodies, CRM contacts or
   pipelines, recursive folders, or unified results for initiatives, forms and
-  databases. Database row search and in-channel message search are separate
-  working paths. The newer typed operator UI and channel sender filter are
-  not qualified. Older binary uploads without version receipts are name-only.
-- **CRM and workspace switches:** company merge is supported, contact merge
-  is not. CRM email policy allows inspection and withdrawal, not authoring.
-  Routine icon edits, task Source, channel tags, time tracking and several
-  other [upstream feature switches](../../../../docs/agent-guide/self-hosted.md#workspace-feature-flags)
-  are not offered in pilot Settings.
-- **Agents and notifications:** [manual and scheduled routines](../../self-host/agents/#features-that-stay-off)
-  work; event triggers (including task dates), routine templates and
-  suggestions, web search, prompt image attachments and agent-finished
-  notifications do not. [In-app notifications](../../self-host/notifications/)
-  do not provide mail digests, mobile push or automatic replay after a missed
-  live update.
+  databases. Older binary uploads without version receipts are name-only.
+- **CRM and workspace switches:** company merge only, no contact merge. CRM
+  email policy allows inspection and withdrawal, not authoring. Several
+  [upstream feature switches](../../../../docs/agent-guide/self-hosted.md#workspace-feature-flags)
+  are not offered in Settings.
+- **Agents and notifications:** manual and scheduled routines work; event
+  triggers, routine templates and suggestions, web search, prompt image
+  attachments and agent-finished notifications do not.
+  [In-app notifications](../../self-host/notifications/README.md) have no mail
+  digests, mobile push or replay after a missed live update.
 - **Identity and calls:** no directory provisioning, domain auto-join,
   additional team creation or team deletion. Enrollment and offboarding are
-  operator actions. Offboarding does not disconnect a participant already
-  on a call or revoke their standalone invite links. The pilot has no
-  automatic media autoscaling or room failover; its cap is 32, not the lab's 100.
+  operator actions; offboarding does not disconnect a live call or revoke
+  standalone invite links. One media server, capped at 32 per room.
 
-## Still to verify, not known missing
+## Still to verify
 
-- Repeat recovery with a pilot checkpoint that references managed file
-  versions. The restored pilot checkpoint contained both databases and the
-  document rooms, but no external file references. The isolated RustFS
-  rehearsal verified exact attachment bytes before and after upgrading.
-- Signed-in pilot delivery of opt-in captions and generated summaries;
-  guest, member and admin controls on real devices.
-- A three-party call over UDP and again with UDP blocked. The synthetic
-  [media tests](HANDOFF.md#combined-pilot-release) did not qualify this path.
+- Recovery with a checkpoint that references managed file versions.
+- Signed-in delivery of opt-in captions and summaries; guest, member and admin
+  capture controls on real devices.
+- A three-party call over UDP and again with UDP blocked.
 
 ## Maintenance follow-ups
 
-- Apply the 4 GiB database plan in `main.tf` (97 usable connections instead
-  of 47). Switching plans can briefly disconnect clients.
+- Apply the 4 GiB database plan in `main.tf`.
 - Apply the updated [gateway grants](../../self-host/connections/gateway-grants.sql)
-  so the connection gateway can aggregate recently-used scores, as upstream does.
+  so the connection gateway can aggregate frecency, as upstream does.
 - Reapply workspace feature settings on OTP completion, before the first
-  signed-in route mounts. The startup read can run signed out and otherwise
-  keep the build defaults until reload.
-- Refresh Pending invitations when SMTP delivery is unconfirmed. The invite
-  is already committed and must stay available for resend.
-- Keep an unset model provider list as the hosted default, but reject an
-  explicitly blank list at startup. The pilot explicitly sets `mistral`.
-- Make the upstream sync check fail on web flag declarations it cannot parse.
-  The current checker can miss valid declarations with double-quoted strings.
+  signed-in route mounts; the startup read can run signed out.
+- Refresh Pending invitations when SMTP delivery is unconfirmed.
+- Reject an explicitly blank model provider list at startup; keep an unset
+  list as the hosted default.
+- Make the upstream sync check fail on web flag declarations it cannot parse
+  (double-quoted strings are missed).
 
 ## Accepted operating limits
 
-The owner accepted these for the pilot. Revisit them before wider rollout.
+Revisit these before wider rollout.
 
 - **No high availability.** `workspace-storage`, Kafka, Dragonfly, the
-  connection gateway, the notification service and LiveKit run one replica
-  each; a restart or node drain interrupts them briefly. Only the web gateway,
-  `workspace-auth` and `workspace-documents` run two.
-- **No telemetry collector.** Services try to export OTLP traces and log
-  export failures; ignore those until monitoring (above) adds a collector, then
-  point the exporters at it.
-
-## Never
-
-- Google, Microsoft or other external sign-in. Sign-in stays email OTP,
-  invitation only.
+  connection gateway, notifications and LiveKit run one replica each. Only the
+  web gateway, `workspace-auth` and `workspace-documents` run two.
+- **No telemetry collector.** Services log OTLP export failures; ignore them
+  until monitoring adds a collector.
