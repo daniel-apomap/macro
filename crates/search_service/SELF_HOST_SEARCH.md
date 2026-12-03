@@ -3,8 +3,8 @@
 With `DSS_SEARCH_BACKEND=postgres`, DSS's existing `POST /dss/search` serves
 the upstream [Home Signal body](fixtures/home_signal_request.json), workspace
 Search, [Drive folder search](fixtures/drive_folder_search_request.json),
-[My Tasks](fixtures/my_tasks_search_request.json) and the
-[company-only CRM body](fixtures/crm_company_request.json) from PostgreSQL.
+[My Tasks](fixtures/my_tasks_search_request.json) and company-only CRM
+search from PostgreSQL.
 Search is partial by entity type: mixed requests return the supported kinds.
 OpenSearch mode is unchanged.
 
