@@ -15,7 +15,7 @@ Drive checks direct and inherited folder grants each time it fetches preview
 bytes. A copied preview URL does not grant access. This profile does not
 enable access request submission or review, other file types or permanent file
 deletion by default. An installation can add [Drive processing](../../infra/k8s/self-host/storage-api/drive-files/processing/README.md)
-for bounded folder uploads and permission-checked text reads of PDFs and Office previews.
+for permission-checked text reads of PDFs and Office previews.
 
 ## Files — `/app/component/documents`
 
@@ -466,14 +466,10 @@ editor; open the PDF preview directly at `/app/mail/<thread>/~/pdf/<docId>`
 
 ## Uploading folders
 
-On a private installation with Drive processing enabled, **Upload folder**
-and folder drop import PDF, DOCX, PPTX, PNG, JPEG, GIF and WebP into the regular
-Drive folder tree. The limit is 25 MiB including ZIP overhead, 64 files and
-folders combined, and 12 path levels. Keep the tab open. Invalid archives
-create nothing. If a folder or file fails after extraction, Drive keeps the
-items that saved and reports the partial result. Picking a standalone `.zip`
-under **Upload files** does not extract it. The hosted flow below has different
-limits and can finish after a tab closes.
+On a private installation, **Upload folder** and folder drop create each
+folder and upload each file in turn. Keep the tab open; if a file fails,
+Drive keeps the items that saved and reports how many failed. The hosted flow
+below can finish after a tab closes.
 
 Upload a folder with **Upload folders** in Cmd+K, Drive's **New** menu
 (**Upload folder**), or by dropping it on Drive or a folder. A folder may hold up
