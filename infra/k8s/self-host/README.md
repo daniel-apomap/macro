@@ -65,6 +65,7 @@ Secrets Manager.
 | `BETTER_AUTH_SECRET` | Random, at least 32 bytes, shared across replicas. |
 | `BETTER_AUTH_DATABASE_URL` | The Better Auth database, `sslmode=verify-full`. |
 | `MACRO_PROFILE_DATABASE_URL` | Read-only MacroDB login (see `services/workspace-auth/grants.sql`). |
+| `MACRO_SETTINGS_DATABASE_URL` | Required MacroDB login for team, feature and AI model settings (see `services/workspace-auth/README.md`). |
 | `WORKSPACE_SMTP_URL`, `WORKSPACE_SMTP_FROM` | The external relay (`smtps://` or `smtp://` with mandatory STARTTLS) and sender. |
 | `WORKSPACE_JWT_SECRET` | Random, at least 32 bytes. Rust validators get the same bytes as `JWT_SECRET_KEY`. |
 | `WORKSPACE_JWT_AUDIENCE`, `WORKSPACE_TENANT_ID` | Installation audience and tenant. Set the Rust `AUDIENCE` to match and `ISSUER` to `BETTER_AUTH_URL`. |
