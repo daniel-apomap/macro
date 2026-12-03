@@ -64,9 +64,6 @@ are approved dependencies. Running an SMTP server is out of scope.
   versions. The restored pilot checkpoint contained both databases and the
   document rooms, but no external file references. The isolated RustFS
   rehearsal verified exact attachment bytes before and after upgrading.
-- Repeat the [qualified chat check](HANDOFF.md#current-pilot-release) with
-  a pilot account and the live model provider after the projection opt-out.
-  Treat an auth `503` as a separate availability issue.
 - Signed-in pilot delivery of opt-in captions and generated summaries;
   guest, member and admin controls on real devices.
 - A three-party call over UDP and again with UDP blocked. The synthetic
@@ -74,9 +71,8 @@ are approved dependencies. Running an SMTP server is out of scope.
 
 ## Maintenance follow-ups
 
-- Set a [PostgreSQL connection budget](README.md#postgresql-connection-budget)
-  across services and leave room for auth and operator connections. The
-  server continued to reject connections after the chat creation fix.
+- Apply the 4 GiB database plan in `main.tf` (97 usable connections instead
+  of 47). Switching plans can briefly disconnect clients.
 - Apply the updated [gateway grants](../../self-host/connections/gateway-grants.sql)
   so the connection gateway can aggregate recently-used scores, as upstream does.
 - Reapply workspace feature settings on OTP completion, before the first

@@ -90,7 +90,8 @@ resource "upcloud_managed_database_postgresql" "app" {
   title                  = "${local.prefix}-pg"
   zone                   = local.zone
   labels                 = local.labels
-  plan_compute           = "rdb.development.1CPU-2GB"
+  # 4 GiB allows 100 connections (97 usable); 2 GiB allowed only 50.
+  plan_compute           = "rdb.development.1CPU-4GB"
   plan_node_count        = 1
   plan_storage_gib       = 10
   plan_backups           = "mini"
