@@ -77,11 +77,8 @@ are approved dependencies. Running an SMTP server is out of scope.
 - Set a [PostgreSQL connection budget](README.md#postgresql-connection-budget)
   across services and leave room for auth and operator connections. The
   server continued to reject connections after the chat creation fix.
-- The private connection gateway starts the upstream frecency aggregator, but
-  its [database role](../../self-host/connections/gateway-grants.sql) only
-  records events. The pilot logs show `frecency_events` permission errors.
-  Qualify which service should run the aggregator before granting its
-  processing rights. This is separate from the AI reply socket.
+- Apply the updated [gateway grants](../../self-host/connections/gateway-grants.sql)
+  so the connection gateway can aggregate recently-used scores, as upstream does.
 - Reapply workspace feature settings on OTP completion, before the first
   signed-in route mounts. The startup read can run signed out and otherwise
   keep the build defaults until reload.
