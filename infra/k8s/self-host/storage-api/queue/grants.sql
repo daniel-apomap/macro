@@ -1,4 +1,4 @@
--- Optional. Apply after the runtime grants and before DSS_QUEUE_BACKEND=postgres.
+-- Optional. Apply before DSS_QUEUE_BACKEND=postgres.
 -- Run in MacroDB as its owner: psql -X -v storage_role=<service login> -f grants.sql
 \set ON_ERROR_STOP on
 BEGIN;

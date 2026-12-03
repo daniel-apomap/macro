@@ -218,8 +218,9 @@ psql -X "$OWNER_URL" -v service_role="$SERVICE_ROLE" -v owner_role="$MIGRATION_O
 It refuses to reapply to an existing public object ACL. It provisions the
 broad compatibility profile for the migration owner's current application
 relations, apart from the ledger and extension objects. It is not a
-least-privilege inventory. Apply the installed components' named grants
-separately. Do not run the bootstrap during upgrades or use it to expand
+least-privilege inventory; upstream services also use one broad login.
+Then apply the installed components' grant files, which cover only private
+schemas, functions and the room service login. Do not run the bootstrap during upgrades or use it to expand
 an existing role after a migration.
 
 ## Optional Soup listing projection

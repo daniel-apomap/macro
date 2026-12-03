@@ -110,7 +110,7 @@ Keep reading it across a sparse page.
    Install the optional Drive projection only after qualifying its sandbox
    and exact-version object access.
 2. Apply the standard
-   [DSS runtime grants](../../infra/k8s/self-host/storage-api/runtime/grants.sql).
+   [DSS route-all grants](../../infra/k8s/self-host/upgrade/README.md#public-runtime-grants).
    As the MacroDB owner, also apply [`self_host_search_grants.sql`](self_host_search_grants.sql)
    for the non-owner login used by DSS `DATABASE_URL`.
    For example, run `psql -X -v storage_role=YOUR_DSS_ROLE -f crates/search_service/self_host_search_grants.sql`

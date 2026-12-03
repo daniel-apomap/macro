@@ -371,7 +371,7 @@ Verify each item before relying on it; it may have changed.
   preflight confirmed it cannot connect to `workspace_auth`, write project
   rows, create temporary tables or read the profile table. `pilot_storage`
   is the non-owner upstream service login. Both pools use the
-  [shared DSS base grants](../../self-host/storage-api/runtime/grants.sql)
+  [shared DSS base grants](../../self-host/upgrade/README.md#public-runtime-grants)
   plus the installed data-workflow, channel writer, notification and
   PostgreSQL search grants. The live login has `NOINHERIT` and no role
   memberships. The connection gateway and notification REST service each
@@ -406,9 +406,9 @@ These are historical cutover checkpoints. For the later rollout, see the
 | Databases, Forms and CRM | [Employee data workflows](../../self-host/storage-api/data-workflows/README.md) passed signed-in HTTP checks on disposable data for row edits, form submissions, pipelines and company/contact records. Both gateways route the base component plus `crm-pipelines`, `crm-records`, `crm-archive` and `form-sharing`. | Both DSS pools passed the archive column-grant check on the 938-migration primary. Both gateway replicas returned 401 for signed-out archive writes. The serving DSS image passed signed-in Archive and Restore checks on disposable data. Company merge and CRM email-policy routes stay closed. |
 | Database sharing and access requests | Both gateways route channel and team sharing, request submission/cancellation, reviewer decisions and direct grants. DSS uses the [private dispatcher](../../self-host/storage-api/data-workflows/README.md#optional-workflow-extensions). The shared outbox was empty before activation. | On disposable data a requester received access after approval; owner and requester each saw the corresponding notification, the old pending notice was withdrawn, and a third user could read neither. Denial, cooldown, cancellation and direct revoke passed. Live, both pools passed the role checks and all five signed-out write routes returned 401. No employee request was made for qualification. |
 | Collaborative Forms | Both gateways route [form layout authoring](../../self-host/storage-api/data-workflows/form-layout/README.md) from `873e211`. DSS can publish but cannot read the draft table; the room login can edit drafts but cannot publish. | Two signed-in fixture users edited different fields in the packaged builder and saw each change before reload. Downgrading the editor to View closed their socket and left the published response form readable. Live, the draft, publish and token endpoints returned 401 without a session. No employee form was created or changed for verification. |
-| Favorites | The existing browser and DSS use the [runtime grants](../../self-host/storage-api/runtime/grants.sql) for listing, toggling and reordering. No image change was required. | Both live DSS pools have the `f057b6c` Favorites grant. A signed-out list returned 401. The [signed-in fixture](../../self-host/storage-api/data-workflows/check_favorites.py) verified order after a fresh read, removal, separate users' lists and denial for a private database. No employee favorites were read or changed during release checks. |
+| Favorites | The existing browser and DSS use the [runtime grants](../../self-host/upgrade/README.md#public-runtime-grants) for listing, toggling and reordering. No image change was required. | Both live DSS pools have the `f057b6c` Favorites grant. A signed-out list returned 401. The signed-in fixture verified order after a fresh read, removal, separate users' lists and denial for a private database. No employee favorites were read or changed during release checks. |
 | Passwords | The optional OpenBao profile (since removed) was tested with disposable data. The pilot image check ran `bao version` only. | [Deferred](TODO.md). No live vault or volume. Leave the employee route and browser flag off. No provisioning or recovery setup is pending. |
-| File processing and cleanup | The [file processor](../../self-host/storage-api/drive-files/processing/README.md), permanent deletion and folder copying have separate opt-ins. [Permanent deletion](../../self-host/storage-api/file-lifecycle/README.md) requires a trashed file, exact object versions and active discussion and attachment guards. [Mixed folder copy](../../self-host/storage-api/file-lifecycle/README.md#include-one-plain-markdown-note) admits one plain Markdown note alongside supported files. | **Off for employees.** On disposable data, signed-in Duplicate with DSS `9f762ab` and room service `2abddcd` copied a nested folder with a PDF, a PNG and a plain note. A second user could read the three originals but none of the copies. The copied note kept the committed text without the source authors or edit history. In a separate test, the owner permanently deleted a trashed PDF; the worker removed its recorded version and left a newer version at the same key intact. Neither test used the pilot bucket or granted DSS direct reads of room checkpoints. |
+| File processing and cleanup | The [file processor](../../self-host/storage-api/drive-files/processing/README.md), permanent deletion and folder copying have separate opt-ins. [Permanent deletion](../../self-host/storage-api/file-lifecycle/README.md) requires a trashed file, exact object versions and active discussion and attachment guards. [Mixed folder copy](../../self-host/storage-api/file-lifecycle/README.md) admits one plain Markdown note alongside supported files. | **Off for employees.** On disposable data, signed-in Duplicate with DSS `9f762ab` and room service `2abddcd` copied a nested folder with a PDF, a PNG and a plain note. A second user could read the three originals but none of the copies. The copied note kept the committed text without the source authors or edit history. In a separate test, the owner permanently deleted a trashed PDF; the worker removed its recorded version and left a newer version at the same key intact. Neither test used the pilot bucket or granted DSS direct reads of room checkpoints. |
 | Drive files | PDF and raster uploads are live without a converter. DSS uses the [dedicated versioned bucket and restricted login](drive-objects/) on the private object endpoint. New DOCX conversion and attachment indexing remain off. | On the real store, synthetic objects passed checksum upload, range read and exact-version deletion while preserving newer bytes. Anonymous reads, listing, unversioned deletes and out-of-scope access were denied. Both web replicas and DSS were Ready; signed-out reserve, upload and PDF reads returned 401. The signed-in picker and viewer checks used disposable data, not employee files. |
 | Word, ZIP and PDF text processing | The complete processor is staged in the private registry at `sha256:36a588223ebaad21ecfdd9787f201d781cd1e684478a7d825689f21384f3c997`. Use the [processing probe](drive-objects/README.md#qualify-a-conversion-worker), not the old Word-only image or an HTTP health check. | Both Ready pilot workers pulled the complete image, but neither probe could start: the container runtime could not find `workspace-drive-preview.json`. Neither worker is labelled for the parser, the app node group has no configured SSH keys, and there is no installed `RuntimeClass`. The probes were removed. No parser routes, indexing grants or extra S3 access were enabled. |
 
@@ -440,7 +440,7 @@ capture does not enable deletion, and neither step enables attachment search.
 
 **Two more workflows passed without a Drive bucket.** On disposable databases
 with the same 938 migrations, `9f762ab` ran in-channel Find and
-[`folders_only` duplication](../../self-host/storage-api/file-lifecycle/README.md#duplicate-a-folder-only-tree)
+[`folders_only` duplication](../../self-host/storage-api/file-lifecycle/README.md)
 together. The owner copied a four-folder tree. A peer with Edit on the source
 could neither duplicate it nor open the copy. A live or trashed PDF filed in
 the tree, or a legacy file, rejected the entire copy without leaving new rows.
@@ -453,8 +453,7 @@ hidden spreadsheet and Canvas fields. Revocation removed the hit, denied a
 new editor token and closed the existing socket. These are service checks,
 not browser UI or employee data checks. The head-checking DSS reader was
 deployed first, followed by the room writers. No backfill was run on the
-pilot. An [operator command](../../self-host/storage-api/sync/README.md#optional-backfill-for-older-spreadsheets-and-canvas)
-can enqueue old spreadsheets and Canvas without reading payloads. The
+pilot; older spreadsheets and Canvas enter search on their next edit. The
 native folder-copy switch remains off.
 
 **Drive is in the original pilot state.** After lock recovery, two full locked
@@ -602,7 +601,7 @@ Done when a worker pod pulls each reference with `imagePullPolicy: Always`.
 
 1. Check the migration ledger against the release first (section 2).
 2. Start upstream storage with a dedicated application login and a bounded
-   connection limit. Apply the [runtime grants](../../self-host/storage-api/runtime/grants.sql)
+   connection limit. Apply the [runtime grants](../../self-host/upgrade/README.md#public-runtime-grants)
    for the upstream workflows being deployed. The optional
    [`storage-probe-grants.sql`](storage-probe-grants.sql) is only for a
    read-only diagnostic; do not make it a separate installation phase.

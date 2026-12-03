@@ -1,5 +1,4 @@
--- Apply after the native room, Drive and binary copy grants. Run as MacroDB
--- owner with -v documents_role=<room runtime> -v storage_role=<DSS runtime>.
+-- Optional Markdown folder copy. Run as the MacroDB owner with -v documents_role=<room runtime> -v storage_role=<DSS runtime>.
 \set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL lock_timeout = '2s';

@@ -8,8 +8,10 @@ How to change, build and ship the self-hosted pilot. Read
 1. Branch from `fully-self-hosted-macro`, not `main` (`main` mirrors upstream).
 2. Prefer a new component under `infra/k8s/self-host/` or a new crate; keep
    upstream edits minimal. Add a `README.md` (enable, grants, rollback).
-3. New tables: `sqlx migrate add` in `crates/macro_db_client/migrations`,
-   plus a `grants.sql` for the service login that needs them.
+3. New tables: `sqlx migrate add` in `crates/macro_db_client/migrations`.
+   DSS uses route-all's broad `public` grants; grant a new `public` table to
+   its login by name after migrating. A component `grants.sql` is only for
+   private schemas, functions and the room service login.
 4. Gateway changes: extend `storage-api/route-all/test_gateway.py` or the
    component's `test_proxy.py`; run them in a Linux container with nginx.
 

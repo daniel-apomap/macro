@@ -102,9 +102,8 @@ The standard Chat sidebar uses `ChannelListSoup` on the existing
 of the base role lacked access to `comms_activity`; the sidebar received
 HTTP 200 with a GraphQL error.
 
-The [base DSS runtime grants](../storage-api/runtime/grants.sql) include the
-reads for both lists. Apply them to the DSS login used by both pools. The
-channel grants in that file do not enable posting, delivery, or a public route.
+The [route-all grants](../upgrade/README.md#public-runtime-grants) include the
+reads for both lists. They do not enable posting, delivery, or a public route.
 Use a private channel with a message: the member's Channels and Recents
 lists and directory must contain the channel; a nonmember's must not.
 Check the GraphQL `errors` field, not just the HTTP status.

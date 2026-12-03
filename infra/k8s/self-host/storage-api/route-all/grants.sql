@@ -14,6 +14,7 @@ SET LOCAL search_path = pg_catalog, public;
 
 \set service_role :storage_role
 \ir ../../upgrade/revoke-public-defaults.sql
+GRANT CONNECT, TEMPORARY ON DATABASE :"DBNAME" TO :"storage_role";
 GRANT USAGE ON SCHEMA public TO :"storage_role";
 
 COMMIT;

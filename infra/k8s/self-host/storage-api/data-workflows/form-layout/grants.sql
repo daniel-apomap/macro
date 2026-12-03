@@ -1,18 +1,10 @@
--- Apply as the MacroDB owner after the base storage and room grants, passing
--- -v storage_role=<DSS login> -v documents_role=<workspace-documents login>.
+-- Room service grants for Form drafts. DSS uses route-all's broad public grants.
+-- Apply as the MacroDB owner after web/documents-grants.sql:
+--   psql -X -v documents_role=<workspace-documents login> -f grants.sql
 \set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL search_path = pg_catalog, public;
-
--- DSS keeps the canonical binding and validated respondent projection. Its
--- existing projection replaces sections; the FK removes their questions.
-GRANT UPDATE (layout_draft_enabled, layout_revision) ON forms TO :"storage_role";
-GRANT DELETE ON form_sections TO :"storage_role";
-GRANT SELECT (id, parent_entity_type, parent_entity_id, state, created_at, updated_at, deleted_at),
-      INSERT (id, parent_entity_type, parent_entity_id, state, created_at, updated_at),
-      UPDATE (state, updated_at)
-    ON collab_surfaces TO :"storage_role";
 
 -- The room service reads the binding and uses the canonical Form access
 -- lookup. It needs an UPDATE column on collab_surfaces only for FOR SHARE;

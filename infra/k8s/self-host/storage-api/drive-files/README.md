@@ -97,7 +97,7 @@ existing read-only PDF profile.
 Private PPTX files are preview-only. Do not mount the Drive object identity in
 another host that parses presentations in-process. Generic single-document
 copy refuses converted PPTX. Copying an eligible presentation with its folder
-requires the separate [binary-copy opt-in](../file-lifecycle/README.md#duplicate-a-tree-with-private-binaries).
+requires the separate [binary-copy opt-in](../file-lifecycle/README.md).
 
 ## Request and cleanup boundaries
 

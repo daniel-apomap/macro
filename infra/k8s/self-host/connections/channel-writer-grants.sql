@@ -1,4 +1,4 @@
--- Run in MacroDB as its migration owner, after storage-api/runtime/grants.sql
+-- Run in MacroDB as its migration owner, after the route-all bootstrap
 -- and notifications/storage-grants.sql. Pass -v storage_role=<DSS login>.
 \set ON_ERROR_STOP on
 BEGIN;
