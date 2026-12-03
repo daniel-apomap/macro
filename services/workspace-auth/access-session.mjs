@@ -1,5 +1,5 @@
 import { errors, jwtVerify, SignJWT } from 'jose';
-import { isSameOriginFetch, reply, uuidPattern } from './http.mjs';
+import { isSameOriginFetch, reply } from './http.mjs';
 import { boundProfile } from './profile.mjs';
 
 export const sessionCheckPath = '/_workspace/session/check';
@@ -12,7 +12,6 @@ export function isSessionCheckPath(path) {
 
 const lifetimeSeconds = 300;
 const keyId = 'workspace-session';
-const compactJwt = /^[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+$/;
 const sessionId = /^[a-zA-Z0-9_-]{1,128}$/;
 
 const liveSession = `
@@ -92,41 +91,26 @@ export function workspaceAccess({
   }
 
   async function verifiedClaims(token) {
-    if (!token || token.length > 4096 || !compactJwt.test(token)) return;
-    let verified;
+    if (!token) return;
     try {
-      verified = await jwtVerify(token, key, {
+      const { payload, protectedHeader } = await jwtVerify(token, key, {
         algorithms: ['HS256'],
         issuer: origin,
         audience,
+        requiredClaims: ['exp'],
+        // Requires an `iat` that is neither in the future nor older than this.
+        maxTokenAge: lifetimeSeconds,
       });
+      if (
+        protectedHeader.kid !== keyId ||
+        payload.exp - payload.iat > lifetimeSeconds
+      )
+        return;
+      return payload;
     } catch (error) {
       if (error instanceof errors.JOSEError) return;
       throw error;
     }
-    const { payload, protectedHeader } = verified;
-    const now = Math.floor(Date.now() / 1000);
-    if (
-      protectedHeader.kid !== keyId ||
-      Object.keys(protectedHeader).length !== 2 ||
-      payload.aud !== audience ||
-      payload.tid !== tenant ||
-      typeof payload.sub !== 'string' ||
-      !uuidPattern.test(payload.sub) ||
-      typeof payload.sid !== 'string' ||
-      !sessionId.test(payload.sid) ||
-      typeof payload.email !== 'string' ||
-      !payload.email ||
-      payload.email.length > 320 ||
-      payload.email.includes('\0') ||
-      !Number.isSafeInteger(payload.iat) ||
-      !Number.isSafeInteger(payload.exp) ||
-      payload.iat > now ||
-      payload.exp <= payload.iat ||
-      payload.exp - payload.iat > lifetimeSeconds
-    )
-      return;
-    return payload;
   }
 
   async function check(req, path) {
