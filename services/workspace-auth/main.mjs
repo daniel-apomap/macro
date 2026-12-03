@@ -6,7 +6,6 @@ import { isSessionCheckPath, sessionCheckHeader } from './access-session.mjs';
 import { authOptions, workspaceAuth } from './auth.mjs';
 import { enroll, offboard } from './profile.mjs';
 import { deliverWorkspaceInvite, workspaceRelay } from './smtp.mjs';
-import { startTelemetry } from './telemetry.mjs';
 
 function required(name) {
   const value = process.env[name];
@@ -47,7 +46,6 @@ const config = { origin, sessionSecret: secret('BETTER_AUTH_SECRET'), authDb };
 let macroDb;
 let settingsDb;
 let server;
-let telemetry;
 try {
   if (mode === 'migrate') {
     // Only the operator runs migrations, never the web process on startup.
@@ -70,13 +68,10 @@ try {
           : 'Workspace sign-in enrolled',
       );
     } else {
-      if (process.env.MACRO_SETTINGS_DATABASE_URL !== undefined) {
-        settingsDb = databasePool('MACRO_SETTINGS_DATABASE_URL', {
-          max: 4,
-          idle_in_transaction_session_timeout: 10000,
-        });
-      }
-      telemetry = startTelemetry(process.env.WORKSPACE_OTLP_TRACES_URL);
+      settingsDb = databasePool('MACRO_SETTINGS_DATABASE_URL', {
+        max: 4,
+        idle_in_transaction_session_timeout: 10000,
+      });
       const relay = workspaceRelay(required('WORKSPACE_SMTP_URL'));
       const from = required('WORKSPACE_SMTP_FROM');
       const behindGateway = process.env.WORKSPACE_TRUST_GATEWAY === 'true';
@@ -130,8 +125,6 @@ try {
               'sec-fetch-site',
               'sec-fetch-mode',
               'sec-fetch-dest',
-              'traceparent',
-              'tracestate',
             ]) {
               if (req.headers[name]) headers.set(name, req.headers[name]);
             }
@@ -186,10 +179,5 @@ try {
     }
   }
 } finally {
-  await Promise.all([
-    authDb.end(),
-    macroDb?.end(),
-    settingsDb?.end(),
-    telemetry?.shutdown(),
-  ]);
+  await Promise.all([authDb.end(), macroDb?.end(), settingsDb?.end()]);
 }

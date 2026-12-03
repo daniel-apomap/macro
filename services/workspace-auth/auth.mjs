@@ -7,10 +7,9 @@ import {
   workspaceAccess,
 } from './access-session.mjs';
 import { workspaceFeatureKeys } from './features.mjs';
-import { reply, RequestError } from './http.mjs';
+import { jsonObject, reply, RequestError } from './http.mjs';
 import { workspaceProfile } from './profile.mjs';
 import { settingsRoute } from './settings.mjs';
-import { phase, routeSpan } from './telemetry.mjs';
 
 const accessCookie = 'macro-access-token';
 const shortId = createTranslator(constants.flickrBase58, {
@@ -132,18 +131,20 @@ export function workspaceAuth(config) {
       ) {
         return reply(403, { error: 'Browser sign-in only' });
       }
-      if (
-        req.headers.get('content-type')?.split(';')[0] !== 'application/json'
-      ) {
-        return reply(415, { error: 'Expected JSON' });
-      }
       let body;
       try {
-        body = await req.json();
-      } catch {
-        return reply(400, { error: 'Invalid JSON' });
+        // The hosted client also sends its redirect, referral and agent fields.
+        body = await jsonObject(req, [
+          'email',
+          'code',
+          'redirect_uri',
+          'referral_code',
+          'is_agent',
+        ]);
+      } catch (error) {
+        return reply(error.status, { error: error.message });
       }
-      if (typeof body?.email !== 'string')
+      if (typeof body.email !== 'string')
         return reply(400, { error: 'Expected email' });
       const email = body.email.trim().toLowerCase();
       if (pathname.endsWith('/passwordless')) {
@@ -193,53 +194,44 @@ export function workspaceAuth(config) {
     }
     const route = settingsRoute(req.method, pathname);
     if (route) {
-      return routeSpan(req, route.pattern, async (span) => {
-        try {
-          if (
-            req.headers.has('x-macro-code-execution') ||
-            req.headers.has('authorization')
-          ) {
-            throw new RequestError(403, 'Browser session only');
-          }
-          const res = await phase('workspace.session', () =>
-            currentSession(req, true),
-          );
-          if (!res.ok) {
-            const status = res.status >= 500 ? 503 : res.status;
-            return reply(status, { message: 'Session unavailable' });
-          }
-          const session = await res.json();
-          const profile = await phase('workspace.identity', () =>
-            identity(session?.user),
-          );
-          if (!profile) {
-            return reply(401, { message: 'No workspace session' }, [
-              ...res.headers.getSetCookie(),
-              accessHeader('', 0),
-            ]);
-          }
-          span.setAttribute('workspace.subject', profile.subject);
-
-          const [status, body] = await phase('workspace.settings', () =>
-            route.run({
-              req,
-              url,
-              profile,
-              origin: config.origin,
-              reader: config.macroDb,
-              writer: config.settingsDb,
-              features,
-              deliverInvite: config.deliverInvite,
-            }),
-          );
-          return reply(status, body, res.headers.getSetCookie());
-        } catch (error) {
-          if (error instanceof RequestError)
-            return reply(error.status, { message: error.message });
-          console.error('Workspace settings request failed', route.pattern);
-          return reply(503, { message: 'Workspace settings unavailable' });
+      try {
+        if (
+          req.headers.has('x-macro-code-execution') ||
+          req.headers.has('authorization')
+        ) {
+          throw new RequestError(403, 'Browser session only');
         }
-      });
+        const res = await currentSession(req, true);
+        if (!res.ok) {
+          const status = res.status >= 500 ? 503 : res.status;
+          return reply(status, { message: 'Session unavailable' });
+        }
+        const session = await res.json();
+        const profile = await identity(session?.user);
+        if (!profile) {
+          return reply(401, { message: 'No workspace session' }, [
+            ...res.headers.getSetCookie(),
+            accessHeader('', 0),
+          ]);
+        }
+
+        const [status, body] = await route.run({
+          req,
+          url,
+          profile,
+          origin: config.origin,
+          reader: config.macroDb,
+          writer: config.settingsDb,
+          features,
+          deliverInvite: config.deliverInvite,
+        });
+        return reply(status, body, res.headers.getSetCookie());
+      } catch (error) {
+        if (error instanceof RequestError)
+          return reply(error.status, { message: error.message });
+        console.error('Workspace settings request failed', route.pattern);
+        return reply(503, { message: 'Workspace settings unavailable' });
+      }
     }
 
     const refresh = pathname === '/auth/jwt/refresh' && req.method === 'POST';

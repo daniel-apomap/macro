@@ -12,10 +12,6 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@opentelemetry/api": "1.9.1",
-    "@opentelemetry/exporter-trace-otlp-http": "0.220.0",
-    "@opentelemetry/resources": "2.9.0",
-    "@opentelemetry/sdk-trace-node": "2.9.0",
     "better-auth": "1.7.28",
     "jose": "6.2.18",
     "nodemailer": "10.6.1",

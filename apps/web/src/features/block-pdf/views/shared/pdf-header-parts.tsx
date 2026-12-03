@@ -6,8 +6,9 @@ import { t } from '@app/lib/i18n';
 import { useHasModificationData } from '@block-pdf/signal/save';
 import { useHasComments } from '@block-pdf/store/comments/commentStore';
 import {
-  downloadOfficeDocument,
+  downloadDocxDocument,
   downloadPdfDocument,
+  originalOfficeType,
   printPdfDocument,
 } from '@block-pdf/util/pdf-file-actions';
 import type { BlockTool } from '@components/app/block-tool';
@@ -59,8 +60,7 @@ export function usePdfHeaderTools() {
 
   const itemType = blockNameToItemType(blockName);
   const fileType = blockMetadataSignal()?.fileType;
-  const officeType =
-    fileType === 'docx' || fileType === 'pptx' ? fileType : undefined;
+  const officeType = originalOfficeType(fileType);
 
   const copyLink = () => copyEntityLink(createShareUrl(LocationType.General));
 
@@ -87,12 +87,12 @@ export function usePdfHeaderTools() {
     })
   );
 
-  const downloadOriginal = createCallback((fileType: 'docx' | 'pptx') =>
-    downloadOfficeDocument({
+  const downloadDocx = createCallback(() =>
+    downloadDocxDocument({
       ...fileActionAuth(),
       documentId,
       fileName: fileName(),
-      fileType,
+      extension: officeType,
     })
   );
 
@@ -125,7 +125,7 @@ export function usePdfHeaderTools() {
                 : 'Download PPTX';
             },
             icon: DownloadIcon,
-            action: () => downloadOriginal(officeType),
+            action: downloadDocx,
           } as const,
         ]
       : []),

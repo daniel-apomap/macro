@@ -1,6 +1,6 @@
 import catalog from './ai-models.json' with { type: 'json' };
 import { jsonObject, queryFields, RequestError } from './http.mjs';
-import { requireWriter, transaction } from './macrodb.mjs';
+import { transaction } from './macrodb.mjs';
 import { lockAdminTeam } from './team.mjs';
 
 // The web app's Settings → AI models page reads the same file, so a model the
@@ -28,7 +28,7 @@ async function modelPolicy(db) {
 
 export async function getAiModels({ url, writer }) {
   queryFields(url, []);
-  return [200, await modelPolicy(requireWriter(writer))];
+  return [200, await modelPolicy(writer)];
 }
 
 // Replaces the whole workspace policy: the models members may use and the
@@ -52,7 +52,7 @@ export async function putAiModels({ req, url, writer, profile }) {
     throw new RequestError(400, 'The default must be an allowed model');
   }
 
-  return transaction(requireWriter(writer), async (db) => {
+  return transaction(writer, async (db) => {
     await lockAdminTeam(db, profile);
     // The writer may read only the conflict column and the two model columns,
     // so the update takes its values from the parameters, not from EXCLUDED.

@@ -218,10 +218,14 @@ export function createChannelFindBar(
         // A name still being looked up is searching too, not "0/0".
         isFetching: () =>
           searchQuery.isFetching || findQuery().kind === 'waiting',
+        // The self-hosted find refuses a channel too large for an exact count.
         isUnavailable: () =>
-          searchQuery.isError && !searchQuery.isPlaceholderData,
-        // Don't wrap at the edge of a loaded page while there are older matches.
-        wrapNext: () => !searchQuery.hasNextPage,
+          import.meta.env.MODE === 'selfhost' &&
+          searchQuery.isError &&
+          !searchQuery.isPlaceholderData,
+        // Only wrap past the most recent result once every page is loaded —
+        // otherwise wrapping would jump to a "last" result that isn't truly
+        // the global oldest hit.
         wrapPrevious: () => !searchQuery.hasNextPage,
         navigate: (result) => {
           if (result.threadId) {

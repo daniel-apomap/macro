@@ -2,18 +2,10 @@ import {
   jsonObject,
   languageChoice,
   onlyFields,
-  queryFields,
   RequestError,
-  uuidPattern,
 } from './http.mjs';
-import {
-  assertPrimary,
-  preferIndexScans,
-  requireWriter,
-  transaction,
-} from './macrodb.mjs';
+import { assertPrimary, transaction } from './macrodb.mjs';
 import { primaryProfile, profileKey } from './profile.mjs';
-import { phase, tagTeam } from './telemetry.mjs';
 
 const isAdmin = (role) => role === 'admin' || role === 'owner';
 
@@ -44,7 +36,6 @@ export async function currentTeam(db, userId) {
   ) {
     throw new RequestError(409, 'Inconsistent team membership');
   }
-  tagTeam(team.id);
   // These fields describe effective admission policy. Self-host never admits
   // by domain and always requires an admin to invite, regardless of old flags.
   return {
@@ -74,7 +65,6 @@ export async function getTeam({ reader, profile }) {
       if (!current) return [204];
 
       const { team } = current;
-      await preferIndexScans(db);
       const { rows } = await db.query(
         `SELECT user_id, team_id, team_role AS role, plan, (crm_access OR team_role <> 'member') AS crm_access
        FROM team_user WHERE team_id = $1 LIMIT 501`,
@@ -98,6 +88,14 @@ export async function getTeam({ reader, profile }) {
   );
 }
 
+export function teamName(value) {
+  const name = typeof value === 'string' ? value.trim() : '';
+  if (!name || name.length > 50 || /\p{Cc}/u.test(name)) {
+    throw new RequestError(400, 'Invalid team name');
+  }
+  return name;
+}
+
 export function assertTeamAdmin(current, expectedId) {
   if (!isAdmin(current?.role))
     throw new RequestError(403, 'Team administrator required');
@@ -115,7 +113,6 @@ export async function lockTeam(db, id) {
     [id],
   );
   if (!team) throw new RequestError(404, 'Team not found');
-  tagTeam(team.id);
   return team;
 }
 
@@ -142,11 +139,7 @@ export async function lockAdminTeam(db, profile, expectedId) {
   return { team, role };
 }
 
-export async function removeTeamMember({ url, writer, profile, targetId }) {
-  const { team_id: teamId } = queryFields(url, ['team_id']);
-  if (!uuidPattern.test(teamId ?? ''))
-    throw new RequestError(400, 'Expected a team id');
-
+export async function removeTeamMember({ writer, profile, targetId }) {
   let userId;
   try {
     userId = decodeURIComponent(targetId);
@@ -161,15 +154,15 @@ export async function removeTeamMember({ url, writer, profile, targetId }) {
     throw new RequestError(400, 'Invalid member id');
   }
 
-  const db = requireWriter(writer);
+  // The function rechecks this team, the caller's authority and the target
+  // under the team lock, so a membership change in between fails with 409.
+  const current = await currentTeam(writer, profile.id);
+  if (!current) throw new RequestError(403, 'Cannot remove this team member');
   try {
-    await phase('workspace.team.remove', async () => {
-      await db.query(
-        'SELECT workspace_auth.remove_team_member($1, $2, $3, $4, $5)',
-        [...profileKey(profile), teamId, userId],
-      );
-      tagTeam(teamId.toLowerCase());
-    });
+    await writer.query(
+      'SELECT workspace_auth.remove_team_member($1, $2, $3, $4, $5)',
+      [...profileKey(profile), current.team.id, userId],
+    );
   } catch (error) {
     if (error.code === 'WA403')
       throw new RequestError(403, 'Cannot remove this team member');
@@ -199,15 +192,7 @@ export async function patchTeam({ req, writer, profile }) {
     throw new RequestError(422, 'This team setting is not supported');
   }
 
-  let name;
-  if ('name' in patch) {
-    if (typeof patch.name !== 'string')
-      throw new RequestError(400, 'Invalid team name');
-    name = patch.name.trim();
-    if (!name || name.length > 50 || /\p{Cc}/u.test(name)) {
-      throw new RequestError(400, 'Invalid team name');
-    }
-  }
+  const name = 'name' in patch ? teamName(patch.name) : undefined;
 
   let slug;
   if ('slug' in patch) {
@@ -262,7 +247,7 @@ export async function patchTeam({ req, writer, profile }) {
     }
   }
 
-  return transaction(requireWriter(writer), async (db) => {
+  return transaction(writer, async (db) => {
     const { team, role } = await lockAdminTeam(db, profile);
     if (
       (name !== undefined || slug !== undefined || roles.size) &&

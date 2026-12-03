@@ -92,7 +92,7 @@ export function decodeLegacyPair(
   }
 
   const resolvedType =
-    type === 'write' || type === 'pptx'
+    type === 'write' || (import.meta.env.MODE === 'selfhost' && type === 'pptx')
       ? resolveBlockAlias(fileTypeToBlockName(type))
       : resolveBlockAlias(type as BlockName | BlockAlias);
   if (!Object.hasOwn(blocks, resolvedType)) return;

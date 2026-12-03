@@ -17,22 +17,18 @@
   admins set in Settings → Features to the flags listed in
   `services/workspace-auth/feature-flags.json` before the first render. Add a
   key only after the checks in the guide's workspace feature flags section.
-- Private folder uploads keep the picker/drop session through extraction,
-  then use the regular checked folder and file writes. Do not send them to
-  the hosted status queue or treat a standalone ZIP as a picked folder.
+- In `selfhost`, a picked or dropped folder is not zipped: `getPickedFolder`
+  hands its files to `uploadPickedFolder`, which creates each folder and
+  uploads each file with the regular writes. A standalone ZIP stays a file.
 - In `selfhost`, open converted PPTX in the shared PDF viewer. Downloads
   named `.pptx` must use the checked export, not the PDF returned by location.
-- A unified search page can have no visible rows and still return a cursor.
-  Keep the continuation action available even without a scrollable result list.
-- Channel Find displays an unavailable search separately from a zero count and
-  does not wrap navigation until it has loaded the last page.
+- In `selfhost`, Channel Find shows **Unavailable**, not a zero count, when
+  the private search refuses a channel too large for an exact result.
 - For a self-hosted installation with the private channel routes,
   `VITE_ENABLE_UPSTREAM_WORKSPACE_CHANNELS=true` uses the existing connection
   gateway message subscription for channels only. Document discussions keep
   their private event source. This changes transport, not the channel UI.
 - Use `bun` as the package manager and script runner (`bun run build`, `bunx tsc`).
-- Keep private Markdown history on the existing desktop timeline and full
-  snapshot contract. A shallow editor seed cannot substitute for the edit log.
 - `bun run test`: run tests 
 - `bun run test` keeps a module cache in `.cache/vitest-modules` that keeps resolved import paths across a rename: delete that directory when tests fail with `Cannot find module` naming a file's old path.
 - `bun run check`: check generated entity catalogs, cache contracts, TypeScript, and Biome; `bun run check-entity-icons` runs the catalog guard and generator regression tests.

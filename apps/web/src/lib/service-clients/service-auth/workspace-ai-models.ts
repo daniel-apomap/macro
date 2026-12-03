@@ -1,16 +1,9 @@
-import { SERVER_HOSTS } from '@core/constant/servers';
-import type { ObjectLike, ResultError } from '@core/util/result';
-import {
-  type BaseFetchErrorCode,
-  type SafeFetchInit,
-  safeFetch,
-  statusError,
-} from '@core/util/safeFetch';
-import { err, ok, type Result } from 'neverthrow';
+import type { ResultError } from '@core/util/result';
+import { type BaseFetchErrorCode, statusError } from '@core/util/safeFetch';
 import { z } from 'zod';
+import { workspaceSettingRequest } from './workspace-settings';
 
-// Served only by the self-hosted workspace-auth service
-// (services/workspace-auth/ai-models.mjs), which has no generated schema.
+// Served by services/workspace-auth/ai-models.mjs.
 const workspaceAiModelsSchema = z.object({
   allowed: z.array(z.string()),
   default: z.string().nullable(),
@@ -30,13 +23,6 @@ export type WorkspaceAiModelsChange = { allowed: string[]; default: string };
 /** The server refused the request and said why, in `message`. */
 export const SERVER_MESSAGE = 'SERVER_MESSAGE';
 
-type WorkspaceAiModelsResult = Result<
-  WorkspaceAiModels,
-  ResultError<BaseFetchErrorCode | typeof SERVER_MESSAGE>[]
->;
-
-const url = `${SERVER_HOSTS['auth-service']}/workspace/ai-models`;
-
 // workspace-auth explains a refused choice ("Unknown AI model") or a missing
 // configuration in `{ message }`. A 403 keeps its code so the page can say
 // who may change the policy.
@@ -52,30 +38,22 @@ async function failure(
   return { code: SERVER_MESSAGE, message: parsed.data.message };
 }
 
-async function request(init: SafeFetchInit): Promise<WorkspaceAiModelsResult> {
-  const result = await safeFetch<ObjectLike, typeof SERVER_MESSAGE>(
-    url,
-    { ...init, credentials: 'include' },
-    failure
-  );
-  return result.andThen((body) => {
-    const parsed = workspaceAiModelsSchema.safeParse(body);
-    if (parsed.success) return ok(parsed.data);
-    return err([
-      {
-        code: 'INVALID_JSON' as const,
-        message: 'Unexpected workspace AI models response',
-      },
-    ]);
-  });
-}
-
 /** Any signed-in workspace member can read the policy. */
 export function getWorkspaceAiModels(signal?: AbortSignal) {
-  return request({ signal });
+  return workspaceSettingRequest(
+    'ai-models',
+    workspaceAiModelsSchema,
+    { signal },
+    failure
+  );
 }
 
 /** Owners and admins of the current team only; replaces the whole policy. */
 export function putWorkspaceAiModels(change: WorkspaceAiModelsChange) {
-  return request({ method: 'PUT', body: JSON.stringify(change) });
+  return workspaceSettingRequest(
+    'ai-models',
+    workspaceAiModelsSchema,
+    { method: 'PUT', body: JSON.stringify(change) },
+    failure
+  );
 }

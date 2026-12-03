@@ -1,7 +1,5 @@
-import { WORKSPACE_AI_MODELS_TAB_ITEMS } from '@app/features/workspace-ai-models/settings-tab';
-import { useWorkspaceAiModelsAvailable } from '@app/features/workspace-ai-models/use-workspace-ai-models-available';
-import { WORKSPACE_FEATURES_TAB_ITEMS } from '@app/features/workspace-features/settings-tab';
-import { useWorkspaceFeaturesAvailable } from '@app/features/workspace-features/use-workspace-features-available';
+import { WORKSPACE_SETTINGS_TAB_ITEMS } from '@app/features/workspace-settings/settings-tabs';
+import { useWorkspaceSettingsAvailable } from '@app/features/workspace-settings/use-workspace-settings-available';
 import { t } from '@app/lib/i18n';
 import settingsNavMessages from '@app/lib/i18n/locales/en/settings-nav';
 import BellIcon from '@icon/system/regular/bell-simple.svg';
@@ -169,8 +167,7 @@ export const SETTINGS_TAB_GROUPS: SettingsTabGroup[] = [
           'seats',
         ],
       }),
-      ...WORKSPACE_FEATURES_TAB_ITEMS,
-      ...WORKSPACE_AI_MODELS_TAB_ITEMS,
+      ...WORKSPACE_SETTINGS_TAB_ITEMS,
     ],
   },
   {
@@ -422,8 +419,7 @@ export const settingsSlugToTab = (
  */
 export const useSettingsTabAvailable = () => {
   const hasAdminPanel = useHasPermission(PERMISSION_IDS.WRITE_ADMIN_PANEL);
-  const workspaceFeatures = useWorkspaceFeaturesAvailable();
-  const workspaceAiModels = useWorkspaceAiModelsAvailable();
+  const workspaceSettings = useWorkspaceSettingsAvailable();
 
   return (tab: SettingsTab): boolean => {
     switch (tab) {
@@ -477,9 +473,8 @@ export const useSettingsTabAvailable = () => {
       case 'Admin':
         return hasAdminPanel();
       case 'Features':
-        return workspaceFeatures();
       case 'AI Models':
-        return workspaceAiModels();
+        return workspaceSettings();
       default:
         return false;
     }

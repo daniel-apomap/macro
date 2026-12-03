@@ -7,12 +7,7 @@ import {
   RequestError,
   uuidPattern,
 } from './http.mjs';
-import {
-  assertPrimary,
-  preferIndexScans,
-  requireWriter,
-  transaction,
-} from './macrodb.mjs';
+import { assertPrimary, transaction } from './macrodb.mjs';
 import { boundProfile, primaryProfile, profileKey } from './profile.mjs';
 import {
   assertTeamAdmin,
@@ -20,7 +15,6 @@ import {
   lockAdminTeam,
   lockTeam,
 } from './team.mjs';
-import { phase } from './telemetry.mjs';
 
 const maxPending = 100;
 const inviteFields = `id, team_id, email, team_role, invited_by, is_agent,
@@ -90,7 +84,6 @@ export async function getTeamInvites({ profile, reader, url }) {
       const current = await currentTeam(db, profile.id);
       assertTeamAdmin(current, teamId);
 
-      await preferIndexScans(db);
       const { rows } = await db.query(
         `SELECT ${inviteFields} FROM team_invite WHERE team_id = $1 LIMIT ${maxPending + 1}`,
         [current.team.id],
@@ -155,10 +148,8 @@ export async function inviteToTeam({
     ),
   ];
   const teamId = expectedTeam(body.team_id);
-  if (!deliverInvite)
-    throw new RequestError(503, 'Invitation delivery is not configured');
 
-  const invites = await transaction(requireWriter(writer), async (db) => {
+  const invites = await transaction(writer, async (db) => {
     const { team } = await lockAdminTeam(db, profile, teamId);
     requireUnbilledTeam(team);
 
@@ -169,7 +160,6 @@ export async function inviteToTeam({
     if (present.rowCount)
       throw new RequestError(409, 'A recipient is already on this team');
 
-    await preferIndexScans(db);
     const { rows: pending } = await db.query(
       `SELECT email FROM team_invite WHERE team_id = $1 LIMIT ${maxPending + 1}`,
       [team.id],
@@ -205,29 +195,24 @@ export async function inviteToTeam({
   // The invitation is usable before SMTP begins. Never hold a database lock
   // across SMTP, erase a usable invite on an ambiguous failure, or return 2xx
   // unless the relay accepted every requested message.
-  await phase('workspace.invites.smtp', async (span) => {
-    span.setAttribute('invite.count', invites.length);
-    const results = await Promise.allSettled(
-      invites.map(async ({ id, email }) => {
-        const link = new URL('/app/team-invite', origin);
-        link.searchParams.set('id', id);
-        await deliverInvite(email, link.href);
-      }),
+  const results = await Promise.allSettled(
+    invites.map(async ({ id, email }) => {
+      const link = new URL('/app/team-invite', origin);
+      link.searchParams.set('id', id);
+      await deliverInvite(email, link.href);
+    }),
+  );
+  if (results.some(({ status }) => status === 'rejected')) {
+    throw new RequestError(
+      502,
+      'The relay did not confirm every invitation. Use the pending invitations to resend.',
     );
-    const failed = results.filter(({ status }) => status === 'rejected').length;
-    span.setAttribute('invite.failed_count', failed);
-    if (failed) {
-      throw new RequestError(
-        502,
-        'The relay did not confirm every invitation. Use the pending invitations to resend.',
-      );
-    }
-  });
+  }
   return [200, {}];
 }
 
 export async function cancelInvite({ profile, writer, inviteId }) {
-  return transaction(requireWriter(writer), async (db) => {
+  return transaction(writer, async (db) => {
     const { team } = await lockAdminTeam(db, profile);
     const { rowCount } = await db.query(
       `DELETE FROM team_invite WHERE id = $1 AND team_id = $2`,
@@ -239,7 +224,7 @@ export async function cancelInvite({ profile, writer, inviteId }) {
 }
 
 export async function declineInvite({ profile, writer, inviteId }) {
-  const { rowCount } = await requireWriter(writer).query(
+  const { rowCount } = await writer.query(
     `DELETE FROM team_invite WHERE id = $4 AND email = $3 AND ${humanInvite}
        AND EXISTS (SELECT 1 ${boundProfile})`,
     [...profileKey(profile), inviteId],
@@ -258,7 +243,7 @@ export async function acceptInvite({ req, origin, profile, writer, inviteId }) {
       'Invitation acceptance requires a same-origin fetch',
     );
   }
-  return transaction(requireWriter(writer), async (db) => {
+  return transaction(writer, async (db) => {
     const {
       rows: [invite],
     } = await db.query(
@@ -296,7 +281,6 @@ export async function acceptInvite({ req, origin, profile, writer, inviteId }) {
         'The invitation needs a current team administrator to resend it',
       );
 
-    await preferIndexScans(db);
     const roster = await db.query(
       'SELECT 1 FROM team_user WHERE team_id = $1 LIMIT 500',
       [team.id],

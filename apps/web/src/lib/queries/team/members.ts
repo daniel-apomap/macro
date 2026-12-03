@@ -53,10 +53,8 @@ export function useRemoveUserFromTeamMutation(
   callbacks?: RemoveUserFromTeamCallbacks
 ) {
   return useMutation(() => ({
-    mutationFn: async ({ teamId, userId }: RemoveUserFromTeamArgs) => {
-      await throwOnErr(() =>
-        authServiceClient.removeUserFromTeam(userId, teamId)
-      );
+    mutationFn: async ({ userId }: RemoveUserFromTeamArgs) => {
+      await throwOnErr(() => authServiceClient.removeUserFromTeam(userId));
     },
 
     ...withCallbacks<

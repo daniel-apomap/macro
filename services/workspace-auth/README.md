@@ -54,7 +54,7 @@ repeats this check with the original `Origin` and JWT while connected.
 | `GET /auth/team`, `GET /auth/team/user` | Return the caller's current team and roster, or their team list. No team returns 204 or `[]`, respectively. The team roster contains the existing membership IDs, roles, seat plans and effective CRM access. It does not read billing schedules. |
 | `POST /auth/team` | Allow a designated, signed-in operator to create the first team. Accept `{ "name": "Example Team", "allow_domain_join": false }` and return the existing `Team` shape. Domain join stays off even if onboarding submits `true`. |
 | `PATCH /auth/team` | Owners change name, slug and roles (`member` or `admin` only). Owners and admins change team language and the link default (`TEAM` or `null`). Role batches are atomic, can only target current eligible human teammates and cannot change ownership. |
-| `DELETE /auth/team/remove/{user_id}?team_id={team_id}` | A current owner or admin of the specified unbilled team removes a human teammate. The caller and the owner cannot be removed. Returns 204 once the membership, seat count, pending invite to that address and team-channel access have changed together. |
+| `DELETE /auth/team/remove/{user_id}` | A current owner or admin of the caller's unbilled team removes a human teammate. The caller and the owner cannot be removed. Returns 204 once the membership, seat count, pending invite to that address and team-channel access have changed together. |
 | `POST /auth/team/invite`, `GET /auth/team/invites`, `DELETE /auth/team/invite/{id}` | Owners and admins send, list or cancel an invitation for their current team. Send and list accept an optional `team_id` to reject a stale team selection. |
 | `GET /auth/team/user/invites`, `GET` / `DELETE /auth/team/join/{id}` | The signed-in invited primary address lists, accepts or declines its own invitations. Accept adds `member` to the team and its auto-join channels, increments the seat count and consumes the invite in one transaction. |
 | `GET` / `PUT /auth/workspace/features` | Any signed-in member reads the workspace's web feature flag values as `{"flags":{"enable-gantt":true}}`; a key without a value is absent. Owners and admins of the caller's current team send `{"flags":{"enable-gantt":false,"enable-recent-view":null}}`, where `null` returns a key to the web build's value. Both answer with all current values. See [Workspace features](#workspace-features). |
@@ -181,20 +181,17 @@ catalog order. Stored ids the catalog no longer lists are not returned, and a
 dropped default reads as `null`.
 
 The chat agent service reads the same row through its own login and enforces
-it. Here, only the settings writer can read or write it, so both routes return
-503 without the writer URL. When upgrading, apply the MacroDB migrations and
+it. Here, only the settings writer can read or write it. When upgrading, apply the MacroDB migrations and
 rerun `grants.sql` before rolling out this image. Until then the routes
 return 503.
 
 ## Database access
 
 Keep `BETTER_AUTH_DATABASE_URL` in its own database. In MacroDB, keep
-`MACRO_PROFILE_DATABASE_URL` on the dedicated read-only role. For writes, set
-`MACRO_SETTINGS_DATABASE_URL` on the server to a different dedicated runtime
-role. Both connection strings must verify the server hostname against the
-trusted CA (`sslmode=verify-full`). Without the writer URL, login and other
-reads still work; settings writes and workspace feature and AI model reads
-return 503.
+`MACRO_PROFILE_DATABASE_URL` on the dedicated read-only role. The server also
+requires `MACRO_SETTINGS_DATABASE_URL`, on a different dedicated runtime role,
+for writes. Both connection strings must verify the server hostname against
+the trusted CA (`sslmode=verify-full`).
 
 After applying the normal MacroDB migrations, use a MacroDB owner connection
 to run [grants.sql](grants.sql) with `psql -X -v profile_role=workspace_profile
@@ -204,8 +201,7 @@ an operator role or have schema creation privileges. The script grants only
 the required columns and does not undo inherited or pre-existing grants.
 The writer gets narrowly scoped `EXECUTE` on the removal function, not `DELETE`
 on `team_user`. It also reads and writes `workspace_auth.feature_flags` and
-`workspace_ai.model_policy`, so the feature and AI model routes return 503
-without the writer URL; the reader has no access to either schema. The chat
+`workspace_ai.model_policy`; the reader has no access to either schema. The chat
 agent service's login gets `USAGE` on `workspace_ai` and `SELECT` on that
 table from the agent component's own grants. That is expected and does not
 affect the provisioning checks below. Only the settings service
@@ -219,12 +215,6 @@ privileges before retrying. Do not designate an operator until provisioning
 passes.
 Never supply `MACRO_OPERATOR_DATABASE_URL` to the server. Keep the Better Auth
 migration and offboarding credentials in operator jobs.
-
-`WORKSPACE_OTLP_TRACES_URL` optionally enables export to an explicitly chosen
-collector. Pass the complete trace endpoint URL. Requests adopt `traceparent`
-and `tracestate` and record the route template, phase timings, and opaque
-subject and team IDs. Do not add query strings, user IDs containing email,
-credentials or message bodies to traces.
 
 ## Not supported
 

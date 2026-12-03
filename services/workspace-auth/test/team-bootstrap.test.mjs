@@ -367,25 +367,21 @@ test('removal requires a current scoped admin and revokes only the target team g
     [staleInviteId, teamId, member.email, owner.id, otherInviteId, otherTeamId, otherOwner.id]
   );
 
-  const withoutScope = `${path}/remove/${encodeURIComponent(member.id)}`;
-  const remove = (user, target, scope = teamId, headers) => user.request(
-    `${path}/remove/${encodeURIComponent(target.id)}?team_id=${scope}`,
+  const remove = (user, target, headers) => user.request(
+    `${path}/remove/${encodeURIComponent(target.id)}`,
     'DELETE',
     undefined,
     headers
   );
   assert.equal((await remove(browser(), member)).status, 401);
   assert.equal((await remove(member, admin)).status, 403);
-  assert.equal((await remove(admin, member, otherTeamId)).status, 409);
   assert.equal((await remove(admin, otherMember)).status, 404);
   assert.equal((await remove(admin, owner)).status, 403);
   assert.equal((await remove(admin, admin)).status, 403);
   assert.equal((await remove(admin, agent)).status, 404);
-  assert.equal((await admin.request(withoutScope, 'DELETE')).status, 400);
-  assert.equal((await remove(admin, member, 'invalid')).status, 400);
-  assert.equal((await remove(admin, member, teamId, { origin: null })).status, 403);
+  assert.equal((await remove(admin, member, { origin: null })).status, 403);
   assert.equal(
-    (await remove(admin, member, teamId, { authorization: 'Bearer unused' })).status,
+    (await remove(admin, member, { authorization: 'Bearer unused' })).status,
     403
   );
   await assert.rejects(
