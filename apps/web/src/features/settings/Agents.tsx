@@ -1426,36 +1426,39 @@ function AgentEditorPage(props: {
                       {apiKeyField()}
                     </div>
                   </WhereItRunsOption>
-                  <WhereItRunsOption
-                    value="cursor"
-                    title="In Cursor"
-                    description={
-                      cursorHarness()
-                        ? 'Runs as a Cursor Cloud agent on your Cursor plan.'
-                        : 'Connect Cursor first. Runs as a Cursor Cloud agent on your Cursor plan.'
-                    }
-                    icon={<CursorIcon />}
-                    checked={harnessId() === 'cursor'}
-                    disabled={!cursorHarness()}
-                    action={
-                      <Show when={!cursorHarness()}>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          class="text-ink"
-                          aria-label="Connect Cursor"
-                          disabled={busy()}
-                          onClick={() => setSetup('cursor')}
-                        >
-                          Connect
-                        </Button>
-                      </Show>
-                    }
-                    onSelect={() => handleHarnessChange('cursor')}
-                  >
-                    {modelField()}
-                  </WhereItRunsOption>
+                  {/* A self-hosted workspace has no Cursor integration. */}
+                  <Show when={import.meta.env.MODE !== 'selfhost'}>
+                    <WhereItRunsOption
+                      value="cursor"
+                      title="In Cursor"
+                      description={
+                        cursorHarness()
+                          ? 'Runs as a Cursor Cloud agent on your Cursor plan.'
+                          : 'Connect Cursor first. Runs as a Cursor Cloud agent on your Cursor plan.'
+                      }
+                      icon={<CursorIcon />}
+                      checked={harnessId() === 'cursor'}
+                      disabled={!cursorHarness()}
+                      action={
+                        <Show when={!cursorHarness()}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            class="text-ink"
+                            aria-label="Connect Cursor"
+                            disabled={busy()}
+                            onClick={() => setSetup('cursor')}
+                          >
+                            Connect
+                          </Button>
+                        </Show>
+                      }
+                      onSelect={() => handleHarnessChange('cursor')}
+                    >
+                      {modelField()}
+                    </WhereItRunsOption>
+                  </Show>
                   <WhereItRunsOption
                     value="harness"
                     title="On your machine"

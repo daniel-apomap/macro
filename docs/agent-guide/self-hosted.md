@@ -12,7 +12,9 @@ service's own error rather than a gateway `404`.
 
 Hosted-only pages are the exception. Settings has no Usage, Billing or
 Downloads page, nor the Account plan card; their URLs open Account. The rail
-has no Downloads or Help button.
+has no Downloads or Help button, and nothing offers Cursor: the agent roster,
+Agents setup, the new agent's **Where it runs** and Machines leave it out, and
+the browser never asks for its connection.
 
 Members sign in with [email codes](login.md); there is no external sign-in.
 [Calls and meeting links](calls.md) run in DSS; guests can join standalone

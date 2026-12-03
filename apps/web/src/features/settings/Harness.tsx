@@ -266,118 +266,121 @@ export function Harness(
                   </div>
                 </MachineSection>
 
-                <MachineSection>
-                  <HarnessIcon>
-                    <CursorIcon />
-                  </HarnessIcon>
-                  <div class="min-w-0 flex-1">
-                    <div class="flex min-h-5 items-start justify-between gap-3">
-                      <h2 class="min-w-0 text-sm/5 font-medium text-ink">
-                        Cursor
-                      </h2>
-                      <Show when={cursorRegistered()}>
-                        <span class="inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-md bg-success-bg px-2 text-[11px]/none font-medium text-success">
-                          Connected
-                        </span>
-                      </Show>
-                    </div>
-                    <p class="mt-1 text-sm text-ink-muted">
-                      Bring your own Cursor subscription to Macro. Manage Cursor
-                      Cloud sessions directly in the app.
-                    </p>
+                {/* A self-hosted workspace has no Cursor integration. */}
+                <Show when={import.meta.env.MODE !== 'selfhost'}>
+                  <MachineSection>
+                    <HarnessIcon>
+                      <CursorIcon />
+                    </HarnessIcon>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex min-h-5 items-start justify-between gap-3">
+                        <h2 class="min-w-0 text-sm/5 font-medium text-ink">
+                          Cursor
+                        </h2>
+                        <Show when={cursorRegistered()}>
+                          <span class="inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-md bg-success-bg px-2 text-[11px]/none font-medium text-success">
+                            Connected
+                          </span>
+                        </Show>
+                      </div>
+                      <p class="mt-1 text-sm text-ink-muted">
+                        Bring your own Cursor subscription to Macro. Manage
+                        Cursor Cloud sessions directly in the app.
+                      </p>
 
-                    <Show
-                      when={
-                        cursorStatus.isSuccess &&
-                        !cursorStatus.isPlaceholderData
-                      }
-                      fallback={
-                        <p class="mt-4 text-xs text-ink-muted">
-                          {cursorStatus.isError
-                            ? 'Could not load your Cursor connection. Try refreshing this page.'
-                            : 'Loading…'}
-                        </p>
-                      }
-                    >
                       <Show
-                        when={cursorRegistered()}
+                        when={
+                          cursorStatus.isSuccess &&
+                          !cursorStatus.isPlaceholderData
+                        }
                         fallback={
-                          <div class="mt-4 flex flex-col gap-1.5">
-                            <label
-                              for="cursor-harness-api-key"
-                              class="text-xs text-ink"
-                            >
-                              API key
-                            </label>
-                            <div class="flex items-center gap-2 mobile:flex-col mobile:items-stretch">
-                              <ApiKeyInput
-                                id="cursor-harness-api-key"
-                                class="flex-1"
-                                size="sm"
-                                prefix={CURSOR_KEY_PREFIX}
-                                value={cursorApiKey()}
-                                onValueChange={setCursorApiKey}
-                                onSubmit={() =>
-                                  fireAndForget(
-                                    handleSaveCursorApiKey(),
-                                    'cursor-connect'
-                                  )
-                                }
-                              />
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                size="sm"
-                                disabled={
-                                  cursorApiKey().trim().length === 0 ||
-                                  saveCursorApiKey.isPending
-                                }
-                                onClick={handleSaveCursorApiKey}
-                              >
-                                Save
-                              </Button>
-                            </div>
-                            <p class="text-xs text-ink-extra-muted">
-                              Create an API key in Cursor and paste it here.
-                              Macro stores it encrypted.
-                            </p>
-                          </div>
+                          <p class="mt-4 text-xs text-ink-muted">
+                            {cursorStatus.isError
+                              ? 'Could not load your Cursor connection. Try refreshing this page.'
+                              : 'Loading…'}
+                          </p>
                         }
                       >
-                        <div class="mt-4 flex flex-col gap-3">
-                          <div class="flex w-full max-w-60 flex-col gap-1.5">
-                            <span class="text-xs font-medium text-ink">
-                              Default model
-                            </span>
-                            <CursorDefaultModel />
+                        <Show
+                          when={cursorRegistered()}
+                          fallback={
+                            <div class="mt-4 flex flex-col gap-1.5">
+                              <label
+                                for="cursor-harness-api-key"
+                                class="text-xs text-ink"
+                              >
+                                API key
+                              </label>
+                              <div class="flex items-center gap-2 mobile:flex-col mobile:items-stretch">
+                                <ApiKeyInput
+                                  id="cursor-harness-api-key"
+                                  class="flex-1"
+                                  size="sm"
+                                  prefix={CURSOR_KEY_PREFIX}
+                                  value={cursorApiKey()}
+                                  onValueChange={setCursorApiKey}
+                                  onSubmit={() =>
+                                    fireAndForget(
+                                      handleSaveCursorApiKey(),
+                                      'cursor-connect'
+                                    )
+                                  }
+                                />
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  size="sm"
+                                  disabled={
+                                    cursorApiKey().trim().length === 0 ||
+                                    saveCursorApiKey.isPending
+                                  }
+                                  onClick={handleSaveCursorApiKey}
+                                >
+                                  Save
+                                </Button>
+                              </div>
+                              <p class="text-xs text-ink-extra-muted">
+                                Create an API key in Cursor and paste it here.
+                                Macro stores it encrypted.
+                              </p>
+                            </div>
+                          }
+                        >
+                          <div class="mt-4 flex flex-col gap-3">
+                            <div class="flex w-full max-w-60 flex-col gap-1.5">
+                              <span class="text-xs font-medium text-ink">
+                                Default model
+                              </span>
+                              <CursorDefaultModel />
+                            </div>
+                            <p class="text-xs text-ink-extra-muted">
+                              The model new `@cursor` sessions start on.
+                              Recommended models stay up top; everything else is
+                              behind More models.
+                            </p>
                           </div>
-                          <p class="text-xs text-ink-extra-muted">
-                            The model new `@cursor` sessions start on.
-                            Recommended models stay up top; everything else is
-                            behind More models.
-                          </p>
-                        </div>
 
-                        <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-                          <p class="flex-1 basis-56 text-xs text-ink-extra-muted">
-                            Disconnecting removes Macro's copy of the key but
-                            does not revoke it in Cursor.
-                          </p>
-                          <Button
-                            type="button"
-                            variant="danger"
-                            size="sm"
-                            class="shrink-0"
-                            disabled={disconnectCursor.isPending}
-                            onClick={handleDisconnectCursor}
-                          >
-                            Disconnect
-                          </Button>
-                        </div>
+                          <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+                            <p class="flex-1 basis-56 text-xs text-ink-extra-muted">
+                              Disconnecting removes Macro's copy of the key but
+                              does not revoke it in Cursor.
+                            </p>
+                            <Button
+                              type="button"
+                              variant="danger"
+                              size="sm"
+                              class="shrink-0"
+                              disabled={disconnectCursor.isPending}
+                              onClick={handleDisconnectCursor}
+                            >
+                              Disconnect
+                            </Button>
+                          </div>
+                        </Show>
                       </Show>
-                    </Show>
-                  </div>
-                </MachineSection>
+                    </div>
+                  </MachineSection>
+                </Show>
 
                 <Show when={canUseCodex()}>
                   <CodexHarness />
