@@ -35,38 +35,11 @@ word docs, Illustrator/Photoshop files).
   (`upload_alone_makes_ready`). Markdown and Word stay with the finalizer.
 - `src/domain/content.rs`: document content storage model (markdown vs legacy
   Office formats, S3 locations).
-- `src/domain/pdf_read.rs`: private PDF location and range reads. Each request
-  requires a View receipt and ready object storage metadata. Check the latest
-  metadata revision for URL staleness, but use the original static version to
-  resolve the object key. The S3 adapter checks the PDF header and media type
-  before streaming the same ETag. Private `location_v3` returns native sync
-  content for supported non-PDF files and never calls the object URL signer.
-- `domain/private_file.rs` publishes private Drive uploads under a checked owner
-  receipt and the destination folder's Edit grant. `outbound/private_file.rs`
-  sends only bytes to the sandbox and uses exact S3 version IDs for compensation.
-  The PostgreSQL adapter serializes publication and pending-only cancellation
-  under the document lock. DOCX previews use the single, unedited BOM revision.
-  PPTX previews use the single original `DocumentInstance`. Require a converter
-  for new Office uploads, not for ready previews or original downloads. Do not
-  copy a converted deck through the generic document copy path.
-  Raster images use the original static version with the declared MIME type;
-  validate signatures at upload, keep decoding in the Image block, and use
-  the same initial link permissions as ordinary document creation.
-- `domain/private_file_deletion.rs` accepts owner receipts for explicitly
-  trashed private files. The opt-in repository records exact S3 versions
-  in the readiness transaction, then queues those versions atomically with
-  metadata deletion. Keep it separate from the SQS purge and attachment lanes.
-- `domain/private_search_text.rs` projects bounded PDF text from new, verified
-  Drive uploads. The writer queues jobs with readiness. The leased reader uses
-  exact S3 versions and rechecks the receipt before finishing. Search must
-  check the live document, receipt and viewer grants; this is not an on-demand
-  text cache or a replacement for the private binary read.
-- `domain/private_file/copy.rs` names the exact original and Office rendition
-  for private folder copy. The PostgreSQL adapter admits only the active
-  receipt and first version. The S3 adapter checks the returned version and
-  original checksum. Copy publishes a fresh receipt and never edits the source.
-  A Markdown candidate supplies only metadata; the private room service must
-  stage a validated seed before the destination transaction can publish it.
+- Self-hosted private Drive (`domain/pdf_read.rs`, `private_file.rs`,
+  `private_file_deletion.rs`, `private_search_text.rs`, `private_file/copy.rs`):
+  every read rechecks View, revision and the exact S3 version; never fall back
+  to the latest object or a signed URL, and keep these lanes separate from the
+  SQS purge and attachment paths.
 - `src/domain/docx_export.rs`: DOCX export readiness policy; empty parts mean
   extraction is pending. Its entry point requires a checked document receipt.
 - Native Canvas creation marks metadata pending at SyncService before sending
@@ -93,12 +66,8 @@ word docs, Illustrator/Photoshop files).
   internal format as `/{id}/markdown`. A write-back still takes its text and
   revision from one `/{id}/markdown` read (`contentWithRevision`), so it can't
   overwrite a change made after the text was read.
-- `src/domain/text/private.rs` handles opt-in private PDF, DOCX and PPTX text reads.
-  Keep live Markdown on the shared text reader. Never fall back to hosted
-  extracted text in the private profile. Use the authorized ready PDF reader
-  before extraction and recheck View, revision and byte identity before
-  returning text. Do not persist excerpts or pass object URLs, credentials
-  or user metadata to the parser.
+- `src/domain/text/private.rs`: private PDF, DOCX and PPTX text; never fall back
+  to hosted extracted text or persist excerpts.
 - `axum_router/appearance.rs` edits ordinary Markdown/snippet appearance through
   Edit receipts with atomic attributed history; copies and metadata reads retain
   overrides without changing content dates.

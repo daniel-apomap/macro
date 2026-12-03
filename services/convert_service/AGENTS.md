@@ -15,11 +15,9 @@ synchronously via HTTP or asynchronously via SQS.
   through conversion (bun script, hits the deployed gateway endpoint).
 - `src/main.rs`: `smoke_test_lok` — forks a child process at startup to verify
   LibreOfficeKit's shared libraries load before accepting traffic.
-- `--convert-file SOURCE TARGET` takes the file-only branch before the hosted
-  runtime starts. Keep it free of cloud clients and reuse the same filters and
-  conversion timeout. See the [offline import Job](../../infra/k8s/self-host/conversion/README.md)
-  and the [private Drive parser](../../infra/k8s/self-host/storage-api/drive-files/README.md),
-  which calls this branch for checked DOCX and PPTX packages.
+- `--convert-file SOURCE TARGET` takes a file-only branch before the hosted
+  runtime starts (used by the self-hosted Drive parser); keep it free of cloud
+  clients.
 
 ## Scope
 

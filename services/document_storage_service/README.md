@@ -75,12 +75,16 @@ cookies or credentials. The pilot settings do not change auth or webhook policy.
 | `DSS_SQS_CONSUMERS_ENABLED=false` | Skip webhook delivery and its Kafka-to-SQS ingestion, document-delete SQS processing, reminder dispatch (including the calendar queue drain), and the hosted access-request dispatcher. Refuse SQS-backed permanent deletion and folder duplication that needs it for rollback. Move, trash, restore and Kafka realtime stay enabled. `DSS_QUEUE_BACKEND=postgres` runs the webhook and reminder workers anyway. |
 | `DSS_QUEUE_BACKEND=postgres` | Keep the reminder, calendar reminder, webhook and document delete queues in MacroDB's `workspace_queue` ([`pg_queue`](../../crates/pg_queue/AGENTS.md)) and schedule the minutely dispatch sweeps in DSS. Reminder, calendar reminder and webhook workers then run even with `DSS_SQS_CONSUMERS_ENABLED=false`; the document delete worker and hosted permanent deletion still follow that switch. Needs the [queue grants](../../infra/k8s/self-host/storage-api/queue/README.md). Unset or `sqs` keeps SQS. |
 | `DSS_CALL_SUMMARIZER=disabled` | Do not send call transcripts for summaries, titles or speaker attribution. The base self-host profile sets this. `mistral` opts in and requires strict Mistral-only routing; `upstream` is the hosted default. Recording and transcription use separate [meeting components](../../infra/k8s/self-host/meetings/README.md#optional-processing). |
+| `DSS_CALL_ORGANIZER_CAPTURE=true` | Capture starts only on request by a connected call initiator or the initiator team's owner or admin, and the expiry sweep runs in DSS. Keep it on in the private meeting profile even without workers. |
+| `DSS_IN_APP_NOTIFICATIONS_ENABLED=true` | Use PostgreSQL notification ingress and the private connection gateway and Kafka publishers. Requires production auth, `DSS_SQS_CONSUMERS_ENABLED=false` and an explicit gateway URL. |
+| `SNAPSHOT_CACHE_URL` | A dedicated Dragonfly store for editor seeds and `cached_snapshot_url`; unset uses object storage. Never the same store as `REDIS_URI`. |
+| `BULK_UPLOAD_REQUEST_BACKEND=postgres` | Keep folder archive status in MacroDB instead of DynamoDB. `POST /projects/upload_extract` then returns 503, since its extractor still needs AWS. |
 | `DSS_IN_APP_ACCESS_REQUEST_DELIVERY=true` | Run the upstream PostgreSQL access-request dispatcher with private in-app ingress instead of SQS. Requires `DSS_IN_APP_NOTIFICATIONS_ENABLED=true`. Leave unset until the runtime grants are installed and the backlog has been reviewed: the worker processes pending events for **all** entity types. Does not enable email, mobile push or other queue consumers. |
 | `DSS_AWAIT_MARKDOWN_INITIALIZATION=true` | Wait for sync-service to persist the initial snapshot on DSS Markdown-backed creation, including notes and tasks. A failed seed is returned as an error. |
 | `DSS_DEFAULT_DOCUMENT_LINK_SHARE_OFF=true` | Optional installation policy for new documents and copies; not set in the standard workspace. With it unset, DSS uses the upstream team and file-type defaults. For example, Markdown created by a teamless owner defaults to a Public Edit link. Neither mode rewrites existing permissions. |
 | `DSS_PRIVATE_PDF_READS=true` | Deliver existing ready PDFs to Drive through a same-origin, session-authenticated binary read. The default is off. Requires `ENVIRONMENT=prod`, a binary without `local_auth`, and an explicit private `AWS_ENDPOINT_URL_S3` HTTPS origin. |
 | `DSS_PASSWORDS_RUNTIME=selfhost` | Enable the human Passwords flag without PostHog. Requires production authentication, the existing OpenBao address, issuer and signing key, and `OPENBAO_CA_CERT_FILE` for exclusive private HTTPS trust. Agent access stays off. See the [optional component](../../infra/k8s/self-host/storage-api/passwords/README.md). |
-| `DSS_WORKSPACE_GRAPHQL_SESSION_CHECK_URL` | Switch the Soup socket to the private workspace upstream path and require a live Better Auth session before and during the connection. Unset preserves the hosted socket. Use the [optional gateway component](../../infra/k8s/self-host/storage-api/README.md#enable-home-and-drive-subscriptions-separately) and its private verifier URL. |
+| `DSS_WORKSPACE_GRAPHQL_SESSION_CHECK_URL` | Switch the Soup socket to the private workspace upstream path and require a live Better Auth session before and during the connection. Unset preserves the hosted socket. Use the [websocket component](../../infra/k8s/self-host/storage-api/browser-graphql/websocket/README.md). |
 | `DSS_FRESH_ACCESS_MEMBERSHIPS=true` | Resolve membership-based access from the primary database rather than keeping a source-ID cache across requests. The self-host component sets this; other installations keep their current default. |
 | `DSS_WORKSPACE_CRM_MERGE=true` | Select the [private CRM merge profile](../../infra/k8s/self-host/storage-api/data-workflows/crm-merge/README.md). It uses the narrow flag view instead of PostHog, admits companies only and keeps current role checks. Leave unset until the merge transaction qualifies. |
 | `DSS_WORKSPACE_EMAIL_POLICY=true` | Select the [private mail policy profile](../../infra/k8s/self-host/storage-api/data-workflows/crm-email-policy/README.md). It permits owners of initialized consent to inspect and withdraw, without enabling contribution, previews or history work. |
@@ -102,50 +106,16 @@ features. Enable the rest of the integrations separately with their own config.
 
 ### Private PDF reads
 
-Drive first reads `GET /dss/documents/{id}` and passes its
-`documentVersionId` to `GET /dss/documents/{id}/location_v3`. With the PDF
-option enabled, the existing `presignedUrl` field contains the relative path
-`/dss/documents/{id}/private-pdf/{revision}`, not a bearer URL. Both location
-and bytes require View access to a current, untrashed UUID PDF with persisted
-`ready` / `object_storage` content. The bytes route also requires a human
-session. `GET` streams bytes and supports a single byte range; `HEAD` reports
-the full size without sending the file. The shared PDF viewer still fetches
-the whole file before passing it to PDF.js. This option does not change
-hosted signing or add a new SDK API.
-
-In the read-only PDF profile, private `location_v3` also returns native sync
-locations for Markdown, spreadsheets, and Canvas. A native room can report
-that it is pending without an object URL. The route returns 404 for unsupported
-files and legacy content without a native room. It does not sign object URLs.
-
-Provision `DOCUMENT_STORAGE_BUCKET` with the existing canonical DSS objects
-at `{owner}/{document_id}/{static_version_id}`. Use the original static
-version, as hosted DSS does. Annotation-only metadata revisions do not create
-new PDF objects. The URL still has to name the latest metadata revision.
-Give the DSS read role `GetObject` for the canonical keys. Only a trusted
-writer or importer may populate them. A static key must retain its bytes.
-The reader checks the S3 content type and PDF header, then checks the ETag
-again on the streamed read. The separate private media and folder-file
-objects do not have this mapping. This option neither imports them nor
-enables browser upload, finalization, conversion, or PDF text extraction.
-
-Keep DSS off the public network. This change does not add routes to the
-gateway. Before cutover, allow only `GET` for the scoped document metadata
-and `location_v3` paths, and `GET`/`HEAD` for the `private-pdf` path above on
-the workspace origin. Do not open a general DSS or object-storage proxy.
-Require the workspace-auth live-session check on each request, including
-HEAD and Range, before forwarding it to DSS. DSS verifies signed credentials and checks
-current document grants, but does not query the workspace session store
-itself. Strip caller-supplied internal and alternate credential headers
-and disable proxy caching and compression for the byte response. Preserve
-Range and If-Range. Verify two users with different grants, grant removal,
-and logout against GET, HEAD, and Range before enabling browser traffic.
-
-The [Drive files component](../../infra/k8s/self-host/storage-api/drive-files/README.md)
-pairs signed-in reads with bounded uploads for PDF and raster images. Its full
-variant adds sandboxed DOCX and PPTX conversion. Both variants serve published
-Office previews and originals through authorized reads. The preview worker is
-separate from the offline import Job.
+With `DSS_PRIVATE_PDF_READS=true`, `location_v3` returns the relative path
+`/dss/documents/{id}/private-pdf/{revision}` instead of a signed URL, and
+native rooms return their sync location. The bytes route needs a human session
+and current View access, streams `GET` with one byte range and answers `HEAD`.
+Canonical objects live at `{owner}/{document_id}/{static_version_id}` in
+`DOCUMENT_STORAGE_BUCKET`. The gateway must check the live session on every
+request (including `HEAD` and Range), strip internal credential headers and
+disable caching and compression; the
+[Drive files component](../../infra/k8s/self-host/storage-api/drive-files/README.md)
+does this.
 
 ## Prerequisites
 

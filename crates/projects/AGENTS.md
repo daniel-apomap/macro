@@ -25,12 +25,7 @@ soft delete/restore/purge, and bulk upload into a project tree.
   and chats through the `ProjectContentCopier` port, which DSS implements
   over the documents and chat capabilities.
 - `src/domain/duplicate/folders_only.rs`: opt-in private copy of a wholly owned
-  folder-only tree. It takes one source snapshot and inserts a new unshared
-  top-level tree in one transaction. DSS reuses the snapshot, folder policy
-  and transaction-aware creation for staged binary and plain Markdown copies.
-  Keep the recursive child lookup keyed by parent before checking trash, so
-  the planner cannot rescan the live-project index for every level. Do not
-  fall back to the hosted copy for a source with unsupported content.
+  folder tree in one transaction; never fall back to the hosted copy.
 - `src/outbound/pg_project_repo.rs`, `src/outbound/s3_upload_urls.rs`,
   `src/outbound/sqs_search_indexer.rs`: project repository, upload URLs, and
   search and deletion adapters.

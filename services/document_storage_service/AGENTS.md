@@ -12,46 +12,14 @@ threads, pins, recents, notifications, folders, activity.
   owns multiplex routing and cancellation. Sync-service still owns document state
   and validates scoped tokens. DSS shutdown drains these upgraded sockets.
   This binary WebSocket protocol is intentionally outside the REST OpenAPI/SDK surface.
-- `SNAPSHOT_CACHE_URL` selects a dedicated Dragonfly store for the internal
-  seed publisher and the View-protected `cached_snapshot_url` route. Without
-  it both use object storage. Do not use the evictable store for `REDIS_URI`.
-- `BULK_UPLOAD_REQUEST_BACKEND` defaults to `dynamodb`, which requires
-  `BULK_UPLOAD_REQUESTS_TABLE`. Self-hosted DSS can set it to `postgres` to use
-  MacroDB for folder archive state without DynamoDB. In this mode
-  `POST /projects/upload_extract` returns 503 before creating a request or URL:
-  the deployed S3 EventBridge trigger and SQS extractor still use DynamoDB.
-  Status routes remain mounted and read only the selected store; DynamoDB
-  requests are not copied. Ordinary folder/document uploads do not use the gate.
-- `DSS_PRIVATE_PDF_READS=true` provides private, browser-only PDF reads. The
-  existing `location_v3` response gives Drive a same-origin path for a ready
-  PDF instead of a signed URL. The binary route checks the current View grant
-  and metadata revision again for every request. The private `location_v3`
-  permits native sync content, not other object-backed locations. See the
-  README for the gateway session check and canonical bucket prerequisites.
-- `DSS_PRIVATE_DRIVE_UPLOADS=true` enables private PDF and raster uploads.
-  Set `DSS_PRIVATE_DRIVE_CONVERTER_ORIGIN` to also admit DOCX and PPTX and send
-  only their bytes to the isolated converter. Ready Office previews and
-  originals do not need the converter. Do not route a private presentation
-  through the in-process editor. DSS checks owner, folder and checksum and commits readiness
-  only after storing the originals and any rendition. See the
-  [Drive component](../../infra/k8s/self-host/storage-api/drive-files/README.md).
-- `DSS_PRIVATE_DRIVE_TEXT_ENABLED` is optional with the full Drive converter
-  profile. `/documents/{id}/text-content` can return on-demand text from a
-  checked ready PDF or Office rendition. The parser receives only bytes. This
-  neither populates `DocumentText` nor enables mail or search indexing.
-- `DSS_PRIVATE_DRIVE_SEARCH_ENABLED` separately enables the private Drive
-  search projection with PostgreSQL search and the full converter profile.
-  It records exact versions on new publications and runs a leased worker on
-  the consumer tracker. Use the optional grants and scoped S3 permission in
-  the [processing guide](../../infra/k8s/self-host/storage-api/drive-files/processing/README.md).
+- Self-hosted switches (`SNAPSHOT_CACHE_URL`, `BULK_UPLOAD_REQUEST_BACKEND`,
+  `DSS_PRIVATE_*`, `DSS_SEARCH_BACKEND`, `DSS_QUEUE_BACKEND`,
+  `DSS_IN_APP_*`, `DSS_CALL_*`, `DSS_WORKSPACE_*`) are listed in the README's
+  private pilot table. Each defaults to hosted behavior; keep it that way.
 - `src/api/middleware/crm_access.rs` adds the optional `x-macro-crm-access` retirement hint only for `x-macro-crm-access-signal: 1`; other requests skip signal authentication and lookup. A per-instance 10,000-user LRU coalesces each resident user's lookups and memoizes results/failures/cancellations for three non-sliding seconds from lookup start; admission omits the hint if it would evict an active lookup. The primary read runs concurrently with the handler (200 ms lookup-future budget, 250 ms total signal budget after authentication extraction); failed or expired hints are omitted. This cache never authorizes a record: domain receipts and `GET /crm/member-access` remain fresh. Clients treat a missing hint as unknown and verify changed hints through current authority before changing cache policy.
 - `src/api.rs`: route module list — `documents`, `items`, `entity`,
   `folders_query`, `graphql_soup`, `threads`, `annotations`, `history`,
   `pins`, `recents`, `notification`, `instructions`, `internal`.
-- `DSS_SEARCH_BACKEND=postgres` uses the primary pool and the
-  [self-hosted search adapter](../../crates/search_service/SELF_HOST_SEARCH.md).
-  `postgres_with_channel_find` also enables bounded, session-only in-channel
-  Find. Forward that route only with the separate gateway component.
 - `/databases/query` mounts the `databases_sql` HTTP adapter, sharing the database/access services and the primary Soup reader; SQL authorization stays in its domain service. Browser people SQL executes separately in local Turso; there is no dedicated `/databases/read` endpoint or deployment prerequisite for browser execution.
 - `src/service/task_templates.rs`: composes task-template policy with primary-backed Teams roles; `src/api/task_templates.rs` exposes versioned REST routes, including replay-safe client creation IDs. See `docs/guides/task-templates.md`.
 - `/channel-labels` retains legacy participant-only label semantics; additive `/channel-sections` mounts `channel_labels` with `for_sections` services for exclusive manual or name-rule membership and visible unjoined team channels.
@@ -65,13 +33,9 @@ threads, pins, recents, notifications, folders, activity.
   `no_scope_reaches_graphql_where_it_is_mounted` holds `agent_correlation`'s
   `ANY_WRITE` to that mount) GraphQL API — the frontend's main read path for Home/Recent/
   search ("Soup" items); see `crates/graphql_soup` for resolvers/loaders.
-- `DSS_WORKSPACE_GRAPHQL_SESSION_CHECK_URL` replaces the hosted upgrade with
-  `/items/soup/graphql/ws/workspace` behind the self-host gateway. Keep
-  `websocket/workspace.rs` bound to the original signed cookie and Origin;
-  the private Better Auth verifier must still accept both on an open socket.
-  The workspace allowlist admits `agentSessionLogAppended` with a fresh
-  session visibility check before each batch. Do not expose the other
-  agent-session streams with this rule.
+- `DSS_WORKSPACE_GRAPHQL_SESSION_CHECK_URL`: keep `websocket/workspace.rs`
+  bound to the original cookie and Origin; only `agentSessionLogAppended` is
+  admitted among agent-session streams, with a fresh visibility check per batch.
 - `src/api/graphql_soup/stream.rs`: `POST /soup/graphql/stream` (streamed
   cache sync): plans a pass's lanes from the client's saved lane state, runs
   their paged Soup and calendar queries with the `/soup/graphql` request
@@ -106,9 +70,6 @@ threads, pins, recents, notifications, folders, activity.
 - `src/server.rs`: composition root, including access-request routes and the
   tracked delivery dispatcher; `src/outbound/access_requests.rs` composes the
   notification/withdrawal/realtime ports. Policy lives in `crates/access_requests`.
-  In a private installation, enable `DSS_IN_APP_ACCESS_REQUEST_DELIVERY` only
-  after reviewing pending events for all entity types and granting the runtime
-  role access to the outbox. The worker uses the existing in-app ingress.
   It also builds the attention feeds (Home's work feed and the notifications
   inbox) from one set of `attention_feed` adapters, triggers and viewer lookup.
 - `src/imported_channel_updates.rs`: drains committed archive changes through
@@ -127,14 +88,6 @@ threads, pins, recents, notifications, folders, activity.
 - Authenticated call routes are composed from `crates/call` under `/call`;
   `src/api/swagger.rs` lists their OpenAPI paths and schemas, while
   `src/server.rs` supplies the per-caller start limiter.
-- `DSS_CALL_SUMMARIZER=disabled` leaves RTC, recording and transcription
-  independent. The self-hosted meetings summary component selects `mistral`,
-  which validates the strict Mistral-only model router before startup. Do not
-  let installing the harness alone send call transcripts to a model.
-- `DSS_CALL_ORGANIZER_CAPTURE=true` replaces automatic call capture with a
-  request by a current verified participant who initiated the call or holds
-  its workspace's owner/admin role. It also runs the database expiry sweep.
-  Keep the private meeting profile on this setting even with no worker.
 - `src/service/entity_mutation.rs`: generic entity-mutation plumbing used
   across item types. Document and initiative appearance reuse the owning
   domain services and return updated Soup effects. Folder duplication, trash, restore and permanent delete
@@ -142,13 +95,8 @@ threads, pins, recents, notifications, folders, activity.
   them partway. Hosted duplication copies documents and chats through
   `entity_mutation/project_contents.rs`, the projects domain's
   `ProjectContentCopier` port.
-- `src/service/private_folder_copy.rs` handles opt-in private binary folder
-  copy. It uses the projects folder snapshot, exact private object versions
-  and a separate staging journal. Only a complete revalidated tree is
-  published. `binary_drain` keeps the staging cleaner running without
-  admitting new binary copies.
-  `binary_and_markdown` stages at most one plain note through the private
-  room listener. DSS consumes its opaque ticket without reading room data.
+- `src/service/private_folder_copy.rs`: opt-in private folder copy; publishes
+  only a complete revalidated tree.
 - `GET /threads/{thread_id}/channel-shares` lists explicit grants for an
   authenticated thread owner. The read checks current membership in each
   returned channel and sends the channel metadata needed by the roster.
@@ -165,31 +113,16 @@ threads, pins, recents, notifications, folders, activity.
   committed write, so they share `event_broker_tracker`'s bounded shutdown
   drain with event broker publishes.
 - `src/service/delete_document_worker.rs`: background worker handling document
-  deletion side effects (feature-gated: `delete_document_worker`). With
-  `DSS_SQS_CONSUMERS_ENABLED=false`, DSS refuses SQS-backed permanent
-  deletion and duplication that depends on its rollback. The opt-in
-  `src/service/private_file_cleanup.rs` worker drains exact-version private
-  file deletions. Private GraphQL file deletion and folder duplication
-  each use a separate domain adapter. Both require a directly authenticated
-  human session on the HTTP mutation before resolving owner access. Neither
-  enables the REST purge paths or changes which callers can use hosted mutations.
+  deletion side effects (feature-gated: `delete_document_worker`).
+  `src/service/private_file_cleanup.rs` drains exact-version private deletes.
 - `src/released_attachments.rs`: drains `released_email_attachment_documents`
   on LISTEN `email_attachment_documents_released` and a one-minute sweep,
   through the documents domain's `ReleasedAttachmentService`, which trashes
   email attachments whose mail is gone. Runs on the consumer tracker.
 - `src/service/conn_gateway.rs`: pushes realtime updates through
   `connection_gateway` (feature-gated: `connection_gateway`).
-- `src/outbound/notifications.rs`: `DSS_IN_APP_NOTIFICATIONS_ENABLED=true`
-  selects PostgreSQL notification ingress and the private gateway/Kafka
-  publishers before creating the hosted ingress adapter. It requires
-  production auth, disabled SQS consumers, and an explicit gateway URL.
-  Keep the channel contacts SQS dispatcher off in this mode.
-- `src/outbound/queues.rs`: `DSS_QUEUE_BACKEND=postgres` moves the reminder,
-  calendar reminder, webhook and document delete queues to `pg_queue` and
-  schedules the minutely sweeps EventBridge sends on AWS. It starts the
-  dispatch and webhook workers regardless of `DSS_SQS_CONSUMERS_ENABLED`,
-  which still gates hosted permanent deletion and the delete document worker.
-  A new queue that DSS both produces and consumes gets a variant here.
+- `src/outbound/queues.rs`: a new queue that DSS both produces and consumes
+  needs a `pg_queue` variant here.
 - `src/server.rs` also runs `bots::inbound::profile_consumer`, which pushes a
   changed bot's current profile to the people who see it (see
   `crates/bots/README.md`).
@@ -236,13 +169,6 @@ threads, pins, recents, notifications, folders, activity.
 - The REST `/items` routes and `/search` hide Macro's own sign-in emails from a program (`hide_sign_in_emails_from_programs` in `src/api.rs`), so a code-mode run cannot read a sign-in code from workspace previews or search hits. GraphQL (`/items/soup/graphql` and its websocket) refuses programs outright: a query picks its own fields, so no rewrite can find the email. Nothing program-side calls it.
 - Inject the shared PostHog client into CRM's thread-exclusion gate; missing or
   failed `enable-crm-thread-exclusions` evaluation must refuse API writes.
-- `DSS_WORKSPACE_CRM_MERGE=true` selects the optional read-only
-  `workspace_crm.merge_gate` adapter on the primary. Do not give DSS access to
-  `workspace_auth`. The CRM merge domain limits this profile to companies
-  and still checks live authority.
-- `DSS_WORKSPACE_EMAIL_POLICY=true` exposes only own inspection and
-  withdrawal of initialized consent through the corresponding gateway
-  profile. It must not enable new grants or preview work.
 - Inject the same client into CRM's selective contribution gate. The owner-only
   policy API stays default-off for grants; GET never initializes identity,
   including when the flag is on. Keep its OpenAPI contract and generated storage
@@ -344,10 +270,6 @@ Provision `OPENBAO_ADDRESS`, `PASSWORDS_JWT_ISSUER` and `PASSWORDS_JWT_SIGNING_K
 together. Partial configuration fails startup; absent configuration denies vault work.
 Human requests evaluate `enable-passwords-v1` for their authenticated user only;
 missing, disabled or failed evaluations fail closed. Local explicitly enables it.
-`DSS_PASSWORDS_RUNTIME=selfhost` selects a static human-only snapshot and an
-HTTPS OpenBao transport restricted to `OPENBAO_CA_CERT_FILE`. Use the
-[self-host Passwords component](../../infra/k8s/self-host/storage-api/passwords/README.md)
-for trust and role prerequisites. This does not select local authentication.
 Cleanup, reconciliation and internal team purge do not evaluate rollout flags.
 The session-only `/passwords/teams/{team}/imports/{import_id}/items` route accepts
 normalized import batches up to 4 MiB; its domain service reuses ordinary creation

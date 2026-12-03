@@ -16,54 +16,10 @@ queries used across Rust services.
 
 ## Scope
 
-`workspace_sync` stores the private Kubernetes document rooms. Its rows
-reference the real `Document` identity. The room header, incremental
-updates, and retired room IDs must be backed up and restored as part of the
-same MacroDB snapshot. Never allow a retired room ID to be initialized again:
-replicas and snapshot caches use the ID and the room-local revision.
-`workspace_static_files.files` stores private upload purpose and the first
-authoritative source. Only the private component enables the source-binding
-triggers. A repost never rewrites the source and an older, unclassified row
-does not acquire an audience by inference.
-`workspace_sync.form_rooms` stores private form drafts under their
-`collab_surfaces` ID. Back them up with the forms and bindings. Applying the
-table migration does not import or enable any drafts.
-`workspace_sync.initiative_description_rooms` stores project descriptions the
-same way, under the initiative's surface ID; back them up with the
-initiatives and bindings.
-
 - Owns: MacroDB's schema (`migrations/`) and the `sqlx::query!` call sites for
   the tables listed in `src/lib.rs`.
 - Not here: domain logic, authorization decisions, or caching built on top of
   these queries — those live in the owning domain crate/service that calls in.
-
-`bulk_upload_requests` and `bulk_upload_request_documents` store folder archive
-status for the projects adapter. Deleting an uploader cascades to their
-requests and document statuses. Folder and document IDs are historical results,
-not foreign keys. There is no backfill from DynamoDB.
-
-`private_drive_file_versions` pins versions at private upload publication and
-keeps them until exact-version cleanup succeeds. There is no document foreign
-key because queued rows must survive deletion of the document. Do not backfill
-from a bucket listing or copy the journal to a different endpoint.
-The optional document reference guards lock live `Document` rows when a
-discussion or attachment starts referencing them. Keep these triggers off by
-default and enable them together before admitting private permanent deletion.
-`private_drive_search_text` is an optional projection of verified PDF and DOCX
-versions. It cascades when the document or receipt is deleted. The source-proof
-function does not authorize a viewer; search must use current grants.
-`private_drive_copy_objects` tracks unpublished destination objects separately.
-It survives an interrupted publication. Remove its rows in the successful tree
-transaction or after the copy cleanup worker erases the exact staged version.
-`workspace_queue` holds `pg_queue`'s pending messages and dead letters for
-installations without SQS. Pending rows are transient work; dead letters stay
-until an operator removes them.
-`workspace_call_capture` holds the single private capture attempt
-for one live call and its expiry after archiving. It holds no audio or text.
-`workspace_sync.folder_copy_tickets` holds bounded, reconstructed plain-note
-seeds. Only the room service stages and expires them. DSS consumes a ticket
-through the narrow install function in the folder publish transaction and
-never reads a seed or the raw source room.
 
 `activity_events.agent_verb` is nullable so older writers and historical rows remain valid during a rolling deploy.
 
@@ -118,29 +74,28 @@ long an update keeps the teammate unavailable (`crates/hosted_runtimes`).
 written by its `release-channel` CLI; migrations never seed them. Deleting
 a channel returns its computers to the default channel.
 
-`workspace_auth.team_bootstrap` holds an operator's private designation and the
-first-team receipt. The migration and an insert trigger close bootstrap when a
-team exists. Keep the closed singleton after team deletion. The create function
-is private by default; `services/workspace-auth/grants.sql` verifies that only
-the dedicated writer can call it and neither runtime role can access the receipt.
-`workspace_auth.remove_team_member` also grants only execution to that writer.
-It locks the team and revokes the named human member's team and channel access
-without granting either runtime role `DELETE` on `team_user`.
-`workspace_auth.feature_flags` holds workspace-wide web feature flag values,
-keyed by the catalog in `services/workspace-auth/feature-flags.json`; no row
-means the web build's value. Only the settings writer gets grants on the
-table. `workspace_crm.merge_gate` exposes only the CRM merge boolean, never
-the audit fields or the private bootstrap schema. DSS only gets a view read.
-`workspace_ai.model_policy` (its own schema) is the singleton choice of chat
-models a self-hosted workspace allows and its default, from
-`services/workspace-auth/ai-models.json`; no row means none is enabled. The
-settings writer writes it and the agent harness login only reads it, so it
-stays out of `workspace_auth` (whose ACL the bootstrap check pins) and out
-of `public` (whose default privileges give storage write access).
+## Self-hosted tables
 
-The direct-agent participant trigger uses the agent table owner's privileges
-for its indexed lookup. Keep it bound to `public.comms_channel_participants`
-and give neither workspace-auth runtime role direct access to agent rows.
+Fork-only tables; back each up in the same MacroDB snapshot as what it references.
+
+- `workspace_sync.*`: private Loro rooms, form drafts, project descriptions and
+  folder-copy tickets. Never reinitialize a retired room ID.
+- `workspace_static_files.files`: upload purpose and first source; only the
+  static-files component enables its binding triggers.
+- `bulk_upload_requests*`: folder archive status for the projects adapter; no
+  DynamoDB backfill.
+- `private_drive_*`: pinned upload versions, optional text projection and copy
+  staging. No document FK on the version journal; never backfill from a bucket
+  listing. The document reference guards stay off by default.
+- `workspace_queue`: `pg_queue` pending messages and dead letters.
+- `workspace_call_capture`: one capture attempt per live call; no audio or text.
+- `workspace_auth.*`: team bootstrap, member removal and feature flags; only the
+  settings writer gets grants (`services/workspace-auth/grants.sql` checks).
+- `workspace_ai.model_policy`: allowed chat models; settings writer writes,
+  harness only reads. Kept out of `workspace_auth` and `public` on purpose.
+- `workspace_crm.merge_gate`: DSS reads only the merge boolean view.
+- The direct-agent participant trigger runs with the agent table owner's
+  privileges; keep it bound to `public.comms_channel_participants`.
 
 ## Boundaries
 

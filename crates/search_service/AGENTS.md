@@ -55,25 +55,12 @@ OpenSearch.
 
 ## PostgreSQL mode
 
-`POST /search` (the browser's `/dss/search`) and `POST /search/simple` share
-the self-hosted adapter. It accepts Home Signal, Drive folder and file-type
-scope, My Tasks and workspace channel text. Keep folder and property filters
-inside the window of live, authorized keys. Task hits include the properties
-the Tasks view uses to check its filters. `POST /search` also serves
-company-only search through CRM's primary search provider.
-Only human-session `/search` may consult the optional private Drive text
-projection. Pass only the live PDF, DOCX and PPTX keys admitted in its primary window.
-See [self-hosted search](SELF_HOST_SEARCH.md) for the supported types, bounded
-queries, deployment grants and gaps. Do not pass PostgreSQL cursors to
-OpenSearch or reuse title-only cursors issued by an older DSS build.
-Read native room bodies only for already authorized document keys and only
-when the projection's indexed and wanted revisions both equal the room head.
-Grant DSS only the room document ID and head, not checkpoints or updates.
-
-`/search/channel` has a separate PostgreSQL opt-in for the browser's Find bar.
-`outbound/channel_find/read.sql` admits only current members and refuses a
-history it cannot fully count; never substitute a unified-search window for
-this endpoint's exact count or thread-order cursor.
+- [Self-hosted search](SELF_HOST_SEARCH.md) is the contract for `/search`,
+  `/search/simple` and `/search/channel` on PostgreSQL.
+- Read room bodies only for already authorized keys whose indexed and wanted
+  revisions equal the room head; DSS gets only the room ID and head.
+- Never pass PostgreSQL cursors to OpenSearch, or substitute a unified window
+  for `/search/channel`'s exact count.
 
 ## Checks
 
