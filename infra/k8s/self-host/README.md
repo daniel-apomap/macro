@@ -85,7 +85,7 @@ client; outside that policy leave `WORKSPACE_TRUST_GATEWAY` unset.
 | `BETTER_AUTH_URL`, `WORKSPACE_JWT_AUDIENCE`, `WORKSPACE_JWT_SECRET` | Same as `workspace-auth`. |
 | `DOCUMENT_PERMISSION_JWT`, `LEXICAL_SERVICE_AUTH_KEY` | Separate random keys of at least 32 bytes. |
 | `WORKSPACE_MEDIA_BUCKET` | Private versioned bucket for editor media. |
-| `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Private S3 endpoint and a key limited to `private-documents/*` and `private-files/*`. |
+| `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Private S3 endpoint and a key limited to `private-documents/*`. |
 | `SNAPSHOT_CACHE_URL` | Optional `rediss://` Dragonfly seed cache; flush it after a point-in-time restore. |
 
 ## Browser routing
