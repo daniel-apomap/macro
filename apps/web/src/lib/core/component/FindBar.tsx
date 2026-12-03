@@ -223,16 +223,15 @@ function FindBarInput(props: { placeholder?: string; autofocus?: boolean }) {
 
 function FindBarCount() {
   const { controller } = useFindBarContext();
-  const showStatus = () =>
+  const showCount = () =>
     !!controller.submittedQuery() &&
     !controller.hasUnsubmittedChanges() &&
     !controller.isPending();
 
   return (
     <span
-      role="status"
-      class="max-w-[45%] truncate px-1 text-xs text-ink-muted tabular-nums"
-      classList={{ invisible: !showStatus() }}
+      class="px-1 text-xs text-ink-muted tabular-nums whitespace-nowrap"
+      classList={{ invisible: !showCount() }}
     >
       <Show
         when={controller.isUnavailable?.()}

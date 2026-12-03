@@ -383,8 +383,9 @@ function InterfaceThemeSelect(props: {
           name={current()?.name ?? 'Unsaved Theme'}
         />
         <Dropdown.Content
-          // Keep the shared menu frame: an `as` override would also drop the
-          // panel's surface, rounding, shadow and stacking.
+          // Render as a plain div (not Surface) so the edge is a faint ink
+          // hairline like the settings cards, rather than the heavier b4 border.
+          as="div"
           class="w-60 overflow-hidden"
           onMouseLeave={clearThemePreview}
           onOpenAutoFocus={(e: Event) => {
