@@ -93,23 +93,6 @@ impl Replica {
     }
 }
 
-pub async fn initialize(
-    tx: &mut Transaction<'_, Postgres>,
-    id: &str,
-    bytes: &[u8],
-) -> anyhow::Result<()> {
-    let seed = LoroDoc::from_snapshot(bytes)?;
-    ensure!(
-        RoomKind::Markdown.is_valid(&seed),
-        "invalid Markdown snapshot"
-    );
-    ensure!(
-        insert_seed(tx, id, bytes, &seed, None).await?,
-        "snapshot already exists"
-    );
-    Ok(())
-}
-
 async fn insert_seed(
     tx: &mut Transaction<'_, Postgres>,
     id: &str,

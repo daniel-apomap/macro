@@ -224,7 +224,6 @@ pub struct SavedViewService<R, M, N> {
     repo: R,
     membership: M,
     notifier: N,
-    kind_scope: Option<&'static str>,
 }
 
 impl<R: ViewRepository, M: MembershipPort, N: ChangeNotifier> SavedViewService<R, M, N> {
@@ -234,22 +233,7 @@ impl<R: ViewRepository, M: MembershipPort, N: ChangeNotifier> SavedViewService<R
             repo,
             membership,
             notifier,
-            kind_scope: None,
         }
-    }
-
-    /// Scope reads and revision-guarded writes to one consumer kind.
-    ///
-    /// Scoped hosts should mount versioned CRUD only. Legacy and appearance
-    /// writers do not guard against a concurrent change of kind.
-    pub fn with_kind_scope(mut self, kind: &'static str) -> Self {
-        self.kind_scope = Some(kind);
-        self
-    }
-
-    fn accepts_configuration(&self, config: &Value) -> bool {
-        self.kind_scope
-            .is_none_or(|kind| config.get("kind").and_then(Value::as_str) == Some(kind))
     }
 
     fn validate(name: &str, config: &Value) -> Result<(), Error> {
@@ -271,7 +255,6 @@ impl<R: ViewRepository, M: MembershipPort, N: ChangeNotifier> SavedViewService<R
         viewer: &str,
         mut views: Vec<View>,
     ) -> Result<Vec<View>, Error> {
-        views.retain(|view| self.accepts_configuration(&view.config));
         let kinds = views
             .iter()
             .filter_map(|view| kind_of(&view.config))
@@ -288,9 +271,6 @@ impl<R: ViewRepository, M: MembershipPort, N: ChangeNotifier> SavedViewService<R
     }
 
     async fn require_configuration(&self, viewer: &str, config: &Value) -> Result<(), Error> {
-        if !self.accepts_configuration(config) {
-            return Err(Error::NotFound);
-        }
         let kinds = kind_of(config).into_iter().collect();
         let denied = self
             .membership
@@ -371,12 +351,6 @@ impl<R: ViewRepository, M: MembershipPort, N: ChangeNotifier> SavedViewService<R
         after: Option<Cursor>,
         limit: u32,
     ) -> Result<Page, Error> {
-        if let (Some(scope), Some(kind)) = (self.kind_scope, kind)
-            && scope != kind
-        {
-            return Err(Error::Invalid);
-        }
-        let kind = self.kind_scope.or(kind);
         if !(1..=50).contains(&limit) || kind.is_some_and(|s| s.is_empty() || s.len() > 64) {
             return Err(Error::Invalid);
         }

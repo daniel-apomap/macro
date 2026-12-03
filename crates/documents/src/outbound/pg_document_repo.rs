@@ -41,9 +41,6 @@ mod private_file;
 pub use markdown_backfill::PgMarkdownBackfillRepo;
 #[cfg(feature = "document_create")]
 pub use private_file::PrivateFileStore;
-// The private workspace stores a new room and its Macro metadata in the same
-// transaction. Use the identical owner registration, version and share rows.
-pub use create::insert_new_document;
 
 /// PostgreSQL-backed document repository.
 #[derive(Clone)]

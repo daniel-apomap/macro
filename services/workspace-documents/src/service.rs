@@ -2,29 +2,13 @@
 //! session alone is never sufficient to read or change a document.
 use crate::store;
 use crate::workspace_session::WorkspaceSessionVerifier;
-use access_requests::{
-    domain::{ports::SystemClock, service::AccessRequestService},
-    outbound::postgres::PgRequestRepository,
-};
-use anyhow::{Context, ensure};
 use bots::outbound::pg_bots_repo::PgBotsRepo;
-use documents::{
-    domain::{
-        content::{DocumentContent, DocumentContentLocation},
-        models::{
-            CreateDocumentRepoArgs, CreateMarkdownDocumentRequest, CreateMarkdownDocumentResponse,
-            EMPTY_SHA256, NewDocument,
-        },
-        ports::DocumentRepo,
-        response::{DocumentMetadataWithContent, GetDocumentResponseData},
-    },
-    outbound::pg_document_repo::{PgDocumentRepo, insert_new_document},
-};
+use documents::outbound::pg_document_repo::PgDocumentRepo;
 use entity_access::{
     domain::{
         models::{
-            AccessError, EditAccessLevel, EntityAccessReceipt, EntityPermission, EntityType,
-            RequiredPermission, ViewAccessLevel,
+            AccessError, EditAccessLevel, EntityAccessReceipt, EntityType, RequiredPermission,
+            ViewAccessLevel,
         },
         ports::EntityAccessService,
         service::EntityAccessServiceImpl,
@@ -37,18 +21,14 @@ use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use macro_auth::middleware::decode_jwt::MacroAccessToken;
 use macro_sync_service_jwt::{ISSUER, session::SessionKind};
 use macro_user_id::user_id::MacroUserIdStr;
-use model::document::{DocumentPermissionsToken, FileType, response::DocumentResponseMetadata};
-use model_owner::Owner;
-use models_permissions::share_permission::{
-    InitialLinkShare, LinkShareState, SharePermissionV2, access_level::AccessLevel,
-};
+use model::document::DocumentPermissionsToken;
+use models_permissions::share_permission::access_level::AccessLevel;
 use sqlx::{PgPool, postgres::PgListener};
 use std::{
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::broadcast;
-use unicode_segmentation::UnicodeSegmentation;
 use uuid::Uuid;
 
 mod editor;
@@ -118,15 +98,10 @@ fn now_seconds() -> Result<usize, std::time::SystemTimeError> {
 }
 
 pub struct Workspace {
-    pub(crate) notifications: crate::notifications::WorkspaceNotifications,
-    pub inference: Option<crate::inference::Inference>,
-    pub properties: crate::tasks::Properties,
     pub discussion_events: broadcast::Sender<Option<Uuid>>,
     pub folders: crate::folders::Folders,
     pub media: Option<crate::media::Objects>,
-    pub files: Option<crate::files::Files>,
     pub seeds: Option<documents::outbound::s3_upload_url::SnapshotCache>,
-    pub(crate) saved_views: crate::home_saved_views::Service,
     pub pool: PgPool,
     pub origin: String,
     pub(crate) form_rooms_enabled: bool,
@@ -137,9 +112,7 @@ pub struct Workspace {
     session_verifier: WorkspaceSessionVerifier,
     document_key: String,
     pub(crate) access: Arc<Access>,
-    registrar: OwnedEntityRegistrar<PgBotsRepo>,
     pub repo: PgDocumentRepo<PgBotsRepo>,
-    pub sharing: AccessRequestService<PgRequestRepository, Access>,
     pub wake: broadcast::Sender<(Uuid, Option<Arc<[u8]>>)>,
     pub(crate) surface_wake: broadcast::Sender<(Uuid, Option<Arc<[u8]>>)>,
     listener: tokio::task::JoinHandle<()>,
@@ -276,23 +249,13 @@ impl Workspace {
             }
         });
         Ok(Self {
-            notifications: crate::notifications::configured(&pool, access.clone()),
             discussion_events,
-            inference: crate::inference::Inference::configured()?,
-            properties: crate::tasks::configured(&pool, access.clone()),
             folders: crate::folders::configured(&pool, registrar.clone()),
             media: crate::media::Objects::configured().await?,
-            files: crate::files::configured(&pool).await?,
             seeds: macro_env_var::maybe_read_env("SNAPSHOT_CACHE_URL")
                 .map(|url| documents::outbound::s3_upload_url::SnapshotCache::new(&url))
                 .transpose()?,
-            sharing: AccessRequestService::new(
-                Arc::new(PgRequestRepository::new(pool.clone())),
-                access.clone(),
-                SystemClock,
-            ),
             repo: PgDocumentRepo::new(pool.clone(), registrar.clone()),
-            saved_views: crate::home_saved_views::configured(&pool),
             pool,
             origin,
             form_rooms_enabled: false,
@@ -303,7 +266,6 @@ impl Workspace {
             session_verifier,
             document_key,
             access,
-            registrar,
             wake,
             surface_wake,
             listener,
@@ -524,182 +486,5 @@ impl Workspace {
                 Parent::Form => self.form_rooms_enabled,
                 Parent::Initiative => self.description_rooms_enabled,
             }))
-    }
-
-    pub async fn metadata(
-        &self,
-        receipt: EntityAccessReceipt<ViewAccessLevel>,
-    ) -> anyhow::Result<GetDocumentResponseData> {
-        let id = &receipt.entity().entity_id;
-        let m = self.repo.get_document_metadata(id).await?;
-        let view_location = self
-            .repo
-            .get_user_view_location(
-                receipt.acting_user_id().context("missing reader")?.as_ref(),
-                id,
-            )
-            .await?;
-        let EntityPermission::AccessLevel { access_level } = receipt.entity_permission() else {
-            anyhow::bail!("invalid document permission")
-        };
-        Ok(GetDocumentResponseData {
-            document_metadata: DocumentMetadataWithContent::new(
-                m,
-                DocumentContent::ready(DocumentContentLocation::SyncService),
-            ),
-            user_access_level: *access_level,
-            view_location,
-        })
-    }
-    pub async fn create(
-        &self,
-        user: &User,
-        req: CreateMarkdownDocumentRequest,
-    ) -> anyhow::Result<CreateMarkdownDocumentResponse> {
-        if let Some(folder) = req.project_id {
-            self.folder_receipt::<EditAccessLevel>(user, folder).await?;
-        }
-        let markdown = req.markdown.unwrap_or_default();
-        let seed = if markdown.is_empty() {
-            store::SEED.to_vec()
-        } else {
-            self.lexical
-                .post(
-                    "/snapshot/markdown",
-                    serde_json::json!({"markdown":markdown}),
-                )
-                .await?
-                .bytes()
-                .await?
-                .to_vec()
-        };
-        self.create_from_seed(
-            user,
-            req.document_name,
-            req.project_id,
-            req.skip_history,
-            seed,
-            None,
-        )
-        .await
-        .map(|(doc, _)| doc)
-    }
-
-    /// Create private metadata, owner grant and room in the same commit.
-    /// Seeds come only from trusted conversion or a checked source-room read.
-    pub(crate) async fn create_from_seed(
-        &self,
-        user: &User,
-        name: String,
-        parent: Option<Uuid>,
-        skip_history: bool,
-        seed: Vec<u8>,
-        task: Option<crate::tasks::TaskSetup>,
-    ) -> anyhow::Result<(CreateMarkdownDocumentResponse, Option<(Uuid, i32)>)> {
-        ensure!(
-            name.graphemes(true).count() <= model::document::MAX_DOCUMENT_NAME_GRAPHEMES,
-            "document name too long"
-        );
-        ensure!(
-            seed.len() <= store::MAX_UPDATE,
-            "initial document too large"
-        );
-        let mut tx = self.pool.begin().await?;
-        // Serialize filing and grant propagation with changes to the folder.
-        let team_requested = task.is_some_and(|t| t.share || t.team.is_some());
-        if parent.is_some() || team_requested {
-            entity_access_db_utils::team_share::acquire_guard(&mut tx).await?;
-        }
-        // Resolve the membership under the same guard as the canonical team
-        // grant and number allocation. Never trust a team ID from the browser.
-        let team = if team_requested {
-            let actual = sqlx::query_scalar!(
-                "SELECT team_id FROM team_user WHERE user_id=$1",
-                user.as_ref()
-            )
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(AccessError::Unauthorized)?;
-            if task.and_then(|t| t.team).is_some_and(|id| id != actual) {
-                return Err(AccessError::Unauthorized.into());
-            }
-            Some(actual)
-        } else {
-            None
-        };
-        let id = macro_uuid::generate_uuid_v7();
-        let private = LinkShareState::Off;
-        let metadata = insert_new_document(
-            &mut tx,
-            &self.registrar,
-            CreateDocumentRepoArgs {
-                owner: Owner::User(user.clone()),
-                document: NewDocument {
-                    id: Some(id),
-                    document_name: name,
-                    sha: EMPTY_SHA256.into(),
-                    file_type: Some(FileType::Md),
-                    project_id: parent,
-                    team_id: team,
-                    share_with_team: task.is_some_and(|t| t.share),
-                    created_at: None,
-                    updated_at: None,
-                    sub_type: task.map(|_| document_sub_type::DocumentSubType::Task),
-                    skip_history,
-                    initial_link_share: InitialLinkShare::Exact(private),
-                },
-            },
-            &SharePermissionV2::from_link_share_state(private),
-        )
-        .await?;
-        let id_text = id.to_string();
-        if let Some(task) = task {
-            system_properties::PgSystemPropertiesRepository::initialize_task_in(
-                &mut tx,
-                &id_text,
-                task.status,
-            )
-            .await?;
-        }
-        let numbering = if let Some(team) = team {
-            let number = sqlx::query_scalar!(
-                "SELECT task_num FROM team_task WHERE document_id=$1 AND team_id=$2",
-                &id_text,
-                team
-            )
-            .fetch_one(&mut *tx)
-            .await?;
-            Some((team, number))
-        } else {
-            None
-        };
-        if let Some(parent) = parent {
-            entity_access_db_utils::project_grants::inherit_project_grants(
-                &mut tx,
-                &id,
-                EntityType::Document,
-                &parent,
-            )
-            .await?;
-        }
-        store::initialize(&mut tx, &id_text, &seed).await?;
-        let content = DocumentContent::ready(DocumentContentLocation::SyncService);
-        sqlx::query!(r#"UPDATE "Document" SET uploaded=true,"contentState"=$2,"contentLocation"=$3 WHERE id=$1"#,&id_text,content.state_db_value(),content.location_db_value())
-            .execute(&mut *tx).await?;
-        let token = documents::domain::permission_token::encode_permission_token(
-            Some(user.to_string()),
-            id_text.clone(),
-            AccessLevel::Edit,
-            &self.document_key,
-            None,
-        )?
-        .into_inner();
-        let response = CreateMarkdownDocumentResponse {
-            document_id: id_text,
-            document_metadata: DocumentResponseMetadata::from_document_metadata(&metadata)?,
-            token,
-        };
-        tx.commit().await?;
-        Ok((response, numbering))
     }
 }

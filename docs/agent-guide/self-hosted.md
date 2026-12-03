@@ -184,12 +184,7 @@ same workflows.
 | Area | What the existing fixture checks |
 | --- | --- |
 | Notes and media | [browser.mjs](../../services/workspace-documents/tests/browser.mjs) checks email OTP, two-person editing, and fresh read, search and media denial after revocation. |
-| Folders and Markdown | [folders.mjs](../../services/workspace-documents/tests/folders.mjs) checks inherited and direct grants, Markdown import and bulk export, filing, trash and restore, and history snapshots and forks. |
-| Download-only folder files | [files.mjs](../../services/workspace-documents/tests/files.mjs) checks upload and download, size limits, and denial after folder access is revoked. The shared Drive does not call this file API. |
-| Tasks and saved filters | [tasks.mjs](../../services/workspace-documents/tests/tasks.mjs) checks status, assignees, team numbering and task-board membership. [saved-views.mjs](../../services/workspace-documents/tests/saved-views.mjs) checks isolation, revisions and deletion of personal `workspace-home` definitions. |
-| Search and messages | [search.mjs](../../services/workspace-documents/tests/search.mjs) checks bounded search and current grants. [conversations.mjs](../../services/workspace-documents/tests/conversations.mjs) and [discussions.mjs](../../services/workspace-documents/tests/discussions.mjs) cover private group membership, live messages and document discussion access. |
-| Share notifications | [notifications.mjs](../../services/workspace-documents/tests/notifications.mjs) checks recipient-only notices, dismissal, replay and revocation. It does not cover the shared Notifications feed. |
-| Inference | [Private API tests](../../services/workspace-documents/src/inference/test.rs) and [egress tests](../../services/workspace-documents/src/inference/egress/test.rs) cover the remaining standalone inference API. The Agents view does not call it. Local prompts do not fall back to external inference. |
+| Discussions | [discussions.mjs](../../services/workspace-documents/tests/discussions.mjs) covers live messages and document discussion access. |
 
 The optional [Databases, Forms and CRM components](../../infra/k8s/self-host/storage-api/data-workflows/README.md)
 connect selected upstream APIs for row editing, channel and team Database
@@ -205,8 +200,8 @@ revocation and respondent publication. It uses the channel-sharing API, not
 the Share dialog.
 
 The [Tasks and Projects candidate](../../infra/k8s/self-host/storage-api/tasks-projects/README.md)
-uses upstream GraphQL initiatives and saved-view definitions, not the legacy
-`workspace-home` saved filters. Keep it off pending narrow-role qualification.
+uses upstream GraphQL initiatives and saved-view definitions. Keep it off
+pending narrow-role qualification.
 Project descriptions are a [separate opt-in](../../infra/k8s/self-host/storage-api/tasks-projects/descriptions/README.md).
 They use the existing direct editor socket and live Project access.
 

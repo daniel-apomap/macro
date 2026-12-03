@@ -340,15 +340,6 @@ are reached by both transports: `GET` (kind, `first`, `after`), `POST`, `GET`,
 Their cursors use the GraphQL encoding. The legacy `/saved_views` routes keep
 serving CRM's personal views unchanged.
 
-The legacy `workspace-documents` backend mounts the versioned list, create, read, rename and
-delete routes over the same domain service and PostgreSQL tables. This host
-accepts enrolled human sessions and scopes every operation to `workspace-home`,
-with no team sharing, reorder, or appearance endpoints. Shared Home does not
-read this kind. Private Home version 1
-stores the selected folder ID and/or an applied title or text condition in
-`filters`. Opening it reuses the private documents browse/search query with
-current document grants. There are no saved result rows or database schemas.
-
 The normalized output object has `id: ID!`, owner ID, name, config, effective
 shared team ID, revision, and timestamps. Generate the GraphQL envelope types and
 SDL; the frontend-owned JSON schema is not a second handwritten GraphQL DTO.
