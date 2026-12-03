@@ -13,7 +13,6 @@ import {
   transaction,
 } from './macrodb.mjs';
 import { primaryProfile, profileKey } from './profile.mjs';
-import { phase, tagTeam } from './telemetry.mjs';
 
 const isAdmin = (role) => role === 'admin' || role === 'owner';
 
@@ -44,7 +43,6 @@ export async function currentTeam(db, userId) {
   ) {
     throw new RequestError(409, 'Inconsistent team membership');
   }
-  tagTeam(team.id);
   // These fields describe effective admission policy. Self-host never admits
   // by domain and always requires an admin to invite, regardless of old flags.
   return {
@@ -115,7 +113,6 @@ export async function lockTeam(db, id) {
     [id],
   );
   if (!team) throw new RequestError(404, 'Team not found');
-  tagTeam(team.id);
   return team;
 }
 
@@ -163,13 +160,10 @@ export async function removeTeamMember({ url, writer, profile, targetId }) {
 
   const db = requireWriter(writer);
   try {
-    await phase('workspace.team.remove', async () => {
-      await db.query(
-        'SELECT workspace_auth.remove_team_member($1, $2, $3, $4, $5)',
-        [...profileKey(profile), teamId, userId],
-      );
-      tagTeam(teamId.toLowerCase());
-    });
+    await db.query(
+      'SELECT workspace_auth.remove_team_member($1, $2, $3, $4, $5)',
+      [...profileKey(profile), teamId, userId],
+    );
   } catch (error) {
     if (error.code === 'WA403')
       throw new RequestError(403, 'Cannot remove this team member');

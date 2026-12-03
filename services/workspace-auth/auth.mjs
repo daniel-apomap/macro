@@ -10,7 +10,6 @@ import { workspaceFeatureKeys } from './features.mjs';
 import { reply, RequestError } from './http.mjs';
 import { workspaceProfile } from './profile.mjs';
 import { settingsRoute } from './settings.mjs';
-import { phase, routeSpan } from './telemetry.mjs';
 
 const accessCookie = 'macro-access-token';
 const shortId = createTranslator(constants.flickrBase58, {
@@ -193,53 +192,44 @@ export function workspaceAuth(config) {
     }
     const route = settingsRoute(req.method, pathname);
     if (route) {
-      return routeSpan(req, route.pattern, async (span) => {
-        try {
-          if (
-            req.headers.has('x-macro-code-execution') ||
-            req.headers.has('authorization')
-          ) {
-            throw new RequestError(403, 'Browser session only');
-          }
-          const res = await phase('workspace.session', () =>
-            currentSession(req, true),
-          );
-          if (!res.ok) {
-            const status = res.status >= 500 ? 503 : res.status;
-            return reply(status, { message: 'Session unavailable' });
-          }
-          const session = await res.json();
-          const profile = await phase('workspace.identity', () =>
-            identity(session?.user),
-          );
-          if (!profile) {
-            return reply(401, { message: 'No workspace session' }, [
-              ...res.headers.getSetCookie(),
-              accessHeader('', 0),
-            ]);
-          }
-          span.setAttribute('workspace.subject', profile.subject);
-
-          const [status, body] = await phase('workspace.settings', () =>
-            route.run({
-              req,
-              url,
-              profile,
-              origin: config.origin,
-              reader: config.macroDb,
-              writer: config.settingsDb,
-              features,
-              deliverInvite: config.deliverInvite,
-            }),
-          );
-          return reply(status, body, res.headers.getSetCookie());
-        } catch (error) {
-          if (error instanceof RequestError)
-            return reply(error.status, { message: error.message });
-          console.error('Workspace settings request failed', route.pattern);
-          return reply(503, { message: 'Workspace settings unavailable' });
+      try {
+        if (
+          req.headers.has('x-macro-code-execution') ||
+          req.headers.has('authorization')
+        ) {
+          throw new RequestError(403, 'Browser session only');
         }
-      });
+        const res = await currentSession(req, true);
+        if (!res.ok) {
+          const status = res.status >= 500 ? 503 : res.status;
+          return reply(status, { message: 'Session unavailable' });
+        }
+        const session = await res.json();
+        const profile = await identity(session?.user);
+        if (!profile) {
+          return reply(401, { message: 'No workspace session' }, [
+            ...res.headers.getSetCookie(),
+            accessHeader('', 0),
+          ]);
+        }
+
+        const [status, body] = await route.run({
+          req,
+          url,
+          profile,
+          origin: config.origin,
+          reader: config.macroDb,
+          writer: config.settingsDb,
+          features,
+          deliverInvite: config.deliverInvite,
+        });
+        return reply(status, body, res.headers.getSetCookie());
+      } catch (error) {
+        if (error instanceof RequestError)
+          return reply(error.status, { message: error.message });
+        console.error('Workspace settings request failed', route.pattern);
+        return reply(503, { message: 'Workspace settings unavailable' });
+      }
     }
 
     const refresh = pathname === '/auth/jwt/refresh' && req.method === 'POST';

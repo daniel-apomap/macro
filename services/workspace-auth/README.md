@@ -220,12 +220,6 @@ passes.
 Never supply `MACRO_OPERATOR_DATABASE_URL` to the server. Keep the Better Auth
 migration and offboarding credentials in operator jobs.
 
-`WORKSPACE_OTLP_TRACES_URL` optionally enables export to an explicitly chosen
-collector. Pass the complete trace endpoint URL. Requests adopt `traceparent`
-and `tracestate` and record the route template, phase timings, and opaque
-subject and team IDs. Do not add query strings, user IDs containing email,
-credentials or message bodies to traces.
-
 ## Not supported
 
 The SDK profile picture upload route, public link defaults, CRM preference writes,

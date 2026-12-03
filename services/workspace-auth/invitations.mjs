@@ -20,7 +20,6 @@ import {
   lockAdminTeam,
   lockTeam,
 } from './team.mjs';
-import { phase } from './telemetry.mjs';
 
 const maxPending = 100;
 const inviteFields = `id, team_id, email, team_role, invited_by, is_agent,
@@ -205,24 +204,19 @@ export async function inviteToTeam({
   // The invitation is usable before SMTP begins. Never hold a database lock
   // across SMTP, erase a usable invite on an ambiguous failure, or return 2xx
   // unless the relay accepted every requested message.
-  await phase('workspace.invites.smtp', async (span) => {
-    span.setAttribute('invite.count', invites.length);
-    const results = await Promise.allSettled(
-      invites.map(async ({ id, email }) => {
-        const link = new URL('/app/team-invite', origin);
-        link.searchParams.set('id', id);
-        await deliverInvite(email, link.href);
-      }),
+  const results = await Promise.allSettled(
+    invites.map(async ({ id, email }) => {
+      const link = new URL('/app/team-invite', origin);
+      link.searchParams.set('id', id);
+      await deliverInvite(email, link.href);
+    }),
+  );
+  if (results.some(({ status }) => status === 'rejected')) {
+    throw new RequestError(
+      502,
+      'The relay did not confirm every invitation. Use the pending invitations to resend.',
     );
-    const failed = results.filter(({ status }) => status === 'rejected').length;
-    span.setAttribute('invite.failed_count', failed);
-    if (failed) {
-      throw new RequestError(
-        502,
-        'The relay did not confirm every invitation. Use the pending invitations to resend.',
-      );
-    }
-  });
+  }
   return [200, {}];
 }
 

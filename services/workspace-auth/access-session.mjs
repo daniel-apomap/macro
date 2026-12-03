@@ -1,7 +1,6 @@
 import { errors, jwtVerify, SignJWT } from 'jose';
 import { isSameOriginFetch, reply, uuidPattern } from './http.mjs';
 import { boundProfile } from './profile.mjs';
-import { phase, routeSpan } from './telemetry.mjs';
 
 export const sessionCheckPath = '/_workspace/session/check';
 export const sessionReadCheckPath = '/_workspace/session/check-read';
@@ -130,68 +129,58 @@ export function workspaceAccess({
     return payload;
   }
 
-  function check(req, path) {
-    return routeSpan(req, path, async (span) => {
-      try {
-        if (
-          req.headers.get('origin') !== origin &&
-          !(path === sessionReadCheckPath && isSameOriginFetch(req, origin))
-        ) return reply(401);
-        const claims = await verifiedClaims(
-          req.headers.get(sessionCheckHeader),
-        );
-        if (!claims) return reply(401);
-        span.setAttribute('workspace.subject', claims.sub);
+  async function check(req, path) {
+    try {
+      if (
+        req.headers.get('origin') !== origin &&
+        !(path === sessionReadCheckPath && isSameOriginFetch(req, origin))
+      )
+        return reply(401);
+      const claims = await verifiedClaims(req.headers.get(sessionCheckHeader));
+      if (!claims) return reply(401);
 
-        const {
-          rows: [session],
-        } = await phase('workspace.session', () =>
-          authDb.query(checkedSessionQuery, [
-            claims.sid,
-            claims.sub,
-            claims.email,
-          ]),
-        );
-        if (!session) return reply(401);
-        const expiresAt = expiresAtSeconds(session);
-        if (!Number.isSafeInteger(expiresAt) || claims.exp > expiresAt)
-          return reply(401);
+      const {
+        rows: [session],
+      } = await authDb.query(checkedSessionQuery, [
+        claims.sid,
+        claims.sub,
+        claims.email,
+      ]);
+      if (!session) return reply(401);
+      const expiresAt = expiresAtSeconds(session);
+      if (!Number.isSafeInteger(expiresAt) || claims.exp > expiresAt)
+        return reply(401);
 
-        const {
-          rows: [profile],
-        } = await phase('workspace.identity', () =>
-          macroDb.query(
-            `SELECT u.id, u.email, u."organizationId", m.id AS subject ${boundProfile}`,
-            [`macro|${claims.email}`, claims.sub, claims.email],
-          ),
-        );
-        if (!profile || claims.exp <= Math.floor(Date.now() / 1000))
-          return reply(401);
+      const {
+        rows: [profile],
+      } = await macroDb.query(
+        `SELECT u.id, u.email, u."organizationId", m.id AS subject ${boundProfile}`,
+        [`macro|${claims.email}`, claims.sub, claims.email],
+      );
+      if (!profile || claims.exp <= Math.floor(Date.now() / 1000))
+        return reply(401);
 
-        // The gateway forwards this exact JWT, so also reject alternate
-        // claims downstream might interpret (for example agent attribution).
-        const expected = {
-          ...identityClaims(profile, claims.sid),
-          sub: profile.subject,
-          iss: origin,
-          aud: audience,
-          iat: claims.iat,
-          exp: claims.exp,
-        };
-        if (
-          Object.keys(claims).length !== Object.keys(expected).length ||
-          Object.entries(expected).some(
-            ([name, value]) => claims[name] !== value,
-          )
-        ) {
-          return reply(401);
-        }
-        return reply(204);
-      } catch {
-        console.error('Workspace session check unavailable');
-        return reply(503);
+      // The gateway forwards this exact JWT, so also reject alternate
+      // claims downstream might interpret (for example agent attribution).
+      const expected = {
+        ...identityClaims(profile, claims.sid),
+        sub: profile.subject,
+        iss: origin,
+        aud: audience,
+        iat: claims.iat,
+        exp: claims.exp,
+      };
+      if (
+        Object.keys(claims).length !== Object.keys(expected).length ||
+        Object.entries(expected).some(([name, value]) => claims[name] !== value)
+      ) {
+        return reply(401);
       }
-    });
+      return reply(204);
+    } catch {
+      console.error('Workspace session check unavailable');
+      return reply(503);
+    }
   }
 
   return { sign, check };
