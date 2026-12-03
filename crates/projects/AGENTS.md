@@ -24,8 +24,6 @@ soft delete/restore/purge, and bulk upload into a project tree.
   `DuplicateEntity` impl). It recreates subfolders here and copies documents
   and chats through the `ProjectContentCopier` port, which DSS implements
   over the documents and chat capabilities.
-- `src/domain/duplicate/folders_only.rs`: opt-in private copy of a wholly owned
-  folder tree in one transaction; never fall back to the hosted copy.
 - `src/outbound/pg_project_repo.rs`, `src/outbound/s3_upload_urls.rs`,
   `src/outbound/sqs_search_indexer.rs`: project repository, upload URLs, and
   search and deletion adapters.

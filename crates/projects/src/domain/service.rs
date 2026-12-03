@@ -1069,7 +1069,7 @@ where
     }
 }
 
-pub(super) fn validate_project_name(name: &str) -> Result<(), ProjectError> {
+fn validate_project_name(name: &str) -> Result<(), ProjectError> {
     if name.graphemes(true).count() > MAX_PROJECT_NAME_GRAPHEMES {
         return Err(ProjectError::NameTooLong {
             max: MAX_PROJECT_NAME_GRAPHEMES,
