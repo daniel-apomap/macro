@@ -48,10 +48,8 @@ Open sockets recheck the cookie every ten seconds and current access on
 writes and broadcasts. Canvas's `HEAD /sync/document/{id}/exists` uses the
 same session and View check.
 
-With `DSS_DEFAULT_DOCUMENT_LINK_SHARE_OFF` unset, DSS keeps upstream link
-defaults (teamless Markdown and tasks start with Public Edit, which on this
-gateway still needs an enrolled session). Set it to `true` for new documents
-to start without a link grant. Link and channel sharing use the Share
+DSS keeps upstream link defaults (teamless Markdown and tasks start with
+Public Edit, which on this gateway still needs an enrolled session). Link and channel sharing use the Share
 dialog's existing GraphQL mutation; channel references post through the
 [Channels component](../../connections/README.md).
 

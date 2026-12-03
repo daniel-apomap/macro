@@ -18,8 +18,8 @@ The installation's owner decided these; do not reopen them.
 - **Dependencies:** managed PostgreSQL and object storage from the provider,
   a Redis-protocol server (Dragonfly, Valkey as fallback), single-node Apache
   Kafka in KRaft mode (not Redpanda). No OpenSearch, SQS, SNS, DynamoDB, KMS,
-  FusionAuth or Stripe: queues, search and the bulk upload table use
-  PostgreSQL behind the existing ports.
+  FusionAuth or Stripe: queues and search use PostgreSQL behind the existing
+  ports; folder archive extraction is unavailable.
 - **Mail:** an external SMTP relay, restricted to the auth service. Never run
   an SMTP server.
 - **AI:** the Mistral API only, no local inference.
@@ -70,8 +70,8 @@ flowchart LR
   upstream's validator reads (`crates/macro_auth/src/middleware/decode_jwt.rs`).
   Set the Rust `JWT_SECRET_KEY` to `WORKSPACE_JWT_SECRET`, `AUDIENCE` to
   `WORKSPACE_JWT_AUDIENCE` and `ISSUER` to the workspace origin.
-- **Storage**: upstream `document_storage_service` with PostgreSQL search,
-  bulk uploads and queue (`crates/pg_queue`, `DSS_QUEUE_BACKEND=postgres`) and
+- **Storage**: upstream `document_storage_service` with PostgreSQL search
+  and queue (`crates/pg_queue`, `DSS_QUEUE_BACKEND=postgres`) and
   versioned object buckets.
 - **Rooms**: `services/workspace-documents` replaces upstream's Cloudflare
   sync service (Loro rooms in PostgreSQL) and serves the seven sync

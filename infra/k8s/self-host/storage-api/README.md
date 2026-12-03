@@ -37,7 +37,7 @@ policy peers. To stop DSS, scale `workspace-storage` to zero.
 `workspace-auth` and validates it locally. Never build with `local` or
 `local_auth`, or set `LOCAL_USER_ID`. The manifest also sets
 `KAFKA_TRANSPORT=plaintext`, `DSS_SEARCH_BACKEND=postgres`,
-`DSS_SQS_CONSUMERS_ENABLED=false`, `BULK_UPLOAD_REQUEST_BACKEND=postgres` and
+`DSS_SQS_CONSUMERS_ENABLED=false` and
 `DSS_DB_POOL_PROFILE=pilot` (two pools of 2 to 10 connections plus up to four
 lazy ones: budget 24 per pod). Precreate `macro.notifications`,
 `macro.activity` and `macro.soup`; their consumers start before HTTP binds.

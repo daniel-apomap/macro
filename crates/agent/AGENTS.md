@@ -29,8 +29,8 @@ and usage metering.
   content policy (`src/telemetry.rs`).
 - `src/stream.rs`: `StreamPart`/`ChatCompletionStream`, the wire shape
   callers consume.
-- Strict routing (self-hosted fork): `MODEL_PROVIDERS` (e.g. `mistral`)
-  builds only the listed providers, each key required, and an unroutable id
+- Strict routing (self-hosted fork): `MODEL_PROVIDERS=mistral` builds only
+  Mistral (its key required), and an unroutable id
   is `AgentError::UnknownModel` instead of the Opus fallback
   (`src/model/strict_routing.rs`). Upstream's hard-coded internal ids
   (Haiku titles, Sonnet summaries, Fireworks/Gemini helpers) run on

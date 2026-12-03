@@ -12,8 +12,7 @@ threads, pins, recents, notifications, folders, activity.
   owns multiplex routing and cancellation. Sync-service still owns document state
   and validates scoped tokens. DSS shutdown drains these upgraded sockets.
   This binary WebSocket protocol is intentionally outside the REST OpenAPI/SDK surface.
-- Self-hosted switches (`SNAPSHOT_CACHE_URL`, `BULK_UPLOAD_REQUEST_BACKEND`,
-  `DSS_PRIVATE_*`, `DSS_SEARCH_BACKEND`, `DSS_QUEUE_BACKEND`,
+- Self-hosted switches (`DSS_PRIVATE_*`, `DSS_SEARCH_BACKEND`, `DSS_QUEUE_BACKEND`,
   `DSS_IN_APP_*`, `DSS_CALL_*`, `DSS_WORKSPACE_*`) are listed in the README's
   private pilot table. Each defaults to hosted behavior; keep it that way.
 - `src/api/middleware/crm_access.rs` adds the optional `x-macro-crm-access` retirement hint only for `x-macro-crm-access-signal: 1`; other requests skip signal authentication and lookup. A per-instance 10,000-user LRU coalesces each resident user's lookups and memoizes results/failures/cancellations for three non-sliding seconds from lookup start; admission omits the hint if it would evict an active lookup. The primary read runs concurrently with the handler (200 ms lookup-future budget, 250 ms total signal budget after authentication extraction); failed or expired hints are omitted. This cache never authorizes a record: domain receipts and `GET /crm/member-access` remain fresh. Clients treat a missing hint as unknown and verify changed hints through current authority before changing cache policy.

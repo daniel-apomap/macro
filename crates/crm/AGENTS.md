@@ -46,9 +46,6 @@ tools/HTTP/GraphQL surfaces over them.
   `crm.pipelines.listWithFields()`.
 - `src/inbound/toolset.rs` (+ `toolset/*.rs`): AI tool definitions.
 - `src/outbound/companies_repo.rs`: the Postgres adapter for companies/contacts.
-- `src/outbound/search_repo/company_page.sql`: the bounded, primary-only CRM
-  company search used by self-hosted DSS. It scans a keyed timeline window
-  under the live CRM membership and archive gate before matching domains.
 - `SALES_BACKFILL.md`: how the legacy-CRM-to-Sales migration behaves.
 
 ## Scope
