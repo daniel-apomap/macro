@@ -1,8 +1,0 @@
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata: {name: workspace-office-convert}
-spec:
-  podSelector: {matchLabels: {app: workspace-office-convert}}
-  policyTypes: [Ingress, Egress]
-  ingress: []
-  egress: []

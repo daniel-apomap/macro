@@ -2,8 +2,8 @@
 
 ## What it is
 
-Passwords team provisioning for OpenBao, shared by the local stack, hosted dev
-and self-hosted vaults. It sets up each team namespace (`passwords` KV v2, `totp`,
+Passwords team provisioning for OpenBao, shared by the local stack and the
+hosted dev vault. It sets up each team namespace (`passwords` KV v2, `totp`,
 JWT auth `macro` with role `passwords-service`) and the parent `macro-lifecycle`
 role, and never deletes or replaces secret values.
 
@@ -14,9 +14,6 @@ role, and never deletes or replaces secret values.
 - `provision.py`: hosted entrypoint. It talks only to
   `https://openbao-dev.macro-internal.com`, checks TLS against that name, and
   can connect through a loopback tunnel endpoint (`--connect`).
-- `provision_selfhost.py`: accepts an explicit HTTPS origin and installation CA,
-  with an optional loopback port-forward that preserves TLS verification.
-  Use the [self-host operator runbook](../k8s/self-host/storage-api/passwords/README.md).
 - `../local/openbao/bootstrap.py`: local entrypoint, with its own loopback-only
   HTTP guard.
 
@@ -27,9 +24,6 @@ role, and never deletes or replaces secret values.
   the opt-in lifecycle check in `../local/openbao/README.md`
   (`PASSWORDS_TEST_OPENBAO_PERSISTENCE=1`). It runs the shared provisioning
   against a disposable vault.
-- `PASSWORDS_TEST_BAO_BIN=/path/to/bao python3 -m unittest discover -s infra/openbao -p 'test_selfhost_raft.py'`
-  checks HTTPS provisioning and manual Shamir restart and snapshot recovery
-  against a disposable OpenBao 2.7.2 using the self-host profile.
 
 ## Gotchas
 

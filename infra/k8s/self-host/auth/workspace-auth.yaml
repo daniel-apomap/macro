@@ -44,10 +44,6 @@ spec:
     - from: [{podSelector: {matchLabels: {app: workspace-gateway}}}]
       ports: [{protocol: TCP, port: 8080}]
   egress:
-    - to: [{podSelector: {matchLabels: {app: macro-postgres}}}]
-      ports: [{protocol: TCP, port: 5432}]
-    - to: [{podSelector: {matchLabels: {app: workspace-smtp}}}]
-      ports: [{protocol: TCP, port: 465}, {protocol: TCP, port: 587}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchExpressions: [{key: k8s-app, operator: In, values: [kube-dns, coredns]}]}

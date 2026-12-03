@@ -5,7 +5,7 @@ spec:
   replicas: 2
   selector: {matchLabels: {app: workspace-documents}}
   template:
-    metadata: {labels: {app: workspace-documents, macro-cache-client: "true"}}
+    metadata: {labels: {app: workspace-documents}}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -53,12 +53,6 @@ spec:
     - from: [{podSelector: {matchLabels: {app: workspace-gateway}}}]
       ports: [{protocol: TCP, port: 8080}]
   egress:
-    - to: [{podSelector: {matchLabels: {app: macro-postgres}}}]
-      ports: [{protocol: TCP, port: 5432}]
-    - to: [{podSelector: {matchLabels: {app: macro-snapshot-cache}}}]
-      ports: [{protocol: TCP, port: 6379}]
-    - to: [{podSelector: {matchLabels: {app: macro-rustfs}}}]
-      ports: [{protocol: TCP, port: 9000}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchExpressions: [{key: k8s-app, operator: In, values: [kube-dns, coredns]}]}

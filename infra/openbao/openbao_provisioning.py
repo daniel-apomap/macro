@@ -1,20 +1,14 @@
-"""Passwords team provisioning shared by local, hosted and self-hosted OpenBao.
+"""Passwords team provisioning shared by the local bootstrap and hosted OpenBao.
 
 The local entrypoint is `infra/local/openbao/bootstrap.py` (loopback HTTP only);
-the hosted one is `provision.py` (one exact HTTPS origin); `provision_selfhost.py`
-requires an explicit HTTPS origin and installation CA.
+the hosted one is `provision.py` next to this module (one exact HTTPS origin).
 Each entrypoint owns its origin guard; this module never chooses an address.
 """
 
-import argparse
-import http.client
-import ipaddress
 import json
-import socket
 import time
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request
+from urllib.request import HTTPRedirectHandler, Request
 
 
 class OpenBaoRequestError(RuntimeError):
@@ -27,50 +21,6 @@ class OpenBaoRequestError(RuntimeError):
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, request, response, code, message, headers, new_url):
         raise ValueError("OpenBao redirects are forbidden")
-
-
-def parse_connect(value):
-    """A loopback `host:port` for the operator tunnel; anything else is refused."""
-    message = "--connect must be a loopback host:port"
-    host, separator, port = value.rpartition(":")
-    host = host.strip("[]")
-    if not separator or not 1 <= len(port) <= 5 or not port.isascii() or not port.isdecimal():
-        raise argparse.ArgumentTypeError(message)
-    port = int(port)
-    if not 0 < port < 65536:
-        raise argparse.ArgumentTypeError(message)
-    try:
-        loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        loopback = False
-    if not loopback:
-        raise argparse.ArgumentTypeError(message)
-    return host, port
-
-
-class OriginHTTPSHandler(HTTPSHandler):
-    """Keep TLS identity and Host fixed to the caller's origin, even over a tunnel."""
-
-    def __init__(self, context, address, connect=None):
-        super().__init__(context=context)
-        origin = urlsplit(address)
-        self.authority = origin.netloc
-        self.server_name = origin.hostname
-        self.connect = connect
-
-    def https_open(self, request):
-        if request.host != self.authority:
-            raise ValueError("OpenBao request does not match the configured HTTPS origin")
-        if self.connect is None:
-            return super().https_open(request)
-        tls, endpoint, server_name = self._context, self.connect, self.server_name
-
-        class Connection(http.client.HTTPSConnection):
-            def connect(self):
-                sock = socket.create_connection(endpoint, self.timeout)
-                self.sock = tls.wrap_socket(sock, server_hostname=server_name)
-
-        return self.do_open(Connection, request, context=tls)
 
 
 class OpenBaoClient:
