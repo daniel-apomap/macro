@@ -118,13 +118,10 @@ fn now_seconds() -> Result<usize, std::time::SystemTimeError> {
 }
 
 pub struct Workspace {
-    pub(crate) notifications: crate::notifications::WorkspaceNotifications,
-    pub inference: Option<crate::inference::Inference>,
     pub properties: crate::tasks::Properties,
     pub discussion_events: broadcast::Sender<Option<Uuid>>,
     pub folders: crate::folders::Folders,
     pub media: Option<crate::media::Objects>,
-    pub files: Option<crate::files::Files>,
     pub seeds: Option<documents::outbound::s3_upload_url::SnapshotCache>,
     pub(crate) saved_views: crate::home_saved_views::Service,
     pub pool: PgPool,
@@ -276,13 +273,10 @@ impl Workspace {
             }
         });
         Ok(Self {
-            notifications: crate::notifications::configured(&pool, access.clone()),
             discussion_events,
-            inference: crate::inference::Inference::configured()?,
             properties: crate::tasks::configured(&pool, access.clone()),
             folders: crate::folders::configured(&pool, registrar.clone()),
             media: crate::media::Objects::configured().await?,
-            files: crate::files::configured(&pool).await?,
             seeds: macro_env_var::maybe_read_env("SNAPSHOT_CACHE_URL")
                 .map(|url| documents::outbound::s3_upload_url::SnapshotCache::new(&url))
                 .transpose()?,

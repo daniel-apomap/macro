@@ -138,7 +138,6 @@ fn internal(e: impl std::fmt::Display) -> StatusCode {
 pub fn router(app: App) -> Router {
     Router::new()
         .route("/health", get(|| async { StatusCode::OK }))
-        .merge(crate::notifications::routes())
         .merge(crate::home_saved_views::routes())
         .merge(crate::conversations::routes())
         .merge(crate::folders::routes())
@@ -147,7 +146,6 @@ pub fn router(app: App) -> Router {
         .merge(crate::tasks::routes())
         .route("/dss/documents/create_markdown", post(create))
         .route("/dss/search", post(crate::search::handle))
-        .route("/dss/workspace/inference", post(crate::inference::handle))
         .route("/dss/workspace/documents", get(crate::search::browse))
         .route(
             "/dss/documents/{id}",
@@ -170,7 +168,6 @@ pub fn router(app: App) -> Router {
         .route("/sync/document/{id}/connect", get(connect))
         .layer(DefaultBodyLimit::max(1024 * 1024))
         .merge(crate::media::routes())
-        .merge(crate::files::routes())
         .layer(axum::middleware::map_response(
             |mut res: Response| async move {
                 res.headers_mut().insert(

@@ -73,8 +73,6 @@ GRANT SELECT, INSERT, UPDATE ON workspace_sync.rooms, workspace_sync.media,
     workspace_sync.search_documents TO :"documents_role";
 GRANT SELECT, INSERT, DELETE ON workspace_sync.updates TO :"documents_role";
 GRANT SELECT, INSERT ON workspace_sync.peers TO :"documents_role";
-GRANT SELECT, INSERT ON workspace_sync.folder_files TO :"documents_role";
-GRANT UPDATE (object_version) ON workspace_sync.folder_files TO :"documents_role";
 -- The in-app projection runs as the outbox writer, in the grant transaction.
 -- It never acknowledges hosted delivery.
 GRANT SELECT, INSERT, DELETE ON workspace_sync.share_notifications TO :"documents_role";
