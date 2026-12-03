@@ -219,6 +219,34 @@ replace other lifecycle rules or apply this policy to the Drive bucket.
   with the PostgreSQL rows and exact file versions, and check that a revoked
   user cannot download a restored file.
 
+### PostgreSQL connection budget
+
+The 2 GiB instance has 50 PostgreSQL connections, 3 reserved for maintenance.
+MacroDB and Better Auth are separate logical databases on that one
+instance, so both count toward the same 47 slots. No managed connection pool
+is configured. Provider logs during the AI incident showed rejected DSS and
+auth-profile connections. The fullest of five subsequent provider samples
+showed 46 idle connections, 21 from DSS and 9 from the harness. Provider CPU
+peaked at about 13% in the three-hour metrics sample. This was slot pressure,
+not evidence that the database needed more CPU.
+
+Budget connections by role across all replicas, including deployment
+overlap and operator tasks. Start with DSS: its primary and readonly pools
+have separate budgets even when both connect to the same primary, and its
+sync stream and email follow-up locks have separate pools. Qualify smaller
+pool caps and shorter idle lifetimes while exercising OTP, session checks,
+edits, search and an AI reply. Alert on slot usage and refused connections.
+Keep `LISTEN` and session advisory locks on direct or session-mode
+connections. Do not send all clients through transaction-mode PgBouncer.
+
+If headroom is needed before pool changes can ship, the 4 GiB Developer
+plan has [97 usable connections](https://upcloud.com/docs/products/managed-postgresql/maximum-connections/)
+and the same CPU count. At current rates it adds about €10 per 30 days
+before VAT at the same storage and backup tier. A compute change can
+[close open connections at switchover](https://upcloud.com/docs/guides/scale-managed-database/);
+obtain approval for the cost and rollout window. It does not replace a
+connection budget.
+
 ### Meeting media without a relay certificate
 
 Use this when DNS for the relay hostname cannot be automated. Add

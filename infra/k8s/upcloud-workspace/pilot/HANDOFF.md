@@ -109,6 +109,17 @@ history. A second viewer received batches only while granted access and
 received no new rows after revocation on the open socket. This did not
 send a prompt to the live provider.
 
+Database-only follow-up `31fa4f2b29` turned off write maintenance for the
+unused `source_items` projection. An upstream trigger tried to create
+temporary tables before filtering out agent sessions. The restricted
+harness login could not create those tables, so session creation failed
+before the provider call. The packaged browser reproduced the failure on
+a disposable database with the pilot's permissions and passed after the
+trigger change. The live update disabled all 20 projection triggers. All
+1,012 migration checksums still matched. The harness login still has no
+`TEMPORARY` privilege. No images changed and no pods restarted. Health
+and signed-out checks passed; a live signed-in chat is still to verify.
+
 ### Previous upstream rollout
 
 The earlier release `5d25a96c01` served `2.5.0+104f011596`. Its rollout

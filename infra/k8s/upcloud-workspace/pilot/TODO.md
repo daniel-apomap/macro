@@ -52,11 +52,6 @@ are approved dependencies. Running an SMTP server is out of scope.
   notifications do not. [In-app notifications](../../self-host/notifications/)
   do not provide mail digests, mobile push or automatic replay after a missed
   live update.
-- **AI tab on the pilot:** Session creation can fail before the provider call.
-  The upstream grant trigger requires temporary tables even though the pilot
-  does not read the `source_items` projection. Apply the
-  [projection opt-out](../../self-host/upgrade/README.md#optional-soup-listing-projection)
-  without widening privileges, then retry a signed-in chat.
 - **Identity and calls:** no directory provisioning, domain auto-join,
   additional team creation or team deletion. Enrollment and offboarding are
   operator actions. Offboarding does not disconnect a participant already
@@ -70,9 +65,8 @@ are approved dependencies. Running an SMTP server is out of scope.
   document rooms, but no external file references. The isolated RustFS
   rehearsal verified exact attachment bytes before and after upgrading.
 - Repeat the [qualified chat check](HANDOFF.md#current-pilot-release) with
-  a pilot account and the live model provider. Earlier model-settings `503`
-  and session `404` responses did not recur in the isolated browser.
-  Investigate either separately if it returns.
+  a pilot account and the live model provider after the projection opt-out.
+  Treat an auth `503` as a separate availability issue.
 - Signed-in pilot delivery of opt-in captions and generated summaries;
   guest, member and admin controls on real devices.
 - A three-party call over UDP and again with UDP blocked. The synthetic
@@ -80,10 +74,9 @@ are approved dependencies. Running an SMTP server is out of scope.
 
 ## Maintenance follow-ups
 
-- PostgreSQL reached its ordinary connection limit during the AI
-  investigation. Set a connection budget across services and leave room for
-  auth and operator connections. Investigate any remaining session or model
-  settings `503`s separately from chat creation.
+- Set a [PostgreSQL connection budget](README.md#postgresql-connection-budget)
+  across services and leave room for auth and operator connections. The
+  server continued to reject connections after the chat creation fix.
 - The private connection gateway starts the upstream frecency aggregator, but
   its [database role](../../self-host/connections/gateway-grants.sql) only
   records events. The pilot logs show `frecency_events` permission errors.
