@@ -23,7 +23,7 @@ pub struct Params {
         (status = 500, body=String)
     )
 )]
-#[tracing::instrument(skip(state, user))]
+#[tracing::instrument(skip(state, user), fields(actor = %user.acting_entity()))]
 pub async fn handle_get_presigned_url(
     State(state): State<AppState>,
     user: MacroAuthorizationExtractor<AuthorizationService, UserOrInternal>,
@@ -46,7 +46,7 @@ pub async fn handle_get_presigned_url(
 
     // A presigned GET would outlive both session and parent authorization.
     // Keep the response shape, but return the same checked URL here.
-    if state.private_reads.is_some() {
+    if state.same_origin.is_some() {
         let url = format!(
             "{}/file/{file_id}",
             state.public_url.as_ref().as_ref().trim_end_matches('/')

@@ -101,14 +101,7 @@ pub async fn handle_bulk_delete_file(
                     results.push(DeleteResult {
                         file_id: file_id.clone(),
                         success: false,
-                        error: Some(
-                            if matches!(metadata_client, MetadataClient::Postgres(_)) {
-                                "not found"
-                            } else {
-                                "access denied"
-                            }
-                            .to_string(),
-                        ),
+                        error: Some("access denied".to_string()),
                     });
                 } else {
                     // Collect for deletion
@@ -188,6 +181,8 @@ pub async fn handle_bulk_delete_file(
             }
         }
 
+        // Same-origin files have no scaled variants, and their bucket identity
+        // cannot list.
         if matches!(metadata_client, MetadataClient::DynamoDb(_)) {
             for (_, file_id) in &successful_indices_and_ids {
                 let scaled_prefix = format!("file/{file_id}/");

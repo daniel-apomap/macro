@@ -116,8 +116,9 @@ async fn private_store_checks_all_read_routes_after_revocation(pool: PgPool) -> 
     let objects = macro_aws_config::s3_client().await;
     let reads = Arc::new(PrivateFileReads::new(repository, access));
     let files = Arc::new(SameOriginFiles {
+        internal_url: "http://localhost:8080".into(),
         metadata: metadata.clone(),
-        reads: reads.clone(),
+        reads,
         objects: objects.clone(),
         bucket: bucket.clone(),
         uploads: Semaphore::new(CONCURRENT_UPLOADS),
@@ -138,10 +139,7 @@ async fn private_store_checks_all_read_routes_after_revocation(pool: PgPool) -> 
         }),
         public_url,
         authorization_state: auth.clone(),
-        upload_target: UploadTarget::SameOrigin {
-            internal_url: "http://localhost:8080".into(),
-        },
-        private_reads: Some(reads),
+        same_origin: Some(files.clone()),
     };
     let app = crate::api::app(state, jwt.clone()).merge(router(files, auth, jwt));
     let owner = "macro|owner@example.com";

@@ -75,19 +75,9 @@ const INLINE_TYPES: [&str; 12] = [
     "audio/wav",
 ];
 
-/// Where [`AppState::upload_url`] points an upload.
-#[derive(Clone, Debug)]
-pub enum UploadTarget {
-    /// A presigned S3 URL, as on the hosted service.
-    Presigned,
-    /// This service. Browsers use the public URL; services the internal one.
-    SameOrigin { internal_url: String },
-}
-
-/// The metadata store, upload target and same-origin routes for a backend.
+/// The metadata store and, for PostgreSQL, the same-origin file routes.
 pub struct Backends {
     pub metadata_client: MetadataClient,
-    pub upload_target: UploadTarget,
     pub same_origin: Option<Arc<SameOriginFiles>>,
 }
 
@@ -108,7 +98,6 @@ pub async fn backends(
                         .to_owned(),
                 ),
             ),
-            upload_target: UploadTarget::Presigned,
             same_origin: None,
         }),
         MetadataBackend::Postgres => {
@@ -129,6 +118,7 @@ pub async fn backends(
             );
             let metadata = PgMetadataClient::new(pool);
             let files = Arc::new(SameOriginFiles {
+                internal_url,
                 metadata: metadata.clone(),
                 reads: Arc::new(PrivateFileReads::new(repository, access)),
                 objects: macro_aws_config::s3_client().await,
@@ -137,7 +127,6 @@ pub async fn backends(
             });
             Ok(Backends {
                 metadata_client: MetadataClient::Postgres(metadata),
-                upload_target: UploadTarget::SameOrigin { internal_url },
                 same_origin: Some(files),
             })
         }
@@ -190,9 +179,10 @@ impl AppState {
         file_id: &str,
         caller: &Caller,
     ) -> anyhow::Result<Option<MetadataObject>> {
-        match &self.private_reads {
-            Some(reads) => {
-                reads
+        match &self.same_origin {
+            Some(files) => {
+                files
+                    .reads
                     .read(
                         file_id,
                         &caller.authorization.user.macro_user_id,
@@ -215,15 +205,15 @@ impl AppState {
         content_type: String,
         content_length: Option<u64>,
     ) -> anyhow::Result<String> {
-        match &self.upload_target {
-            UploadTarget::Presigned => {
+        match &self.same_origin {
+            None => {
                 self.storage_client
                     .put_presigned_url(s3_key, content_type, content_length)
                     .await
             }
-            UploadTarget::SameOrigin { internal_url } => {
+            Some(files) => {
                 let base = match caller {
-                    UserOrInternalCaller::Internal => internal_url.as_str(),
+                    UserOrInternalCaller::Internal => files.internal_url.as_str(),
                     UserOrInternalCaller::User => self.public_url.as_ref(),
                 };
                 Ok(format!("{}/upload/{id}", base.trim_end_matches('/')))
@@ -236,8 +226,10 @@ pub type WorkspaceFileReads =
     PrivateFileReads<PgReadRepository, EntityAccessServiceImpl<PgAccessRepository>>;
 
 pub struct SameOriginFiles {
+    /// Where services upload; browsers use the public URL.
+    internal_url: String,
     metadata: PgMetadataClient,
-    pub reads: Arc<WorkspaceFileReads>,
+    reads: Arc<WorkspaceFileReads>,
     objects: aws_sdk_s3::Client,
     bucket: String,
     uploads: Semaphore,

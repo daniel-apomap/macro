@@ -57,11 +57,7 @@ pub async fn setup_and_serve(
         config: Arc::new(config),
         public_url,
         authorization_state: authorization_state.clone(),
-        upload_target: backends.upload_target,
-        private_reads: backends
-            .same_origin
-            .as_ref()
-            .map(|files| files.reads.clone()),
+        same_origin: backends.same_origin.clone(),
     };
 
     let state_clone = state.clone();
@@ -102,7 +98,7 @@ pub async fn setup_and_serve(
 /// session scope it signs before any handler runs: this service has no
 /// database to look its correlation up in, so it checks the signed claim.
 fn app(state: AppState, jwt_validation_args: JwtValidationArgs) -> Router {
-    let private = state.private_reads.is_some();
+    let private = state.same_origin.is_some();
     let app = Router::new()
         .nest(
             "/api", // needed for cdn routing
