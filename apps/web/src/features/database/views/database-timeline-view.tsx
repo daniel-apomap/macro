@@ -6,6 +6,7 @@ import {
 } from '@app/components/gantt/gantt-date';
 import type { GanttGroupMove } from '@app/components/gantt/gantt-group-drag';
 import { ganttPlacedRange } from '@app/components/gantt/gantt-time';
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import CaretRightIcon from '@icon/system/regular/caret-right.svg';
 import { cn, Layer } from '@ui';
@@ -130,7 +131,7 @@ export function DatabaseTimelineView(props: DatabaseTimelineViewProps) {
         fallback={
           <div class="flex flex-1 flex-col items-start px-5 py-8">
             <p class="text-sm text-ink-muted">
-              Choose a time range column to lay records out on the timeline.
+              {t('databaseEditor.chooseTimelineRange')}
             </p>
             <Show when={props.onViewChange}>
               {(changeView) => (
@@ -141,7 +142,7 @@ export function DatabaseTimelineView(props: DatabaseTimelineViewProps) {
                     changeView()({ layout: { kind: 'table', columns: [] } })
                   }
                 >
-                  Open table
+                  {t('databaseEditor.openTable')}
                 </Button>
               )}
             </Show>
@@ -378,13 +379,15 @@ function TimelineChart(
             )}
           </Show>
           <div class="grid flex-1 place-items-center text-sm text-ink-muted">
-            {props.filtered ? 'No records match this view.' : 'No records'}
+            {props.filtered
+              ? t('databaseEditor.noRecordsMatchView')
+              : t('databaseEditor.noRecords')}
           </div>
         </Match>
         <Match when={true}>
           <Show when={!props.rows.length}>
             <p role="status" class="px-5 py-2 text-xs text-ink-muted">
-              Drag across the timeline to add a record.
+              {t('databaseEditor.dragToAddTimelineRecord')}
             </p>
           </Show>
           <Gantt.Root
@@ -426,7 +429,7 @@ function TimelineChart(
                 }
                 onCreateAt={createAt}
               >
-                <Gantt.Chart label="Timeline">
+                <Gantt.Chart label={t('databaseEditor.timeline')}>
                   <Gantt.Header />
                   <Gantt.Rows
                     items={items()}
@@ -578,7 +581,7 @@ function TimelineRecordRow(props: {
                   when={props.record.range}
                   fallback={
                     <span class="block truncate text-xxs leading-3 text-ink-muted">
-                      No dates
+                      {t('databaseEditor.noDates')}
                     </span>
                   }
                 >

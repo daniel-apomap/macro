@@ -1,20 +1,12 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import Calendar from '@corvu/calendar';
 import CaretLeft from '@icon/system/regular/caret-left.svg';
 import CaretRight from '@icon/system/regular/caret-right.svg';
-import { Index } from 'solid-js';
+import { createMemo, Index } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { createTouchPress } from '../primitives/create-touch-press';
 import { EditorPopup } from './EditorPopup';
 
-const monthLabel = new Intl.DateTimeFormat('en-US', {
-  month: 'long',
-  year: 'numeric',
-}).format;
-const weekdayLong = new Intl.DateTimeFormat('en-US', { weekday: 'long' })
-  .format;
-const weekdayNarrow = new Intl.DateTimeFormat('en-US', { weekday: 'narrow' })
-  .format;
-const dayLabel = new Intl.DateTimeFormat('en-US', { dateStyle: 'full' }).format;
 const DAY_KEYS: Record<string, number> = {
   ArrowLeft: -1,
   ArrowRight: 1,
@@ -66,6 +58,18 @@ export function CellDatePicker(props: {
   onPick: (day: Date) => void;
   onDismiss: () => void;
 }) {
+  const dates = createMemo(() => {
+    const locale = formatLocale();
+    return {
+      month: new Intl.DateTimeFormat(locale, {
+        month: 'long',
+        year: 'numeric',
+      }),
+      weekday: new Intl.DateTimeFormat(locale, { weekday: 'long' }),
+      weekdayShort: new Intl.DateTimeFormat(locale, { weekday: 'narrow' }),
+      day: new Intl.DateTimeFormat(locale, { dateStyle: 'full' }),
+    };
+  });
   const navigation =
     'flex size-7 items-center justify-center rounded-md text-ink-muted hover:bg-hover hover:text-ink touch:size-10';
   return (
@@ -88,7 +92,7 @@ export function CellDatePicker(props: {
             <div data-cell-date-picker>
               <div class="flex items-center gap-0.5">
                 <Calendar.Label class="min-w-0 flex-1 truncate px-1 text-xs font-medium">
-                  {monthLabel(calendar.month)}
+                  {dates().month.format(calendar.month)}
                 </Calendar.Label>
                 <button
                   {...createTouchPress(() =>
@@ -96,7 +100,7 @@ export function CellDatePicker(props: {
                   )}
                   type="button"
                   tabIndex={-1}
-                  aria-label="Previous month"
+                  aria-label={t('common.previousMonth')}
                   class={navigation}
                 >
                   <CaretLeft class="size-3" />
@@ -107,7 +111,7 @@ export function CellDatePicker(props: {
                   )}
                   type="button"
                   tabIndex={-1}
-                  aria-label="Next month"
+                  aria-label={t('common.nextMonth')}
                   class={navigation}
                 >
                   <CaretRight class="size-3" />
@@ -119,10 +123,10 @@ export function CellDatePicker(props: {
                     <Index each={calendar.weekdays}>
                       {(weekday) => (
                         <Calendar.HeadCell
-                          abbr={weekdayLong(weekday())}
+                          abbr={dates().weekday.format(weekday())}
                           class="h-7 text-center text-[10px] font-medium text-ink-extra-muted"
                         >
-                          {weekdayNarrow(weekday())}
+                          {dates().weekdayShort.format(weekday())}
                         </Calendar.HeadCell>
                       )}
                     </Index>
@@ -143,6 +147,7 @@ export function CellDatePicker(props: {
                                   {...press}
                                   day={day()}
                                   month={calendar.month}
+                                  aria-label={dates().day.format(day())}
                                   tabIndex={-1}
                                   data-active={
                                     day().getTime() === props.day.getTime()
@@ -168,7 +173,7 @@ export function CellDatePicker(props: {
                 </tbody>
               </Calendar.Table>
               <span class="sr-only" aria-live="polite">
-                {dayLabel(props.day)}
+                {dates().day.format(props.day)}
               </span>
             </div>
           )}

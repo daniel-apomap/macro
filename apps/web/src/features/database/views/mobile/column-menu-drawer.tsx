@@ -64,7 +64,11 @@ export function ColumnMenuDrawer(props: ColumnMenuProps) {
     >
       <MobileDrawer.Portal>
         <MobileDrawer.Overlay />
-        <MobileDrawer.Content aria-label={`${props.column.name} column`}>
+        <MobileDrawer.Content
+          aria-label={t('databaseEditor.namedColumn', {
+            name: props.column.name,
+          })}
+        >
           <MobileDrawer.Handle />
           <p class="shrink-0 px-4 pb-4 text-sm font-medium break-words text-ink-muted">
             {props.column.name}
@@ -84,7 +88,7 @@ export function ColumnMenuDrawer(props: ColumnMenuProps) {
                           }
                         >
                           <MobileDrawer.Item type="button" disabled>
-                            This column cannot be deleted
+                            {t('databaseEditor.columnCannotDelete')}
                           </MobileDrawer.Item>
                         </Show>
                         <For each={actionsIn(group)}>
@@ -163,10 +167,14 @@ function ChangeTypeRow(props: {
         relation={!!props.types.column.relation}
         percentage={!!props.types.column.percentage}
       />
-      <span class="flex-1 text-left">Change type</span>
+      <span class="flex-1 text-left">{t('databaseEditor.changeType')}</span>
       <Show
         when={!choices.protectedType()}
-        fallback={<span class="text-xs text-ink-muted">Protected</span>}
+        fallback={
+          <span class="text-xs text-ink-muted">
+            {t('databaseEditor.protected')}
+          </span>
+        }
       >
         <span class="max-w-[45%] truncate text-xs text-ink-muted">
           {choices.currentLabel()}
@@ -209,12 +217,14 @@ function ColumnTypePage(props: {
         <ArrowLeftIcon class="size-4" />
         {t('common.back')}
       </MobileDrawer.Item>
-      <MobileDrawer.Label id={props.labelId}>Change type</MobileDrawer.Label>
+      <MobileDrawer.Label id={props.labelId}>
+        {t('databaseEditor.changeType')}
+      </MobileDrawer.Label>
       <Show
         when={!choices.checking()}
         fallback={
           <p role="status" class="px-4 py-3 text-xs text-ink-muted">
-            Checking values…
+            {t('databaseEditor.checkingValues')}
           </p>
         }
       >
@@ -225,7 +235,7 @@ function ColumnTypePage(props: {
           <For each={choices.types()}>
             {(type) => (
               <TypeRow
-                label={type.label}
+                label={t(type.labelKey)}
                 cast={choices.castOf(type.to)}
                 icon={
                   <PropertyIcon
@@ -237,7 +247,7 @@ function ColumnTypePage(props: {
                 selected={choices.selected(type.to)}
                 onSelect={() => {
                   if (choices.selected(type.to)) props.onKeep();
-                  else choices.choose(type.label, type.to);
+                  else choices.choose(type.label, type.to, type.labelKey);
                 }}
               />
             )}
@@ -250,13 +260,15 @@ function ColumnTypePage(props: {
                 onClick={() => onFormula()()}
               >
                 <FunctionIcon class="size-4 shrink-0 text-ink-muted" />
-                Formula
+                {t('databaseEditor.formula')}
               </MobileDrawer.Item>
             )}
           </Show>
         </MobileDrawer.Section>
         <Show when={choices.tablesHere().length}>
-          <MobileDrawer.Label>Related table</MobileDrawer.Label>
+          <MobileDrawer.Label>
+            {t('databaseEditor.relatedTable')}
+          </MobileDrawer.Label>
           <MobileDrawer.Section class="flex shrink-0 flex-col">
             <For each={choices.tablesHere()}>{relationRow}</For>
           </MobileDrawer.Section>

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { Button } from '@ui/components/Button';
 import { DatePicker } from '@ui/components/DatePicker';
 import { Dialog } from '@ui/components/Dialog';
@@ -21,13 +22,16 @@ export function TaskDeadlineMoveDialog(props: {
     >
       <div class="flex flex-col gap-4 p-5">
         <Dialog.Title id={titleId} class="text-base font-medium">
-          Reschedule task
+          {t('workspaceTasks.rescheduleTask')}
         </Dialog.Title>
         <p class="text-sm text-ink-muted">
-          Choose a due date in {props.picker?.label}.
+          {t('workspaceTasks.chooseDueDateInBucket', {
+            bucket: props.picker?.label ?? '',
+          })}
         </p>
         <DatePicker
-          aria-label="New task due date"
+          aria-label={t('workspaceTasks.newTaskDueDate')}
+          placeholder={t('workspaceTasks.selectDate')}
           required
           value={props.picker?.value ?? ''}
           min={props.picker?.min}
@@ -35,13 +39,13 @@ export function TaskDeadlineMoveDialog(props: {
           onChange={props.onChange}
         />
         <div class="flex justify-end gap-2">
-          <Button onClick={props.onCancel}>Cancel</Button>
+          <Button onClick={props.onCancel}>{t('common.cancel')}</Button>
           <Button
             variant="accent"
             disabled={!props.picker?.value}
             onClick={props.onApply}
           >
-            Apply
+            {t('workspaceTasks.apply')}
           </Button>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { type TranslationKey, t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { queryReadyGate } from '@queries/gate';
@@ -18,6 +19,68 @@ import {
   useWorkspaceFeaturesQuery,
 } from './queries/workspace-features';
 
+const featureMessages: Partial<
+  Record<string, { label: TranslationKey; description: TranslationKey }>
+> = {
+  'enable-gantt': {
+    label: 'workspaceAdmin.ganttLabel',
+    description: 'workspaceAdmin.ganttDescription',
+  },
+  'enable-recent-view': {
+    label: 'workspaceAdmin.recentViewLabel',
+    description: 'workspaceAdmin.recentViewDescription',
+  },
+  'enable-history-component': {
+    label: 'workspaceAdmin.documentHistoryLabel',
+    description: 'workspaceAdmin.documentHistoryDescription',
+  },
+  'enable-carousel-create-menu': {
+    label: 'workspaceAdmin.carouselCreateLabel',
+    description: 'workspaceAdmin.carouselCreateDescription',
+  },
+  'enable-chat-sidebar-sections': {
+    label: 'workspaceAdmin.chatSectionsLabel',
+    description: 'workspaceAdmin.chatSectionsDescription',
+  },
+  'enable-chat-sidebar-section-resize': {
+    label: 'workspaceAdmin.chatSectionResizeLabel',
+    description: 'workspaceAdmin.chatSectionResizeDescription',
+  },
+  'enable-channel-threads-preview': {
+    label: 'workspaceAdmin.chatThreadsLabel',
+    description: 'workspaceAdmin.chatThreadsDescription',
+  },
+  'enable-task-start-date': {
+    label: 'workspaceAdmin.taskStartDateLabel',
+    description: 'workspaceAdmin.taskStartDateDescription',
+  },
+  'enable-task-templates': {
+    label: 'workspaceAdmin.taskTemplatesLabel',
+    description: 'workspaceAdmin.taskTemplatesDescription',
+  },
+  'enable-entity-appearance': {
+    label: 'workspaceAdmin.entityAppearanceLabel',
+    description: 'workspaceAdmin.entityAppearanceDescription',
+  },
+  'enable-activity-feed': {
+    label: 'workspaceAdmin.activityFeedLabel',
+    description: 'workspaceAdmin.activityFeedDescription',
+  },
+  'enable-tag-team-sharing': {
+    label: 'workspaceAdmin.tagTeamSharingLabel',
+    description: 'workspaceAdmin.tagTeamSharingDescription',
+  },
+  'enable-crm-merge': {
+    label: 'workspaceAdmin.crmMergeLabel',
+    description: 'workspaceAdmin.crmMergeDescription',
+  },
+};
+
+function featureLabel(feature: WorkspaceFeature): string {
+  const messages = featureMessages[feature.key];
+  return messages ? t(messages.label) : feature.label;
+}
+
 /**
  * Settings → Features in a self-hosted workspace: team owners and admins turn
  * catalog flags on or off for everyone. Values apply when the app next loads.
@@ -37,36 +100,41 @@ export function WorkspaceFeatures() {
       { [feature.key]: value },
       {
         onSuccess: () => setSaved(true),
-        onError: () => toast.failure(`Couldn't change ${feature.label}`),
+        onError: () =>
+          toast.failure(
+            t('workspaceAdmin.featureChangeFailed', {
+              feature: featureLabel(feature),
+            })
+          ),
       }
     );
   };
 
   return (
     <SettingsPage
-      title="Features"
-      description="Turn optional features on or off for everyone in this workspace. A change applies when each person next loads or reloads the app."
+      title={t('settingsNav.tabFeatures')}
+      description={t('workspaceAdmin.featuresDescription')}
     >
       <Show when={saved()}>
         <SettingsCard>
           <SettingsRow
-            label="Reload to see your changes"
-            description="This window, and everyone else's, keeps the features it loaded with until it reloads."
+            label={t('workspaceAdmin.featuresReload')}
+            description={t('workspaceAdmin.featuresReloadDescription')}
           />
         </SettingsCard>
       </Show>
 
       <Show when={query.isPending}>
         <SettingsCard>
-          <SettingsRow label="Loading features…" muted />
+          <SettingsRow label={t('workspaceAdmin.featuresLoading')} muted />
         </SettingsCard>
       </Show>
 
       <Show when={query.isError && !values()}>
         <SettingsCard>
           <SettingsRow
-            label="Couldn't load the workspace's features"
-            description="Everyone keeps this build's defaults until they load."
+            label={t('workspaceAdmin.featuresLoadFailed')}
+            description={t('workspaceAdmin.featuresLoadFailedDescription')}
           >
             <Button
               variant="secondary"
@@ -75,7 +143,7 @@ export function WorkspaceFeatures() {
                 fireAndForget(query.refetch(), 'workspace-features')
               }
             >
-              Retry
+              {t('common.retry')}
             </Button>
           </SettingsRow>
         </SettingsCard>
@@ -91,16 +159,21 @@ export function WorkspaceFeatures() {
             >
               {(feature) => {
                 const value = () => stored().flags[feature.key];
+                const messages = featureMessages[feature.key];
                 return (
                   <SettingsRow
-                    label={feature.label}
+                    target={feature.label}
+                    label={featureLabel(feature)}
                     description={
                       <>
-                        {feature.description}
+                        {messages
+                          ? t(messages.description)
+                          : feature.description}
                         <Show when={value() !== undefined}>
                           <span class="block">
-                            Set for this workspace. The default is{' '}
-                            {feature.buildDefault ? 'on' : 'off'}.
+                            {feature.buildDefault
+                              ? t('workspaceAdmin.featureDefaultOn')
+                              : t('workspaceAdmin.featureDefaultOff')}
                           </span>
                         </Show>
                       </>
@@ -111,15 +184,17 @@ export function WorkspaceFeatures() {
                         variant="ghost"
                         size="sm"
                         disabled={save.isPending}
-                        aria-label={`Reset ${feature.label} to the default`}
+                        aria-label={t('workspaceAdmin.featureResetLabel', {
+                          feature: featureLabel(feature),
+                        })}
                         onClick={() => change(feature, null)}
                       >
-                        Reset
+                        {t('viewMenus.reset')}
                       </Button>
                     </Show>
                     <ToggleSwitch
                       size="md"
-                      aria-label={feature.label}
+                      aria-label={featureLabel(feature)}
                       checked={value() ?? feature.buildDefault}
                       disabled={save.isPending}
                       onChange={(enabled) => change(feature, enabled)}

@@ -1,6 +1,7 @@
 import { ListSkeleton } from '@app/components/view-shell/ListSkeleton';
 import { openChatWithInput } from '@app/features/chat/ChatWithAgentButton';
 import { toQuerySchema } from '@app/features/database-query/queries/query-source';
+import { t } from '@app/lib/i18n';
 import { createSearchParams } from '@app/lib/split-router';
 import { usePending } from '@app/observability/flow';
 import { useGlobalBlockOrchestrator } from '@components/app/GlobalAppState';
@@ -142,7 +143,7 @@ const Block: Component = () => {
           rowId: target.rowId,
         });
       } catch {
-        toast.failure('This related record could not be opened.');
+        toast.failure(t('databaseEditor.openRelatedRecordFailed'));
       }
       return;
     }
@@ -256,7 +257,7 @@ const Block: Component = () => {
     hotkey: 'cmd+f',
     hotkeyToken: TOKENS.database.search,
     scopeId: panel.splitHotkeyScope,
-    description: 'Search database',
+    description: () => t('databaseEditor.searchDatabase'),
     runWithInputFocused: true,
     keyDownHandler: () => {
       search.open();
@@ -280,7 +281,11 @@ const Block: Component = () => {
         dismissStyle: 'icon',
         actionLayout: 'inline',
         actions: [
-          { label: 'Undo', icon: ArrowCounterClockwise, onClick: undo },
+          {
+            label: t('entityActions.undo'),
+            icon: ArrowCounterClockwise,
+            onClick: undo,
+          },
         ],
       }),
   });
@@ -289,7 +294,7 @@ const Block: Component = () => {
     hotkey: 'cmd+z',
     hotkeyToken: TOKENS.database.undo,
     scopeId: panel.splitHotkeyScope,
-    description: 'Undo your last edit',
+    description: () => t('databaseEditor.undoEdit'),
     condition: databaseUndo.canUndo,
     keyDownHandler: () => {
       fireAndForget(databaseUndo.undo(), 'database-view');
@@ -300,7 +305,7 @@ const Block: Component = () => {
     hotkey: 'shift+cmd+z',
     hotkeyToken: TOKENS.database.redo,
     scopeId: panel.splitHotkeyScope,
-    description: 'Redo your last undo',
+    description: () => t('databaseEditor.redoEdit'),
     condition: databaseUndo.canRedo,
     keyDownHandler: () => {
       fireAndForget(databaseUndo.redo(), 'database-view');
@@ -449,11 +454,13 @@ const Block: Component = () => {
                 class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
                 role="alert"
               >
-                <p class="font-medium">This database could not be displayed</p>
+                <p class="font-medium">
+                  {t('databaseEditor.displayDatabaseFailed')}
+                </p>
                 <p class="max-w-md text-sm text-ink-muted">
                   {error instanceof Error
                     ? error.message
-                    : 'Please try opening it again.'}
+                    : t('databaseEditor.retryOpenDatabase')}
                 </p>
                 <Button
                   variant="secondary"
@@ -462,7 +469,7 @@ const Block: Component = () => {
                     fireAndForget(detailQuery.refetch(), 'database-view');
                   }}
                 >
-                  Try again
+                  {t('common.tryAgain')}
                 </Button>
               </div>
             )}
@@ -475,9 +482,11 @@ const Block: Component = () => {
                     class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
                     role="alert"
                   >
-                    <p class="font-medium">Could not open this database</p>
+                    <p class="font-medium">
+                      {t('databaseEditor.openDatabaseFailed')}
+                    </p>
                     <p class="max-w-md text-sm text-ink-muted">
-                      It may be unavailable, or you may no longer have access.
+                      {t('databaseEditor.databaseUnavailableHint')}
                     </p>
                     <Button
                       variant="secondary"
@@ -485,7 +494,7 @@ const Block: Component = () => {
                         fireAndForget(detailQuery.refetch(), 'database-view')
                       }
                     >
-                      Try again
+                      {t('common.tryAgain')}
                     </Button>
                   </div>
                 }
@@ -526,7 +535,7 @@ const Block: Component = () => {
                                     creations.retry(shown().view.id)
                                   }
                                 >
-                                  Retry
+                                  {t('common.retry')}
                                 </Button>
                                 <Button
                                   variant="ghost"
@@ -536,7 +545,7 @@ const Block: Component = () => {
                                     selectView();
                                   }}
                                 >
-                                  Dismiss
+                                  {t('common.dismiss')}
                                 </Button>
                               </div>
                             )}
@@ -675,7 +684,7 @@ function DatabaseSkeleton() {
     <div
       class="flex min-h-0 flex-1 flex-col gap-3 px-6 py-3"
       aria-busy="true"
-      aria-label="Loading database"
+      aria-label={t('databaseEditor.loadingDatabase')}
     >
       <div class="mb-3 flex gap-2">
         <For each={[0, 1]}>{() => <ListSkeleton.Bar class="h-8 w-24" />}</For>

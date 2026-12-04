@@ -5,6 +5,7 @@
  * "[Text]" prompts.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import type {
   SmartArtCatalog,
   SmartArtPreviewSpec,
@@ -13,13 +14,33 @@ import X from '@icon/system/regular/x.svg';
 import { Button } from '@ui/components/Button';
 import { Dialog } from '@ui/components/Dialog';
 import { createSignal, For, Show } from 'solid-js';
-import {
-  CATEGORIES,
-  LAYOUT_DESCRIPTIONS,
-  layoutsIn,
-} from '../../core/smartart';
+import { layoutsIn } from '../../core/smartart';
 import type { PreviewState } from '../../primitives/create-smart-art';
 import { SmartArtPreview } from './smartart-preview';
+
+const CATEGORIES = [
+  { id: 'all', label: 'slidePanels.allCategories' },
+  { id: 'list', label: 'slidePanels.smartArtList' },
+  { id: 'process', label: 'slidePanels.smartArtProcess' },
+  { id: 'cycle', label: 'slidePanels.smartArtCycle' },
+  { id: 'hierarchy', label: 'slidePanels.smartArtHierarchy' },
+  { id: 'relationship', label: 'slidePanels.smartArtRelationship' },
+  { id: 'pyramid', label: 'slidePanels.smartArtPyramid' },
+] satisfies { id: string; label: TranslationKey }[];
+
+const LAYOUT_DESCRIPTIONS: Record<string, TranslationKey | undefined> = {
+  default: 'slidePanels.smartArtDefaultDescription',
+  vList2: 'slidePanels.smartArtVerticalListDescription',
+  hList1: 'slidePanels.smartArtHorizontalListDescription',
+  process1: 'slidePanels.smartArtProcessDescription',
+  chevron1: 'slidePanels.smartArtChevronDescription',
+  cycle2: 'slidePanels.smartArtCycleDescription',
+  radial1: 'slidePanels.smartArtRadialDescription',
+  hierarchy1: 'slidePanels.smartArtHierarchyDescription',
+  orgChart1: 'slidePanels.smartArtOrgChartDescription',
+  venn1: 'slidePanels.smartArtVennDescription',
+  pyramid1: 'slidePanels.smartArtPyramidDescription',
+};
 
 export function SmartArtDialog(props: {
   catalog: SmartArtCatalog | undefined;
@@ -58,12 +79,12 @@ export function SmartArtDialog(props: {
         data-testid="pptx-smartart-dialog"
       >
         <h2 class="font-semibold text-ink text-sm">
-          Choose a SmartArt Graphic
+          {t('slidePanels.chooseSmartArt')}
         </h2>
         <div class="flex h-[min(420px,60vh)] gap-3">
           <div
             role="listbox"
-            aria-label="Categories"
+            aria-label={t('slidePanels.categories')}
             class="flex w-32 shrink-0 flex-col gap-0.5 overflow-y-auto"
           >
             <For each={CATEGORIES}>
@@ -79,14 +100,14 @@ export function SmartArtDialog(props: {
                   }}
                   onClick={() => choose(c.id)}
                 >
-                  {c.label}
+                  {t(c.label)}
                 </button>
               )}
             </For>
           </div>
           <div
             role="listbox"
-            aria-label="Layouts"
+            aria-label={t('slidesEditor.layouts')}
             class="grid min-w-0 flex-1 auto-rows-min grid-cols-3 gap-2 overflow-y-auto rounded-lg border border-edge-muted p-2"
           >
             <For each={layouts()}>
@@ -151,9 +172,13 @@ export function SmartArtDialog(props: {
                   >
                     {layout().name}
                   </div>
-                  <p class="text-ink-muted text-xs leading-snug">
-                    {LAYOUT_DESCRIPTIONS[layout().short] ?? ''}
-                  </p>
+                  <Show when={LAYOUT_DESCRIPTIONS[layout().short]}>
+                    {(key) => (
+                      <p class="text-ink-muted text-xs leading-snug">
+                        {t(key())}
+                      </p>
+                    )}
+                  </Show>
                 </>
               )}
             </Show>
@@ -161,7 +186,7 @@ export function SmartArtDialog(props: {
         </div>
         <div class="flex items-center justify-end gap-2 pt-1">
           <Button size="sm" variant="ghost" onClick={props.onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             size="sm"
@@ -170,12 +195,12 @@ export function SmartArtDialog(props: {
             disabled={!current()}
             onClick={ok}
           >
-            OK
+            {t('slidePanels.ok')}
           </Button>
         </div>
         <Button
-          aria-label="Close"
-          tooltip="Close"
+          aria-label={t('common.close')}
+          tooltip={t('common.close')}
           size="icon-sm"
           variant="ghost"
           class="absolute top-3 right-3"

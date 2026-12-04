@@ -1,5 +1,6 @@
 import { useAnalytics } from '@app/lib/analytics/analytics-context';
 import type { AccountDeletionReason } from '@app/lib/analytics/app-events';
+import { type PluralKey, type TranslationKey, t } from '@app/lib/i18n';
 import { usePending } from '@app/observability/flow';
 import { useHasPaidAccess } from '@core/auth';
 import { useLogout } from '@core/auth/logout';
@@ -67,11 +68,19 @@ const DELETE_HOLD_MS = 5000;
 // 16 megabytes
 const MAX_PROFILE_PICTURE_SIZE = 16 * 1000 * 1000;
 
+const selfhost = import.meta.env.MODE === 'selfhost';
+
+function accountText(key: Exclude<TranslationKey, PluralKey>, hosted: string) {
+  return selfhost ? t(key) : hosted;
+}
+
 async function uploadProfilePicture(
   file: File
 ): Promise<{ id: string; url: string } | void> {
   if (file.size > MAX_PROFILE_PICTURE_SIZE) {
-    toast.failure('Image size too large');
+    toast.failure(
+      accountText('workspaceAccount.imageTooLarge', 'Image size too large')
+    );
     return;
   }
 
@@ -83,12 +92,22 @@ async function uploadProfilePicture(
     const url = staticFileIdEndpoint(id);
     const response = await authServiceClient.putProfilePicture({ url });
     if (response.isErr()) {
-      toast.failure('Failed to upload profile picture');
+      toast.failure(
+        accountText(
+          'workspaceAccount.uploadProfilePictureFailed',
+          'Failed to upload profile picture'
+        )
+      );
       return;
     }
     return { id, url };
   } catch (_error) {
-    toast.failure('Failed to upload profile picture');
+    toast.failure(
+      accountText(
+        'workspaceAccount.uploadProfilePictureFailed',
+        'Failed to upload profile picture'
+      )
+    );
     return;
   }
 }
@@ -97,12 +116,22 @@ async function removeProfilePicture(): Promise<boolean> {
   try {
     const response = await authServiceClient.putProfilePicture({ url: '' });
     if (response.isErr()) {
-      toast.failure('Failed to remove profile picture');
+      toast.failure(
+        accountText(
+          'workspaceAccount.removeProfilePictureFailed',
+          'Failed to remove profile picture'
+        )
+      );
       return false;
     }
     return true;
   } catch (_error) {
-    toast.failure('Failed to remove profile picture');
+    toast.failure(
+      accountText(
+        'workspaceAccount.removeProfilePictureFailed',
+        'Failed to remove profile picture'
+      )
+    );
     return false;
   }
 }
@@ -182,7 +211,12 @@ function ProfilePictureRow(props: { userId: string }) {
 
   return (
     <>
-      <Row label="Profile Picture">
+      <Row
+        label={accountText(
+          'workspaceAccount.profilePicture',
+          'Profile Picture'
+        )}
+      >
         <div class="relative size-12 shrink-0">
           <Show
             when={profilePictureUrl()}
@@ -192,7 +226,10 @@ function ProfilePictureRow(props: { userId: string }) {
               <span
                 tabindex="0"
                 role="button"
-                aria-label="Upload profile picture"
+                aria-label={accountText(
+                  'workspaceAccount.uploadProfilePicture',
+                  'Upload profile picture'
+                )}
                 onClick={pickProfilePicture}
                 class="flex size-full items-center justify-center rounded-full bg-edge text-ink-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
@@ -206,7 +243,10 @@ function ProfilePictureRow(props: { userId: string }) {
               <Dropdown.Trigger
                 as="div"
                 tabindex="0"
-                aria-label="Edit profile picture"
+                aria-label={accountText(
+                  'workspaceAccount.editProfilePicture',
+                  'Edit profile picture'
+                )}
                 class="group block size-full outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <div class="size-full overflow-hidden rounded-full">
@@ -223,18 +263,26 @@ function ProfilePictureRow(props: { userId: string }) {
                   <PencilIcon class="size-5" />
                 </div>
               </Dropdown.Trigger>
-              <Dropdown.Content class="w-48">
+              <Dropdown.Content
+                class={selfhost ? 'min-w-48 max-w-[22rem]' : 'w-48'}
+              >
                 <Dropdown.Group>
                   <Dropdown.Item onSelect={pickProfilePicture}>
                     <IconUpload class="size-4" />
-                    Upload new picture
+                    {accountText(
+                      'workspaceAccount.uploadNewPicture',
+                      'Upload new picture'
+                    )}
                   </Dropdown.Item>
                   <Dropdown.Item
                     class="text-failure"
                     onSelect={() => setShowRemoveConfirmModal(true)}
                   >
                     <TrashIcon class="size-4" />
-                    Remove picture
+                    {accountText(
+                      'workspaceAccount.removePicture',
+                      'Remove picture'
+                    )}
                   </Dropdown.Item>
                 </Dropdown.Group>
               </Dropdown.Content>
@@ -251,12 +299,18 @@ function ProfilePictureRow(props: { userId: string }) {
         <Panel depth={2} class="rounded-xl">
           <Panel.Header class="px-6">
             <Dialog.Title class="text-ink text-sm font-semibold">
-              Remove profile picture
+              {accountText(
+                'workspaceAccount.removeProfilePicture',
+                'Remove profile picture'
+              )}
             </Dialog.Title>
           </Panel.Header>
           <Panel.Body class="p-6 font-sans flex flex-col gap-3">
             <Dialog.Description class="text-ink-muted text-sm/tight font-normal">
-              Remove your current profile picture?
+              {accountText(
+                'workspaceAccount.removeProfilePicturePrompt',
+                'Remove your current profile picture?'
+              )}
             </Dialog.Description>
             <div class="pt-3 justify-end items-center gap-3 inline-flex">
               <Button
@@ -264,14 +318,14 @@ function ProfilePictureRow(props: { userId: string }) {
                 disabled={isRemoving()}
                 onClick={() => setShowRemoveConfirmModal(false)}
               >
-                Cancel
+                {accountText('common.cancel', 'Cancel')}
               </Button>
               <Button
                 variant="secondary"
                 disabled={isRemoving()}
                 onClick={handleRemove}
               >
-                Remove
+                {accountText('workspaceAccount.remove', 'Remove')}
               </Button>
             </div>
           </Panel.Body>
@@ -384,17 +438,30 @@ export function Account() {
 
       if (!deleted) {
         setIsDeleting(false);
-        toast.failure('Unable to delete your account. Please try again.');
+        toast.failure(
+          accountText(
+            'workspaceAccount.deleteAccountFailed',
+            'Unable to delete your account. Please try again.'
+          )
+        );
       }
     } catch {
       setIsDeleting(false);
-      toast.failure('Unable to delete your account. Please try again.');
+      toast.failure(
+        accountText(
+          'workspaceAccount.deleteAccountFailed',
+          'Unable to delete your account. Please try again.'
+        )
+      );
     }
   };
 
   return (
-    <SettingsPage title="Account">
-      <SettingsSection title="Profile">
+    <SettingsPage title={accountText('settingsNav.tabAccount', 'Account')}>
+      <SettingsSection
+        title={accountText('workspaceAccount.profile', 'Profile')}
+        target="Profile"
+      >
         <SettingsCard>
           <Show when={ENABLE_PROFILE_PICTURES}>
             <Show when={userId()} keyed>
@@ -402,7 +469,7 @@ export function Account() {
             </Show>
           </Show>
 
-          <Row label="Email">
+          <Row label={accountText('workspaceAccount.emailAddress', 'Email')}>
             <Tooltip
               as="span"
               label={email() ?? ''}
@@ -416,7 +483,7 @@ export function Account() {
             </Tooltip>
           </Row>
 
-          <Row label="First Name">
+          <Row label={accountText('workspaceAccount.firstName', 'First Name')}>
             <NameInput
               value={firstName()}
               onSave={(newValue) =>
@@ -427,11 +494,17 @@ export function Account() {
                   setUpdatedFirstName
                 )
               }
-              placeholder="Enter First Name"
+              placeholder={accountText(
+                'workspaceAccount.firstNamePlaceholder',
+                'Enter First Name'
+              )}
+              aria-label={
+                selfhost ? t('workspaceAccount.firstName') : undefined
+              }
             />
           </Row>
 
-          <Row label="Last Name">
+          <Row label={accountText('workspaceAccount.lastName', 'Last Name')}>
             <NameInput
               value={lastName()}
               onSave={(newValue) =>
@@ -442,7 +515,11 @@ export function Account() {
                   setUpdatedLastName
                 )
               }
-              placeholder="Enter Last Name"
+              placeholder={accountText(
+                'workspaceAccount.lastNamePlaceholder',
+                'Enter Last Name'
+              )}
+              aria-label={selfhost ? t('workspaceAccount.lastName') : undefined}
             />
           </Row>
         </SettingsCard>
@@ -455,12 +532,15 @@ export function Account() {
       {/* A bare card like the plan card above, so the two match in height. */}
       <SettingsCard>
         <SettingsRow
-          label="Log out"
-          description="Sign out of Macro on this device."
+          label={accountText('settingsNav.logOut', 'Log out')}
+          description={accountText(
+            'workspaceAccount.logOutDescription',
+            'Sign out of Macro on this device.'
+          )}
         >
           <Button variant="secondary" size="sm" onClick={() => logout()}>
             <SignOutIcon class="size-4" />
-            Log out
+            {accountText('settingsNav.logOut', 'Log out')}
           </Button>
         </SettingsRow>
       </SettingsCard>
@@ -469,8 +549,12 @@ export function Account() {
           Log out. */}
       <SettingsRow
         class="px-5"
-        label="Delete account"
-        description="Permanently delete your account and all associated data."
+        label={accountText('workspaceAccount.deleteAccount', 'Delete account')}
+        target="Delete account"
+        description={accountText(
+          'workspaceAccount.deleteAccountDescription',
+          'Permanently delete your account and all associated data.'
+        )}
       >
         <Button
           variant="danger"
@@ -480,7 +564,7 @@ export function Account() {
             setShowDeleteModal(true);
           }}
         >
-          Delete account
+          {accountText('workspaceAccount.deleteAccount', 'Delete account')}
         </Button>
       </SettingsRow>
       <Dialog
@@ -495,7 +579,7 @@ export function Account() {
         <Panel depth={2} class="rounded-xl">
           <Panel.Header class="px-6">
             <Dialog.Title class="text-ink text-sm font-semibold">
-              Delete Account
+              {accountText('workspaceAccount.deleteAccount', 'Delete Account')}
             </Dialog.Title>
           </Panel.Header>
           <Panel.Body class="p-6 font-sans flex flex-col gap-3">
@@ -503,20 +587,31 @@ export function Account() {
               <IrreversibleWarning />
             </Dialog.Description>
             <p class="text-ink-muted text-sm/tight">
-              Only want to sign out?{' '}
+              {accountText(
+                'workspaceAccount.onlySignOut',
+                'Only want to sign out?'
+              )}{' '}
               <button
                 type="button"
                 class="text-ink underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-edge-focus"
                 onClick={() => logout()}
               >
-                Log out instead
+                {accountText(
+                  'workspaceAccount.logOutInstead',
+                  'Log out instead'
+                )}
               </button>
             </p>
             <div class="flex flex-col gap-3 pt-2">
               <label class="flex flex-col gap-1.5 text-sm" for="delete-reason">
                 <span>
-                  Why are you leaving?{' '}
-                  <span class="text-ink-muted">(optional)</span>
+                  {accountText(
+                    'workspaceAccount.deleteReason',
+                    'Why are you leaving?'
+                  )}{' '}
+                  <span class="text-ink-muted">
+                    {accountText('workspaceAccount.optional', '(optional)')}
+                  </span>
                 </span>
                 <select
                   id="delete-reason"
@@ -530,10 +625,20 @@ export function Account() {
                     )
                   }
                 >
-                  <option value="">Select a reason</option>
+                  <option value="">
+                    {accountText(
+                      'workspaceAccount.selectDeleteReason',
+                      'Select a reason'
+                    )}
+                  </option>
                   <For each={ACCOUNT_DELETION_REASON_OPTIONS}>
                     {(option) => (
-                      <option value={option.value}>{option.label}</option>
+                      <option value={option.value}>
+                        {accountText(
+                          `workspaceAccount.deleteReason_${option.value}`,
+                          option.label
+                        )}
+                      </option>
                     )}
                   </For>
                 </select>
@@ -543,8 +648,13 @@ export function Account() {
                 for="delete-feedback"
               >
                 <span>
-                  Anything else you'd like us to know?{' '}
-                  <span class="text-ink-muted">(optional)</span>
+                  {accountText(
+                    'workspaceAccount.deleteFeedback',
+                    "Anything else you'd like us to know?"
+                  )}{' '}
+                  <span class="text-ink-muted">
+                    {accountText('workspaceAccount.optional', '(optional)')}
+                  </span>
                 </span>
                 <textarea
                   id="delete-feedback"
@@ -555,10 +665,16 @@ export function Account() {
                   onInput={(event) =>
                     setDeleteFeedback(event.currentTarget.value)
                   }
-                  placeholder="Your feedback helps us improve Macro"
+                  placeholder={accountText(
+                    'workspaceAccount.deleteFeedbackPlaceholder',
+                    'Your feedback helps us improve Macro'
+                  )}
                 />
                 <span class="text-ink-extra-muted text-xs">
-                  Please don't include sensitive information.
+                  {accountText(
+                    'workspaceAccount.deleteFeedbackPrivacy',
+                    "Please don't include sensitive information."
+                  )}
                 </span>
               </label>
             </div>
@@ -570,7 +686,7 @@ export function Account() {
                   resetDeleteFlow();
                 }}
               >
-                Cancel
+                {accountText('common.cancel', 'Cancel')}
               </Button>
               <Button
                 variant="secondary"
@@ -579,7 +695,7 @@ export function Account() {
                   setShowDeleteModal(false);
                 }}
               >
-                Continue
+                {accountText('workspaceAccount.continue', 'Continue')}
               </Button>
             </div>
           </Panel.Body>
@@ -597,14 +713,21 @@ export function Account() {
         <Panel depth={2} class="rounded-xl">
           <Panel.Header class="px-6">
             <Dialog.Title class="text-ink text-sm font-semibold">
-              Are you absolutely sure?
+              {accountText(
+                'workspaceAccount.deleteConfirmTitle',
+                'Are you absolutely sure?'
+              )}
             </Dialog.Title>
           </Panel.Header>
           <Panel.Body class="p-6 font-sans flex flex-col gap-3">
             <Dialog.Description as="div" class="flex flex-col gap-3">
               <IrreversibleWarning />
               <p class="text-ink-muted text-sm/tight">
-                To confirm, press and hold the button below for 5 seconds.
+                {selfhost
+                  ? t('workspaceAccount.deleteConfirmInstructions', {
+                      seconds: DELETE_HOLD_MS / 1000,
+                    })
+                  : 'To confirm, press and hold the button below for 5 seconds.'}
               </p>
             </Dialog.Description>
             <div class="pt-3 justify-end items-center gap-3 inline-flex">
@@ -616,7 +739,7 @@ export function Account() {
                   resetDeleteFlow();
                 }}
               >
-                Cancel
+                {accountText('common.cancel', 'Cancel')}
               </Button>
               <HoldButton
                 variant="danger"
@@ -624,9 +747,15 @@ export function Account() {
                 disabled={isDeleting()}
                 onConfirm={deleteAccountHandler}
               >
-                <Show when={isDeleting()} fallback="Hold to delete my account">
+                <Show
+                  when={isDeleting()}
+                  fallback={accountText(
+                    'workspaceAccount.holdToDeleteAccount',
+                    'Hold to delete my account'
+                  )}
+                >
                   <SpinnerIcon class="size-4 animate-spin" />
-                  Deleting…
+                  {accountText('workspaceAccount.deletingAccount', 'Deleting…')}
                 </Show>
               </HoldButton>
             </div>
@@ -644,11 +773,16 @@ function IrreversibleWarning() {
       <WarningIcon class="size-5 shrink-0 text-failure" />
       <div class="flex flex-col gap-1">
         <span class="font-semibold text-failure">
-          This is permanent and irreversible.
+          {accountText(
+            'workspaceAccount.irreversibleWarning',
+            'This is permanent and irreversible.'
+          )}
         </span>
         <span class="text-ink">
-          Your account and everything in it, including your documents, messages,
-          files, and settings, will be deleted and cannot be recovered.
+          {accountText(
+            'workspaceAccount.irreversibleDescription',
+            'Your account and everything in it, including your documents, messages, files, and settings, will be deleted and cannot be recovered.'
+          )}
         </span>
       </div>
     </div>
@@ -672,6 +806,7 @@ type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 function NameInput(props: {
   value?: string;
   placeholder?: string;
+  'aria-label'?: string;
   /** Returns whether the save succeeded so we can show status / revert. */
   onSave: (value: string) => Promise<boolean>;
 }) {
@@ -737,6 +872,7 @@ function NameInput(props: {
         }}
         onKeyDown={handleKeyDown}
         placeholder={props.placeholder}
+        aria-label={props['aria-label']}
         autocomplete="off"
         spellcheck={false}
         data-1p-ignore
@@ -758,7 +894,13 @@ function NameInput(props: {
               <CheckIcon class="size-3.5 text-success" />
             </Match>
             <Match when={status() === 'error'}>
-              <Tooltip label="Couldn't save — try again" placement="top">
+              <Tooltip
+                label={accountText(
+                  'workspaceAccount.nameSaveFailed',
+                  "Couldn't save — try again"
+                )}
+                placement="top"
+              >
                 <WarningCircleIcon class="size-3.5 text-failure" />
               </Tooltip>
             </Match>

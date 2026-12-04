@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import CaretDown from '@icon/system/regular/caret-down.svg';
 import CaretUp from '@icon/system/regular/caret-up.svg';
 import MagnifyingGlass from '@icon/system/regular/magnifying-glass.svg';
@@ -60,14 +61,23 @@ export function DocxFindBar(props: DocxFindBarProps) {
 
   const status = () => {
     if (props.replaced !== undefined && props.count === 0)
-      return `Replaced ${props.replaced.toLocaleString()}`;
+      return t('docxEditor.replaced', { count: props.replaced });
     if (!props.query) return '';
-    if (!props.count) return 'No results';
-    const total = `${props.count.toLocaleString()}${props.truncated ? '+' : ''}`;
+    if (!props.count) return t('editorControls.noResults');
+    const formattedCount = props.count.toLocaleString(formatLocale());
+    const total = props.truncated ? `${formattedCount}+` : formattedCount;
     return props.current === undefined
       ? total
-      : `${(props.current + 1).toLocaleString()} of ${total}`;
+      : t('editorControls.currentOfTotal', {
+          current: props.current + 1,
+          total,
+        });
   };
+
+  const replaceLabel = () =>
+    props.replacing
+      ? t('editorControls.hideReplace')
+      : t('editorControls.replace');
 
   /** Keys shared by both fields. */
   function onKeyDown(event: KeyboardEvent, enter: (shift: boolean) => void) {
@@ -92,7 +102,7 @@ export function DocxFindBar(props: DocxFindBarProps) {
     <Toolbar
       size="icon-sm"
       orientation="vertical"
-      aria-label="Find in document"
+      aria-label={t('docxEditor.findInDocument')}
       class="w-[min(26rem,calc(100vw-2rem))] shadow-md"
       data-docx-find
     >
@@ -104,8 +114,8 @@ export function DocxFindBar(props: DocxFindBarProps) {
           <InputGroup.Input
             ref={search}
             type="text"
-            placeholder="Find in document"
-            aria-label="Find in document"
+            placeholder={t('docxEditor.findInDocument')}
+            aria-label={t('docxEditor.findInDocument')}
             value={props.query}
             spellcheck={false}
             onInput={(event) => props.onQuery(event.currentTarget.value)}
@@ -127,32 +137,38 @@ export function DocxFindBar(props: DocxFindBarProps) {
           </InputGroup.Addon>
         </InputGroup>
         <Toolbar.Button
-          aria-label="Match case"
-          tooltip="Match case"
+          aria-label={t('editorControls.matchCase')}
+          tooltip={t('editorControls.matchCase')}
           aria-pressed={props.matchCase}
           onClick={() => props.onToggleMatchCase()}
         >
           <TextAa class="size-4" />
         </Toolbar.Button>
         <Toolbar.Button
-          aria-label="Whole words only"
-          tooltip="Whole words only"
+          aria-label={t('editorControls.wholeWord')}
+          tooltip={t('editorControls.wholeWord')}
           aria-pressed={props.wholeWord}
           onClick={() => props.onToggleWholeWord()}
         >
           <TextT class="size-4" />
         </Toolbar.Button>
         <Toolbar.Button
-          aria-label="Previous match"
-          tooltip={{ content: 'Previous match', shortcut: 'Shift+Enter' }}
+          aria-label={t('editorControls.previousMatch')}
+          tooltip={{
+            content: t('editorControls.previousMatch'),
+            shortcut: 'Shift+Enter',
+          }}
           disabled={!props.count}
           onClick={() => props.onPrevious()}
         >
           <CaretUp class="size-4" />
         </Toolbar.Button>
         <Toolbar.Button
-          aria-label="Next match"
-          tooltip={{ content: 'Next match', shortcut: 'Enter' }}
+          aria-label={t('editorControls.nextMatch')}
+          tooltip={{
+            content: t('editorControls.nextMatch'),
+            shortcut: 'Enter',
+          }}
           disabled={!props.count}
           onClick={() => props.onNext()}
         >
@@ -160,8 +176,8 @@ export function DocxFindBar(props: DocxFindBarProps) {
         </Toolbar.Button>
         <Show when={props.canEdit}>
           <Toolbar.Button
-            aria-label={props.replacing ? 'Hide replace' : 'Replace'}
-            tooltip={props.replacing ? 'Hide replace' : 'Replace'}
+            aria-label={replaceLabel()}
+            tooltip={replaceLabel()}
             aria-pressed={props.replacing}
             onClick={() => props.onToggleReplace()}
             data-docx-find-replace-toggle
@@ -170,8 +186,8 @@ export function DocxFindBar(props: DocxFindBarProps) {
           </Toolbar.Button>
         </Show>
         <Toolbar.Button
-          aria-label="Close"
-          tooltip={{ content: 'Close', shortcut: 'Escape' }}
+          aria-label={t('common.close')}
+          tooltip={{ content: t('common.close'), shortcut: 'Escape' }}
           onClick={() => props.onClose()}
         >
           <X class="size-4" />
@@ -182,8 +198,8 @@ export function DocxFindBar(props: DocxFindBarProps) {
           <InputGroup size="sm" class="flex-1">
             <InputGroup.Input
               type="text"
-              placeholder="Replace with"
-              aria-label="Replace with"
+              placeholder={t('editorControls.replaceWith')}
+              aria-label={t('editorControls.replaceWith')}
               value={props.replacement}
               spellcheck={false}
               onInput={(event) =>
@@ -200,7 +216,7 @@ export function DocxFindBar(props: DocxFindBarProps) {
             onClick={() => props.onReplace()}
             data-docx-replace
           >
-            Replace
+            {t('editorControls.replace')}
           </Toolbar.Button>
           <Toolbar.Button
             size="sm"
@@ -209,7 +225,7 @@ export function DocxFindBar(props: DocxFindBarProps) {
             onClick={() => props.onReplaceAll()}
             data-docx-replace-all
           >
-            Replace all
+            {t('editorControls.replaceAll')}
           </Toolbar.Button>
         </div>
       </Show>

@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { Button } from '@ui';
 import { createSignal, onCleanup, onMount, Show } from 'solid-js';
@@ -17,7 +18,7 @@ export function MeetingCallHeading(props: {
   });
 
   const currentTime = () =>
-    new Date(now()).toLocaleTimeString([], {
+    new Date(now()).toLocaleTimeString(formatLocale(), {
       hour: 'numeric',
       minute: '2-digit',
     });
@@ -51,7 +52,7 @@ export function MeetingCallHeading(props: {
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-3">
         <time
-          aria-label="Current time"
+          aria-label={t('workspaceComms.currentTime')}
           dateTime={new Date(now()).toISOString()}
           class="text-sm tabular-nums text-ink-muted"
         >
@@ -64,7 +65,7 @@ export function MeetingCallHeading(props: {
               <Show when={props.onRename} fallback={props.title}>
                 <button
                   type="button"
-                  aria-label="Rename call"
+                  aria-label={t('workspaceComms.renameCall')}
                   class="flex items-center gap-2 rounded-md text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
                   onClick={edit}
                 >
@@ -88,7 +89,7 @@ export function MeetingCallHeading(props: {
                   element.select();
                 })
               }
-              aria-label="Call name"
+              aria-label={t('workspaceComms.callName')}
               class="min-w-0 rounded-lg border border-edge-muted bg-input px-3 py-1.5 text-sm text-ink outline-none focus:border-accent"
               value={draft()}
               maxLength={200}
@@ -104,7 +105,7 @@ export function MeetingCallHeading(props: {
               type="submit"
               disabled={saving() || !draft().trim()}
             >
-              {saving() ? 'Saving…' : 'Save'}
+              {saving() ? t('workspaceComms.saving') : t('workspaceComms.save')}
             </Button>
             <Button
               variant="ghost"
@@ -112,14 +113,14 @@ export function MeetingCallHeading(props: {
               disabled={saving()}
               onClick={() => setEditing(false)}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
           </form>
         </Show>
       </div>
       <Show when={editing() && error()}>
         <p role="alert" class="mt-2 text-xs text-failure">
-          Could not rename the call. Try again.
+          {t('workspaceComms.renameCallError')}
         </p>
       </Show>
     </div>

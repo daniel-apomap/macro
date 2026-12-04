@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import IconApple from '@icon/macro-apple.svg';
 import IconGoogle from '@icon/macro-google.svg';
 import IconMicrosoft from '@icon/microsoft-color.svg';
@@ -16,7 +17,7 @@ export function LoginPicker(props: {
   if (import.meta.env.MODE === 'selfhost') {
     return (
       <AuthButton autofocus onClick={props.onEmail}>
-        Continue with email
+        {t('workspaceAccount.continueWithEmail')}
       </AuthButton>
     );
   }

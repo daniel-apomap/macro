@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import clickOutside from '@core/directive/clickOutside';
 import { useCanEdit } from '@core/signal/permissions';
 import { useIsKeyPressActive } from '@core/util/useIsKeyPressActive';
@@ -159,7 +160,10 @@ export function FloatingTableMenu(props: { canEdit?: Accessor<boolean> } = {}) {
               </Index>
             </div>
             <p class="text-xs text-ink-muted">
-              {rows()} &times; {cols()}
+              {t('markdownControls.tableSize', {
+                rows: rows(),
+                columns: cols(),
+              })}
             </p>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { ScopedPortal } from '@core/component/ScopedPortal';
 import PlusIcon from '@icon/system/regular/plus.svg';
 import {
@@ -249,7 +250,9 @@ export function TableInsertButton() {
               class="fixed z-20 flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-edge bg-surface text-ink-muted shadow-sm hover:border-accent hover:bg-accent hover:text-surface"
               style={{ left: `${target().x}px`, top: `${target().y}px` }}
               aria-label={
-                target().type === 'row' ? 'Insert row' : 'Insert column'
+                target().type === 'row'
+                  ? t('markdownControls.insertRow')
+                  : t('markdownControls.insertColumn')
               }
               onPointerDown={(e) => e.preventDefault()}
               onPointerEnter={() => setButtonHovered(true)}

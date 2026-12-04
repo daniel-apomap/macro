@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   type GoalSeekRequest,
   type GoalSeekResult,
@@ -8,6 +9,10 @@ import {
 import type { Accessor } from 'solid-js';
 import { createSignal } from 'solid-js';
 import type { SpreadsheetCell } from '../core/spreadsheet-document';
+import {
+  createSpreadsheetMessage,
+  type SpreadsheetMessage,
+} from './spreadsheet-message';
 
 export type GoalSeekSheet = { id: string; name: string };
 
@@ -15,14 +20,24 @@ export function resolveGoalSeekReference(
   text: string,
   sheets: GoalSeekSheet[],
   activeSheetId: string
-): { sheetId: string; address: string } | { message: string } {
+): { sheetId: string; address: string } | { message: () => string } {
   const parsed = parseGoalSeekReference(text);
-  if (!parsed) return { message: 'Enter a cell such as B12 or Inputs!B12.' };
+  if (!parsed)
+    return {
+      message: () =>
+        t('spreadsheetEditor.goalReferenceExample', {
+          address: 'B12',
+          qualifiedAddress: 'Inputs!B12',
+        }),
+    };
   if (!parsed.sheet) return { sheetId: activeSheetId, address: parsed.address };
   const sheet = sheets.find(
     (entry) => entry.name.toLowerCase() === parsed.sheet?.toLowerCase()
   );
-  if (!sheet) return { message: `There is no sheet named ${parsed.sheet}.` };
+  if (!sheet) {
+    const name = parsed.sheet;
+    return { message: () => t('spreadsheetEditor.goalMissingSheet', { name }) };
+  }
   return { sheetId: sheet.id, address: parsed.address };
 }
 
@@ -42,14 +57,14 @@ export function createGoalSeek(source: {
     sheetId: string,
     address: string,
     value: string
-  ) => string | undefined;
+  ) => SpreadsheetMessage | undefined;
   select: (sheetId: string, address: string) => void;
 }) {
   const [open, setOpen] = createSignal(false);
   const [setCell, setSetCell] = createSignal('');
   const [goal, setGoal] = createSignal('');
   const [changingCell, setChangingCell] = createSignal('');
-  const [message, setMessage] = createSignal('');
+  const [message, setMessage] = createSpreadsheetMessage();
   const [seeking, setSeeking] = createSignal(false);
   const [solution, setSolution] = createSignal<GoalSeekSolution>();
   let operation = 0;
@@ -88,7 +103,7 @@ export function createGoalSeek(source: {
     }
     const goalValue = parseGoalValue(goal());
     if (goalValue === undefined) {
-      setMessage('Enter the value the formula should reach.');
+      setMessage(() => t('spreadsheetEditor.enterGoalValue'));
       return;
     }
     const changeTarget = resolveGoalSeekReference(
@@ -104,7 +119,7 @@ export function createGoalSeek(source: {
       setTarget.sheetId === changeTarget.sheetId &&
       setTarget.address === changeTarget.address
     ) {
-      setMessage('Set cell and the changing cell have to be different cells.');
+      setMessage(() => t('spreadsheetEditor.goalSameCell'));
       return;
     }
     setMessage('');
@@ -129,7 +144,7 @@ export function createGoalSeek(source: {
       const result = await source.seek(next);
       if (current !== operation) return;
       if (source.revision() !== revision) {
-        setMessage('The sheet changed while Goal Seek was running. Try again.');
+        setMessage(() => t('spreadsheetEditor.goalSheetChanged'));
         return;
       }
       if (result.status === 'invalid') {
@@ -140,7 +155,11 @@ export function createGoalSeek(source: {
       setSolution(result);
     } catch (error) {
       if (current !== operation) return;
-      setMessage(error instanceof Error ? error.message : 'Goal Seek failed.');
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : () => t('spreadsheetEditor.goalFailed')
+      );
     } finally {
       if (current === operation) setSeeking(false);
     }
@@ -151,7 +170,7 @@ export function createGoalSeek(source: {
     if (!found) return;
     if (source.revision() !== solvedRevision) {
       setSolution(undefined);
-      setMessage('The sheet changed while Goal Seek was running. Try again.');
+      setMessage(() => t('spreadsheetEditor.goalSheetChanged'));
       return;
     }
     const rejected = source.apply(

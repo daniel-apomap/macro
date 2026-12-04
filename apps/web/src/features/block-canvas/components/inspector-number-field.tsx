@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { InputGroup } from '@ui';
 import { createSignal, type JSX, onCleanup } from 'solid-js';
 import type { InspectorNumberScrub } from '../primitives/create-inspector-preview';
@@ -73,8 +74,10 @@ export function InspectorNumberField(props: {
         <button
           type="button"
           disabled={props.disabled}
-          aria-label={`Adjust ${props.label}`}
-          title={`Drag to adjust ${props.label.toLowerCase()}. Shift for larger steps.`}
+          aria-label={t('workspaceEditors.canvasAdjustValue', {
+            label: props.label,
+          })}
+          title={t('workspaceEditors.canvasDragToAdjust')}
           class="flex h-full w-6 shrink-0 touch-none select-none items-center justify-center rounded-l-md text-ink-muted outline-none cursor-ew-resize"
           onPointerDown={(event) => {
             if (event.button !== 0 || drag) return;
@@ -145,7 +148,7 @@ export function InspectorNumberField(props: {
           props.disabled
             ? '—'
             : props.value === undefined
-              ? 'Mixed'
+              ? t('workspaceEditors.canvasMixed')
               : String(props.value)
         }
         value={draft() ?? props.value ?? ''}

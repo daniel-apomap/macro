@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { useBlockId } from '@core/block';
 import { DocumentBlockContainer } from '@core/component/DocumentBlockContainer';
 import { toast } from '@core/component/Toast/Toast';
@@ -75,16 +76,17 @@ export default function DocxBlock(props: { share?: string }) {
   const roots = useMessageRootsQuery(parent);
   // Gated: reading a pending query's data would suspend and blank the editor.
   const rootThreads = () => (roots.isSuccess ? (roots.data ?? []) : []);
-  const reportError = (error: unknown) => {
+  const reportError = (
+    error: unknown,
+    message = t('docxEditor.editorError')
+  ) => {
     console.error('DOCX editor error', error);
-    toast.failure(
-      error instanceof Error ? error.message : 'Something went wrong'
-    );
+    toast.failure(message);
   };
   const docxDownload = createDocxDownload({
     documentId,
     fileName,
-    onError: reportError,
+    onError: (error) => reportError(error, t('docxEditor.downloadFailed')),
   });
 
   return (
@@ -124,6 +126,10 @@ export default function DocxBlock(props: { share?: string }) {
                 connectDocxSync(documentId, loaded.token, loaded.authorization),
             });
             const state = session.state;
+            const errorReason = () => {
+              const current = state();
+              return current.t === 'error' ? current.reason : undefined;
+            };
             // Remount the editor only when the collaborative document is replaced.
             const target = createMemo(
               () => {
@@ -142,19 +148,16 @@ export default function DocxBlock(props: { share?: string }) {
             );
             return (
               <Switch>
-                <Match when={state().t === 'error'}>
-                  <div class="p-6 text-sm text-failure">
-                    {(() => {
-                      const current = state();
-                      return current.t === 'error'
-                        ? current.message
-                        : 'The document editor could not be loaded.';
-                    })()}
-                  </div>
+                <Match when={errorReason()}>
+                  {(reason) => (
+                    <div class="p-6 text-sm text-failure">
+                      {t(`docxEditor.${reason()}`)}
+                    </div>
+                  )}
                 </Match>
                 <Match when={!target()}>
                   <div class="p-6 text-sm text-ink-muted">
-                    Opening document…
+                    {t('docxEditor.openingDocument')}
                   </div>
                 </Match>
                 <Match when={target()} keyed>
@@ -197,7 +200,6 @@ export default function DocxBlock(props: { share?: string }) {
                               canWrite={canComment()}
                               canModerate={isOwner()}
                               link={{ type: 'write', id: documentId }}
-                              label="Discussion"
                             />
                           </>
                         )}

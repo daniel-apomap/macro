@@ -15,6 +15,7 @@ import {
   updatePipelineTeamShare,
 } from '@app/features/crm/sharing-adapter';
 import { useAnalytics } from '@app/lib/analytics/analytics-context';
+import { t } from '@app/lib/i18n';
 import { useChannelParticipants } from '@channel/use-channel-participants';
 import { HeaderActionButton } from '@components/app/HeaderActionButton';
 import { HeaderActionGroup } from '@components/app/HeaderActionGroup';
@@ -140,7 +141,6 @@ import {
   buildTeamSharePayload,
   getLinkShareScope,
   getLinkShareScopeCopy,
-  getShareItemNoun,
   getShareStatus,
   getTeamShareScope,
   getTeamShareScopeCopy,
@@ -151,6 +151,7 @@ import {
   type ShareItemType,
   type TeamSharePayload,
   type TeamShareScope,
+  teamShareHint,
   teamShareScopeOptionsForItem,
 } from './linkShare';
 import { ShareDialogFrame, ShareDialogTitle } from './ShareDialogFrame';
@@ -201,21 +202,22 @@ export function shareLevelsFor(
   return undefined;
 }
 
-const SHARE_LINK_SUBTEXT =
-  'Sending this link in a Macro message will automatically update permissions to include recipients.';
-
 // Only these items' owners (a pipeline's editors) can grant access, so only
 // they may forward. Their links don't grant access to recipients either, so
-// copying skips SHARE_LINK_SUBTEXT.
+// copying skips the link sharing hint.
 const RESTRICTED_SHARE_DESCRIPTIONS: Partial<Record<ShareItemType, string>> = {
-  external_chat:
-    'Only the owner can share access to this chat. Sending always requires your own connected account.',
-  crm_pipeline:
-    'Only editors can share this pipeline. You can copy a link for people who already have access.',
-  agent_session:
-    'Only the owner can share access to this session. You can copy a link for people who already have access.',
-  initiative:
-    'Only the owner can share access to this project. You can copy a link for people who already have access.',
+  get external_chat() {
+    return t('workspaceDrive.shareExternalChatOwnerOnly');
+  },
+  get crm_pipeline() {
+    return t('workspaceDrive.sharePipelineEditorsOnly');
+  },
+  get agent_session() {
+    return t('workspaceDrive.shareSessionOwnerOnly');
+  },
+  get initiative() {
+    return t('workspaceDrive.shareProjectOwnerOnly');
+  },
 };
 
 type ChannelPermissionSetter = (
@@ -288,17 +290,17 @@ const accessLevelText = (accessLevel?: AccessLevel | null) => {
   switch (accessLevel) {
     case 'comment':
       if (blockName === 'md' && !ENABLE_MARKDOWN_COMMENTS) {
-        return 'View';
+        return t('workspaceDrive.shareView');
       }
-      return 'Comment';
+      return t('workspaceDrive.shareComment');
     case 'view':
-      return 'View';
+      return t('workspaceDrive.shareView');
     case 'edit':
-      return 'Edit';
+      return t('workspaceDrive.shareEdit');
     case 'owner':
-      return 'Owner';
+      return t('runtimeSharing.owner');
     default:
-      return 'Remove Access';
+      return t('workspaceDrive.shareRemoveAccess');
   }
 };
 
@@ -378,7 +380,10 @@ function GroupChannelLabel(props: { channelId: string; fallbackName: string }) {
     const remaining = rest.length - names.length;
     const base = names.join(', ');
     if (remaining === 0) return base;
-    return `${base} +${remaining} ${remaining === 1 ? 'other' : 'others'}`;
+    return t('workspaceDrive.shareOtherRecipients', {
+      names: base,
+      count: remaining,
+    });
   });
 
   const tooltipContent = createMemo(() =>
@@ -412,10 +417,9 @@ interface LinkSharingControlsProps {
 
 /** Owner-only explicit team sharing, present only for entity types that support it. */
 interface TeamShareControls {
+  hint: string | undefined;
   accessLevel: AccessLevel | null | undefined;
   setAccessLevel: (scope: TeamShareScope) => void;
-  /** Noun for the copy, e.g. "document" or "chat". */
-  itemNoun: string;
   scopeOptions: ReadonlyArray<{ value: TeamShareScope; label: string }>;
 }
 
@@ -434,15 +438,13 @@ function TeamAccessSection(props: { teamShare: TeamShareControls }) {
   return (
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-col gap-1">
-        <span class="font-medium">Team access</span>
-        <p class="text-sm text-ink-muted">
-          Share this {props.teamShare.itemNoun} directly with the owner's team.
-        </p>
+        <span class="font-medium">{t('workspaceDrive.shareTeamAccess')}</span>
+        <p class="text-sm text-ink-muted">{props.teamShare.hint}</p>
       </div>
       <Dropdown>
         <Dropdown.Trigger
           variant="secondary"
-          aria-label="Team access"
+          aria-label={t('workspaceDrive.shareTeamAccess')}
           class="min-w-16.75 py-1 pl-2 pr-1 flex items-center gap-1"
         >
           {getTeamShareScopeCopy(teamShareScope())}
@@ -450,7 +452,7 @@ function TeamAccessSection(props: { teamShare: TeamShareControls }) {
         </Dropdown.Trigger>
         <Dropdown.Content portalScope="local">
           <Dropdown.RadioGroup
-            aria-label="Team access level"
+            aria-label={t('workspaceDrive.shareTeamAccessLevel')}
             value={teamShareScope()}
             onChange={(value) =>
               props.teamShare.setAccessLevel(value as TeamShareScope)
@@ -493,7 +495,7 @@ function LinkSharingControls(props: LinkSharingControlsProps) {
               <div
                 class={cn(
                   'flex items-center justify-center rounded-xl border px-2 py-0.5',
-                  shareStatus().label === 'Just me'
+                  shareStatus().kind === 'private'
                     ? 'border-edge-muted bg-edge-muted text-ink-extra-muted'
                     : 'border-accent/30 bg-accent/10 text-accent'
                 )}
@@ -506,7 +508,7 @@ function LinkSharingControls(props: LinkSharingControlsProps) {
           </div>
           <Tabs
             touch="segmented"
-            aria-label="Link sharing scope"
+            aria-label={t('workspaceDrive.shareLinkScope')}
             size="sm"
             value={scope()}
             options={LINK_SHARE_SCOPE_OPTIONS}
@@ -517,7 +519,7 @@ function LinkSharingControls(props: LinkSharingControlsProps) {
         <Show when={scope() !== 'NONE'}>
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-2 text-ink-muted">
-              <span>Access level</span>
+              <span>{t('workspaceDrive.shareAccessLevel')}</span>
               <ShareOptions
                 editPermissionEnabled={props.editPermissionEnabled}
                 allowedAccessLevels={props.allowedAccessLevels}
@@ -528,7 +530,7 @@ function LinkSharingControls(props: LinkSharingControlsProps) {
             </div>
             <Button variant="secondary" onClick={props.copyLink}>
               <CopyIcon class="size-4" />
-              <span>Copy Link</span>
+              <span>{t('entityActions.copyLink')}</span>
             </Button>
           </div>
         </Show>
@@ -546,7 +548,7 @@ function LinkSharingControls(props: LinkSharingControlsProps) {
 
 function LinkSharingSkeleton() {
   return (
-    <ListSkeleton.Root label="Loading link sharing" class="p-4">
+    <ListSkeleton.Root label={t('workspaceDrive.shareLoadingLink')} class="p-4">
       <div class="flex flex-col gap-3">
         <div class="flex items-center justify-between gap-3">
           <ListSkeleton.Bar class="h-3 w-32" />
@@ -586,7 +588,7 @@ function AfterFirstPaint(props: ParentProps<{ fallback: JSX.Element }>) {
 
 function ShareFormSkeleton() {
   return (
-    <ListSkeleton.Root label="Loading share form" class="p-4">
+    <ListSkeleton.Root label={t('workspaceDrive.shareLoadingForm')} class="p-4">
       <div class="flex flex-col gap-3">
         <ListSkeleton.Bar class="h-8 w-full" />
         <ListSkeleton.Bar class="h-3 w-40" />
@@ -599,7 +601,7 @@ function ShareFormSkeleton() {
 /** Placeholder rows for the channels an item is shared with. */
 function RecipientsSkeleton() {
   return (
-    <ListSkeleton.Root label="Loading people with access">
+    <ListSkeleton.Root label={t('workspaceDrive.shareLoadingPeople')}>
       <div class="grid gap-3">
         <For each={[0, 1]}>
           {() => (
@@ -662,20 +664,24 @@ function MobileShareDrawer(props: MobileShareDrawerProps) {
   };
 
   const mobileTabs = createMemo((): UnderlineTabItem[] => {
-    const tabs: UnderlineTabItem[] = [{ value: 'share', label: 'Share' }];
+    const tabs: UnderlineTabItem[] = [
+      { value: 'share', label: t('entityActions.share') },
+    ];
     if ((props.recipients?.length ?? 0) > 0 || props.owner)
       tabs.push({
         value: 'people',
-        label: props.ownerOnlyRoster ? 'Owner' : 'People',
+        label: props.ownerOnlyRoster
+          ? t('runtimeSharing.owner')
+          : t('viewMenus.people'),
       });
     if (
       props.linkSharing ||
       (props.userPermissions === Permissions.OWNER &&
         !isLinkSharingDisabledForItem(props.itemType))
     )
-      tabs.push({ value: 'link', label: 'Link' });
+      tabs.push({ value: 'link', label: t('workspaceDrive.shareLink') });
     if (teamShareOnOwnCard(props.itemType, props.teamShare))
-      tabs.push({ value: 'team', label: 'Team' });
+      tabs.push({ value: 'team', label: t('workspaceDrive.shareTeam') });
     return tabs;
   });
 
@@ -704,7 +710,7 @@ function MobileShareDrawer(props: MobileShareDrawerProps) {
       <MobileDrawer.Portal>
         <MobileDrawer.Overlay />
         <MobileDrawer.Content
-          aria-label="Share"
+          aria-label={t('workspaceDrive.shareHeading', { name: props.name })}
           class="h-[80vh] overflow-y-auto"
         >
           <div class="flex justify-center pt-3 pb-1 shrink-0">
@@ -727,7 +733,7 @@ function MobileShareDrawer(props: MobileShareDrawerProps) {
                 disabled={!forwardRef()?.canSubmit()}
                 onClick={() => forwardRef()?.handleSubmit()}
               >
-                Share
+                {t('entityActions.share')}
               </Button>
             </Show>
           </div>
@@ -760,7 +766,7 @@ function MobileShareDrawer(props: MobileShareDrawerProps) {
             >
               <DirectAccessInvite
                 source={props.requests}
-                description="Invite someone to read this conversation. Sending requires their own connected account."
+                description={t('workspaceDrive.shareExternalChatInvite')}
               />
             </Show>
             <Show when={props.canForward}>
@@ -796,7 +802,7 @@ function MobileShareDrawer(props: MobileShareDrawerProps) {
               <div class="px-4 py-3">
                 <Button variant="secondary" onClick={props.copyLink}>
                   <CopyIcon class="size-4" />
-                  <span>Copy Link</span>
+                  <span>{t('entityActions.copyLink')}</span>
                 </Button>
               </div>
             </Show>
@@ -808,10 +814,15 @@ function MobileShareDrawer(props: MobileShareDrawerProps) {
               <Show when={props.owner}>
                 <div class="flex justify-between">
                   <div class="flex items-center gap-2 overflow-hidden font-medium">
-                    <OwnerLabel ownerId={props.owner} viewerLabel="Me" />
+                    <OwnerLabel
+                      ownerId={props.owner}
+                      viewerLabel={t('viewMenus.me')}
+                    />
                   </div>
                   <div class="flex items-center">
-                    <div class="font-medium text-ink-muted text-xs">Owner</div>
+                    <div class="font-medium text-ink-muted text-xs">
+                      {t('runtimeSharing.owner')}
+                    </div>
                   </div>
                 </div>
               </Show>
@@ -859,21 +870,21 @@ function MobileShareDrawer(props: MobileShareDrawerProps) {
                           }
                           fallback={
                             props.channelNameMap.get(recipient.channel_id)
-                              ?.name || 'Conversation'
+                              ?.name || t('workspaceDrive.shareConversation')
                           }
                         >
                           <GroupChannelLabel
                             channelId={recipient.channel_id}
                             fallbackName={
                               props.channelNameMap.get(recipient.channel_id)
-                                ?.name || 'Conversation'
+                                ?.name || t('workspaceDrive.shareConversation')
                             }
                           />
                         </Show>
                       </div>
                       <Show when={props.itemType === 'form'}>
                         <span class="shrink-0 text-xs text-ink-muted">
-                          Can respond (channel)
+                          {t('workspaceDrive.shareCanRespond')}
                         </span>
                       </Show>
                     </div>
@@ -1079,7 +1090,7 @@ export function ShareModal(props: ShareModalProps) {
       copyEntityLink(shareUrl(props.blockAlias, props.id), {
         subtext: RESTRICTED_SHARE_DESCRIPTIONS[props.itemType]
           ? undefined
-          : SHARE_LINK_SUBTEXT,
+          : t('workspaceDrive.shareLinkCopyHint'),
       }),
       'share-modal'
     );
@@ -1154,10 +1165,10 @@ export function ShareModal(props: ShareModalProps) {
       });
       if (result.isOk()) {
         fireAndForget(refetch(), 'share-modal');
-        toast.success('Removed channel access');
+        toast.success(t('workspaceDrive.shareChannelRemoved'));
       } else {
-        toast.alert('Failed to remove channel access', {
-          subtext: 'Please try again',
+        toast.alert(t('workspaceDrive.shareChannelRemoveFailed'), {
+          subtext: t('common.pleaseTryAgain'),
         });
       }
     } else if (usesGraphqlSharePolicy(props.itemType)) {
@@ -1168,12 +1179,12 @@ export function ShareModal(props: ShareModalProps) {
         fireAndForget(refetch(), 'share-modal');
         toast.success(
           props.itemType === 'project'
-            ? 'Removed folder access'
-            : 'Removed channel access'
+            ? t('workspaceDrive.shareFolderRemoved')
+            : t('workspaceDrive.shareChannelRemoved')
         );
       } else {
-        toast.alert('Failed to remove channel access', {
-          subtext: 'Please try again',
+        toast.alert(t('workspaceDrive.shareChannelRemoveFailed'), {
+          subtext: t('common.pleaseTryAgain'),
         });
       }
     } else if (props.itemType === 'crm_pipeline') {
@@ -1182,10 +1193,10 @@ export function ShareModal(props: ShareModalProps) {
       });
       if (result.isOk()) {
         fireAndForget(refetch(), 'share-modal');
-        toast.success('Removed channel access');
+        toast.success(t('workspaceDrive.shareChannelRemoved'));
       } else {
-        toast.alert('Failed to remove channel access', {
-          subtext: 'Please try again',
+        toast.alert(t('workspaceDrive.shareChannelRemoveFailed'), {
+          subtext: t('common.pleaseTryAgain'),
         });
       }
     } else if (props.itemType === 'agent_session') {
@@ -1194,10 +1205,10 @@ export function ShareModal(props: ShareModalProps) {
       });
       if (result.isOk()) {
         fireAndForget(refetch(), 'share-modal');
-        toast.success('Removed channel access');
+        toast.success(t('workspaceDrive.shareChannelRemoved'));
       } else {
-        toast.alert('Failed to remove channel access', {
-          subtext: 'Please try again',
+        toast.alert(t('workspaceDrive.shareChannelRemoveFailed'), {
+          subtext: t('common.pleaseTryAgain'),
         });
       }
     } else if (props.itemType === 'initiative') {
@@ -1206,12 +1217,12 @@ export function ShareModal(props: ShareModalProps) {
       });
       if (result.isOk()) {
         fireAndForget(refetch(), 'share-modal');
-        toast.success('Removed channel access', {
-          subtext: 'Channel no longer has access to this project',
+        toast.success(t('workspaceDrive.shareChannelRemoved'), {
+          subtext: t('workspaceDrive.shareProjectChannelRemoved'),
         });
       } else {
-        toast.alert('Failed to remove channel access', {
-          subtext: 'Please try again',
+        toast.alert(t('workspaceDrive.shareChannelRemoveFailed'), {
+          subtext: t('common.pleaseTryAgain'),
         });
         console.error(result);
       }
@@ -1222,10 +1233,10 @@ export function ShareModal(props: ShareModalProps) {
       });
       if (result.isOk()) {
         await refetch();
-        toast.success('Removed channel access');
+        toast.success(t('workspaceDrive.shareChannelRemoved'));
       } else {
-        toast.alert('Failed to remove channel access', {
-          subtext: 'Please try again',
+        toast.alert(t('workspaceDrive.shareChannelRemoveFailed'), {
+          subtext: t('common.pleaseTryAgain'),
         });
       }
     } else if (props.itemType === 'form') {
@@ -1235,12 +1246,12 @@ export function ShareModal(props: ShareModalProps) {
       });
       if (result.isOk()) {
         await refetch();
-        toast.success('Removed channel access', {
-          subtext: 'Its members can no longer respond',
+        toast.success(t('workspaceDrive.shareChannelRemoved'), {
+          subtext: t('workspaceDrive.shareChannelResponseRemoved'),
         });
       } else {
-        toast.alert('Failed to remove channel access', {
-          subtext: 'Please try again',
+        toast.alert(t('workspaceDrive.shareChannelRemoveFailed'), {
+          subtext: t('common.pleaseTryAgain'),
         });
       }
     }
@@ -1305,7 +1316,7 @@ export function ShareModal(props: ShareModalProps) {
       if (result && result.isOk()) {
         fireAndForget(refetch(), 'share-modal');
         if (!hideSuccessToast) {
-          toast.success('Changed channel access level', {
+          toast.success(t('workspaceDrive.shareChannelUpdated'), {
             subtext: accessLevelText(accessLevel),
           });
         }
@@ -1318,8 +1329,8 @@ export function ShareModal(props: ShareModalProps) {
         });
         return true;
       } else {
-        toast.alert('Failed to change channel access', {
-          subtext: 'Please try again',
+        toast.alert(t('workspaceDrive.shareChannelUpdateFailed'), {
+          subtext: t('common.pleaseTryAgain'),
         });
         console.error(result);
         return false;
@@ -1348,7 +1359,6 @@ export function ShareModal(props: ShareModalProps) {
       if (userPermissions() !== Permissions.OWNER || !canShareWithTeam()) {
         return;
       }
-      const itemNoun = getShareItemNoun(props.itemType);
       const shared =
         getTeamShareScope(sharePermission.teamShareAccessLevel) !== 'NONE';
 
@@ -1387,8 +1397,8 @@ export function ShareModal(props: ShareModalProps) {
         return;
       }
       if (result.isErr()) {
-        toast.alert('Failed to change team access', {
-          subtext: 'Please try again',
+        toast.alert(t('workspaceDrive.shareTeamFailed'), {
+          subtext: t('common.pleaseTryAgain'),
         });
         console.error(result);
         return;
@@ -1400,12 +1410,14 @@ export function ShareModal(props: ShareModalProps) {
         setCallRecordTeamShareCache(props.id, shared);
       }
       if (scope === 'NONE') {
-        toast.success(`Removed team access for this ${itemNoun}`);
+        toast.success(t('workspaceDrive.shareTeamRemoved'));
         return;
       }
 
-      toast.success('Updated team access', {
-        subtext: `The owner's team can ${scope} this ${itemNoun}`,
+      toast.success(t('workspaceDrive.shareTeamUpdated'), {
+        subtext: t('workspaceDrive.shareNewAccessLevel', {
+          level: accessLevelText(scope),
+        }),
       });
       analytics.track('share_entity', {
         entityType: props.itemType,
@@ -1434,12 +1446,9 @@ export function ShareModal(props: ShareModalProps) {
     currentTeamQuery.isSuccess &&
     currentTeamQuery.data
       ? {
+          hint: teamShareHint(props.itemType, props.blockAlias === 'snippet'),
           accessLevel: teamShareAccessLevel(),
           setAccessLevel: setTeamShareAccessLevel,
-          itemNoun:
-            props.blockAlias === 'snippet'
-              ? 'snippet'
-              : getShareItemNoun(props.itemType),
           scopeOptions: teamShareScopeOptionsForItem(props.itemType),
         }
       : undefined;
@@ -1470,10 +1479,9 @@ export function ShareModal(props: ShareModalProps) {
         );
       }
 
-      const entityLabel = getShareItemNoun(props.itemType);
       if (!result || result.isErr()) {
-        toast.alert(`Failed to change ${entityLabel} access`, {
-          subtext: 'Please try again',
+        toast.alert(t('workspaceDrive.shareLinkFailed'), {
+          subtext: t('common.pleaseTryAgain'),
         });
         console.error(result);
         return;
@@ -1481,7 +1489,7 @@ export function ShareModal(props: ShareModalProps) {
 
       fireAndForget(refetch(), 'share-modal');
       if (scope === 'NONE') {
-        toast.success(`Disabled link sharing for this ${entityLabel}`, {
+        toast.success(t('workspaceDrive.shareLinkDisabled'), {
           subtext: getLinkShareScopeCopy('NONE').description,
         });
         return;
@@ -1489,12 +1497,10 @@ export function ShareModal(props: ShareModalProps) {
 
       const effectiveAccessLevel =
         sharePermission.linkShareAccessLevel ?? 'view';
-      const audience =
-        scope === 'PUBLIC'
-          ? 'Anyone with the link'
-          : "Members of the owner's team with the link";
-      toast.success(`Updated ${getLinkShareScopeCopy(scope).title} sharing`, {
-        subtext: `${audience} can ${accessLevelText(effectiveAccessLevel).toLowerCase()} this ${entityLabel}`,
+      toast.success(t('workspaceDrive.shareLinkUpdated'), {
+        subtext: t('workspaceDrive.shareNewAccessLevel', {
+          level: accessLevelText(effectiveAccessLevel),
+        }),
       });
 
       analytics.track('share_entity', {
@@ -1596,7 +1602,7 @@ export function ShareModal(props: ShareModalProps) {
             <Show when={directSharingOwner()}>
               <DirectAccessInvite
                 source={requests}
-                description="Invite someone to read this conversation. Sending requires their own connected account."
+                description={t('workspaceDrive.shareExternalChatInvite')}
               />
             </Show>
             <Show when={canForward()}>
@@ -1632,7 +1638,7 @@ export function ShareModal(props: ShareModalProps) {
               <div class="flex justify-end px-4 py-3">
                 <Button variant="secondary" onClick={copyLink}>
                   <CopyIcon class="size-4" />
-                  <span>Copy Link</span>
+                  <span>{t('entityActions.copyLink')}</span>
                 </Button>
               </div>
             </Show>
@@ -1672,8 +1678,11 @@ export function ShareModal(props: ShareModalProps) {
           >
             <Panel.Header class="px-4">
               <span class="text-sm font-medium">
-                <Show when={!ownerOnlyRoster()} fallback="Owner">
-                  People with access to this {getShareItemNoun(props.itemType)}
+                <Show
+                  when={!ownerOnlyRoster()}
+                  fallback={t('runtimeSharing.owner')}
+                >
+                  {t('workspaceDrive.sharePeopleWithAccess')}
                 </Show>
               </span>
             </Panel.Header>
@@ -1699,12 +1708,12 @@ export function ShareModal(props: ShareModalProps) {
                               requests.state()?.owner ??
                               undefined
                             }
-                            viewerLabel="Me"
+                            viewerLabel={t('viewMenus.me')}
                           />
                         </div>
                         <div class="flex items-center">
                           <div class="font-medium text-ink-muted text-xs">
-                            Owner
+                            {t('runtimeSharing.owner')}
                           </div>
                         </div>
                       </div>
@@ -1763,21 +1772,23 @@ export function ShareModal(props: ShareModalProps) {
                                 }
                                 fallback={
                                   channelNameMap().get(recipient.channel_id)
-                                    ?.name || 'Conversation'
+                                    ?.name ||
+                                  t('workspaceDrive.shareConversation')
                                 }
                               >
                                 <GroupChannelLabel
                                   channelId={recipient.channel_id}
                                   fallbackName={
                                     channelNameMap().get(recipient.channel_id)
-                                      ?.name || 'Conversation'
+                                      ?.name ||
+                                    t('workspaceDrive.shareConversation')
                                   }
                                 />
                               </Show>
                             </div>
                             <Show when={props.itemType === 'form'}>
                               <span class="shrink-0 text-xs text-ink-muted">
-                                Can respond (channel)
+                                {t('workspaceDrive.shareCanRespond')}
                               </span>
                             </Show>
                           </div>
@@ -1888,9 +1899,7 @@ export function ShareModal(props: ShareModalProps) {
 }
 
 function pendingRequestsLabel(count: number) {
-  return count === 1
-    ? '1 pending permission request'
-    : `${count} pending permission requests`;
+  return t('workspaceDrive.sharePendingRequestCount', { count });
 }
 
 export function ShareTrigger(props: {
@@ -1982,7 +1991,7 @@ export function ShareTrigger(props: {
       hotkeyToken: TOKENS.block.share,
       runWithInputFocused: true,
       scopeId,
-      description: 'Share',
+      description: () => t('entityActions.share'),
       hotkey: 'cmd+s',
     });
     onCleanup(() => registration.dispose());
@@ -1996,7 +2005,7 @@ export function ShareTrigger(props: {
       subtext:
         blockType() === 'agent' || blockType() === 'initiative'
           ? undefined
-          : SHARE_LINK_SUBTEXT,
+          : t('workspaceDrive.shareLinkCopyHint'),
     });
     analytics.track('copy_share_link', { blockType: blockType() });
     return result;
@@ -2028,19 +2037,15 @@ export function ShareTrigger(props: {
   const tooltip = () => {
     const share =
       shareStatus()?.tooltip ??
-      (blockType() === 'agent'
-        ? 'Share agent session'
-        : blockType() === 'initiative'
-          ? 'Share project'
-          : inBlock
-            ? 'This item has been shared with you.'
-            : `Share ${blockType()}`);
+      (inBlock && blockType() !== 'agent' && blockType() !== 'initiative'
+        ? t('workspaceDrive.shareAlreadyShared')
+        : t('entityActions.share'));
     if (requests.count() === 0) return share;
     return `${share} · ${pendingRequestsLabel(requests.count())}`;
   };
 
   return (
-    <HeaderActionGroup label="Sharing" size={props.size}>
+    <HeaderActionGroup label={t('workspaceDrive.sharing')} size={props.size}>
       <div
         ref={requests.ref}
         class="flex items-stretch touch:items-center touch:gap-1"
@@ -2050,7 +2055,7 @@ export function ShareTrigger(props: {
         <HeaderActionButton
           grouped
           size={isTouchDevice() ? undefined : props.size}
-          label="Share"
+          label={t('entityActions.share')}
           tooltip={tooltip()}
           count={requests.count()}
           countLabel={pendingRequestsLabel(requests.count())}
@@ -2069,8 +2074,8 @@ export function ShareTrigger(props: {
           <CopyButton
             as={ButtonGroup.Button}
             variant="ghost"
-            aria-label="Copy Share Link"
-            tooltip="Copy Share Link"
+            aria-label={t('workspaceDrive.shareCopyLink')}
+            tooltip={t('workspaceDrive.shareCopyLink')}
             size={iconSize()}
             onClick={ShareLinkAction().action}
             icon={
@@ -2113,14 +2118,14 @@ export function ShareOptions(props: {
     // Always add view option
     optionsList.push({
       value: 'view',
-      label: `Can ${accessLevelText('view').toLowerCase()}`,
+      label: getTeamShareScopeCopy('view'),
     });
 
     // Add comment option if applicable
     if (blockName !== 'md' || ENABLE_MARKDOWN_COMMENTS) {
       optionsList.push({
         value: 'comment',
-        label: `Can ${accessLevelText('comment').toLowerCase()}`,
+        label: getTeamShareScopeCopy('comment'),
       });
     }
 
@@ -2128,7 +2133,7 @@ export function ShareOptions(props: {
     if (editPermissionEnabled()) {
       optionsList.push({
         value: 'edit',
-        label: `Can ${accessLevelText('edit').toLowerCase()}`,
+        label: getTeamShareScopeCopy('edit'),
       });
     }
 

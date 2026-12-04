@@ -3,6 +3,7 @@
  * Layout, Change Colors, Reset Graphic, and Convert to Shapes or Text.
  */
 
+import { t } from '@app/lib/i18n';
 import {
   ContextMenuContent,
   MenuItem,
@@ -19,6 +20,7 @@ import { ContextMenu } from '@kobalte/core/context-menu';
 import { For, type JSX } from 'solid-js';
 import { colorGroups, shortId } from '../../core/smartart';
 import type { SmartArtState } from '../../primitives/create-smart-art';
+import { ADD_SHAPE_CHOICES, colorGroupLabel } from './smartart-labels';
 
 function Sub(props: {
   text: string;
@@ -43,14 +45,6 @@ function Sub(props: {
   );
 }
 
-const ADD = [
-  { position: 'after', text: 'Add Shape After' },
-  { position: 'before', text: 'Add Shape Before' },
-  { position: 'above', text: 'Add Shape Above' },
-  { position: 'below', text: 'Add Shape Below' },
-  { position: 'assistant', text: 'Add Assistant' },
-] as const;
-
 export function SmartArtMenuItems(props: {
   smartArt: SmartArtState;
   readonly: boolean;
@@ -64,12 +58,12 @@ export function SmartArtMenuItems(props: {
   return (
     <>
       <Sub
-        text="Add Shape"
+        text={t('slidePanels.addShape')}
         icon={<PlusSquare class="size-4" />}
         disabled={ro() || !supported()}
       >
         <For
-          each={ADD.filter(
+          each={ADD_SHAPE_CHOICES.filter(
             (a) =>
               (a.position !== 'assistant' || org()) &&
               (a.position === 'after' || !!s().activeNode())
@@ -77,7 +71,7 @@ export function SmartArtMenuItems(props: {
         >
           {(a) => (
             <MenuItem
-              text={a.text}
+              text={t(a.label)}
               onClick={() =>
                 fireAndForget(s().addNode(a.position), 'pptx-editor')
               }
@@ -86,7 +80,7 @@ export function SmartArtMenuItems(props: {
         </For>
       </Sub>
       <Sub
-        text="Change Layout"
+        text={t('slidePanels.changeLayout')}
         icon={<TreeStructure class="size-4" />}
         disabled={ro()}
       >
@@ -105,7 +99,7 @@ export function SmartArtMenuItems(props: {
         </For>
       </Sub>
       <Sub
-        text="Change Colors"
+        text={t('slidePanels.changeColors')}
         icon={<Palette class="size-4" />}
         disabled={ro()}
         class="max-h-[60vh] w-64 overflow-y-auto"
@@ -114,7 +108,7 @@ export function SmartArtMenuItems(props: {
           {(group) => (
             <>
               <div class="px-2 pt-1.5 pb-0.5 font-medium text-ink-muted text-xs">
-                {group.label}
+                {colorGroupLabel(group.category)}
               </div>
               <For each={group.items}>
                 {(item) => (
@@ -134,19 +128,19 @@ export function SmartArtMenuItems(props: {
         </For>
       </Sub>
       <MenuItem
-        text="Reset Graphic"
+        text={t('slidePanels.resetGraphic')}
         icon={ArrowCounterClockwise}
         disabled={ro() || !supported()}
         onClick={() => fireAndForget(s().reset(), 'pptx-editor')}
       />
       <MenuItem
-        text="Convert to Shapes"
+        text={t('slidePanels.convertToShapes')}
         icon={Swap}
         disabled={ro()}
         onClick={() => fireAndForget(s().convert('shapes'), 'pptx-editor')}
       />
       <MenuItem
-        text="Convert to Text"
+        text={t('slidePanels.convertToText')}
         icon={TextAa}
         disabled={ro()}
         onClick={() => fireAndForget(s().convert('text'), 'pptx-editor')}

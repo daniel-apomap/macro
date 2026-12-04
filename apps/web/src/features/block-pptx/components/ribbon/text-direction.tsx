@@ -4,6 +4,7 @@
  * with its "ab" picture, and Text Options… for the Format pane.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import type { TextDirection } from '@core/pptx-engine/types';
 import { For, Match, Switch } from 'solid-js';
 import { TEXT_DIRECTIONS } from '../../core/text-direction';
@@ -14,6 +15,16 @@ const LETTERS = {
   'font-size': '7.5px',
   'font-weight': '600',
 };
+
+const DIRECTION_LABELS = {
+  horz: 'slidesEditor.horizontal',
+  vert: 'slideRibbon.rotateText90',
+  vert270: 'slideRibbon.rotateText270',
+  wordArtVert: 'slideRibbon.stackedText',
+  eaVert: 'slideRibbon.eastAsianVertical',
+  mongolianVert: 'slideRibbon.mongolianVertical',
+  wordArtVertRtl: 'slideRibbon.stackedTextRtl',
+} as const satisfies Record<TextDirection, TranslationKey>;
 
 /** PowerPoint's picture of a direction: "ab" laid out that way, with an arrow. */
 export function TextDirectionIcon(props: {
@@ -102,17 +113,17 @@ export function TextDirectionMenu(props: {
 }) {
   return (
     <RibbonPopover
-      label="Text Direction"
+      label={t('slidesEditor.textDirection')}
       icon={<TextDirectionIcon direction="vert" class="size-3.5" />}
       disabled={props.disabled}
       testId={props.testId}
     >
       {(close) => (
-        <div class="flex w-52 flex-col">
+        <div class="flex min-w-52 max-w-[22rem] flex-col">
           <For each={TEXT_DIRECTIONS}>
             {(d) => (
               <PopoverItem
-                label={d.label}
+                label={t(DIRECTION_LABELS[d.value])}
                 icon={<TextDirectionIcon direction={d.value} />}
                 active={props.current === d.value}
                 testId={`${props.testId}-${d.value}`}
@@ -125,7 +136,7 @@ export function TextDirectionMenu(props: {
           </For>
           <div class="my-1 border-edge-muted border-t" />
           <PopoverItem
-            label="More Options…"
+            label={t('slideRibbon.moreOptions')}
             testId={`${props.testId}-more`}
             onClick={() => {
               close();

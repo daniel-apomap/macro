@@ -1,3 +1,4 @@
+import { t as translate } from '@app/lib/i18n';
 import { ScopedPortal } from '@core/component/ScopedPortal';
 import TrashIcon from '@icon/system/regular/trash-simple.svg';
 import {
@@ -271,8 +272,8 @@ export function TableDeleteButtons() {
                 type="button"
                 aria-label={
                   t().selectedColumnCount > 1
-                    ? 'Delete selected columns'
-                    : 'Delete column'
+                    ? translate('markdownControls.deleteSelectedColumns')
+                    : translate('markdownControls.deleteColumn')
                 }
                 class={BUTTON_CLASS}
                 style={{
@@ -292,8 +293,8 @@ export function TableDeleteButtons() {
                 type="button"
                 aria-label={
                   t().selectedRowCount > 1
-                    ? 'Delete selected rows'
-                    : 'Delete row'
+                    ? translate('markdownControls.deleteSelectedRows')
+                    : translate('markdownControls.deleteRow')
                 }
                 class={BUTTON_CLASS}
                 style={{
@@ -311,7 +312,7 @@ export function TableDeleteButtons() {
             <Show when={t().nearTop && t().nearLeft}>
               <button
                 type="button"
-                aria-label="Delete table"
+                aria-label={translate('markdownControls.deleteTable')}
                 class={BUTTON_CLASS}
                 style={{
                   left: `${t().tableLeft}px`,

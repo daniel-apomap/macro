@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { createInputAttachmentTracker } from '@channel/Input/attachment-tracker';
 import { createConfiguredChannelMarkdownEditor } from '@channel/Input/configured-markdown-editor';
 import { Input } from '@channel/Input/Input';
@@ -174,7 +175,7 @@ export function ForwardMessageComposer(props: {
             <div onClick={() => props.composer.editor.controls.focus()}>
               <MarkdownShell
                 config={props.composer.editor}
-                placeholder="Optional message"
+                placeholder={t('workspaceDrive.shareMessage')}
                 portalScope="local"
                 class="text-sm min-h-20"
               />

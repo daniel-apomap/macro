@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { triggerFocusNewElement } from '@core/directive/focusInput';
 import { isMobile } from '@core/mobile/isMobile';
 import PlusIcon from '@icon/system/regular/plus.svg';
@@ -20,7 +21,7 @@ export function MobileNoTables(props: {
 
   return (
     <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-sm text-ink-muted">
-      <p>Add a table to start organizing your data.</p>
+      <p>{t('databaseEditor.addTablePrompt')}</p>
       <Show when={isMobile() && props.onCreate}>
         {(onCreate) => (
           <>
@@ -37,7 +38,7 @@ export function MobileNoTables(props: {
               }}
             >
               <PlusIcon class="size-3.5" />
-              New table
+              {t('databaseEditor.newTable')}
             </Button>
             <Show when={creating()}>
               <NewTableDialog

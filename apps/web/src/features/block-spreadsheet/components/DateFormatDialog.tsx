@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { Button } from '@ui/components/Button';
 import { Result } from 'neverthrow';
 import { createMemo, createSignal, For, Show } from 'solid-js';
@@ -14,14 +15,14 @@ const formatSample = Result.fromThrowable(
 );
 
 const CODES = [
-  ['d  dd', 'Day: 7, 07'],
-  ['ddd  dddd', 'Weekday: Thu, Thursday'],
-  ['m  mm  mmm  mmmm', 'Month: 9, 09, Sep, September'],
-  ['yy  yyyy', 'Year: 26, 2026'],
-  ['h  hh', 'Hour'],
-  ['mm  ss', 'Minutes (after h), seconds'],
-  ['AM/PM', '12-hour clock'],
-  ['"text"', 'Text shown as written'],
+  ['d  dd', 'day'],
+  ['ddd  dddd', 'weekday'],
+  ['m  mm  mmm  mmmm', 'month'],
+  ['yy  yyyy', 'year'],
+  ['h  hh', 'hour'],
+  ['mm  ss', 'minutesSeconds'],
+  ['AM/PM', '12hour'],
+  ['"text"', 'literal'],
 ] as const;
 
 export type DateFormatDialogState = {
@@ -83,14 +84,15 @@ function DateFormatForm(props: {
       onKeyDown={(event) => event.stopPropagation()}
     >
       <SpreadsheetDialog.Title class="font-semibold">
-        Custom date and time format
+        {t('spreadsheetEditor.customDateTimeTitle')}
       </SpreadsheetDialog.Title>
       <SpreadsheetDialog.Description class="text-ink-muted">
-        Cells {props.dialog.range} show their dates and times with this Excel
-        format code.
+        {t('spreadsheetEditor.customDateTimeDescription', {
+          range: props.dialog.range,
+        })}
       </SpreadsheetDialog.Description>
       <input
-        aria-label="Format code"
+        aria-label={t('spreadsheetEditor.formatCode')}
         required
         autocomplete="off"
         autocapitalize="off"
@@ -104,13 +106,16 @@ function DateFormatForm(props: {
           when={preview()}
           fallback={
             <span class="text-failure">
-              Use date or time codes, such as mmm d, yyyy or h:mm AM/PM.
+              {t('spreadsheetEditor.formatCodeHint', {
+                date: 'mmm d, yyyy',
+                time: 'h:mm AM/PM',
+              })}
             </span>
           }
         >
           {(shown) => (
             <span class="text-ink-muted">
-              Preview: <span class="text-ink">{shown()}</span>
+              {t('spreadsheetEditor.formatPreview', { preview: shown() })}
             </span>
           )}
         </Show>
@@ -120,17 +125,17 @@ function DateFormatForm(props: {
           {([codes, meaning]) => (
             <>
               <dt class="whitespace-pre font-mono text-ink">{codes}</dt>
-              <dd>{meaning}</dd>
+              <dd>{t(`spreadsheetEditor.dateCode-${meaning}`)}</dd>
             </>
           )}
         </For>
       </dl>
       <div class="mt-1 flex justify-end gap-2">
         <Button variant="ghost" type="button" onClick={props.onClose}>
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button type="submit" variant="primary" disabled={!preview()}>
-          Apply
+          {t('spreadsheetEditor.apply')}
         </Button>
       </div>
     </form>

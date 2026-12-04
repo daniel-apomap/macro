@@ -65,8 +65,8 @@ export function DatabasePageActions(props: {
       {transfers.fileInput()}
       <Dropdown>
         <Dropdown.Trigger
-          aria-label="Database actions"
-          tooltip="Database actions"
+          aria-label={t('databaseEditor.databaseActions')}
+          tooltip={t('databaseEditor.databaseActions')}
           ref={menuButton}
           variant="ghost"
           size="icon-sm"
@@ -74,7 +74,7 @@ export function DatabasePageActions(props: {
           <DotsThreeIcon class="size-5" />
         </Dropdown.Trigger>
         <Dropdown.Content
-          class="w-56"
+          class="min-w-56 max-w-[calc(100vw-2rem)]"
           onCloseAutoFocus={(event) => {
             if (focusTitleAfterClose) {
               event.preventDefault();
@@ -107,16 +107,18 @@ export function DatabasePageActions(props: {
                     icon={<LinkIcon class="size-4" />}
                     onCopy={actions().onCopyLink}
                   >
-                    Copy Link
+                    {t('entityActions.copyLink')}
                   </Dropdown.CopyItem>
                   <Dropdown.CopyItem onCopy={actions().onCopyId}>
-                    Copy ID
+                    {t('entityActions.copyId')}
                   </Dropdown.CopyItem>
                 </Dropdown.Group>
                 <Dropdown.Group>
                   <Dropdown.Item onSelect={actions().onToggleFavorite}>
                     <StarIcon class="size-4 shrink-0" />
-                    {actions().favorited ? 'Unfavorite' : 'Favorite'}
+                    {actions().favorited
+                      ? t('entityActions.unfavorite')
+                      : t('entityActions.favorite')}
                   </Dropdown.Item>
                   <Show when={actions().onMoveToFolder}>
                     {(moveToFolder) => (
@@ -135,7 +137,7 @@ export function DatabasePageActions(props: {
               <Show when={editable()}>
                 <Dropdown.Item onSelect={() => (focusTitleAfterClose = true)}>
                   <PencilIcon class="size-4 shrink-0" />
-                  Rename
+                  {t('entityActions.rename')}
                 </Dropdown.Item>
               </Show>
               <Show when={props.entityActions}>
@@ -158,29 +160,29 @@ export function DatabasePageActions(props: {
                 onSelect={transfers.chooseCsv}
               >
                 <UploadIcon class="size-4 shrink-0" />
-                Import CSV
+                {t('databaseEditor.importCsv')}
               </Dropdown.Item>
               <Dropdown.Item
                 disabled={!props.table}
                 onSelect={transfers.openWebhooks}
               >
                 <WebhookIcon class="size-4 shrink-0" />
-                Webhooks
+                {t('databaseEditor.webhooks')}
               </Dropdown.Item>
             </Show>
             <Dropdown.Sub>
               <Dropdown.SubTrigger disabled={transfers.exporting()}>
                 <DownloadIcon class="size-4 shrink-0" />
-                <span class="flex-1">Download</span>
+                <span class="flex-1">{t('entityActions.download')}</span>
                 <CaretRightIcon class="size-3.5 shrink-0" />
               </Dropdown.SubTrigger>
-              <Dropdown.SubContent class="w-56">
+              <Dropdown.SubContent class="min-w-56">
                 <Dropdown.Item
                   disabled={!props.table || transfers.exporting()}
                   onSelect={transfers.exportCsv}
                 >
                   <DownloadIcon class="size-4 shrink-0" />
-                  Current table as CSV
+                  {t('databaseEditor.currentTableAsCsv')}
                 </Dropdown.Item>
               </Dropdown.SubContent>
             </Dropdown.Sub>
@@ -195,7 +197,7 @@ export function DatabasePageActions(props: {
                 }}
               >
                 <TrashIcon class="size-4 shrink-0" />
-                Delete
+                {t('common.delete')}
               </Dropdown.Item>
             </Dropdown.Group>
           </Show>
@@ -205,7 +207,7 @@ export function DatabasePageActions(props: {
       <DeleteDialog
         open={confirmDelete()}
         onOpenChange={setConfirmDelete}
-        title="Delete database?"
+        title={t('databaseEditor.confirmDeleteDatabase')}
         pending={deleting()}
         onDelete={() =>
           fireAndForget(removeDatabase(), 'database-page-actions')
@@ -213,8 +215,9 @@ export function DatabasePageActions(props: {
         body={
           <>
             <p>
-              “{props.detail.database.name}” and its tables and views will be
-              moved to Trash.
+              {t('databaseEditor.deleteDatabaseDescription', {
+                name: props.detail.database.name,
+              })}
             </p>
             <Show when={deleteError()}>
               <p role="alert" class="mt-2 text-failure-ink">

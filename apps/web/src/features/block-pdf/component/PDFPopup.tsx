@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { IHighlight } from '@block-pdf/model/Highlight';
 import { GeneralizedPopup } from '@core/component/GeneralizedPopup/Popup';
 import CheckIcon from '@icon/system/bold/check-bold.svg?component-solid';
@@ -85,6 +86,8 @@ export function PDFPopup(props: PDFPopupProps) {
                 <Button
                   variant="ghost"
                   size="icon-md"
+                  aria-label={t('pdfEditor.highlight')}
+                  tooltip={t('pdfEditor.highlight')}
                   onClick={() => {
                     props.highlightProps.highlight();
                   }}
@@ -98,6 +101,8 @@ export function PDFPopup(props: PDFPopupProps) {
                 <Button
                   variant="ghost"
                   size="icon-md"
+                  aria-label={t('pdfEditor.removeHighlight')}
+                  tooltip={t('pdfEditor.removeHighlight')}
                   onClick={() => {
                     props.highlightProps.removeHighlight();
                   }}
@@ -118,6 +123,8 @@ export function PDFPopup(props: PDFPopupProps) {
             <Button
               variant="ghost"
               size="icon-md"
+              aria-label={t('pdfEditor.comment')}
+              tooltip={t('pdfEditor.comment')}
               onClick={(e: MouseEvent | KeyboardEvent) =>
                 props.commentProps.placeComment(e as MouseEvent)
               }
@@ -140,12 +147,12 @@ export function PDFPopup(props: PDFPopupProps) {
                 fallback={
                   <>
                     <LinkIcon class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
-                    Share
+                    {t('entityActions.share')}
                   </>
                 }
               >
                 <CheckIcon class="text-success size-3.5 touch:size-6 shrink-0 pointer-events-none" />
-                Copied
+                {t('entityActions.toastCopied')}
               </Show>
             </Button>
           )}

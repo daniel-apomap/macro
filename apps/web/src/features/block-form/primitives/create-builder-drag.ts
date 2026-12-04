@@ -1,4 +1,5 @@
 import { cloneDragPreview } from '@app/components/drag-drop/drag-preview';
+import { t } from '@app/lib/i18n';
 import { type Accessor, createSignal, onCleanup } from 'solid-js';
 import { match } from 'ts-pattern';
 import {
@@ -383,7 +384,9 @@ export function createBuilderDrag(options: BuilderDragOptions) {
     );
     locate();
     scrollFrame = requestAnimationFrame(autoScroll);
-    announce(`Picked up ${options.describe(target)}.`);
+    announce(
+      t('formEditor.dragPickedUp', { target: options.describe(target) })
+    );
   }
 
   function finish() {
@@ -399,19 +402,29 @@ export function createBuilderDrag(options: BuilderDragOptions) {
     ) {
       end();
       options.dropNewQuestion(target.id, active.placement);
-      announce(`Adding ${options.describe(target)}.`);
+      announce(
+        t('formEditor.dragAdding', { target: options.describe(target) })
+      );
       return;
     }
     let focusTarget = target;
     const described = options.describe(target);
     if (active.refusal) {
-      announce(`${active.refusal} ${described} is back in place.`);
+      announce(
+        t('formEditor.dragRefused', {
+          reason: active.refusal,
+          target: described,
+        })
+      );
     } else if (active.unchanged) {
-      announce(`${described} stays where it was.`);
+      announce(t('formEditor.dragUnchanged', { target: described }));
     } else if (target.kind === 'question' && active.placement) {
       options.dropQuestion(target.id, active.placement);
       announce(
-        `Moved ${described} to ${options.describePlacement(target.id, active.placement)}.`
+        t('formEditor.dragMoved', {
+          target: described,
+          placement: options.describePlacement(target.id, active.placement),
+        })
       );
     } else if (
       target.kind === 'new-section' &&
@@ -420,11 +433,21 @@ export function createBuilderDrag(options: BuilderDragOptions) {
       const sectionId = options.dropNewSection(target.id, active.sectionIndex);
       if (sectionId) {
         focusTarget = { kind: 'section', id: sectionId };
-        announce(`Added ${described} at position ${active.sectionIndex + 1}.`);
+        announce(
+          t('formEditor.dragAddedAt', {
+            target: described,
+            position: active.sectionIndex + 1,
+          })
+        );
       }
     } else if (target.kind === 'section' && active.sectionIndex !== undefined) {
       options.dropSection(target.id, active.sectionIndex);
-      announce(`Moved ${described} to position ${active.sectionIndex + 1}.`);
+      announce(
+        t('formEditor.dragMovedToPosition', {
+          target: described,
+          position: active.sectionIndex + 1,
+        })
+      );
     }
     end();
     refocus(focusTarget);
@@ -441,7 +464,9 @@ export function createBuilderDrag(options: BuilderDragOptions) {
       return;
     }
     announce(
-      `Move cancelled. ${options.describe(active.target)} is back in place.`
+      t('formEditor.dragCancelled', {
+        target: options.describe(active.target),
+      })
     );
     end();
     if (focus === 'restore') refocus(active.target);
@@ -520,7 +545,10 @@ export function createBuilderDrag(options: BuilderDragOptions) {
       );
       setSession(questionSession(target, 'keyboard', placement, lineY));
       announce(
-        `Picked up ${options.describe(target)}, ${options.describePlacement(target.id, placement)}. Use the up and down arrow keys to move it, Space to drop, Escape to cancel.`
+        t('formEditor.dragKeyboardPickedUp', {
+          target: options.describe(target),
+          placement: options.describePlacement(target.id, placement),
+        })
       );
       return;
     }
@@ -533,7 +561,10 @@ export function createBuilderDrag(options: BuilderDragOptions) {
     );
     setSession(sectionSession(target, 'keyboard', index, lineY));
     announce(
-      `Picked up ${options.describe(target)}, position ${index + 1}. Use the up and down arrow keys to move it, Space to drop, Escape to cancel.`
+      t('formEditor.dragKeyboardPickedUp', {
+        target: options.describe(target),
+        placement: t('formEditor.dragPosition', { position: index + 1 }),
+      })
     );
   }
 
@@ -546,14 +577,21 @@ export function createBuilderDrag(options: BuilderDragOptions) {
       active.target.kind === 'new-question'
     )
       return;
+    const announceLimit = () =>
+      announce(
+        t(
+          direction === 'up'
+            ? 'formEditor.dragUpLimit'
+            : 'formEditor.dragDownLimit',
+          { target: options.describe(active.target) }
+        )
+      );
     if (active.target.kind === 'question') {
       const from = active.placement ?? currentPlacement(active.target.id);
       const next =
         from && stepPlacement(layout, active.target.id, from, direction);
       if (!next) {
-        announce(
-          `${options.describe(active.target)} can't move further ${direction}.`
-        );
+        announceLimit();
         return;
       }
       const measure = () =>
@@ -576,9 +614,7 @@ export function createBuilderDrag(options: BuilderDragOptions) {
     const from = active.sectionIndex ?? currentSectionIndex(active.target.id);
     const next = direction === 'up' ? from - 1 : from + 1;
     if (next < 0 || next >= count) {
-      announce(
-        `${options.describe(active.target)} can't move further ${direction}.`
-      );
+      announceLimit();
       return;
     }
     const measure = () =>
@@ -591,7 +627,13 @@ export function createBuilderDrag(options: BuilderDragOptions) {
       revealLine(lineY) ? measure() : lineY
     );
     setSession(moved);
-    announce(moved.refusal ?? `Position ${next + 1} of ${count}`);
+    announce(
+      moved.refusal ??
+        t('formEditor.dragPositionOfTotal', {
+          position: next + 1,
+          total: count,
+        })
+    );
   }
 
   /** Spread onto a drag handle: a `<button>` inside the `[data-drag-source]` it moves. */

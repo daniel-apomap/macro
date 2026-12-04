@@ -5,6 +5,8 @@ Auth and the company's SMTP relay. Only an enrolled human primary profile
 can sign in. Enter the six-digit code from that mailbox. It is never returned
 by the login API. Sign-out revokes the Better Auth session. Hosted signup,
 social sign-in and first-run mail linking below do not apply to this build.
+The sign-in screens use the interface language remembered on the device, or
+the browser's language on a new device. This does not change the code email.
 
 ## Flow
 

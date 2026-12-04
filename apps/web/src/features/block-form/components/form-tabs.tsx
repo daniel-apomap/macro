@@ -1,13 +1,14 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import { TabSelector } from '@ui';
 import { For } from 'solid-js';
 
 export type FormTab = 'build' | 'responses' | 'share';
 
-const TABS: { value: FormTab; label: string }[] = [
-  { value: 'build', label: 'Build' },
-  { value: 'responses', label: 'Responses' },
-  { value: 'share', label: 'Settings' },
-];
+const TABS = [
+  { value: 'build', key: 'formEditor.build' },
+  { value: 'responses', key: 'formEditor.responses' },
+  { value: 'share', key: 'formEditor.settings' },
+] as const;
 
 export function FormTabs(props: {
   tab: FormTab;
@@ -26,7 +27,7 @@ export function FormTabs(props: {
         }}
         class="min-w-0"
       >
-        <TabSelector.List aria-label="Form">
+        <TabSelector.List aria-label={t('formEditor.form')}>
           <For each={TABS}>
             {(tab) => (
               <TabSelector.Tab
@@ -34,11 +35,11 @@ export function FormTabs(props: {
                 id={`${props.idPrefix}-tab-${tab.value}`}
                 aria-controls={`${props.idPrefix}-panel-${tab.value}`}
               >
-                {tab.label}
+                {t(tab.key)}
                 {tab.value === 'responses' &&
                 props.responsesCount !== undefined ? (
                   <span class="rounded-full bg-active px-1.5 text-[11px] text-ink-muted tabular-nums">
-                    {props.responsesCount}
+                    {props.responsesCount.toLocaleString(formatLocale())}
                   </span>
                 ) : null}
               </TabSelector.Tab>

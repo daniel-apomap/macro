@@ -5,11 +5,11 @@ import {
   on,
   onCleanup,
 } from 'solid-js';
+import { taskDueDateBucketLabel } from '../constants';
 import type { TaskBoardGrouping, TaskBoardMove } from '../core/task-board';
 import {
   type DateBucketBoundaries,
   isTaskDueDateBucket,
-  TASK_DUE_DATE_BUCKETS,
   taskDateOnlyToIso,
   taskDueDateBucket,
   taskDueDatePickerBounds,
@@ -73,10 +73,7 @@ export function createTaskDeadlineMove(options: {
     const current = pending();
     if (!current || !isTaskDueDateBucket(current.move.toLane)) return;
     return {
-      label:
-        TASK_DUE_DATE_BUCKETS.find(
-          (bucket) => bucket.id === current.move.toLane
-        )?.label ?? '',
+      label: taskDueDateBucketLabel(current.move.toLane),
       ...taskDueDatePickerBounds(current.move.toLane, current.calendar),
       value: current.value,
     };

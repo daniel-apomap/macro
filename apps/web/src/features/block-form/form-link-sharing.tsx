@@ -1,5 +1,6 @@
 /** A form's controls in the share dialog's link area, supplied by its host. */
 
+import { t } from '@app/lib/i18n';
 import { useCopyLink } from '@core/util/useCopyLink';
 import Copy from '@icon/system/regular/copy.svg';
 import { CopyButton } from '@ui';
@@ -34,7 +35,7 @@ export function FormLinkSharing(props: {
             onClick={() => copy(props.editorLink, { silent: true })}
             icon={<Copy class="size-4" />}
           >
-            Copy editor link
+            {t('formEditor.copyEditorLink')}
           </CopyButton>
         </div>
       </Show>

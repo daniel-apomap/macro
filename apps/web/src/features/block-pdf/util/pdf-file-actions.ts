@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { downloadFile } from '@filesystem/download';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
@@ -42,7 +43,7 @@ export async function downloadPdfDocument(
   if (!requireAuth(auth)) return;
 
   const proxy = auth.documentProxy;
-  if (!proxy) return toast.failure('Unable to download file');
+  if (!proxy) return toast.failure(t('pdfEditor.downloadFailed'));
 
   const blob = await pdfBytes(proxy);
   const fileNameWithExtension = `${auth.fileName}.pdf`;
@@ -94,9 +95,9 @@ export async function downloadDocxDocument(
   try {
     const blob = await fetchExportedDocx(auth.documentId);
     const { saved } = await downloadFile(blob, fileNameWithExtension);
-    if (saved) toast.success('File downloaded successfully');
+    if (saved) toast.success(t('pdfEditor.downloadSucceeded'));
   } catch (error) {
     console.error('Download failed:', error);
-    toast.failure('Failed to download file');
+    toast.failure(t('pdfEditor.downloadFailed'));
   }
 }

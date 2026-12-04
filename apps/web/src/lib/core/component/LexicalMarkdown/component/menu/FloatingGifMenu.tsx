@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { type PortalScope, ScopedPortal } from '@core/component/ScopedPortal';
 import clickOutside from '@core/directive/clickOutside';
 import { useCanEdit } from '@core/signal/permissions';
@@ -323,8 +324,8 @@ export function FloatingGifMenu(
                 readOnly={uploading()}
                 value={searchTerm()}
                 onInput={(event) => updateSearch(event.currentTarget.value)}
-                placeholder="Search KLIPY"
-                aria-label="Search GIFs"
+                placeholder={t('markdownControls.searchKlipy')}
+                aria-label={t('markdownControls.searchGifs')}
               />
               <InputGroup.Addon align="inline-start">
                 <MagnifyingGlassIcon aria-hidden="true" />
@@ -338,24 +339,24 @@ export function FloatingGifMenu(
               <Switch>
                 <Match when={gifs.error}>
                   <div class="flex h-full flex-col items-center justify-center gap-1 text-sm text-ink-muted">
-                    Couldn't load GIFs
+                    {t('markdownControls.loadGifsFailed')}
                     <button
                       type="button"
                       class="text-xs text-accent"
                       onClick={() => refetch()}
                     >
-                      Try again
+                      {t('common.tryAgain')}
                     </button>
                   </div>
                 </Match>
                 <Match when={gifs.loading && gifList().length === 0}>
                   <div class="flex h-full items-center justify-center text-sm text-ink-muted">
-                    Loading…
+                    {t('common.loading')}
                   </div>
                 </Match>
                 <Match when={gifList().length === 0}>
                   <div class="flex h-full items-center justify-center text-sm text-ink-muted">
-                    No GIFs found
+                    {t('markdownControls.noGifs')}
                   </div>
                 </Match>
                 <Match when={true}>
@@ -395,14 +396,18 @@ export function FloatingGifMenu(
 
             <div class="flex items-center justify-between gap-2 px-1">
               <div class="text-xs text-ink-muted" aria-live="polite">
-                <Show when={uploading()}>Uploading GIF…</Show>
+                <Show when={uploading()}>
+                  {t('markdownControls.uploadingGif')}
+                </Show>
                 <Show when={uploadError()}>
-                  <span role="alert">Couldn't insert GIF. Try again.</span>
+                  <span role="alert">
+                    {t('markdownControls.insertGifFailed')}
+                  </span>
                 </Show>
               </div>
               <PoweredByKlipy
                 class="h-2.5 w-auto text-ink-extra-muted"
-                aria-label="Powered by KLIPY"
+                aria-label={t('markdownControls.poweredByKlipy')}
               />
             </div>
           </Surface>

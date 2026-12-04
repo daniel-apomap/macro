@@ -16,6 +16,8 @@ export function RadiusHandles(props: {
   transform: Matrix;
   camera: Camera;
   active?: RadiusHandle;
+  label?: (handle: RadiusHandle) => string;
+  hint?: (radius: number) => string;
 }) {
   const points = createMemo(() => {
     const { item, transform, camera } = props;
@@ -60,13 +62,18 @@ export function RadiusHandles(props: {
             <g
               data-graphics-handle={handle}
               role="img"
-              aria-label={`Corner radius ${handle.slice(7)}`}
+              aria-label={
+                props.label?.(handle) ?? `Corner radius ${handle.slice(7)}`
+              }
               style={{
                 'pointer-events': 'all',
                 cursor: props.active ? 'grabbing' : 'grab',
               }}
             >
-              <title>{`Corner radius: ${radius()}. Drag to round all corners.`}</title>
+              <title>
+                {props.hint?.(radius()) ??
+                  `Corner radius: ${radius()}. Drag to round all corners.`}
+              </title>
               <circle cx={point().x} cy={point().y} r="10" fill="transparent" />
               <circle
                 cx={point().x}

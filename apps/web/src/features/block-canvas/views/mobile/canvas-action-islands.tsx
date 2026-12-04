@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { MobileDockButton } from '@components/app/mobile/MobileDockButton';
 import { MobileDockIsland } from '@components/app/mobile/MobileDockIsland';
 import Undo from '@icon/system/regular/arrow-u-up-left.svg';
@@ -46,13 +47,15 @@ export function MobileCanvasViewButton(props: {
     <MobileDockIsland class="shrink-0">
       <button
         type="button"
-        aria-label="Zoom options"
+        aria-label={t('workspaceEditors.canvasZoomOptions')}
         aria-haspopup="dialog"
         class="flex h-(--mobile-chrome-button-size) min-w-[60px] items-center justify-center rounded-full px-(--mobile-chrome-gutter) text-[15px] font-medium tabular-nums"
         onClick={props.onClick}
       >
-        <output aria-label="Zoom level">
-          {Math.round(props.scale * 100)}%
+        <output aria-label={t('workspaceEditors.canvasZoomLevel')}>
+          {t('workspaceEditors.canvasZoomPercent', {
+            percent: Math.round(props.scale * 100),
+          })}
         </output>
       </button>
     </MobileDockIsland>
@@ -67,16 +70,20 @@ export function MobileCanvasHistoryIsland(props: {
 }) {
   return (
     <MobileDockIsland class="min-w-0 shrink">
-      <div role="group" aria-label="Canvas history" class="flex min-w-0">
+      <div
+        role="group"
+        aria-label={t('workspaceEditors.canvasHistory')}
+        class="flex min-w-0"
+      >
         <ActionButton
           icon={Undo}
-          label="Undo"
+          label={t('workspaceEditors.canvasUndo')}
           disabled={!props.canUndo}
           onClick={props.onUndo}
         />
         <ActionButton
           icon={Redo}
-          label="Redo"
+          label={t('workspaceEditors.canvasRedo')}
           disabled={!props.canRedo}
           onClick={props.onRedo}
         />
@@ -95,27 +102,31 @@ export function MobileCanvasSelectionIsland(props: {
 }) {
   return (
     <MobileDockIsland class="min-w-0 shrink">
-      <div role="group" aria-label="Selection actions" class="flex min-w-0">
+      <div
+        role="group"
+        aria-label={t('workspaceEditors.canvasSelectionActions')}
+        class="flex min-w-0"
+      >
         <ActionButton
           icon={Palette}
-          label="Style"
+          label={t('workspaceEditors.canvasStyle')}
           expanded={props.styleOpen}
           onClick={props.onStyle}
         />
         <ActionButton
           icon={Copy}
-          label="Duplicate"
+          label={t('workspaceEditors.canvasDuplicate')}
           onClick={props.onDuplicate}
         />
         <ActionButton
           icon={Trash}
-          label="Delete"
+          label={t('workspaceEditors.canvasDelete')}
           class="text-failure-ink"
           onClick={props.onDelete}
         />
         <ActionButton
           icon={DotsThree}
-          label="More actions"
+          label={t('workspaceEditors.canvasMoreActions')}
           onClick={props.onMore}
         />
       </div>

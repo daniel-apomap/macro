@@ -1,5 +1,6 @@
 import { AskMacroButton } from '@app/features/chat/ChatWithAgentButton';
 import { TaskTimerButton } from '@app/features/time-tracking/task-timer-button';
+import { t } from '@app/lib/i18n';
 import { HeaderActionGroup } from '@components/app/HeaderActionGroup';
 import { SidePanel } from '@components/app/side-panel';
 import { Show } from 'solid-js';
@@ -24,7 +25,7 @@ export function MarkdownHeaderActions() {
             <TaskTimerButton taskId={documentId()} />
           </Show>
         </Show>
-        <HeaderActionGroup label="Actions">
+        <HeaderActionGroup label={t('entityActions.actions')}>
           <AskMacroButton
             grouped
             entity={{

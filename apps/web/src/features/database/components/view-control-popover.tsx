@@ -6,6 +6,7 @@ import { type JSX, Show } from 'solid-js';
 
 export function ToolbarPopover(props: {
   label: string;
+  closeLabel: string;
   count?: number;
   compact?: boolean;
   grouped?: boolean;
@@ -53,7 +54,7 @@ export function ToolbarPopover(props: {
             {props.children}
           </div>
           <Popover.CloseButton
-            aria-label={`Close ${props.label.toLowerCase()}`}
+            aria-label={props.closeLabel}
             class="absolute right-3 top-3 rounded p-1 text-ink-muted hover:bg-hover focus-visible:ring-2 focus-visible:ring-ink/50"
           >
             <XIcon class="size-3.5" />

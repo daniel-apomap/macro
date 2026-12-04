@@ -1,0 +1,36 @@
+import type { PartialDictionary } from '../dictionary';
+
+export default {
+  description: 'Die Macro-Version auf diesem Gerät und ihre Updates.',
+  aboutTitle: 'Über Macro',
+  version: 'Version',
+  build: 'Build',
+  buildDate: 'Build-Datum',
+  bundleDate: 'Paketdatum',
+  notAvailable: 'Nicht verfügbar',
+  loading: 'Wird geladen…',
+  builtIn: 'In der App enthalten',
+  updatesTitle: 'Updates',
+  appUpdate: 'App-Update',
+  desktopAppUpdate: 'Desktop-App-Update',
+  restartToUpdate: 'Zum Aktualisieren neu starten',
+
+  statusIdle: 'Inaktiv',
+  statusChecking: 'Suche nach Updates…',
+  statusUpdateFound: 'Update verfügbar: v{{version}}',
+  statusUpToDate: 'Auf dem neuesten Stand',
+  statusWaitingForWifi: 'Warten auf WLAN für den Download',
+  statusDownloading: 'Download läuft: {{progress}} %',
+  statusInstalling: 'Installation läuft: {{progress}} %',
+  statusClearRequired: 'Heruntergeladenes Update wurde zurückgezogen',
+  statusNativeUpdateRequired: 'App-Update erforderlich',
+  statusCompleted: 'Update bereit',
+  statusError: 'Update-Suche fehlgeschlagen',
+
+  checkForUpdates: 'Nach Updates suchen',
+  retry: 'Erneut versuchen',
+  download: 'Herunterladen',
+  downloadAnyway: 'Trotzdem herunterladen',
+  reload: 'Neu laden',
+  update: 'Aktualisieren',
+} satisfies NonNullable<PartialDictionary['settingsNativeApp']>;

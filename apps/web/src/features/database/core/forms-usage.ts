@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { match } from 'ts-pattern';
 
 /**
@@ -16,22 +17,19 @@ export type FormsUsage =
     };
 
 const quoted = (names: readonly string[]) =>
-  names.map((name) => `“${name}”`).join(', ');
+  names.map((name) => t('databaseEditor.quotedFormName', { name })).join(', ');
 
 /** The delete-table confirmation's line about forms; never "none" while unsure. */
 export function tableDeleteConsequence(usage: FormsUsage): string | undefined {
   return match(usage)
-    .with({ kind: 'checking' }, () => 'Checking which forms write to it…')
-    .with(
-      { kind: 'unknown' },
-      () =>
-        'Couldn’t check which forms write to it. Any that do are deleted with it.'
-    )
+    .with({ kind: 'checking' }, () => t('databaseEditor.checkingTableForms'))
+    .with({ kind: 'unknown' }, () => t('databaseEditor.unknownTableForms'))
     .with({ kind: 'known' }, ({ names }) => {
       if (names.length === 0) return undefined;
-      return names.length === 1
-        ? `The form ${quoted(names)} writes to it and will be deleted with it.`
-        : `The forms ${quoted(names)} write to it and will be deleted with it.`;
+      return t('databaseEditor.deleteTableForms', {
+        count: names.length,
+        names: quoted(names),
+      });
     })
     .exhaustive();
 }
@@ -39,18 +37,18 @@ export function tableDeleteConsequence(usage: FormsUsage): string | undefined {
 /** The delete-column confirmation's line about forms; never "none" while unsure. */
 export function columnDeleteNote(usage: FormsUsage): string | undefined {
   return match(usage)
-    .with({ kind: 'checking' }, () => 'Checking which forms ask it…')
-    .with(
-      { kind: 'unknown' },
-      () => 'Couldn’t check which forms ask it. Any that do lose the question.'
-    )
+    .with({ kind: 'checking' }, () => t('databaseEditor.checkingColumnForms'))
+    .with({ kind: 'unknown' }, () => t('databaseEditor.unknownColumnForms'))
     .with({ kind: 'known' }, ({ names, gated }) => {
       const lines = [
         names.length > 0
-          ? `Asked by ${quoted(names)}: the question leaves the form with it.`
+          ? t('databaseEditor.deleteFormQuestion', { names: quoted(names) })
           : undefined,
         gated.length > 0
-          ? `${quoted(gated)} ${gated.length === 1 ? 'checks' : 'check'} it in a gate or section condition, so ${gated.length === 1 ? 'it stops' : 'they stop'} taking responses until the rule is fixed.`
+          ? t('databaseEditor.deleteFormCondition', {
+              count: gated.length,
+              names: quoted(gated),
+            })
           : undefined,
       ].filter((line) => line !== undefined);
       return lines.length > 0 ? lines.join(' ') : undefined;

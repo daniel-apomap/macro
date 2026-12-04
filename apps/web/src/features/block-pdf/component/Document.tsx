@@ -1,5 +1,6 @@
 import '../PdfViewer/pdf_viewer.css';
 
+import { t } from '@app/lib/i18n';
 import type { PDFViewer } from '@block-pdf/PdfViewer';
 import { ZOOM_MAX, ZOOM_MIN } from '@block-pdf/PdfViewer/zoom';
 import { useGoToLocationHash } from '@block-pdf/signal/tab';
@@ -175,7 +176,11 @@ function LoadingDocumentSpinnerEffect() {
   const hasVisiblePages = usePdfViewer().root.hasVisiblePages;
   return (
     <Show when={!hasVisiblePages()}>
-      <div class="flex absolute size-full z-viewer-document-loading-spinner">
+      <div
+        class="flex absolute size-full z-viewer-document-loading-spinner"
+        role="status"
+      >
+        <span class="sr-only">{t('pdfEditor.loadingDocument')}</span>
         <div class="absolute top-1/2 left-1/2 transform -translate-1/2">
           <LoadingSpinner />
         </div>
@@ -234,6 +239,8 @@ export function Document() {
     if (!mountRef || !viewer || viewer.isMounted) return;
     viewer.mount(mountRef, blockEl);
   });
+
+  createEffect(() => getRootViewer()?.refreshInterfaceLabels());
 
   onCleanup(() => {
     setDestroying(true);
@@ -588,9 +595,7 @@ export function Document() {
           }}
           onMouseUp={selectionHandler}
           onTouchEnd={selectionHandler}
-        >
-          This is where the document should go!
-        </div>
+        />
         <InnerDocument />
         <Show when={!pdf.isNested()}>
           <ViewerPopupProvider isPopup>

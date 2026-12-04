@@ -3,6 +3,7 @@
  * Previous, Next, Show Comments), as in PowerPoint.
  */
 
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import ArrowLeft from '@icon/system/regular/arrow-left.svg';
 import ArrowRight from '@icon/system/regular/arrow-right.svg';
@@ -38,40 +39,40 @@ export function ReviewTab() {
         const none = () => c().threads().length === 0;
         return (
           <>
-            <RibbonGroup label="Proofing">
+            <RibbonGroup label={t('slideRibbon.proofing')}>
               <RibbonTextButton
-                aria-label="Spelling"
-                tooltip="Spelling (F7)"
+                aria-label={t('slideRibbon.spelling')}
+                tooltip={t('slideRibbon.spellingShortcut')}
                 disabled={ro()}
                 data-testid="pptx-review-spelling"
                 onClick={() => review().spelling()}
               >
                 <TextAUnderline />
-                Spelling
+                {t('slideRibbon.spelling')}
               </RibbonTextButton>
             </RibbonGroup>
-            <RibbonGroup label="Comments">
+            <RibbonGroup label={t('slidesEditor.comments')}>
               <RibbonTextButton
-                aria-label="New Comment"
-                tooltip="New Comment (Ctrl+Alt+M)"
+                aria-label={t('slidesEditor.newComment')}
+                tooltip={t('slidesEditor.newCommentShortcut')}
                 disabled={ro()}
                 data-testid="pptx-review-new-comment"
                 onClick={() => c().newComment()}
               >
                 <ChatText />
-                New Comment
+                {t('slidesEditor.newComment')}
               </RibbonTextButton>
               <RibbonPopover
-                label="Delete"
-                text="Delete"
+                label={t('slideRibbon.delete')}
+                text={t('slideRibbon.delete')}
                 icon={<Trash class="size-4" />}
                 disabled={ro() || c().count() === 0}
                 testId="pptx-review-delete"
               >
                 {(close) => (
-                  <div class="flex w-72 flex-col">
+                  <div class="flex min-w-72 max-w-[22rem] flex-col">
                     <PopoverItem
-                      label="Delete"
+                      label={t('slideRibbon.delete')}
                       testId="pptx-review-delete-comment"
                       disabled={none()}
                       onClick={() => {
@@ -80,7 +81,7 @@ export function ReviewTab() {
                       }}
                     />
                     <PopoverItem
-                      label="Delete All Comments on This Slide"
+                      label={t('slideRibbon.deleteSlideComments')}
                       testId="pptx-review-delete-slide"
                       disabled={none()}
                       onClick={() => {
@@ -89,7 +90,7 @@ export function ReviewTab() {
                       }}
                     />
                     <PopoverItem
-                      label="Delete All Comments in This Presentation"
+                      label={t('slideRibbon.deletePresentationComments')}
                       testId="pptx-review-delete-all"
                       onClick={() => {
                         close();
@@ -103,45 +104,47 @@ export function ReviewTab() {
                 )}
               </RibbonPopover>
               <RibbonTextButton
-                aria-label="Previous"
-                tooltip="Previous comment"
+                aria-label={t('slideRibbon.previous')}
+                tooltip={t('slideRibbon.previousComment')}
                 disabled={c().count() === 0}
                 data-testid="pptx-review-previous"
                 onClick={() => c().previous()}
               >
                 <ArrowLeft />
-                Previous
+                {t('slideRibbon.previous')}
               </RibbonTextButton>
               <RibbonTextButton
-                aria-label="Next"
-                tooltip="Next comment"
+                aria-label={t('slidesEditor.next')}
+                tooltip={t('slideRibbon.nextComment')}
                 disabled={c().count() === 0}
                 data-testid="pptx-review-next"
                 onClick={() => c().next()}
               >
                 <ArrowRight />
-                Next
+                {t('slidesEditor.next')}
               </RibbonTextButton>
               <RibbonTextButton
-                aria-label="Show Comments"
-                tooltip="Show the Comments pane"
+                aria-label={t('slideRibbon.showComments')}
+                tooltip={t('slideRibbon.showCommentsPane')}
                 aria-pressed={c().paneOpen()}
                 data-testid="pptx-review-show-comments"
                 onClick={() => c().togglePane()}
               >
                 <Chats />
-                Show Comments
+                {t('slideRibbon.showComments')}
               </RibbonTextButton>
               <RibbonPopover
-                label="Comment display"
-                icon={<span class="sr-only">Comment display</span>}
+                label={t('slideRibbon.commentDisplay')}
+                icon={
+                  <span class="sr-only">{t('slideRibbon.commentDisplay')}</span>
+                }
                 testId="pptx-review-show-menu"
                 placement="bottom-end"
               >
                 {(close) => (
                   <div class="flex w-48 flex-col">
                     <PopoverItem
-                      label="Comments Pane"
+                      label={t('slideRibbon.commentsPane')}
                       icon={
                         c().paneOpen() ? (
                           <CheckIcon class="size-3.5" />
@@ -154,7 +157,7 @@ export function ReviewTab() {
                       }}
                     />
                     <PopoverItem
-                      label="Show Markup"
+                      label={t('slideRibbon.showMarkup')}
                       testId="pptx-review-show-markup"
                       icon={
                         c().markup() ? (

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { DocumentPreviewContent } from '@core/component/DocumentPreview';
 import { DocumentPreviewSkeleton } from '@core/component/DocumentPreviewSkeleton';
 import { fileTypeToBlockName } from '@core/constant/allBlocks';
@@ -78,7 +79,7 @@ export function CanvasDocumentView(
       <ErrorBoundary
         fallback={
           <div class="p-4 text-sm text-ink-muted">
-            Document preview unavailable
+            {t('workspaceEditors.canvasPreviewUnavailable')}
           </div>
         }
       >
@@ -109,7 +110,9 @@ export function CanvasDocumentView(
                     props.active ? props.onExit() : props.onEnter();
                   }}
                 >
-                  {props.active ? 'Done' : 'Interact'}
+                  {props.active
+                    ? t('workspaceEditors.canvasDone')
+                    : t('workspaceEditors.canvasInteract')}
                 </button>
               </div>
               <div

@@ -1,7 +1,9 @@
+import { t } from '@app/lib/i18n';
 import { MediaBackgroundPicker } from '@core/component/media/media-background-picker';
 import { MediaDevicePicker } from '@core/component/media/media-device-picker';
 import { rememberRecentBackgroundImage } from '@core/component/media/recent-background-images';
 import type { BackgroundEffect } from '@core/media/background-effect';
+import { BackgroundImageError } from '@core/media/read-background-image';
 import { fireAndForget } from '@core/util/fireAndForget';
 import Image from '@icon/system/regular/image.svg';
 import Microphone from '@icon/system/regular/microphone.svg';
@@ -34,7 +36,8 @@ export function MeetingMediaSetup(props: {
   const media = props.media;
   const avatar = children(() => props.avatar);
   const [uploading, setUploading] = createSignal(false);
-  const [uploadError, setUploadError] = createSignal<string>();
+  const [uploadError, setUploadError] =
+    createSignal<BackgroundImageError['key']>();
   let lastBackground: BackgroundEffect = { type: 'blur', intensity: 'heavy' };
   let disposed = false;
   onCleanup(() => {
@@ -68,7 +71,9 @@ export function MeetingMediaSetup(props: {
     } catch (error) {
       if (!disposed)
         setUploadError(
-          error instanceof Error ? error.message : 'Could not read this image.'
+          error instanceof BackgroundImageError
+            ? error.key
+            : 'workspaceComms.backgroundImageReadError'
         );
     } finally {
       if (!disposed) {
@@ -78,15 +83,19 @@ export function MeetingMediaSetup(props: {
     }
   }
   const previewError = () => media.backgroundError() || media.cameraError();
+  const uploadErrorMessage = () => {
+    const key = uploadError();
+    return key && t(key);
+  };
   return (
-    <section aria-label="Audio and video setup" class="min-w-0">
+    <section aria-label={t('workspaceComms.audioVideoSetup')} class="min-w-0">
       <div class="relative aspect-video overflow-hidden rounded-2xl bg-panel text-ink light-mode:bg-ink light-mode:text-page">
         <video
           ref={video}
           autoplay
           muted
           playsinline
-          aria-label="Camera preview"
+          aria-label={t('workspaceComms.cameraPreview')}
           class="absolute inset-0 h-full w-full object-cover -scale-x-100"
           classList={{ hidden: !media.video() }}
         />
@@ -94,7 +103,7 @@ export function MeetingMediaSetup(props: {
           class="absolute top-4 left-5 z-10 max-w-[calc(100%-2.5rem)] truncate text-sm font-medium"
           title={props.name}
         >
-          {props.name || 'You'}
+          {props.name || t('calls.you')}
         </span>
         <Show when={!media.video()}>
           <div class="absolute inset-x-5 top-10 bottom-20 flex flex-col items-center justify-center gap-3 text-center">
@@ -105,8 +114,8 @@ export function MeetingMediaSetup(props: {
                   <Warning class="size-7 shrink-0 text-warning" />
                   <p role="alert" class="max-w-sm text-sm">
                     {media.backgroundError()
-                      ? 'Background unavailable'
-                      : 'Camera unavailable'}
+                      ? t('workspaceComms.backgroundUnavailable')
+                      : t('workspaceComms.cameraUnavailable')}
                   </p>
                 </>
               }
@@ -115,19 +124,22 @@ export function MeetingMediaSetup(props: {
                 when={!media.backgroundPending()}
                 fallback={
                   <p role="status" class="text-sm">
-                    Applying background…
+                    {t('workspaceComms.applyingBackground')}
                   </p>
                 }
               >
                 <div class="flex size-16 items-center justify-center overflow-hidden rounded-full bg-accent/20 text-2xl font-medium text-accent sm:size-20">
                   <Show
                     when={avatar()}
-                    fallback={props.name.charAt(0).toUpperCase() || 'Y'}
+                    fallback={
+                      props.name.charAt(0).toUpperCase() ||
+                      t('calls.you').charAt(0)
+                    }
                   >
                     {avatar()}
                   </Show>
                 </div>
-                <p class="text-sm">Camera is off</p>
+                <p class="text-sm">{t('calls.cameraOff')}</p>
               </Show>
             </Show>
           </div>
@@ -138,13 +150,13 @@ export function MeetingMediaSetup(props: {
               variant="ghost"
               aria-label={
                 media.microphoneEnabled()
-                  ? 'Turn off microphone'
-                  : 'Turn on microphone'
+                  ? t('workspaceComms.turnOffMicrophone')
+                  : t('workspaceComms.turnOnMicrophone')
               }
               tooltip={{
                 content: media.microphoneEnabled()
-                  ? 'Turn off microphone'
-                  : 'Turn on microphone',
+                  ? t('workspaceComms.turnOffMicrophone')
+                  : t('workspaceComms.turnOnMicrophone'),
                 placement: 'top',
               }}
               size="icon-lg"
@@ -166,12 +178,14 @@ export function MeetingMediaSetup(props: {
             <Button
               variant="ghost"
               aria-label={
-                media.cameraEnabled() ? 'Turn off camera' : 'Turn on camera'
+                media.cameraEnabled()
+                  ? t('calls.turnOffCamera')
+                  : t('calls.turnOnCamera')
               }
               tooltip={{
                 content: media.cameraEnabled()
-                  ? 'Turn off camera'
-                  : 'Turn on camera',
+                  ? t('calls.turnOffCamera')
+                  : t('calls.turnOnCamera'),
                 placement: 'top',
               }}
               size="icon-lg"
@@ -192,14 +206,14 @@ export function MeetingMediaSetup(props: {
               variant="ghost"
               aria-label={
                 media.backgroundEffect().type === 'none'
-                  ? 'Turn on background'
-                  : 'Turn off background'
+                  ? t('workspaceComms.turnOnBackground')
+                  : t('workspaceComms.turnOffBackground')
               }
               tooltip={{
                 content:
                   media.backgroundEffect().type === 'none'
-                    ? 'Turn on background'
-                    : 'Turn off background',
+                    ? t('workspaceComms.turnOnBackground')
+                    : t('workspaceComms.turnOffBackground'),
                 placement: 'top',
               }}
               size="icon-lg"
@@ -225,7 +239,7 @@ export function MeetingMediaSetup(props: {
       />
       <div class="mt-4 grid grid-cols-2 gap-2 xl:grid-cols-4">
         <MediaDevicePicker
-          label="Microphone"
+          label={t('workspaceComms.microphone')}
           icon={<Microphone class="size-4 shrink-0" />}
           devices={media
             .availableDevices()
@@ -235,7 +249,7 @@ export function MeetingMediaSetup(props: {
           onSelect={(id) => media.selectDevice('microphone', id)}
         />
         <MediaDevicePicker
-          label="Speaker"
+          label={t('workspaceComms.speaker')}
           icon={<Speaker class="size-4 shrink-0" />}
           devices={media
             .availableDevices()
@@ -246,7 +260,7 @@ export function MeetingMediaSetup(props: {
           onSelect={(id) => media.selectDevice('speaker', id)}
         />
         <MediaDevicePicker
-          label="Camera"
+          label={t('workspaceComms.camera')}
           icon={<VideoCamera class="size-4 shrink-0" />}
           devices={media
             .availableDevices()
@@ -272,7 +286,7 @@ export function MeetingMediaSetup(props: {
           ...media.errors(),
           media.backgroundError(),
           media.deviceError(),
-          uploadError(),
+          uploadErrorMessage(),
         ].filter(Boolean)}
       >
         {(error) => (

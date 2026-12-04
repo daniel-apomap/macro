@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { Property, PropertyApiValues } from '@property/types';
 import { createSignal } from 'solid-js';
 import type {
@@ -32,7 +33,7 @@ export function failedProjectDraft(
     error:
       error instanceof Error && error.message
         ? error.message
-        : 'Could not create project.',
+        : t('workspaceTasks.projectCreationFailed'),
   };
 }
 

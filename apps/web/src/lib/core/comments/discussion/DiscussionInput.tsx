@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { InputActionButton } from '@channel/Input/ActionButton';
 import { useInputCommands } from '@channel/Input/context';
 import { createCollapsedInputState } from '@channel/Input/create-collapsed-input-state';
@@ -83,7 +84,7 @@ function AttachImagesAction() {
         onChange={onAttachImages}
       />
       <InputActionButton
-        label="Attach images"
+        label={t('editorControls.attachImages')}
         onClick={() => fileInputRef?.click()}
       >
         <PaperclipIcon class="size-5 touch:size-6 shrink-0 pointer-events-none" />
@@ -105,7 +106,10 @@ function DefaultActions(props: { input: InputData; isSending: boolean }) {
         </Show>
       </Input.Layout.ActionsLeft>
       <Input.Layout.ActionsRight>
-        <Input.SendAction tooltip="Send comment" disabled={props.isSending} />
+        <Input.SendAction
+          tooltip={t('editorControls.sendComment')}
+          disabled={props.isSending}
+        />
       </Input.Layout.ActionsRight>
     </>
   );
@@ -195,7 +199,7 @@ export function DiscussionInput(props: DiscussionInputProps) {
         toast.failure(
           error instanceof Error
             ? error.message
-            : 'Unable to send comment. Your draft has been kept.'
+            : t('editorControls.sendFailed')
         );
         return false;
       } finally {

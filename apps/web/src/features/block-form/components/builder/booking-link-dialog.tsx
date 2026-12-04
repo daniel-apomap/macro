@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import ArrowSquareOut from '@icon/system/regular/arrow-square-out.svg';
 import CalendarCheck from '@icon/system/regular/calendar-check.svg';
 import { Button, Dialog, Panel } from '@ui';
@@ -27,26 +28,26 @@ export function BookingLinkDialog(props: {
         <Panel.Body>
           <div class="flex flex-col gap-3 p-5">
             <Dialog.Title class="text-base font-semibold">
-              Choose a booking link
+              {t('formEditor.chooseBookingLink')}
             </Dialog.Title>
             <Dialog.Description class="text-sm text-ink-muted">
-              Respondents can book after passing this form’s gates.
+              {t('formEditor.chooseBookingLinkHint')}
             </Dialog.Description>
             <div class="flex max-h-[50dvh] flex-col gap-1 overflow-y-auto">
               <Switch>
                 <Match when={props.failed}>
                   <p role="alert" class="text-sm text-failure-ink">
-                    Your booking links couldn’t be loaded.
+                    {t('formEditor.bookingLinksFailed')}
                   </p>
                 </Match>
                 <Match when={!props.links}>
                   <p role="status" class="text-sm text-ink-muted">
-                    Loading booking links…
+                    {t('formEditor.loadingBookingLinks')}
                   </p>
                 </Match>
                 <Match when={props.links?.length === 0}>
                   <p class="text-sm text-ink-muted">
-                    You have no booking links yet.
+                    {t('formEditor.noBookingLinks')}
                   </p>
                 </Match>
                 <Match when={props.links}>
@@ -62,7 +63,10 @@ export function BookingLinkDialog(props: {
                           <span class="flex min-w-0 flex-col">
                             <span class="truncate">{link.title}</span>
                             <span class="truncate text-xs font-normal text-ink-muted">
-                              {link.durationMinutes} min · {link.owner}
+                              {t('formEditor.bookingDurationAndHost', {
+                                minutes: link.durationMinutes,
+                                host: link.owner,
+                              })}
                             </span>
                           </span>
                         </Button>
@@ -74,10 +78,10 @@ export function BookingLinkDialog(props: {
             </div>
             <Button variant="secondary" onClick={props.onCreate}>
               <ArrowSquareOut class="size-4" />
-              Create a booking link
+              {t('formEditor.createBookingLink')}
             </Button>
             <Button variant="ghost" onClick={props.onClose}>
-              Cancel
+              {t('formEditor.cancel')}
             </Button>
           </div>
         </Panel.Body>

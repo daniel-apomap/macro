@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { Button, TextField } from '@ui';
 import { Show } from 'solid-js';
@@ -24,7 +25,9 @@ export function DirectAccessInvite(props: {
           value={invite.email()}
           onChange={invite.setEmail}
         >
-          <TextField.Label>Macro email address</TextField.Label>
+          <TextField.Label>
+            {t('workspaceDrive.shareMacroEmail')}
+          </TextField.Label>
           <TextField.Input
             type="email"
             required
@@ -41,7 +44,7 @@ export function DirectAccessInvite(props: {
             !invite.email().trim()
           }
         >
-          Add person
+          {t('workspaceDrive.shareAddPerson')}
         </Button>
       </div>
       <Show when={invite.notice()}>

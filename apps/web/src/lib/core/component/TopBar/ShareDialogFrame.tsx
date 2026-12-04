@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { DialogClosesOnNavigation } from '@components/app/mobile/close-on-navigation';
 import { isMobile } from '@core/mobile/isMobile';
 import { Dialog as KobalteDialog } from '@kobalte/core/dialog';
@@ -64,8 +65,11 @@ export function ShareCard(
 /** The Share dialog's title: what is being shared. */
 export function ShareDialogTitle(props: { icon: JSX.Element; name: string }) {
   return (
-    <Dialog.Title class="flex items-center gap-1.5 min-w-0 overflow-hidden whitespace-nowrap w-full text-sm font-medium">
-      <span class="shrink-0">Share:</span>
+    <Dialog.Title
+      aria-label={t('workspaceDrive.shareHeading', { name: props.name })}
+      class="flex items-center gap-1.5 min-w-0 overflow-hidden whitespace-nowrap w-full text-sm font-medium"
+    >
+      <span class="shrink-0">{t('workspaceDrive.shareHeadingPrefix')}</span>
       {props.icon}
       <span class="truncate">{props.name}</span>
     </Dialog.Title>

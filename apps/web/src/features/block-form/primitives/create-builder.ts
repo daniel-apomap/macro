@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { err, type Result } from 'neverthrow';
 import {
   type Accessor,
@@ -295,7 +296,10 @@ export function createBuilder(options: BuilderOptions) {
       });
     } catch (error) {
       options.notify.failure(
-        `The change wasn’t made: ${error instanceof Error ? error.message : 'the form couldn’t be edited.'}`
+        t('formEditor.changeFailed', {
+          message:
+            error instanceof Error ? error.message : t('formEditor.editFailed'),
+        })
       );
       return false;
     }
@@ -330,11 +334,7 @@ export function createBuilder(options: BuilderOptions) {
       })
     );
     if (committed && pruned > 0)
-      options.notify.success(
-        pruned === 1
-          ? 'Removed 1 rule that checked it.'
-          : `Removed ${pruned} rules that checked it.`
-      );
+      options.notify.success(t('formEditor.rulesPruned', { count: pruned }));
     return committed;
   }
 
@@ -567,7 +567,7 @@ export function createBuilder(options: BuilderOptions) {
     if (!created?.isErr()) return;
     if (selectedId() === questionId) setSelectedId(undefined);
     options.notify.failure(
-      `The question couldn’t be added: ${created.error.message}`
+      t('formEditor.addQuestionFailed', { message: created.error.message })
     );
   }
 
@@ -575,9 +575,7 @@ export function createBuilder(options: BuilderOptions) {
   function refusesFileOnPublic(widget: QuestionWidget | null | undefined) {
     if (widget !== 'file' || options.detail()?.form.audience !== 'public')
       return false;
-    options.notify.failure(
-      'File upload needs respondents to sign in. Switch “Who can respond” to workspace members first.'
-    );
+    options.notify.failure(t('formEditor.fileOnPublicForm'));
     return true;
   }
 
@@ -735,7 +733,7 @@ export function createBuilder(options: BuilderOptions) {
             other.name.trim().toLowerCase() === next.toLowerCase()
         )
       ) {
-        options.notify.failure(`Another column is already called “${next}”.`);
+        options.notify.failure(t('formEditor.columnNameTaken', { name: next }));
         return;
       }
       const result = await enqueueColumnWrite(
@@ -746,7 +744,9 @@ export function createBuilder(options: BuilderOptions) {
       );
       if (result?.isErr())
         options.notify.failure(
-          `The question couldn’t be renamed: ${result.error.message}`
+          t('formEditor.renameQuestionFailed', {
+            message: result.error.message,
+          })
         );
     },
 
@@ -823,7 +823,9 @@ export function createBuilder(options: BuilderOptions) {
       if (!converted) return;
       if (converted.isErr()) {
         options.notify.failure(
-          `The question couldn’t be converted: ${converted.error.message}`
+          t('formEditor.convertQuestionFailed', {
+            message: converted.error.message,
+          })
         );
         return;
       }
@@ -837,7 +839,7 @@ export function createBuilder(options: BuilderOptions) {
         )
       );
       options.notify.success(
-        `Converted. “${column.name}” keeps its original answers and is listed under columns not on this form.`
+        t('formEditor.questionConverted', { name: column.name })
       );
     },
 
@@ -851,7 +853,9 @@ export function createBuilder(options: BuilderOptions) {
           (option) => option.label.toLowerCase() === next.toLowerCase()
         )
       ) {
-        options.notify.failure(`“${next}” is already an option.`);
+        options.notify.failure(
+          t('formEditor.optionNameTaken', { label: next })
+        );
         return false;
       }
       const option = { id: options.mintId(), label: next };
@@ -866,7 +870,7 @@ export function createBuilder(options: BuilderOptions) {
       );
       if (result?.isErr()) {
         options.notify.failure(
-          `The option couldn’t be added: ${result.error.message}`
+          t('formEditor.addOptionFailed', { message: result.error.message })
         );
         return false;
       }
@@ -891,7 +895,7 @@ export function createBuilder(options: BuilderOptions) {
             option.label.toLowerCase() === label.toLowerCase()
         )
       ) {
-        options.notify.failure(`“${label}” is already an option.`);
+        options.notify.failure(t('formEditor.optionNameTaken', { label }));
         return;
       }
       const result = await enqueueColumnWrite(
@@ -917,7 +921,7 @@ export function createBuilder(options: BuilderOptions) {
       );
       if (result?.isErr())
         options.notify.failure(
-          `The option couldn’t be changed: ${result.error.message}`
+          t('formEditor.updateOptionFailed', { message: result.error.message })
         );
     },
 
@@ -936,7 +940,7 @@ export function createBuilder(options: BuilderOptions) {
       );
       if (result?.isErr())
         options.notify.failure(
-          `The option couldn’t be deleted: ${result.error.message}`
+          t('formEditor.deleteOptionFailed', { message: result.error.message })
         );
     },
 
@@ -957,7 +961,9 @@ export function createBuilder(options: BuilderOptions) {
       // Unpublished, the respondents' gate may still name the column: keep it.
       if (published.isErr()) {
         options.notify.failure(
-          `The column wasn’t deleted: the form couldn’t drop its question first. ${published.error.message}`
+          t('formEditor.deleteColumnPublicationFailed', {
+            message: published.error.message,
+          })
         );
         return false;
       }
@@ -969,7 +975,7 @@ export function createBuilder(options: BuilderOptions) {
       if (!result) return false;
       if (result.isErr()) {
         options.notify.failure(
-          `The column couldn’t be deleted: ${result.error.message}`
+          t('formEditor.deleteColumnFailed', { message: result.error.message })
         );
         return false;
       }

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { Telemetry } from '@macro-inc/observability';
 import type { RangeMove } from '@macro-inc/spreadsheet/workbook-structure';
 import { type Accessor, createSignal } from 'solid-js';
@@ -9,6 +10,7 @@ import {
 import { moveReplacesValues } from '../core/sheet-operations';
 import type { SpreadsheetWorkbookSheet } from '../core/workbook-document';
 import type { SpreadsheetStore } from './create-spreadsheet-store';
+import type { SpreadsheetMessage } from './spreadsheet-message';
 
 type PendingMove = {
   move: RangeMove;
@@ -36,7 +38,7 @@ export function createRangeMove(options: {
     move: RangeMove
   ) => Promise<SpreadsheetWorkbookSheet[]>;
   setBusy: (busy: boolean) => void;
-  setNotice: (message: string) => void;
+  setNotice: (message: SpreadsheetMessage) => void;
   select: (anchor: CellPosition, focus: CellPosition) => void;
 }) {
   const [confirming, setConfirming] = createSignal<PendingMove>();
@@ -71,7 +73,9 @@ export function createRangeMove(options: {
       } catch (error) {
         span.error(error);
         options.setNotice(
-          error instanceof Error ? error.message : 'Unable to move cells.'
+          error instanceof Error
+            ? error.message
+            : () => t('spreadsheetEditor.moveCellsFailed')
         );
       } finally {
         options.setBusy(false);

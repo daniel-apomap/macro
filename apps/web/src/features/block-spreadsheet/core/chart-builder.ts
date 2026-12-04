@@ -194,11 +194,10 @@ export function chartType(chart: SheetChart): ChartTypeId | undefined {
 export function chartTypeProblem(
   type: ChartTypeId,
   series: number
-): string | undefined {
+): 'stock' | 'combo' | undefined {
   if (definitionOf(type)?.kind === 'stock' && (series < 3 || series > 4))
-    return 'A stock chart needs three or four series: high, low and close, or open, high, low and close.';
-  if (type === 'combo' && series < 2)
-    return 'A combo chart needs at least two series: columns, and a line on the secondary axis.';
+    return 'stock';
+  if (type === 'combo' && series < 2) return 'combo';
 }
 
 export type CellBounds = {

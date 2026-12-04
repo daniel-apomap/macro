@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { MobileDockButton } from '@components/app/mobile/MobileDockButton';
 import { MobileDockIsland } from '@components/app/mobile/MobileDockIsland';
 import CaretUp from '@icon/system/regular/caret-up.svg';
@@ -6,7 +7,7 @@ import { Dropdown } from '@ui';
 import { createMemo, createSignal, For, type JSX, Show } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import type { CanvasTool } from '../../primitives/create-canvas-state';
-import { CANVAS_TOOLS } from '../shared/canvas-tools';
+import { CANVAS_TOOLS, canvasToolName } from '../shared/canvas-tools';
 
 const SHAPE_TOOLS = [
   'rectangle',
@@ -51,7 +52,7 @@ function ToolButton(props: {
   return (
     <MobileDockButton
       icon={CANVAS_TOOLS[props.tool].icon}
-      ariaLabel={`${CANVAS_TOOLS[props.tool].label} tool`}
+      ariaLabel={canvasToolName(props.tool)}
       active={props.active}
       aria-pressed={props.active}
       aria-expanded={props.expanded}
@@ -109,7 +110,7 @@ function ToolGroupButton(props: {
                         component={CANVAS_TOOLS[tool].icon}
                         class="size-5 shrink-0"
                       />
-                      {CANVAS_TOOLS[tool].label}
+                      {t(CANVAS_TOOLS[tool].labelKey)}
                     </Dropdown.Item>
                   )}
                 </For>
@@ -147,7 +148,7 @@ export function MobileCanvasToolbar(props: {
       {/* Buttons narrow first; a phone too small even for that scrolls the bar. */}
       <div
         role="toolbar"
-        aria-label="Drawing tools"
+        aria-label={t('workspaceEditors.canvasDrawingTools')}
         class="flex min-w-0 items-center overflow-x-auto overscroll-x-contain scrollbar-hidden"
       >
         {toolButton('select')}
@@ -177,7 +178,7 @@ export function MobileCanvasToolbar(props: {
         <div class="mx-[2px] h-[24px] w-px shrink-0 bg-edge-divider" />
         <MobileDockButton
           icon={Paperclip}
-          ariaLabel="Attach"
+          ariaLabel={t('workspaceEditors.canvasAttach')}
           aria-expanded={props.attachOpen}
           aria-haspopup="menu"
           class="min-w-[40px] shrink"
@@ -198,7 +199,11 @@ export function MobileCanvasReadOnlyToolbar(props: {
 }) {
   return (
     <MobileDockIsland>
-      <div role="toolbar" aria-label="Drawing tools" class="flex items-center">
+      <div
+        role="toolbar"
+        aria-label={t('workspaceEditors.canvasDrawingTools')}
+        class="flex items-center"
+      >
         <For each={['select', 'pan'] as const}>
           {(tool) => (
             <ToolButton

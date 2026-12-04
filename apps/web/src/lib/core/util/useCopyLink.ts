@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { useReferralCode } from '@core/context/user';
 
@@ -22,11 +23,13 @@ export function useCopyLink() {
     try {
       await navigator.clipboard.writeText(url.toString());
     } catch {
-      toast.failure('Could not copy link');
+      toast.failure(t('workspaceDrive.shareCopyLinkFailed'));
       return false;
     }
     if (!options.silent) {
-      toast.success('Link copied to clipboard.', { subtext: options.subtext });
+      toast.success(t('entityActions.toastLinkCopied'), {
+        subtext: options.subtext,
+      });
     }
     return true;
   };

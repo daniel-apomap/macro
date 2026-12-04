@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import Palette from '@icon/system/regular/palette.svg';
 import X from '@icon/system/regular/x.svg';
@@ -34,13 +35,15 @@ export function OptionListEditor(props: {
     if (!added && !draft()) setDraft(label);
   };
   return (
-    <ul class="flex flex-col gap-1" aria-label="Options">
+    <ul class="flex flex-col gap-1" aria-label={t('formEditor.options')}>
       <Key each={props.options} by={(option) => option.id}>
         {(option, index) => (
           <li class="group/option flex items-center gap-2">
             <ChoiceMarker multi={props.multi} />
             <DraftInput
-              aria-label={`Option ${index() + 1}`}
+              aria-label={t('formEditor.numberedOption', {
+                number: index() + 1,
+              })}
               value={option().label}
               maxlength={200}
               class="h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 text-sm text-ink outline-none hover:border-edge-muted focus:border-edge-focus focus:bg-input"
@@ -48,7 +51,9 @@ export function OptionListEditor(props: {
             />
             <Popover placement="bottom-end" gutter={4}>
               <Popover.Trigger
-                aria-label={`Colour of ${option().label}`}
+                aria-label={t('formEditor.optionColor', {
+                  label: option().label,
+                })}
                 class="flex size-7 items-center justify-center rounded-md text-ink-muted outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-edge-focus"
               >
                 <Show
@@ -72,7 +77,9 @@ export function OptionListEditor(props: {
             </Popover>
             <button
               type="button"
-              aria-label={`Delete option ${option().label}`}
+              aria-label={t('formEditor.deleteOption', {
+                label: option().label,
+              })}
               disabled={props.options.length <= 1}
               class="flex size-7 items-center justify-center rounded-md text-ink-muted opacity-0 outline-none transition-opacity group-hover/option:opacity-100 hover:bg-hover hover:text-failure-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-edge-focus disabled:hidden touch:opacity-100"
               onClick={() => props.onDelete(option().id)}
@@ -85,8 +92,8 @@ export function OptionListEditor(props: {
       <li class="flex items-center gap-2">
         <ChoiceMarker multi={props.multi} />
         <input
-          aria-label="Add option"
-          placeholder="Add option"
+          aria-label={t('formEditor.addOption')}
+          placeholder={t('formEditor.addOption')}
           value={draft()}
           maxlength={200}
           class="h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 text-sm text-ink outline-none placeholder:text-ink-placeholder hover:border-edge-muted focus:border-edge-focus focus:bg-input"

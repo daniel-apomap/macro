@@ -4,6 +4,7 @@ import {
   allOf,
   SidebarPromotion,
 } from '@app/features/sidebar-promotion/sidebar-promotion';
+import { t } from '@app/lib/i18n';
 import { useSettingsState } from '@core/constant/SettingsState';
 import { useUserId } from '@core/context/user';
 import { useCurrentTeamQuery, useIsTeamAdmin } from '@queries/team/teams';
@@ -34,18 +35,18 @@ export function HomeSetupPromotion(props: { class?: string }) {
       id={COPY.id}
       applies={allOf(canInvite() === undefined ? undefined : true)}
       logos={COPY.logos}
-      headline={COPY.headline}
-      pitch={COPY.pitch}
+      headline={t('workspaceHome.setupHeadline')}
+      pitch={t('workspaceHome.setupPitch')}
       class={props.class}
-      dismissLabel="Dismiss workspace setup"
+      dismissLabel={t('workspaceHome.dismissSetup')}
       action={{
-        label: COPY.action,
+        label: t('workspaceHome.connectTools'),
         onClick: () => openSettings('Connected'),
       }}
       secondaryAction={
         canInvite()
           ? {
-              label: COPY.secondaryAction,
+              label: t('workspaceHome.inviteTeam'),
               onClick: () => openSettings('Team'),
             }
           : undefined

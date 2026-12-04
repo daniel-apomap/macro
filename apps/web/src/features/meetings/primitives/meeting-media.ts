@@ -1,3 +1,4 @@
+import { type TranslationKey, t } from '@app/lib/i18n';
 import {
   recordCallMediaFailure,
   traceCallMedia,
@@ -41,37 +42,44 @@ function errorName(error: unknown) {
   return error instanceof DOMException ? error.name : undefined;
 }
 
-function mediaErrorMessage(device: 'microphone' | 'camera', error: unknown) {
-  const label = device === 'microphone' ? 'Microphone' : 'Camera';
-  const retry = 'then turn it on to retry.';
+type Device = 'microphone' | 'camera';
+type DeviceErrorKey = Extract<
+  TranslationKey,
+  `workspaceComms.${Device}${string}`
+>;
+
+function mediaErrorMessage(
+  device: Device,
+  error: unknown
+): { permission: boolean; key: DeviceErrorKey } {
   switch (errorName(error)) {
     case 'NotAllowedError':
     case 'SecurityError':
       return {
         permission: true,
-        text: `${label} access is blocked. Allow it in your browser (and system) settings, ${retry}`,
+        key: `workspaceComms.${device}AccessBlocked`,
       };
     case 'NotReadableError':
     case 'AbortError':
       return {
         permission: false,
-        text: `${label} is in use by another app or tab. Close it, ${retry}`,
+        key: `workspaceComms.${device}InUse`,
       };
     case 'NotSupportedError':
       return {
         permission: false,
-        text: `${label} isn’t available in this app or browser. Update it, ${retry}`,
+        key: `workspaceComms.${device}NotSupported`,
       };
     case 'NotFoundError':
     case 'OverconstrainedError':
       return {
         permission: false,
-        text: `No ${label.toLowerCase()} found. Connect one, ${retry}`,
+        key: `workspaceComms.${device}NotFound`,
       };
     default:
       return {
         permission: false,
-        text: `${label} is unavailable. Check the device, ${retry}`,
+        key: `workspaceComms.${device}DeviceError`,
       };
   }
 }
@@ -81,7 +89,6 @@ export function createMeetingMedia(
   access?: MeetingMediaAccess,
   initialBackground: BackgroundEffect = { type: 'none' }
 ) {
-  type Device = 'microphone' | 'camera';
   const devices: Device[] = ['microphone', 'camera'];
   const diagnostics: MeetingMediaDiagnostics = {
     setupId: crypto.randomUUID(),
@@ -97,7 +104,9 @@ export function createMeetingMedia(
     microphone: false,
     camera: false,
   });
-  const [errors, setErrors] = createSignal<Partial<Record<Device, string>>>({});
+  const [errors, setErrors] = createSignal<
+    Partial<Record<Device, DeviceErrorKey>>
+  >({});
   const [availableDevices, setAvailableDevices] = createSignal<
     MediaDeviceInfo[]
   >([]);
@@ -106,7 +115,7 @@ export function createMeetingMedia(
     camera: '',
     speaker: '',
   });
-  const [deviceError, setDeviceError] = createSignal<string>();
+  const [hasDeviceError, setHasDeviceError] = createSignal(false);
   const [backgroundEffect, setBackground] = createSignal<BackgroundEffect>(
     initialBackground.type === 'blur' &&
       initialBackground.intensity === 'medium'
@@ -114,7 +123,7 @@ export function createMeetingMedia(
       : initialBackground
   );
   const [backgroundPending, setBackgroundPending] = createSignal(false);
-  const [backgroundError, setBackgroundError] = createSignal<string>();
+  const [hasBackgroundError, setHasBackgroundError] = createSignal(false);
   let preview: { dispose: () => void } | undefined;
   let stopLevel: (() => void) | undefined;
   let previewGeneration = 0;
@@ -172,19 +181,17 @@ export function createMeetingMedia(
       );
       if (disposed || generation !== enumerationGeneration) return;
       setAvailableDevices(devices);
-      setDeviceError(undefined);
+      setHasDeviceError(false);
     } catch {
       if (!disposed && generation === enumerationGeneration)
-        setDeviceError(
-          'Could not list your devices. Check browser permissions and try again.'
-        );
+        setHasDeviceError(true);
     }
   }
   async function updatePreview() {
     const generation = ++previewGeneration;
     preview?.dispose();
     preview = undefined;
-    setBackgroundError(undefined);
+    setHasBackgroundError(false);
     setBackgroundPending(false);
     const stream = streams.camera;
     const track = stream?.getVideoTracks()[0];
@@ -221,9 +228,7 @@ export function createMeetingMedia(
     } catch (error) {
       if (disposed || generation !== previewGeneration) return;
       console.warn('[meeting] background preview failed', error);
-      setBackgroundError(
-        'Couldn’t apply the background. Your camera is off. Choose another background or None, then turn the camera on to retry.'
-      );
+      setHasBackgroundError(true);
       setCamera(false);
       stop('camera');
     } finally {
@@ -243,7 +248,7 @@ export function createMeetingMedia(
       stop(device);
       setErrors((current) => ({
         ...current,
-        [device]: `${device === 'camera' ? 'Camera' : 'Microphone'} disconnected. Select a device and turn it on to retry.`,
+        [device]: `workspaceComms.${device}Disconnected`,
       }));
       fireAndForget(refreshDevices(), 'meeting-media');
     });
@@ -344,7 +349,7 @@ export function createMeetingMedia(
       // problem only matters for a device the user actually turned on.
       if (!enabled(device) && !message.permission) return;
       setEnabled(device, false);
-      setErrors((current) => ({ ...current, [device]: message.text }));
+      setErrors((current) => ({ ...current, [device]: message.key }));
     } finally {
       if (captures[device] === span) {
         span.end();
@@ -381,14 +386,18 @@ export function createMeetingMedia(
     microphoneLevel,
     backgroundEffect,
     backgroundPending,
-    backgroundError,
+    backgroundError: () =>
+      hasBackgroundError()
+        ? t('workspaceComms.backgroundPreviewError')
+        : undefined,
     setBackgroundEffect: (effect: BackgroundEffect) => {
       setBackground(effect);
       fireAndForget(updatePreview(), 'meeting-media');
     },
     availableDevices,
     selectedDevices,
-    deviceError,
+    deviceError: () =>
+      hasDeviceError() ? t('workspaceComms.listDevicesError') : undefined,
     canSelectSpeaker: () => access?.canSelectSpeaker?.() ?? false,
     refreshDevices,
     selectDevice: (device: Device | 'speaker', deviceId: string) => {
@@ -396,14 +405,18 @@ export function createMeetingMedia(
       if (device !== 'speaker' && enabled(device))
         fireAndForget(request(device), 'meeting-media');
     },
-    cameraError: () => errors().camera,
-    microphoneError: () => errors().microphone,
+    cameraError: () => {
+      const key = errors().camera;
+      return key && t(key);
+    },
+    microphoneError: () => {
+      const key = errors().microphone;
+      return key && t(key);
+    },
     pending: () =>
       pending().microphone || pending().camera || backgroundPending(),
     errors: () =>
-      Object.values(errors()).filter((message): message is string =>
-        Boolean(message)
-      ),
+      Object.values(errors()).flatMap((key) => (key ? [t(key)] : [])),
     prepare: async () => {
       const current = ++preparation;
       watchingDevices ??= access?.onDeviceChange?.(() =>

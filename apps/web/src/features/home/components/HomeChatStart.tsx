@@ -4,6 +4,7 @@ import {
   ViewSidebar,
 } from '@app/components/view-shell';
 import { useSuggestionsFlag } from '@app/features/suggestions/use-suggestions-flag';
+import { t } from '@app/lib/i18n';
 import { DebugSuspense } from '@channel/DebugSuspense';
 import { DragDropWrapper } from '@core/component/AI/component/DragDrop';
 import { ChatInputProvider } from '@core/component/AI/context';
@@ -28,7 +29,7 @@ export function HomeChatStart() {
     <ChatInputProvider>
       <Show when={showHomeTopBar()}>
         <ViewShell.TopBar>
-          <ViewSidebar.Title caret={false}>Home</ViewSidebar.Title>
+          <ViewSidebar.Title caret={false}>{t('nav.home')}</ViewSidebar.Title>
         </ViewShell.TopBar>
       </Show>
       <DragDropWrapper class="relative min-h-0 min-w-0 flex-1 overflow-y-auto px-6">

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   autoUpdate,
   type ComputePositionReturn,
@@ -236,14 +237,14 @@ export function DefinitionLookup(props: IProps) {
                 isActive={activeTab() === 'DEFINITION_TAB'}
                 on:click={() => setActiveTab('DEFINITION_TAB')}
               >
-                Terms
+                {t('pdfEditor.terms')}
               </TabButton>
               <TabButton
                 class="definition-popup-tab-button"
                 isActive={activeTab() === 'REFERENCE_TAB'}
                 on:click={() => setActiveTab('REFERENCE_TAB')}
               >
-                Uses
+                {t('pdfEditor.uses')}
               </TabButton>
             </div>
           </div>

@@ -1,4 +1,5 @@
 import { AskMacroButton } from '@app/features/chat/ChatWithAgentButton';
+import { t } from '@app/lib/i18n';
 import { HeaderActionGroup } from '@components/app/HeaderActionGroup';
 import {
   FileDetailsSection,
@@ -27,7 +28,7 @@ function PdfHeaderActions() {
   const fileType = () => blockMetadataSignal()?.fileType;
 
   return (
-    <HeaderActionGroup label="Actions">
+    <HeaderActionGroup label={t('entityActions.actions')}>
       <AskMacroButton
         grouped
         entity={{

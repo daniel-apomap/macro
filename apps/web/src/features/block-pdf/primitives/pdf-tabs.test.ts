@@ -22,7 +22,7 @@ describe('createPdfTabs', () => {
       isVisible: tabs.isVisible(),
       count: tabs.count(),
     }).toEqual({
-      items: [{ id: 0, label: 'Page 1', locationHash: '#page=1' }],
+      items: [{ id: 0, label: 1, locationHash: '#page=1' }],
       activeId: 0,
       isVisible: false,
       count: 1,
@@ -96,9 +96,7 @@ describe('createPdfTabs', () => {
     expect(tabs.commands.remove(secondId)).toBe(firstId);
     expect(tabs.commands.activate(firstId)).toBe(true);
     expect(tabs.commands.remove(firstId)).toBe(0);
-    expect(tabs.items).toEqual([
-      { id: 0, label: 'Page 1', locationHash: '#page=1' },
-    ]);
+    expect(tabs.items).toEqual([{ id: 0, label: 1, locationHash: '#page=1' }]);
     dispose();
   });
 

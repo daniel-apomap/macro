@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import {
   handleFileFolderDrop,
@@ -26,7 +27,7 @@ export function CreateFolder(props: {
 }) {
   const composer = createFolderComposer(props.commands, props.initialDraft);
   const [preparing, setPreparing] = createSignal(false);
-  const [preparationError, setPreparationError] = createSignal<string>();
+  const [preparationFailed, setPreparationFailed] = createSignal(false);
   const busy = () => composer.pending() || preparing();
   const tags = useLocalDocTags(
     (id) => composer.tags()[id] ?? [],
@@ -40,13 +41,11 @@ export function CreateFolder(props: {
   const prepare = async (action: () => Promise<void>) => {
     if (busy()) return;
     setPreparing(true);
-    setPreparationError(undefined);
+    setPreparationFailed(false);
     try {
       await action();
     } catch {
-      setPreparationError(
-        'Could not prepare the files. Please select them again.'
-      );
+      setPreparationFailed(true);
     } finally {
       setPreparing(false);
     }
@@ -66,7 +65,11 @@ export function CreateFolder(props: {
         showUploads={props.showUploads}
         tags={
           <Suspense
-            fallback={<span class="text-xs text-ink-muted">Loading tags…</span>}
+            fallback={
+              <span class="text-xs text-ink-muted">
+                {t('workspaceDrive.loadingTags')}
+              </span>
+            }
           >
             <InlineTagsPill docTags={tags} showAddButton />
           </Suspense>
@@ -74,12 +77,16 @@ export function CreateFolder(props: {
         busy={busy()}
         preparing={preparing()}
         created={!!composer.createdId()}
-        error={preparationError() ?? composer.error()}
+        error={
+          preparationFailed()
+            ? t('workspaceDrive.prepareFilesFailed')
+            : composer.error()
+        }
         onName={composer.setName}
         onRemove={composer.removeFile}
         onClear={() => {
           composer.clear();
-          setPreparationError(undefined);
+          setPreparationFailed(false);
         }}
         onClose={props.onClose}
         onExpand={

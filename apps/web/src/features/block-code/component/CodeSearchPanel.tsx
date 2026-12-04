@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import {
   closeSearchPanel,
   findNext,
@@ -61,6 +62,7 @@ function ModifierToggle(props: {
       size="icon-sm"
       variant="ghost"
       tooltip={props.label}
+      aria-label={props.label}
       aria-pressed={props.active}
       onClick={props.onToggle}
     >
@@ -130,15 +132,27 @@ export function CodeSearchPanel(props: CodeSearchPanelProps) {
   const countLabel = () => {
     const { search, valid } = query();
     if (!search) return '';
-    if (!valid) return 'Invalid pattern';
+    if (!valid) return t('editorControls.invalidPattern');
 
     const { total, current, capped } = matches();
-    if (total === 0) return 'No matches';
+    if (total === 0) return t('editorControls.noMatches');
 
-    const totalLabel = capped ? `${MATCH_COUNT_LIMIT}+` : `${total}`;
-    if (current > 0) return `${current} of ${totalLabel}`;
-    return `${totalLabel} match${total === 1 ? '' : 'es'}`;
+    if (current > 0)
+      return t('editorControls.currentOfTotal', {
+        current,
+        total: capped ? `${total.toLocaleString(formatLocale())}+` : total,
+      });
+    return t(
+      capped ? 'editorControls.cappedMatches' : 'editorControls.matches',
+      { count: total }
+    );
   };
+  const replaceToggleLabel = () =>
+    t(
+      replaceOpen()
+        ? 'editorControls.hideReplace'
+        : 'editorControls.showReplace'
+    );
 
   const close = () => {
     closeSearchPanel(props.view);
@@ -181,7 +195,8 @@ export function CodeSearchPanel(props: CodeSearchPanelProps) {
           <Button
             variant="ghost"
             size="icon-sm"
-            tooltip={replaceOpen() ? 'Hide replace' : 'Show replace'}
+            tooltip={replaceToggleLabel()}
+            aria-label={replaceToggleLabel()}
             onClick={() => setReplaceOpen(!replaceOpen())}
           >
             <Show
@@ -200,8 +215,8 @@ export function CodeSearchPanel(props: CodeSearchPanelProps) {
           <input
             ref={markAsMainField}
             type="text"
-            placeholder="Find"
-            aria-label="Find"
+            placeholder={t('editorControls.find')}
+            aria-label={t('editorControls.find')}
             autocomplete="off"
             spellcheck={false}
             class={INPUT_CLASS}
@@ -213,19 +228,19 @@ export function CodeSearchPanel(props: CodeSearchPanelProps) {
 
         <ModifierToggle
           glyph="Aa"
-          label="Match case"
+          label={t('editorControls.matchCase')}
           active={query().caseSensitive}
           onToggle={() => commit({ caseSensitive: !query().caseSensitive })}
         />
         <ModifierToggle
           glyph="ab"
-          label="Match whole word"
+          label={t('editorControls.wholeWord')}
           active={query().wholeWord}
           onToggle={() => commit({ wholeWord: !query().wholeWord })}
         />
         <ModifierToggle
           glyph=".*"
-          label="Use regular expression"
+          label={t('editorControls.regex')}
           active={query().regexp}
           onToggle={() => commit({ regexp: !query().regexp })}
         />
@@ -237,7 +252,11 @@ export function CodeSearchPanel(props: CodeSearchPanelProps) {
         <Button
           variant="ghost"
           size="icon-sm"
-          tooltip={{ content: 'Previous match', shortcut: 'shift+enter' }}
+          tooltip={{
+            content: t('editorControls.previousMatch'),
+            shortcut: 'shift+enter',
+          }}
+          aria-label={t('editorControls.previousMatch')}
           onClick={() => findPrevious(props.view)}
         >
           <CaretUp class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
@@ -245,7 +264,11 @@ export function CodeSearchPanel(props: CodeSearchPanelProps) {
         <Button
           variant="ghost"
           size="icon-sm"
-          tooltip={{ content: 'Next match', shortcut: 'enter' }}
+          tooltip={{
+            content: t('editorControls.nextMatch'),
+            shortcut: 'enter',
+          }}
+          aria-label={t('editorControls.nextMatch')}
           onClick={() => findNext(props.view)}
         >
           <CaretDown class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
@@ -253,7 +276,8 @@ export function CodeSearchPanel(props: CodeSearchPanelProps) {
         <Button
           variant="ghost"
           size="icon-sm"
-          tooltip="Close find"
+          tooltip={t('editorControls.closeFind')}
+          aria-label={t('editorControls.closeFind')}
           onClick={close}
         >
           <X class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
@@ -265,8 +289,8 @@ export function CodeSearchPanel(props: CodeSearchPanelProps) {
           <Surface depth={1} class={FIELD_CLASS}>
             <input
               type="text"
-              placeholder="Replace"
-              aria-label="Replace"
+              placeholder={t('editorControls.replace')}
+              aria-label={t('editorControls.replace')}
               autocomplete="off"
               spellcheck={false}
               class={INPUT_CLASS}
@@ -280,7 +304,8 @@ export function CodeSearchPanel(props: CodeSearchPanelProps) {
           <Button
             variant="ghost"
             size="icon-sm"
-            tooltip="Replace"
+            tooltip={t('editorControls.replace')}
+            aria-label={t('editorControls.replace')}
             onClick={() => replaceNext(props.view)}
           >
             <ReplaceIcon class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
@@ -288,7 +313,8 @@ export function CodeSearchPanel(props: CodeSearchPanelProps) {
           <Button
             variant="ghost"
             size="icon-sm"
-            tooltip="Replace all"
+            tooltip={t('editorControls.replaceAll')}
+            aria-label={t('editorControls.replaceAll')}
             onClick={() => replaceAll(props.view)}
           >
             <ReplaceAllIcon class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />

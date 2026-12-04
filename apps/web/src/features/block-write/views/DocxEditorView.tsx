@@ -1,3 +1,5 @@
+import { t } from '@app/lib/i18n';
+import { toast } from '@core/component/Toast/Toast';
 import type { EditOp, PageRect, Pos } from '@core/docx-engine/types';
 import { fireAndForget } from '@core/util/fireAndForget';
 import type { MessageListItem } from '@service-storage/messages';
@@ -220,7 +222,7 @@ export function DocxEditorView(props: DocxEditorViewProps) {
 
   const beginComment = () => {
     if (!comments.beginDraft())
-      props.onError?.(new Error('Select text to comment on.'));
+      toast.failure(t('docxEditor.selectTextToComment'));
   };
 
   const onTextClick = (pos: Pos) => {
@@ -460,7 +462,7 @@ export function DocxEditorView(props: DocxEditorViewProps) {
               />
               <Show when={!editor.ready()}>
                 <div class="absolute inset-x-0 top-24 flex justify-center text-sm text-ink-muted">
-                  Opening document…
+                  {t('docxEditor.openingDocument')}
                 </div>
               </Show>
             </div>

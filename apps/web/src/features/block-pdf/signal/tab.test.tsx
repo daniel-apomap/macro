@@ -122,8 +122,8 @@ describe('PDF tab hooks', () => {
     createTab({ label: 'Saved location', locationHash: '#page=8' });
 
     expect(context.tabs.items).toEqual([
-      { id: 0, label: 'Page 3', locationHash: '#page=3' },
-      { id: 1, label: 'Page 3', locationHash: '#page=3' },
+      { id: 0, label: 3, locationHash: '#page=3' },
+      { id: 1, label: 3, locationHash: '#page=3' },
       { id: 2, label: 'Saved location', locationHash: '#page=8' },
     ]);
     expect(context.tabs.activeId()).toBe(2);
@@ -135,7 +135,7 @@ describe('PDF tab hooks', () => {
 
     expect(context.tabs.items[2]).toEqual({
       id: 2,
-      label: 'Page 4',
+      label: 4,
       locationHash: '#page=4',
     });
     expect(context.tabs.activeId()).toBe(0);

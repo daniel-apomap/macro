@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { Button } from '@ui';
 import { Show } from 'solid-js';
@@ -36,22 +37,34 @@ export function RequestAccessView(props: {
       >
         <div class="flex flex-col gap-1">
           <span class="font-medium">
-            {composer.pending() ? 'Access requested' : 'Request access'}
+            {composer.pending()
+              ? t('workspaceDrive.shareAccessRequested')
+              : t('runtimeSharing.requestAccess')}
           </span>
-          <Show when={composer.coolingDown()}>
-            <span class="text-xs text-ink-muted">
-              {props.source.state()?.mine?.status === 'denied'
-                ? 'Request denied. You can request again after '
-                : 'You can send another request after '}
-              {new Date(composer.retryAfter()!).toLocaleString()}.
-            </span>
+          <Show
+            when={composer.coolingDown() ? composer.retryAfter() : undefined}
+          >
+            {(retryAfter) => (
+              <span class="text-xs text-ink-muted">
+                {t(
+                  props.source.state()?.mine?.status === 'denied'
+                    ? 'workspaceDrive.shareDeniedRetryAfter'
+                    : 'workspaceDrive.shareCanRequestAfter',
+                  {
+                    date: new Date(retryAfter()).toLocaleString(formatLocale()),
+                  }
+                )}
+              </span>
+            )}
           </Show>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <div class="flex items-center gap-2">
-            <span class="text-xs text-ink-muted">Access level</span>
+            <span class="text-xs text-ink-muted">
+              {t('workspaceDrive.shareAccessLevel')}
+            </span>
             <AccessLevelSelect
-              label="Requested access level"
+              label={t('workspaceDrive.shareRequestedAccessLevel')}
               value={composer.level()}
               levels={composer.levels()}
               onChange={composer.setSelected}
@@ -75,9 +88,9 @@ export function RequestAccessView(props: {
           >
             {composer.pending()
               ? composer.unchanged()
-                ? 'Request sent'
-                : 'Change request'
-              : 'Request access'}
+                ? t('workspaceDrive.shareRequestSent')
+                : t('workspaceDrive.shareChangeRequest')
+              : t('runtimeSharing.requestAccess')}
           </Button>
           <Show when={composer.pending()}>
             <Button
@@ -86,7 +99,7 @@ export function RequestAccessView(props: {
               disabled={props.source.busy()}
               onClick={() => fireAndForget(cancel(), 'access-requests')}
             >
-              Cancel request
+              {t('runtimeSharing.cancelRequest')}
             </Button>
           </Show>
         </div>

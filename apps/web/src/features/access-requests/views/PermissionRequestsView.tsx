@@ -1,8 +1,12 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { OwnerLabel } from '@entity/owner/owner-display';
 import { Button } from '@ui';
 import { createSignal, For, Show } from 'solid-js';
-import { AccessLevelSelect } from '../components/AccessLevelSelect';
+import {
+  AccessLevelSelect,
+  accessLevelLabel,
+} from '../components/AccessLevelSelect';
 import type { SharingSource } from '../context/contracts';
 import type { AccessLevel, AccessRequest } from '../core/types';
 
@@ -20,13 +24,17 @@ function ReviewRow(props: { request: AccessRequest; source: SharingSource }) {
       <div class="min-w-0">
         <OwnerLabel ownerId={props.request.requesterId} />
         <p class="text-xs text-ink-muted">
-          Requested {props.request.requestedLevel} access ·{' '}
-          {new Date(props.request.createdAt).toLocaleDateString()}
+          {t('workspaceDrive.shareRequestedLevelOnDate', {
+            level: accessLevelLabel(props.request.requestedLevel),
+            date: new Date(props.request.createdAt).toLocaleDateString(
+              formatLocale()
+            ),
+          })}
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <AccessLevelSelect
-          label="Access to grant"
+          label={t('workspaceDrive.shareGrantLevel')}
           value={level()}
           levels={props.source.state()?.supportedLevels ?? []}
           onChange={setLevel}
@@ -38,7 +46,7 @@ function ReviewRow(props: { request: AccessRequest; source: SharingSource }) {
           disabled={props.source.busy()}
           onClick={() => fireAndForget(resolve(level()), 'access-requests')}
         >
-          Grant access
+          {t('workspaceDrive.shareGrantAccess')}
         </Button>
         <Button
           size="sm"
@@ -46,7 +54,7 @@ function ReviewRow(props: { request: AccessRequest; source: SharingSource }) {
           disabled={props.source.busy()}
           onClick={() => fireAndForget(resolve(null), 'access-requests')}
         >
-          Deny
+          {t('runtimeSharing.deny')}
         </Button>
       </div>
     </div>
@@ -62,12 +70,14 @@ export function PermissionRequestsView(props: { source: SharingSource }) {
       }
     >
       <section
-        aria-label="Permission requests"
+        aria-label={t('workspaceDrive.sharePermissionRequests')}
         class="border-b border-edge p-4 text-sm"
         data-permission-requests
       >
         <h3 class="font-medium mb-2">
-          Permission requests ({props.source.state()?.pendingCount})
+          {t('workspaceDrive.sharePermissionRequestCount', {
+            count: props.source.state()?.pendingCount ?? 0,
+          })}
         </h3>
         <For each={props.source.state()?.requests.map((request) => request.id)}>
           {(id) => (
@@ -90,11 +100,11 @@ export function PermissionRequestsView(props: { source: SharingSource }) {
         >
           <div class="flex gap-2">
             <Button variant="ghost" size="sm" onClick={props.source.firstPage}>
-              First page
+              {t('workspaceDrive.shareFirstPage')}
             </Button>
             <Show when={props.source.state()?.nextOffset != null}>
               <Button variant="ghost" size="sm" onClick={props.source.nextPage}>
-                More requests
+                {t('workspaceDrive.shareMoreRequests')}
               </Button>
             </Show>
           </div>

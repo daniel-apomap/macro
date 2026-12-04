@@ -49,6 +49,11 @@ then **Open form** (respond view in a new split); other editors always see
 
 ### Build
 
+The form editor's controls follow the interface language. In German, **Build**
+is **Bearbeiten** and **Settings** is **Einstellungen**. Switching the interface
+language does not translate saved titles, question names, option labels, or
+messages.
+
 Build uses the same centered 768px content column as a Markdown document.
 The editable title sits above a linked-database property pill and a read-only
 status pill ("Accepting responses", "Closed", or "Table deleted"), then the
@@ -102,6 +107,8 @@ keeps the meeting link last. Start an empty form by adding a section, then its q
 - Sections drag by their own handle. A gate section's **Add rule / Edit rules**
   opens the grid's condition editor over questions of earlier sections only;
   **Add condition** adds a row that saves once it is complete (pick a value).
+  The rule summary uses the interface language for the comparison and its
+  number and date formats, but keeps question names and choice labels as saved.
   Rules are sent to respondents' browsers, so keep confidential criteria out.
   A gate whose rule tests a question that is gone shows **Remove broken
   rules**.

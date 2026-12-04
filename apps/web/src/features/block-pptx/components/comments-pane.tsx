@@ -5,6 +5,7 @@
  * reopened, as in PowerPoint for Microsoft 365.
  */
 
+import { formatLocale, t } from '@app/lib/i18n';
 import type {
   CommentOutline,
   CommentReplyOutline,
@@ -73,7 +74,7 @@ function MoreMenu(props: {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
-          class="menu-surface z-action-menu w-48 p-1 text-xs outline-none"
+          class="menu-surface z-action-menu min-w-48 max-w-64 p-1 text-xs outline-none"
           onCloseAutoFocus={(e) => e.preventDefault()}
         >
           {props.children(() => setOpen(false))}
@@ -112,7 +113,10 @@ function CommentBox(props: {
       aria-label={props.submitLabel}
       size={props.compact ? 'icon-sm' : 'sm'}
       variant={props.compact ? 'ghost' : 'primary'}
-      tooltip={`${props.submitLabel} (Ctrl+Enter)`}
+      tooltip={t('slidesEditor.shortcut', {
+        label: props.submitLabel,
+        keys: 'Ctrl+Enter',
+      })}
       disabled={!text().trim()}
       data-testid={props.submitTestId}
       onClick={(e: MouseEvent) => {
@@ -169,7 +173,7 @@ function CommentBox(props: {
                 props.onCancel?.();
               }}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
           </Show>
           {send}
@@ -219,7 +223,7 @@ function CommentBody(props: {
             data-testid="pptx-comment-time"
             title={
               props.comment.created
-                ? new Date(props.comment.created).toLocaleString()
+                ? new Date(props.comment.created).toLocaleString(formatLocale())
                 : undefined
             }
           >
@@ -227,7 +231,7 @@ function CommentBody(props: {
           </span>
         </div>
         <Show when={!props.readonly}>
-          <MoreMenu label="More comment actions">
+          <MoreMenu label={t('slidePanels.moreCommentActions')}>
             {(close) => props.menu(close, () => setEditing(true))}
           </MoreMenu>
         </Show>
@@ -246,9 +250,9 @@ function CommentBody(props: {
       >
         <div class="pl-8">
           <CommentBox
-            placeholder="Edit comment"
+            placeholder={t('editorControls.editComment')}
             initial={props.comment.text}
-            submitLabel="Save"
+            submitLabel={t('slidePanels.save')}
             testId="pptx-comment-edit-input"
             submitTestId="pptx-comment-save"
             autofocus
@@ -290,39 +294,39 @@ export function CommentsPane(props: {
   );
 
   const Thread = (threadProps: { thread: CommentOutline }) => {
-    const t = () => threadProps.thread;
-    const active = () => c.selected() === t().id;
+    const thread = () => threadProps.thread;
+    const active = () => c.selected() === thread().id;
     return (
       <article
         class="flex flex-col gap-2 rounded-lg border bg-surface p-2.5"
         classList={{
           'border-accent ring-1 ring-accent': active(),
           'border-edge-muted': !active(),
-          'opacity-70': t().resolved,
+          'opacity-70': thread().resolved,
         }}
         data-testid="pptx-comment-thread"
-        data-comment-id={t().id}
-        data-resolved={t().resolved || undefined}
+        data-comment-id={thread().id}
+        data-resolved={thread().resolved || undefined}
         aria-current={active() || undefined}
-        aria-label={`Comment by ${t().author}`}
-        onClick={() => c.select(t().id)}
+        aria-label={t('slidePanels.commentBy', { author: thread().author })}
+        onClick={() => c.select(thread().id)}
       >
-        <Show when={t().resolved}>
+        <Show when={thread().resolved}>
           <div class="flex items-center gap-1 text-[11px] text-ink-muted">
             <CheckCircle class="size-3.5" />
-            Resolved
+            {t('editorControls.resolved')}
           </div>
         </Show>
         <CommentBody
-          comment={t()}
+          comment={thread()}
           now={now()}
           readonly={props.readonly}
-          dim={t().resolved}
-          onEdit={(text) => c.edit(t().id, text)}
+          dim={thread().resolved}
+          onEdit={(text) => c.edit(thread().id, text)}
           menu={(close, startEdit) => (
             <>
               <PopoverItem
-                label="Edit comment"
+                label={t('editorControls.editComment')}
                 icon={<PencilSimple class="size-3.5" />}
                 testId="pptx-comment-edit"
                 onClick={() => {
@@ -331,27 +335,35 @@ export function CommentsPane(props: {
                 }}
               />
               <PopoverItem
-                label={t().legacy ? 'Delete comment' : 'Delete thread'}
+                label={t(
+                  thread().legacy
+                    ? 'slidePanels.deleteComment'
+                    : 'slidePanels.deleteThread'
+                )}
                 icon={<Trash class="size-3.5" />}
                 testId="pptx-comment-delete"
                 onClick={() => {
                   close();
-                  fireAndForget(c.remove(t().id), 'pptx-editor');
+                  fireAndForget(c.remove(thread().id), 'pptx-editor');
                 }}
               />
-              <Show when={!t().legacy}>
+              <Show when={!thread().legacy}>
                 <PopoverItem
-                  label={t().resolved ? 'Reopen thread' : 'Resolve thread'}
+                  label={t(
+                    thread().resolved
+                      ? 'slidePanels.reopenThread'
+                      : 'slidePanels.resolveThread'
+                  )}
                   icon={<CheckCircle class="size-3.5" />}
                   testId={
-                    t().resolved
+                    thread().resolved
                       ? 'pptx-comment-reopen'
                       : 'pptx-comment-resolve'
                   }
                   onClick={() => {
                     close();
                     fireAndForget(
-                      c.resolve(t().id, !t().resolved),
+                      c.resolve(thread().id, !thread().resolved),
                       'pptx-editor'
                     );
                   }}
@@ -361,8 +373,8 @@ export function CommentsPane(props: {
           )}
         />
         {/* Resolved threads stay collapsed until picked. */}
-        <Show when={!t().resolved || active()}>
-          <For each={t().replies ?? []}>
+        <Show when={!thread().resolved || active()}>
+          <For each={thread().replies ?? []}>
             {(reply) => (
               <div
                 class="border-edge-muted border-l-2 pl-2"
@@ -373,12 +385,12 @@ export function CommentsPane(props: {
                   comment={reply}
                   now={now()}
                   readonly={props.readonly}
-                  dim={t().resolved}
+                  dim={thread().resolved}
                   onEdit={(text) => c.edit(reply.id, text)}
                   menu={(close, startEdit) => (
                     <>
                       <PopoverItem
-                        label="Edit comment"
+                        label={t('editorControls.editComment')}
                         icon={<PencilSimple class="size-3.5" />}
                         testId="pptx-comment-edit"
                         onClick={() => {
@@ -387,7 +399,7 @@ export function CommentsPane(props: {
                         }}
                       />
                       <PopoverItem
-                        label="Delete comment"
+                        label={t('slidePanels.deleteComment')}
                         icon={<Trash class="size-3.5" />}
                         testId="pptx-comment-delete"
                         onClick={() => {
@@ -401,24 +413,30 @@ export function CommentsPane(props: {
               </div>
             )}
           </For>
-          <Show when={!props.readonly && !t().legacy && !t().resolved}>
+          <Show
+            when={!props.readonly && !thread().legacy && !thread().resolved}
+          >
             <CommentBox
               compact
-              placeholder="Reply"
-              submitLabel="Post reply"
+              placeholder={t('editorControls.reply')}
+              submitLabel={t('slidePanels.postReply')}
               testId="pptx-comment-reply"
               submitTestId="pptx-comment-reply-post"
-              onSubmit={(text) => c.reply(t().id, text)}
+              onSubmit={(text) => c.reply(thread().id, text)}
             />
           </Show>
         </Show>
         <Show
-          when={t().resolved && !active() && (t().replies?.length ?? 0) > 0}
+          when={
+            thread().resolved &&
+            !active() &&
+            (thread().replies?.length ?? 0) > 0
+          }
         >
           <span class="pl-8 text-[11px] text-ink-muted">
-            {t().replies?.length === 1
-              ? '1 reply'
-              : `${t().replies?.length} replies`}
+            {t('editorControls.replies', {
+              count: thread().replies?.length ?? 0,
+            })}
           </span>
         </Show>
       </article>
@@ -429,26 +447,28 @@ export function CommentsPane(props: {
     <aside
       class="flex w-72 shrink-0 flex-col border-edge-muted border-l bg-panel"
       data-testid="pptx-comments-pane"
-      aria-label="Comments"
+      aria-label={t('slidesEditor.comments')}
     >
       <div class="flex h-9 items-center gap-1 border-edge-muted border-b px-3">
-        <span class="flex-1 font-semibold text-ink text-sm">Comments</span>
+        <span class="flex-1 font-semibold text-ink text-sm">
+          {t('slidesEditor.comments')}
+        </span>
         <Show when={!props.readonly}>
           <Button
-            aria-label="New comment"
+            aria-label={t('slidesEditor.newComment')}
             size="sm"
             variant="ghost"
-            tooltip="New comment (Ctrl+Alt+M)"
+            tooltip={t('slidesEditor.newCommentShortcut')}
             data-testid="pptx-comments-new"
             onClick={() => c.newComment()}
           >
             <ChatText class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-            New
+            {t('slidePanels.new')}
           </Button>
         </Show>
         <Button
-          aria-label="Close"
-          tooltip="Close"
+          aria-label={t('common.close')}
+          tooltip={t('common.close')}
           size="icon-sm"
           variant="ghost"
           onClick={props.onClose}
@@ -460,7 +480,7 @@ export function CommentsPane(props: {
         ref={list}
         class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2"
         role="list"
-        aria-label="Comment threads"
+        aria-label={t('slidePanels.commentThreads')}
       >
         <Show when={draft()}>
           <article
@@ -474,8 +494,8 @@ export function CommentsPane(props: {
               </span>
             </div>
             <CommentBox
-              placeholder="Start a conversation"
-              submitLabel="Post comment"
+              placeholder={t('editorControls.leaveComment')}
+              submitLabel={t('editorControls.sendComment')}
               testId="pptx-comment-draft"
               submitTestId="pptx-comment-post"
               autofocus
@@ -488,14 +508,14 @@ export function CommentsPane(props: {
         <Show when={c.threads().length === 0 && !draft()}>
           <div class="flex flex-col items-center gap-2 px-4 py-8 text-center text-ink-muted text-xs">
             <ChatText class="size-6" />
-            <span>There are no comments on this slide.</span>
+            <span>{t('slidePanels.noSlideComments')}</span>
             <Show when={!props.readonly}>
               <Button
                 size="sm"
                 variant="secondary"
                 onClick={() => c.newComment()}
               >
-                New comment
+                {t('slidesEditor.newComment')}
               </Button>
             </Show>
           </div>

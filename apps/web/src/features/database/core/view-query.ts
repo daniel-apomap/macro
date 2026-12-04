@@ -3,6 +3,7 @@
  * path of indexes from the root group; `[]` is the root.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import { match } from 'ts-pattern';
 import type {
   Conjunction,
@@ -65,13 +66,28 @@ function operatorId(test: FilterOperator | FilterTest): string {
     : `${test.kind}:${test.operator}`;
 }
 
-function choice(label: string, operator: FilterOperator): FilterOperatorChoice {
-  return { id: operatorId(operator), label, operator };
+function choice(
+  labelKey: Extract<TranslationKey, `databaseEditor.filter${string}`>,
+  operator: FilterOperator
+): FilterOperatorChoice {
+  return {
+    id: operatorId(operator),
+    get label() {
+      return t(labelKey);
+    },
+    operator,
+  };
 }
 
 const PRESENCE = [
-  choice('is empty', { kind: 'presence', operator: 'isEmpty' }),
-  choice('is not empty', { kind: 'presence', operator: 'isNotEmpty' }),
+  choice('databaseEditor.filterIsEmpty', {
+    kind: 'presence',
+    operator: 'isEmpty',
+  }),
+  choice('databaseEditor.filterIsNotEmpty', {
+    kind: 'presence',
+    operator: 'isNotEmpty',
+  }),
 ];
 
 /**
@@ -84,63 +100,129 @@ export function filterOperators(
   return match(columnValueKind(column))
     .returnType<FilterOperatorChoice[]>()
     .with('text', () => [
-      choice('contains', { kind: 'text', operator: 'contains' }),
-      choice('does not contain', { kind: 'text', operator: 'doesNotContain' }),
-      choice('is', { kind: 'text', operator: 'is' }),
-      choice('is not', { kind: 'text', operator: 'isNot' }),
-      choice('starts with', { kind: 'text', operator: 'startsWith' }),
-      choice('ends with', { kind: 'text', operator: 'endsWith' }),
+      choice('databaseEditor.filterContains', {
+        kind: 'text',
+        operator: 'contains',
+      }),
+      choice('databaseEditor.filterDoesNotContain', {
+        kind: 'text',
+        operator: 'doesNotContain',
+      }),
+      choice('databaseEditor.filterIs', { kind: 'text', operator: 'is' }),
+      choice('databaseEditor.filterIsNot', { kind: 'text', operator: 'isNot' }),
+      choice('databaseEditor.filterStartsWith', {
+        kind: 'text',
+        operator: 'startsWith',
+      }),
+      choice('databaseEditor.filterEndsWith', {
+        kind: 'text',
+        operator: 'endsWith',
+      }),
       ...PRESENCE,
     ])
     .with('number', () => [
-      choice('is', { kind: 'number', operator: 'is' }),
-      choice('is not', { kind: 'number', operator: 'isNot' }),
-      choice('is greater than', { kind: 'number', operator: 'greaterThan' }),
-      choice('is at least', { kind: 'number', operator: 'greaterThanOrEqual' }),
-      choice('is less than', { kind: 'number', operator: 'lessThan' }),
-      choice('is at most', { kind: 'number', operator: 'lessThanOrEqual' }),
+      choice('databaseEditor.filterIs', { kind: 'number', operator: 'is' }),
+      choice('databaseEditor.filterIsNot', {
+        kind: 'number',
+        operator: 'isNot',
+      }),
+      choice('databaseEditor.filterGreaterThan', {
+        kind: 'number',
+        operator: 'greaterThan',
+      }),
+      choice('databaseEditor.filterAtLeast', {
+        kind: 'number',
+        operator: 'greaterThanOrEqual',
+      }),
+      choice('databaseEditor.filterLessThan', {
+        kind: 'number',
+        operator: 'lessThan',
+      }),
+      choice('databaseEditor.filterAtMost', {
+        kind: 'number',
+        operator: 'lessThanOrEqual',
+      }),
       ...PRESENCE,
     ])
     .with('date', () => [
-      choice('is before', { kind: 'date', operator: 'before' }),
-      choice('is after', { kind: 'date', operator: 'after' }),
-      choice('is on or before', { kind: 'date', operator: 'onOrBefore' }),
-      choice('is on or after', { kind: 'date', operator: 'onOrAfter' }),
+      choice('databaseEditor.filterBefore', {
+        kind: 'date',
+        operator: 'before',
+      }),
+      choice('databaseEditor.filterAfter', { kind: 'date', operator: 'after' }),
+      choice('databaseEditor.filterOnOrBefore', {
+        kind: 'date',
+        operator: 'onOrBefore',
+      }),
+      choice('databaseEditor.filterOnOrAfter', {
+        kind: 'date',
+        operator: 'onOrAfter',
+      }),
       ...PRESENCE,
     ])
     .with('dateRange', () => [
-      choice('contains', { kind: 'dateRange', operator: 'contains' }),
-      choice('does not contain', {
+      choice('databaseEditor.filterContains', {
+        kind: 'dateRange',
+        operator: 'contains',
+      }),
+      choice('databaseEditor.filterDoesNotContain', {
         kind: 'dateRange',
         operator: 'doesNotContain',
       }),
-      choice('starts after', { kind: 'dateRange', operator: 'startsAfter' }),
-      choice('starts on or before', {
+      choice('databaseEditor.filterStartsAfter', {
+        kind: 'dateRange',
+        operator: 'startsAfter',
+      }),
+      choice('databaseEditor.filterStartsOnOrBefore', {
         kind: 'dateRange',
         operator: 'startsOnOrBefore',
       }),
-      choice('ends before', { kind: 'dateRange', operator: 'endsBefore' }),
-      choice('ends on or after', {
+      choice('databaseEditor.filterEndsBefore', {
+        kind: 'dateRange',
+        operator: 'endsBefore',
+      }),
+      choice('databaseEditor.filterEndsOnOrAfter', {
         kind: 'dateRange',
         operator: 'endsOnOrAfter',
       }),
       ...PRESENCE,
     ])
     .with('checkbox', () => [
-      choice('is checked', { kind: 'checkbox', checked: true }),
-      choice('is unchecked', { kind: 'checkbox', checked: false }),
+      choice('databaseEditor.filterChecked', {
+        kind: 'checkbox',
+        checked: true,
+      }),
+      choice('databaseEditor.filterUnchecked', {
+        kind: 'checkbox',
+        checked: false,
+      }),
     ])
     .with('options', () =>
       column.isMultiSelect
         ? [
-            choice('has any of', { kind: 'options', operator: 'hasAny' }),
-            choice('has all of', { kind: 'options', operator: 'hasAll' }),
-            choice('has none of', { kind: 'options', operator: 'hasNone' }),
+            choice('databaseEditor.filterHasAny', {
+              kind: 'options',
+              operator: 'hasAny',
+            }),
+            choice('databaseEditor.filterHasAll', {
+              kind: 'options',
+              operator: 'hasAll',
+            }),
+            choice('databaseEditor.filterHasNone', {
+              kind: 'options',
+              operator: 'hasNone',
+            }),
             ...PRESENCE,
           ]
         : [
-            choice('is any of', { kind: 'options', operator: 'isAnyOf' }),
-            choice('is none of', { kind: 'options', operator: 'isNoneOf' }),
+            choice('databaseEditor.filterIsAnyOf', {
+              kind: 'options',
+              operator: 'isAnyOf',
+            }),
+            choice('databaseEditor.filterIsNoneOf', {
+              kind: 'options',
+              operator: 'isNoneOf',
+            }),
             ...PRESENCE,
           ]
     )

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import AlignBottom from '@icon/system/regular/align-bottom-simple.svg';
 import AlignCenter from '@icon/system/regular/align-center-horizontal-simple.svg';
 import AlignMiddle from '@icon/system/regular/align-center-vertical-simple.svg';
@@ -23,14 +24,14 @@ export function CanvasAlignmentControls(props: {
           each={
             [
               [
-                ['left', AlignLeft],
-                ['center', AlignCenter],
-                ['right', AlignRight],
+                ['left', AlignLeft, 'workspaceEditors.canvasAlignLeft'],
+                ['center', AlignCenter, 'workspaceEditors.canvasAlignCenter'],
+                ['right', AlignRight, 'workspaceEditors.canvasAlignRight'],
               ],
               [
-                ['top', AlignTop],
-                ['middle', AlignMiddle],
-                ['bottom', AlignBottom],
+                ['top', AlignTop, 'workspaceEditors.canvasAlignTop'],
+                ['middle', AlignMiddle, 'workspaceEditors.canvasAlignMiddle'],
+                ['bottom', AlignBottom, 'workspaceEditors.canvasAlignBottom'],
               ],
             ] as const
           }
@@ -43,11 +44,11 @@ export function CanvasAlignmentControls(props: {
               class="w-full data-[orientation=horizontal]:rounded-lg"
             >
               <For each={alignments}>
-                {([alignment, icon]) => (
+                {([alignment, icon, labelKey]) => (
                   <>
                     <ButtonGroup.Button
-                      aria-label={`Align ${alignment}`}
-                      tooltip={`Align ${alignment}`}
+                      aria-label={t(labelKey)}
+                      tooltip={t(labelKey)}
                       fullWidth
                       disabled={props.count < 2}
                       onClick={() => props.onAlign(alignment)}
@@ -72,16 +73,16 @@ export function CanvasAlignmentControls(props: {
           class="data-[orientation=horizontal]:rounded-lg"
         >
           <ButtonGroup.Button
-            aria-label="Distribute horizontal"
-            tooltip="Distribute horizontal"
+            aria-label={t('workspaceEditors.canvasDistributeHorizontal')}
+            tooltip={t('workspaceEditors.canvasDistributeHorizontal')}
             disabled={props.count < 3}
             onClick={() => props.onDistribute('horizontal')}
           >
             <ArrowsHorizontal class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
           </ButtonGroup.Button>
           <ButtonGroup.Button
-            aria-label="Distribute vertical"
-            tooltip="Distribute vertical"
+            aria-label={t('workspaceEditors.canvasDistributeVertical')}
+            tooltip={t('workspaceEditors.canvasDistributeVertical')}
             disabled={props.count < 3}
             onClick={() => props.onDistribute('vertical')}
           >

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { Accordion } from '@kobalte/core/accordion';
 import { cn } from '@ui';
 import Scrollbars from 'solid-custom-scrollbars';
@@ -234,15 +235,15 @@ export function DefinitionsAccordion(props: IProps) {
     >
       <Accordion value={expandedItem()} onChange={setExpandedItem}>
         <For each={terms()}>
-          {(t, idx) => {
-            const elArr = Array.from(t.definition.childNodes).filter((n) =>
+          {(term, idx) => {
+            const elArr = Array.from(term.definition.childNodes).filter((n) =>
               n.nodeName.includes('span')
             );
             const spans = constructSpans(elArr);
             const nearestSection = () =>
               TocUtils.getNearestSection({
-                page: t.pageNum,
-                yPos: t.yPos,
+                page: term.pageNum,
+                yPos: term.yPos,
                 idToSectionMap: idToSectionMap(),
               });
 
@@ -250,32 +251,37 @@ export function DefinitionsAccordion(props: IProps) {
               <Accordion.Item value={'definitionCard' + idx()}>
                 <BootstrapCard class="pinned-terms" style={accordionCardStyles}>
                   <Accordion.Header>
-                    <button
-                      style={accordionHeadStyles}
-                      class="flex flex-row w-full justify-between"
-                      on:click={(e) => {
-                        e.stopPropagation();
-                        setExpandedItem(['definitionCard' + idx()]);
-                      }}
-                    >
-                      <AccordionText>
-                        <Show
-                          when={nearestSection()}
-                          fallback={<>On page {t.pageNum + 1}</>}
-                        >
-                          {(section) => (
-                            <>
-                              In{' '}
-                              {truncateSectionDescriptor(
-                                section().fullDescriptor
-                              )}{' '}
-                              on page {t.pageNum + 1}
-                            </>
-                          )}
-                        </Show>
-                      </AccordionText>
-                      <OpenRefInNewTabIcon reference={t} term={props.term} />
-                    </button>
+                    <div class="w-full" style={accordionHeadStyles}>
+                      <button
+                        type="button"
+                        class="min-w-0 flex-1 text-start"
+                        on:click={(e) => {
+                          e.stopPropagation();
+                          setExpandedItem(['definitionCard' + idx()]);
+                        }}
+                      >
+                        <AccordionText>
+                          <Show
+                            when={nearestSection()}
+                            fallback={t('pdfEditor.onPage', {
+                              page: term.pageNum + 1,
+                            })}
+                          >
+                            {(section) => (
+                              <>
+                                {t('pdfEditor.sectionOnPage', {
+                                  section: truncateSectionDescriptor(
+                                    section().fullDescriptor
+                                  ),
+                                  page: term.pageNum + 1,
+                                })}
+                              </>
+                            )}
+                          </Show>
+                        </AccordionText>
+                      </button>
+                      <OpenRefInNewTabIcon reference={term} />
+                    </div>
                   </Accordion.Header>
                   <Accordion.Content>
                     <BootstrapCard

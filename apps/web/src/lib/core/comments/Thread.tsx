@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { URL_PARAMS as MD_URL_PARAMS } from '@block-md/constants';
 import { ChannelInput } from '@channel/Input';
 import { buildPostMessageSendPayload } from '@channel/Input/message-payload';
@@ -132,7 +133,10 @@ export function ThreadBody(props: ThreadBodyProps) {
           <ChannelInput
             parent={parent()}
             flat={props.flatComposer}
-            input={{ mode: 'reply', placeholder: 'Leave a comment...' }}
+            input={{
+              mode: 'reply',
+              placeholder: t('editorControls.leaveComment'),
+            }}
             onClose={() => context.setActiveThread(null)}
             onEscape={() => context.setActiveThread(null)}
             onSend={async (snapshot) => {
@@ -144,7 +148,7 @@ export function ThreadBody(props: ThreadBodyProps) {
               });
               // Throw on failure so the draft composer is not cleared and the
               // comment can be retried (createComment resolves null, not rejects).
-              if (!created) throw new Error('Failed to post comment');
+              if (!created) throw new Error(t('editorControls.postFailed'));
             }}
           />
         }
@@ -179,7 +183,7 @@ export function ThreadBody(props: ThreadBodyProps) {
           <Show when={resolved()}>
             <div class="mt-1 flex items-center gap-1.5 text-xs text-success">
               <CheckCircle class="size-3.5 shrink-0" />
-              <span class="flex-1">Resolved</span>
+              <span class="flex-1">{t('editorControls.resolved')}</span>
               <Show when={context.canComment()}>
                 <Button
                   size="xs"
@@ -187,7 +191,7 @@ export function ThreadBody(props: ThreadBodyProps) {
                   onClick={() => setResolved(false)}
                 >
                   <ArrowCounterClockwise class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-                  Reopen
+                  {t('editorControls.reopen')}
                 </Button>
               </Show>
             </div>
@@ -205,7 +209,7 @@ export function ThreadBody(props: ThreadBodyProps) {
                 }}
               >
                 <Check class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-                Resolve
+                {t('editorControls.resolve')}
               </Button>
             </div>
           </Show>
@@ -226,7 +230,7 @@ function ResolvedThreadSummary(props: { comment: Root; onOpen: () => void }) {
     <button
       type="button"
       class="flex w-full min-w-0 items-center gap-2 rounded-lg px-1 py-0.5 text-left text-xs text-ink-extra-muted hover:bg-hover"
-      aria-label="Show resolved comment"
+      aria-label={t('editorControls.showResolved')}
       onClick={(e) => {
         e.stopPropagation();
         props.onOpen();
@@ -242,7 +246,7 @@ function ResolvedThreadSummary(props: { comment: Root; onOpen: () => void }) {
       <span class="min-w-0 flex-1 truncate">{preview()}</span>
       <Show when={replyCount() > 0}>
         <span class="shrink-0 tabular-nums">
-          {`${replyCount()} ${replyCount() > 1 ? 'replies' : 'reply'}`}
+          {t('editorControls.replies', { count: replyCount() })}
         </span>
       </Show>
     </button>

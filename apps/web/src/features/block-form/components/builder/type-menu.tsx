@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import CaretDown from '@icon/system/regular/caret-down.svg';
 import CaretRight from '@icon/system/regular/caret-right.svg';
 import Check from '@icon/system/regular/check.svg';
@@ -11,6 +12,7 @@ import {
   type QuestionTypeId,
 } from '../../core/question-types';
 import { QuestionTypeIcon } from '../question-type-icon';
+import { questionTypeName } from './builder-labels';
 
 export type RelationTable = {
   databaseId: string;
@@ -34,12 +36,12 @@ function TypeItems(props: {
           class={props.current === choice.id ? 'bg-active' : undefined}
         >
           <QuestionTypeIcon type={choice.id} />
-          <span class="flex-1 truncate">{choice.label}</span>
+          <span class="flex-1 truncate">{questionTypeName(choice.id)}</span>
           <CaretRight class="size-3.5" aria-hidden="true" />
         </Dropdown.SubTrigger>
         <Dropdown.SubContent>
           <Dropdown.Group>
-            <Dropdown.GroupLabel>Rows of</Dropdown.GroupLabel>
+            <Dropdown.GroupLabel>{t('formEditor.rowsOf')}</Dropdown.GroupLabel>
             <For each={props.tables}>
               {(table) => (
                 <Dropdown.Item onSelect={() => props.onChoose(choice, table)}>
@@ -58,7 +60,7 @@ function TypeItems(props: {
         class={props.current === choice.id ? 'bg-active' : undefined}
       >
         <QuestionTypeIcon type={choice.id} />
-        <span class="flex-1 truncate">{choice.label}</span>
+        <span class="flex-1 truncate">{questionTypeName(choice.id)}</span>
         <Show when={props.current === choice.id}>
           <Check class="size-3.5" aria-hidden="true" />
         </Show>
@@ -68,10 +70,12 @@ function TypeItems(props: {
     <For each={QUESTION_TYPE_GROUPS}>
       {(group) => (
         <Dropdown.Group>
-          <Dropdown.GroupLabel>{group.label}</Dropdown.GroupLabel>
+          <Dropdown.GroupLabel>
+            {t(`formEditor.typeGroup_${group}`)}
+          </Dropdown.GroupLabel>
           <For
             each={QUESTION_TYPE_CHOICES.filter(
-              (choice) => choice.group === group.id
+              (choice) => choice.group === group
             )}
           >
             {item}
@@ -96,14 +100,14 @@ export function TypeMenu(props: {
         variant="secondary"
         size="sm"
         disabled={props.disabled}
-        aria-label={`Question type: ${props.label}`}
+        aria-label={t('formEditor.questionType', { label: props.label })}
         class="max-w-48 gap-1.5"
       >
         <QuestionTypeIcon type={props.current} />
         <span class="truncate">{props.label}</span>
         <CaretDown class="size-3 opacity-70" />
       </Dropdown.Trigger>
-      <Dropdown.Content class="max-h-[min(32rem,75vh)] w-64 overflow-y-auto">
+      <Dropdown.Content class="max-h-[min(32rem,75vh)] min-w-64 max-w-[min(22rem,calc(100vw-1rem))] overflow-y-auto">
         <TypeItems
           tableSelection="submenu"
           current={props.current}
@@ -141,7 +145,7 @@ export function AddQuestionMenu(props: {
         {props.trigger}
       </Dropdown.Trigger>
       <Dropdown.Content
-        class="max-h-[min(32rem,75vh)] w-64 overflow-y-auto"
+        class="max-h-[min(32rem,75vh)] min-w-64 max-w-[min(22rem,calc(100vw-1rem))] overflow-y-auto"
         onCloseAutoFocus={props.onCloseAutoFocus}
       >
         <TypeItems
@@ -152,12 +156,16 @@ export function AddQuestionMenu(props: {
         <Show when={props.hiddenColumns.length > 0}>
           <Dropdown.Separator class="my-1 h-px bg-edge-divider" />
           <Dropdown.Group>
-            <Dropdown.GroupLabel>From database</Dropdown.GroupLabel>
+            <Dropdown.GroupLabel>
+              {t('formEditor.fromDatabase')}
+            </Dropdown.GroupLabel>
             <Show when={props.onAddAllColumns}>
               {(addAll) => (
                 <Dropdown.Item onSelect={() => addAll()()}>
                   <Plus class="size-4" />
-                  Add all {props.hiddenColumns.length} columns
+                  {t('formEditor.addAllColumns', {
+                    count: props.hiddenColumns.length,
+                  })}
                 </Dropdown.Item>
               )}
             </Show>

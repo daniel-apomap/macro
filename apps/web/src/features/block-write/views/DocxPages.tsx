@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type {
   CaretRect,
   Clip,
@@ -190,13 +191,17 @@ function StoryChrome(props: {
                         }}
                         onMouseDown={(event) => event.preventDefault()}
                       >
-                        <span>{k() === 'header' ? 'Header' : 'Footer'}</span>
+                        <span>
+                          {k() === 'header'
+                            ? t('docxEditor.header')
+                            : t('docxEditor.footer')}
+                        </span>
                         <button
                           type="button"
                           class="rounded-sm px-1 underline-offset-2 hover:underline"
                           onClick={() => props.onClose()}
                         >
-                          Close
+                          {t('common.close')}
                         </button>
                       </div>
                     </Show>
@@ -841,7 +846,7 @@ export function DocxPages(props: DocxPagesProps) {
           height: `${Math.max(caret()?.height ?? 16, 16)}px`,
           'font-size': '16px',
         }}
-        aria-label="Document text"
+        aria-label={t('docxEditor.documentText')}
         aria-multiline="true"
         readOnly={!props.editable}
         autocapitalize="off"

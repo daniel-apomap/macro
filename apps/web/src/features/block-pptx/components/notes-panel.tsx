@@ -3,6 +3,7 @@
  * pauses and when the field loses focus.
  */
 
+import { t } from '@app/lib/i18n';
 import { createSignal, onCleanup } from 'solid-js';
 
 export function NotesPanel(props: {
@@ -45,13 +46,15 @@ export function NotesPanel(props: {
         class="px-3 pt-1.5 font-medium text-ink-muted text-xs"
         for="pptx-notes"
       >
-        Speaker notes
+        {t('slidesEditor.speakerNotes')}
       </label>
       <textarea
         id="pptx-notes"
         data-testid="pptx-notes"
         class="min-h-0 flex-1 resize-none bg-transparent px-3 py-1 text-ink text-sm outline-none placeholder:text-ink-placeholder"
-        placeholder={props.readonly ? 'No notes' : 'Click to add notes'}
+        placeholder={t(
+          props.readonly ? 'slidesEditor.noNotes' : 'slidesEditor.addNotes'
+        )}
         readOnly={props.readonly}
         value={value()}
         onInput={(e) => {

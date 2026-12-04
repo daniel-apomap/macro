@@ -4,6 +4,7 @@
  * PowerPoint.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import type { MergeMode, ShapeOutline } from '@core/pptx-engine/types';
 import { fireAndForget } from '@core/util/fireAndForget';
 import PencilSimple from '@icon/system/regular/pencil-simple.svg';
@@ -11,7 +12,7 @@ import ShapesIcon from '@icon/system/regular/shapes.svg';
 import { createSignal, For, type JSX, Show } from 'solid-js';
 import { PopoverItem, PopoverLabel, RibbonPopover } from './controls';
 import { useRibbon } from './ribbon';
-import { ShapeGallery } from './shape-gallery';
+import { CLOSED_SHAPE_CATEGORIES, ShapeGallery } from './shape-gallery';
 
 /** What the view does for Edit Points and Merge Shapes. */
 export interface ShapeGeometryCommands {
@@ -90,12 +91,12 @@ function MergeIcon(props: { mode: MergeMode }) {
   );
 }
 
-const MERGES: { mode: MergeMode; label: string }[] = [
-  { mode: 'union', label: 'Union' },
-  { mode: 'combine', label: 'Combine' },
-  { mode: 'fragment', label: 'Fragment' },
-  { mode: 'intersect', label: 'Intersect' },
-  { mode: 'subtract', label: 'Subtract' },
+const MERGES: { mode: MergeMode; key: TranslationKey }[] = [
+  { mode: 'union', key: 'slideRibbon.union' },
+  { mode: 'combine', key: 'slideRibbon.combine' },
+  { mode: 'fragment', key: 'slideRibbon.fragment' },
+  { mode: 'intersect', key: 'slideRibbon.intersect' },
+  { mode: 'subtract', key: 'slideRibbon.subtract' },
 ];
 
 /** Edit Shape: Change Shape (the preset gallery) and Edit Points. */
@@ -112,8 +113,8 @@ export function EditShapeMenu() {
   };
   return (
     <RibbonPopover
-      label="Edit Shape"
-      text="Edit Shape"
+      label={t('slideRibbon.editShape')}
+      text={t('slideRibbon.editShape')}
       icon={<PencilSimple class="size-3.5" />}
       disabled={!canChange()}
       testId="pptx-edit-shape"
@@ -127,14 +128,14 @@ export function EditShapeMenu() {
             fallback={
               <div class="flex w-48 flex-col">
                 <PopoverItem
-                  label="Change Shape"
+                  label={t('slideRibbon.changeShape')}
                   icon={<ShapesIcon />}
                   hint="▸"
                   testId="pptx-change-shape"
                   onClick={() => setGallery(true)}
                 />
                 <PopoverItem
-                  label="Edit Points"
+                  label={t('slideRibbon.editPoints')}
                   icon={<PencilSimple />}
                   active={geometry()?.editingPoints()}
                   disabled={!canEditPoints()}
@@ -149,14 +150,7 @@ export function EditShapeMenu() {
           >
             <ShapeGallery
               load={env.presetPaths}
-              categories={[
-                'Rectangles',
-                'Basic shapes',
-                'Block arrows',
-                'Flowchart',
-                'Stars and banners',
-                'Callouts',
-              ]}
+              categories={CLOSED_SHAPE_CATEGORIES}
               onPick={(preset) => {
                 close();
                 fireAndForget(env.commands.setGeometry(preset), 'pptx-editor');
@@ -183,19 +177,19 @@ export function MergeShapesMenu() {
   };
   return (
     <RibbonPopover
-      label="Merge Shapes"
-      text="Merge Shapes"
+      label={t('slideRibbon.mergeShapes')}
+      text={t('slideRibbon.mergeShapes')}
       icon={<MergeIcon mode="union" />}
       disabled={!enabled()}
       testId="pptx-merge-shapes"
     >
       {(close) => (
         <div class="flex w-44 flex-col">
-          <PopoverLabel>Merge Shapes</PopoverLabel>
+          <PopoverLabel>{t('slideRibbon.mergeShapes')}</PopoverLabel>
           <For each={MERGES}>
             {(m) => (
               <PopoverItem
-                label={m.label}
+                label={t(m.key)}
                 icon={<MergeIcon mode={m.mode} />}
                 testId={`pptx-merge-${m.mode}`}
                 onClick={() => {

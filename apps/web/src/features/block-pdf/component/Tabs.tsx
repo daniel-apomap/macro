@@ -1,3 +1,5 @@
+import { t } from '@app/lib/i18n';
+import type { TabInfo } from '@block-pdf/primitives/pdf-tabs';
 import { useCurrentPageNumber } from '@block-pdf/signal/pdfViewer';
 import {
   MAX_TAB_COUNT,
@@ -12,7 +14,7 @@ import { usePdfDocument } from '../context/pdf-document-context';
 import { usePdfViewer } from '../context/pdf-viewer-context';
 
 interface IInternalTabProps {
-  label: string;
+  label: TabInfo['label'];
   id: number;
   tabCount: number;
   clickHandler: () => void;
@@ -25,7 +27,12 @@ function Tab(props: IInternalTabProps) {
 
   const active = () => props.id === activeTabId();
 
-  const label = () => (active() ? `Page ${currentPageNumber()}` : props.label);
+  const label = () => {
+    const value = active() ? currentPageNumber() : props.label;
+    return typeof value === 'number'
+      ? t('pdfEditor.page', { page: value })
+      : value;
+  };
 
   return (
     <div
@@ -33,17 +40,25 @@ function Tab(props: IInternalTabProps) {
       classList={{ 'bg-active': active() }}
       onClick={props.clickHandler}
     >
-      <span class="truncate text-sm font-medium">{label()}</span>
+      <button
+        type="button"
+        class="truncate text-sm font-medium"
+        aria-current={active() ? 'page' : undefined}
+      >
+        {label()}
+      </button>
       <Show when={props.tabCount > 1}>
-        <XIcon
-          width={16}
-          height={16}
+        <button
+          type="button"
           class="text-ink-muted shrink-0 ml-3 hover:bg-hover hover-transition-bg p-0.5 rounded"
+          aria-label={t('tabs.closeTab')}
           onClick={(e) => {
             e.stopPropagation();
             props.deleteTab();
           }}
-        />
+        >
+          <XIcon width={12} height={12} />
+        </button>
       </Show>
     </div>
   );
@@ -72,6 +87,8 @@ export function Tabs() {
         </For>
         <Show when={pdf.tabs.count() < MAX_TAB_COUNT}>
           <button
+            type="button"
+            aria-label={t('tabs.newTab')}
             onClick={() => createTab()}
             class="shrink-0 p-2 aspect-square rounded-lg flex items-center justify-center hover:bg-hover hover-transition-bg"
           >

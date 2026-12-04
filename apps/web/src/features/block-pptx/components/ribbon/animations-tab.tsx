@@ -4,6 +4,7 @@
  * Animation Pane, timing, reordering, and preview.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import type {
   AnimationClass,
   AnimationOutline,
@@ -18,12 +19,7 @@ import Play from '@icon/system/regular/play.svg';
 import Plus from '@icon/system/regular/plus.svg';
 import Sliders from '@icon/system/regular/sliders-horizontal.svg';
 import { For, type JSX, Show } from 'solid-js';
-import {
-  CLASS_LABELS,
-  EFFECTS,
-  effectInfo,
-  effectLabel,
-} from '../../core/animation-catalog';
+import { EFFECTS, effectInfo, effectLabel } from '../../core/animation-catalog';
 import {
   NumberField,
   PopoverLabel,
@@ -67,11 +63,124 @@ export function AnimationIcon(props: { class: string }) {
   );
 }
 
-const START_LABELS: Record<AnimationStart, string> = {
-  onClick: 'On Click',
-  withPrevious: 'With Previous',
-  afterPrevious: 'After Previous',
+const START_LABELS = {
+  onClick: 'slideRibbon.onClick',
+  withPrevious: 'slideRibbon.withPrevious',
+  afterPrevious: 'slideRibbon.afterPrevious',
+} as const satisfies Record<AnimationStart, TranslationKey>;
+
+const CLASS_LABELS = {
+  entrance: 'slideRibbon.entrance',
+  emphasis: 'slideRibbon.emphasis',
+  exit: 'slideRibbon.exit',
+  path: 'slideRibbon.motionPaths',
+} as const;
+
+const EFFECT_LABELS: Readonly<Partial<Record<string, TranslationKey>>> = {
+  appear: 'slideRibbon.appear',
+  fade: 'slideRibbon.fade',
+  fadeOut: 'slideRibbon.fade',
+  flyIn: 'slideRibbon.flyIn',
+  floatIn: 'slideRibbon.floatIn',
+  split: 'slideRibbon.split',
+  wipe: 'slideRibbon.wipe',
+  shape: 'slideRibbon.shape',
+  wheel: 'slideRibbon.wheel',
+  randomBars: 'slideRibbon.randomBars',
+  growTurn: 'slideRibbon.growTurn',
+  zoom: 'slidesEditor.zoom',
+  swivel: 'slideRibbon.swivel',
+  bounce: 'slideRibbon.bounce',
+  pulse: 'slideRibbon.pulse',
+  colorPulse: 'slideRibbon.colorPulse',
+  teeter: 'slideRibbon.teeter',
+  spin: 'slideRibbon.spin',
+  growShrink: 'slideRibbon.growShrink',
+  desaturate: 'slideRibbon.desaturate',
+  darken: 'slideRibbon.darken',
+  lighten: 'slideRibbon.lighten',
+  transparency: 'slidesEditor.transparency',
+  boldFlash: 'slideRibbon.boldFlash',
+  wave: 'slideRibbon.wave',
+  disappear: 'slideRibbon.disappear',
+  flyOut: 'slideRibbon.flyOut',
+  floatOut: 'slideRibbon.floatOut',
+  shrinkTurn: 'slideRibbon.shrinkTurn',
+  path: 'slideRibbon.lines',
 };
+
+/** Gallery effects have interface names; imported effects keep their fallback. */
+export function localizedEffectLabel(
+  animation: Pick<AnimationOutline, 'class' | 'effect'>
+) {
+  const key = effectInfo(animation.class, animation.effect)
+    ? EFFECT_LABELS[animation.effect]
+    : undefined;
+  return key ? t(key) : effectLabel(animation);
+}
+
+const OPTION_LABELS: Readonly<Partial<Record<string, TranslationKey>>> = {
+  bottom: 'slideRibbon.fromBottom',
+  bottomLeft: 'slideRibbon.fromBottomLeft',
+  left: 'slideRibbon.fromLeft',
+  topLeft: 'slideRibbon.fromTopLeft',
+  top: 'slideRibbon.fromTop',
+  topRight: 'slideRibbon.fromTopRight',
+  right: 'slideRibbon.fromRight',
+  bottomRight: 'slideRibbon.fromBottomRight',
+  verticalOut: 'slideRibbon.verticalOut',
+  horizontalOut: 'slideRibbon.horizontalOut',
+  verticalIn: 'slideRibbon.verticalIn',
+  horizontalIn: 'slideRibbon.horizontalIn',
+  circleOut: 'slideRibbon.circleOut',
+  circleIn: 'slideRibbon.circleIn',
+  boxOut: 'slideRibbon.boxOut',
+  boxIn: 'slideRibbon.boxIn',
+  diamondOut: 'slideRibbon.diamondOut',
+  diamondIn: 'slideRibbon.diamondIn',
+  plusOut: 'slideRibbon.plusOut',
+  plusIn: 'slideRibbon.plusIn',
+  horizontal: 'slidesEditor.horizontal',
+  vertical: 'slideRibbon.vertical',
+  objectCenter: 'slideRibbon.objectCenter',
+  slideCenter: 'slideRibbon.slideCenter',
+  clockwise: 'slideRibbon.clockwise',
+  counterclockwise: 'slideRibbon.counterclockwise',
+  up: 'slideRibbon.floatUp',
+  down: 'slideRibbon.floatDown',
+};
+
+const EXIT_LABELS: Readonly<Partial<Record<string, TranslationKey>>> = {
+  bottom: 'slideRibbon.toBottom',
+  bottomLeft: 'slideRibbon.toBottomLeft',
+  left: 'slideRibbon.toLeft',
+  topLeft: 'slideRibbon.toTopLeft',
+  top: 'slideRibbon.toTop',
+  topRight: 'slideRibbon.toTopRight',
+  right: 'slideRibbon.toRight',
+  bottomRight: 'slideRibbon.toBottomRight',
+};
+
+const PATH_LABELS: Readonly<Partial<Record<string, TranslationKey>>> = {
+  down: 'slideRibbon.down',
+  left: 'slideRibbon.left',
+  right: 'slideRibbon.right',
+  up: 'slideRibbon.up',
+};
+
+function optionLabel(effect: string | undefined, value: string, label: string) {
+  if (value.startsWith('spokes')) {
+    return t('slideRibbon.spokes', { count: Number(value.slice(6)) });
+  }
+  const labels =
+    effect === 'flyOut'
+      ? EXIT_LABELS
+      : effect === 'path'
+        ? PATH_LABELS
+        : OPTION_LABELS;
+  const key = labels[value];
+  return key ? t(key) : label;
+}
 
 /** The effect gallery: None, then each class's effects. */
 function Gallery(props: {
@@ -89,7 +198,7 @@ function Gallery(props: {
       <Show when={props.showNone}>
         <div class="grid grid-cols-6 gap-1">
           <Tile
-            label="None"
+            label={t('slidesEditor.none')}
             testId="pptx-animation-none"
             onClick={() => props.onPick('entrance', 'none')}
             icon={<span class="size-4 rounded-full border border-edge" />}
@@ -99,12 +208,12 @@ function Gallery(props: {
       <For each={groups}>
         {(cls) => (
           <div>
-            <PopoverLabel>{CLASS_LABELS[cls]}</PopoverLabel>
+            <PopoverLabel>{t(CLASS_LABELS[cls])}</PopoverLabel>
             <div class="grid grid-cols-6 gap-1">
               <For each={EFFECTS.filter((e) => e.class === cls)}>
                 {(e) => (
                   <Tile
-                    label={e.label}
+                    label={localizedEffectLabel(e)}
                     active={
                       props.current?.class === e.class &&
                       props.current.effect === e.effect
@@ -169,22 +278,26 @@ export function AnimationsTab() {
   };
   return (
     <>
-      <RibbonGroup label="Preview">
+      <RibbonGroup label={t('slidesEditor.preview')}>
         <RibbonTextButton
-          aria-label="Preview"
-          tooltip="Preview the slide's animations"
+          aria-label={t('slidesEditor.preview')}
+          tooltip={t('slideRibbon.previewAnimations')}
           data-testid="pptx-animation-preview"
           disabled={!env.slide()?.animations?.length}
           onClick={anim.preview}
         >
           <Play />
-          Preview
+          {t('slidesEditor.preview')}
         </RibbonTextButton>
       </RibbonGroup>
-      <RibbonGroup label="Animation">
+      <RibbonGroup label={t('slideRibbon.animation')}>
         <RibbonPopover
-          label="Animation styles"
-          text={current() ? effectLabel(current()!) : 'Animations'}
+          label={t('slideRibbon.animationStyles')}
+          text={
+            current()
+              ? localizedEffectLabel(current()!)
+              : t('slidesEditor.animations')
+          }
           icon={<AnimationIcon class={current()?.class ?? 'entrance'} />}
           disabled={ro() || !hasTarget()}
           testId="pptx-animation-gallery"
@@ -205,8 +318,8 @@ export function AnimationsTab() {
           )}
         </RibbonPopover>
         <RibbonPopover
-          label="Effect options"
-          text="Effect Options"
+          label={t('slidesEditor.effectOptions')}
+          text={t('slideRibbon.effectOptions')}
           icon={<Sliders />}
           disabled={ro() || !current() || (!info()?.options && !textShape())}
           testId="pptx-animation-options"
@@ -216,7 +329,7 @@ export function AnimationsTab() {
               <Show when={info()?.options}>
                 {(options) => (
                   <>
-                    <PopoverLabel>Direction</PopoverLabel>
+                    <PopoverLabel>{t('slideRibbon.direction')}</PopoverLabel>
                     <For each={options()}>
                       {(o) => (
                         <button
@@ -238,7 +351,7 @@ export function AnimationsTab() {
                             );
                           }}
                         >
-                          {o.label}
+                          {optionLabel(current()?.effect, o.value, o.label)}
                         </button>
                       )}
                     </For>
@@ -248,7 +361,7 @@ export function AnimationsTab() {
               <Show when={textShape()}>
                 {(shape) => (
                   <>
-                    <PopoverLabel>Sequence</PopoverLabel>
+                    <PopoverLabel>{t('slideRibbon.sequence')}</PopoverLabel>
                     <button
                       type="button"
                       class="rounded-md px-2 py-1.5 text-left text-ink text-xs hover:bg-ink/5"
@@ -261,7 +374,7 @@ export function AnimationsTab() {
                         );
                       }}
                     >
-                      As One Object
+                      {t('slideRibbon.asOneObject')}
                     </button>
                     <button
                       type="button"
@@ -275,7 +388,7 @@ export function AnimationsTab() {
                         );
                       }}
                     >
-                      By Paragraph
+                      {t('slideRibbon.byParagraph')}
                     </button>
                   </>
                 )}
@@ -284,10 +397,10 @@ export function AnimationsTab() {
           )}
         </RibbonPopover>
       </RibbonGroup>
-      <RibbonGroup label="Advanced Animation">
+      <RibbonGroup label={t('slideRibbon.advancedAnimation')}>
         <RibbonPopover
-          label="Add animation"
-          text="Add Animation"
+          label={t('slideRibbon.addAnimation')}
+          text={t('slideRibbon.addAnimation')}
           icon={<Plus />}
           disabled={ro() || !hasTarget()}
           testId="pptx-animation-add"
@@ -304,19 +417,19 @@ export function AnimationsTab() {
           )}
         </RibbonPopover>
         <RibbonTextButton
-          aria-label="Animation pane"
+          aria-label={t('slideRibbon.animationPane')}
           variant={anim.pane() ? 'primary' : 'ghost'}
           aria-pressed={anim.pane()}
           data-testid="pptx-animation-pane-toggle"
           onClick={anim.togglePane}
         >
           <ListNumbers />
-          Animation Pane
+          {t('slideRibbon.animationPane')}
         </RibbonTextButton>
       </RibbonGroup>
-      <RibbonGroup label="Timing">
+      <RibbonGroup label={t('slidesEditor.timing')}>
         <label class="flex items-center gap-1 text-ink-muted text-xs">
-          Start
+          {t('slideRibbon.animationStart')}
           <select
             class="h-7 rounded-md border border-edge-muted bg-input px-1 text-ink text-xs"
             data-testid="pptx-animation-start"
@@ -332,13 +445,13 @@ export function AnimationsTab() {
             }
           >
             <For each={Object.entries(START_LABELS)}>
-              {([value, label]) => <option value={value}>{label}</option>}
+              {([value, key]) => <option value={value}>{t(key)}</option>}
             </For>
           </select>
         </label>
-        <span class="text-ink-muted text-xs">Duration</span>
+        <span class="text-ink-muted text-xs">{t('slidesEditor.duration')}</span>
         <NumberField
-          label="Duration"
+          label={t('slidesEditor.duration')}
           unit="s"
           value={current() ? current()!.durationMs / 1000 : undefined}
           min={0.01}
@@ -357,9 +470,9 @@ export function AnimationsTab() {
             )
           }
         />
-        <span class="text-ink-muted text-xs">Delay</span>
+        <span class="text-ink-muted text-xs">{t('slideRibbon.delay')}</span>
         <NumberField
-          label="Delay"
+          label={t('slideRibbon.delay')}
           unit="s"
           value={current() ? current()!.delayMs / 1000 : undefined}
           min={0}
@@ -379,8 +492,8 @@ export function AnimationsTab() {
           }
         />
         <RibbonButton
-          aria-label="Move earlier"
-          tooltip="Move Earlier"
+          aria-label={t('slideRibbon.moveEarlier')}
+          tooltip={t('slideRibbon.moveEarlier')}
           data-testid="pptx-animation-earlier"
           disabled={ro() || (anim.current() ?? 0) === 0}
           onClick={() => {
@@ -395,8 +508,8 @@ export function AnimationsTab() {
           <ArrowUp />
         </RibbonButton>
         <RibbonButton
-          aria-label="Move later"
-          tooltip="Move Later"
+          aria-label={t('slideRibbon.moveLater')}
+          tooltip={t('slideRibbon.moveLater')}
           data-testid="pptx-animation-later"
           disabled={
             ro() ||

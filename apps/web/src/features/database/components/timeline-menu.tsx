@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import CaretRightIcon from '@icon/system/regular/caret-right.svg';
 import CheckIcon from '@icon/system/regular/check.svg';
 import DotsIcon from '@icon/system/regular/dots-three.svg';
@@ -31,15 +32,18 @@ export function TimelineMenu(props: TimelineMenuItemProps) {
       <Dropdown.Trigger
         variant="secondary"
         size="icon-md"
-        aria-label="Timeline menu"
-        tooltip="Timeline menu"
+        aria-label={t('databaseEditor.timelineMenu')}
+        tooltip={t('databaseEditor.timelineMenu')}
       >
         <DotsIcon class="size-4" />
       </Dropdown.Trigger>
       <Dropdown.Content class="min-w-48">
         <Dropdown.Group>
           <RangeItem {...props} />
-          <BoardCardTitlePicker {...props} label="Bar label" />
+          <BoardCardTitlePicker
+            {...props}
+            label={t('databaseEditor.barLabel')}
+          />
           <BarFieldsItem {...props} />
           <GroupByItem {...props} />
           <ColorByItem {...props} />
@@ -76,7 +80,7 @@ function Choice(props: { value: string; label: string }) {
 
 function RangeItem(props: TimelineMenuItemProps) {
   return (
-    <Submenu label="Time range">
+    <Submenu label={t('databaseEditor.typeTimeRange')}>
       <Dropdown.RadioGroup
         value={props.layout.range}
         onChange={(range) => props.onChange({ ...props.layout, range })}
@@ -91,14 +95,14 @@ function RangeItem(props: TimelineMenuItemProps) {
 
 function GroupByItem(props: TimelineMenuItemProps) {
   return (
-    <Submenu label="Group by">
+    <Submenu label={t('databaseEditor.groupBy')}>
       <Dropdown.RadioGroup
         value={props.layout.groupBy ?? ''}
         onChange={(groupBy) =>
           props.onChange({ ...props.layout, groupBy: groupBy || null })
         }
       >
-        <Choice value="" label="None" />
+        <Choice value="" label={t('databaseEditor.none')} />
         <For each={boardGroupColumns(props.columns)}>
           {(column) => <Choice value={column.id} label={column.name} />}
         </For>
@@ -113,7 +117,7 @@ function BarFieldsItem(props: TimelineMenuItemProps) {
       ?.id;
   return (
     <ShownFieldsPicker
-      label="Bar fields"
+      label={t('databaseEditor.barFields')}
       columns={timelineBarFieldColumns(props.layout, props.columns, title())}
       shown={props.layout.barFields ?? []}
       onChange={(barFields) => props.onChange({ ...props.layout, barFields })}
@@ -123,14 +127,14 @@ function BarFieldsItem(props: TimelineMenuItemProps) {
 
 function ColorByItem(props: TimelineMenuItemProps) {
   return (
-    <Submenu label="Color by">
+    <Submenu label={t('databaseEditor.colorBy')}>
       <Dropdown.RadioGroup
         value={props.layout.colorBy ?? ''}
         onChange={(colorBy) =>
           props.onChange({ ...props.layout, colorBy: colorBy || null })
         }
       >
-        <Choice value="" label="None" />
+        <Choice value="" label={t('databaseEditor.none')} />
         <For each={timelineColorColumns(props.columns)}>
           {(column) => <Choice value={column.id} label={column.name} />}
         </For>

@@ -1,3 +1,9 @@
+import {
+  formatLocale,
+  type PluralKey,
+  type TranslationKey,
+  t,
+} from '@app/lib/i18n';
 import ArrowClockwise from '@icon/system/regular/arrow-clockwise.svg';
 import ArrowCounterClockwise from '@icon/system/regular/arrow-counter-clockwise.svg';
 import ArrowsDownUp from '@icon/system/regular/arrows-down-up.svg';
@@ -53,6 +59,11 @@ export type DocxTableOp =
 export type DocxAlignment = 'left' | 'center' | 'right' | 'justify';
 export type DocxParagraphStyle = { id: string; name: string };
 
+type ToolbarLabelKey = Exclude<
+  Extract<TranslationKey, `docxEditor.${string}`>,
+  PluralKey
+>;
+
 /** Font sizes offered in the size picker (points). */
 const FONT_SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
 
@@ -71,49 +82,53 @@ const FONT_FAMILIES = [
 ];
 
 /** Word's standard text colors (`RRGGBB`). */
-const TEXT_COLORS: Array<{ name: string; hex: string }> = [
-  { name: 'Black', hex: '000000' },
-  { name: 'Dark red', hex: 'C00000' },
-  { name: 'Red', hex: 'FF0000' },
-  { name: 'Orange', hex: 'FFC000' },
-  { name: 'Yellow', hex: 'FFFF00' },
-  { name: 'Light green', hex: '92D050' },
-  { name: 'Green', hex: '00B050' },
-  { name: 'Light blue', hex: '00B0F0' },
-  { name: 'Blue', hex: '0070C0' },
-  { name: 'Dark blue', hex: '002060' },
-  { name: 'Purple', hex: '7030A0' },
+const TEXT_COLORS: Array<{ labelKey: ToolbarLabelKey; hex: string }> = [
+  { labelKey: 'docxEditor.black', hex: '000000' },
+  { labelKey: 'docxEditor.darkRed', hex: 'C00000' },
+  { labelKey: 'docxEditor.red', hex: 'FF0000' },
+  { labelKey: 'docxEditor.orange', hex: 'FFC000' },
+  { labelKey: 'docxEditor.yellow', hex: 'FFFF00' },
+  { labelKey: 'docxEditor.lightGreen', hex: '92D050' },
+  { labelKey: 'docxEditor.green', hex: '00B050' },
+  { labelKey: 'docxEditor.lightBlue', hex: '00B0F0' },
+  { labelKey: 'docxEditor.blue', hex: '0070C0' },
+  { labelKey: 'docxEditor.darkBlue', hex: '002060' },
+  { labelKey: 'docxEditor.purple', hex: '7030A0' },
 ];
 
 /** Word's highlight colors: name in the file, label, swatch. */
-const HIGHLIGHTS: Array<{ value: string; name: string; hex: string }> = [
-  { value: 'yellow', name: 'Yellow', hex: 'FFFF00' },
-  { value: 'green', name: 'Bright green', hex: '00FF00' },
-  { value: 'cyan', name: 'Turquoise', hex: '00FFFF' },
-  { value: 'magenta', name: 'Pink', hex: 'FF00FF' },
-  { value: 'blue', name: 'Blue', hex: '0000FF' },
-  { value: 'red', name: 'Red', hex: 'FF0000' },
-  { value: 'darkBlue', name: 'Dark blue', hex: '000080' },
-  { value: 'darkCyan', name: 'Teal', hex: '008080' },
-  { value: 'darkGreen', name: 'Green', hex: '008000' },
-  { value: 'darkMagenta', name: 'Violet', hex: '800080' },
-  { value: 'darkRed', name: 'Dark red', hex: '800000' },
-  { value: 'darkYellow', name: 'Dark yellow', hex: '808000' },
-  { value: 'darkGray', name: 'Gray 50%', hex: '808080' },
-  { value: 'lightGray', name: 'Gray 25%', hex: 'C0C0C0' },
+const HIGHLIGHTS: Array<{
+  value: string;
+  labelKey: ToolbarLabelKey;
+  hex: string;
+}> = [
+  { value: 'yellow', labelKey: 'docxEditor.yellow', hex: 'FFFF00' },
+  { value: 'green', labelKey: 'docxEditor.brightGreen', hex: '00FF00' },
+  { value: 'cyan', labelKey: 'docxEditor.turquoise', hex: '00FFFF' },
+  { value: 'magenta', labelKey: 'docxEditor.pink', hex: 'FF00FF' },
+  { value: 'blue', labelKey: 'docxEditor.blue', hex: '0000FF' },
+  { value: 'red', labelKey: 'docxEditor.red', hex: 'FF0000' },
+  { value: 'darkBlue', labelKey: 'docxEditor.darkBlue', hex: '000080' },
+  { value: 'darkCyan', labelKey: 'docxEditor.teal', hex: '008080' },
+  { value: 'darkGreen', labelKey: 'docxEditor.green', hex: '008000' },
+  { value: 'darkMagenta', labelKey: 'docxEditor.violet', hex: '800080' },
+  { value: 'darkRed', labelKey: 'docxEditor.darkRed', hex: '800000' },
+  { value: 'darkYellow', labelKey: 'docxEditor.darkYellow', hex: '808000' },
+  { value: 'darkGray', labelKey: 'docxEditor.gray50', hex: '808080' },
+  { value: 'lightGray', labelKey: 'docxEditor.gray25', hex: 'C0C0C0' },
 ];
 
 /** Line spacing multiples offered. */
 const LINE_SPACINGS = [1, 1.15, 1.5, 2, 2.5, 3];
 
-const TABLE_OPS: Array<{ op: DocxTableOp; label: string }> = [
-  { op: 'rowAbove', label: 'Insert row above' },
-  { op: 'rowBelow', label: 'Insert row below' },
-  { op: 'columnLeft', label: 'Insert column left' },
-  { op: 'columnRight', label: 'Insert column right' },
-  { op: 'deleteRow', label: 'Delete row' },
-  { op: 'deleteColumn', label: 'Delete column' },
-  { op: 'deleteTable', label: 'Delete table' },
+const TABLE_OPS: Array<{ op: DocxTableOp; labelKey: ToolbarLabelKey }> = [
+  { op: 'rowAbove', labelKey: 'docxEditor.insertRowAbove' },
+  { op: 'rowBelow', labelKey: 'docxEditor.insertRowBelow' },
+  { op: 'columnLeft', labelKey: 'docxEditor.insertColumnLeft' },
+  { op: 'columnRight', labelKey: 'docxEditor.insertColumnRight' },
+  { op: 'deleteRow', labelKey: 'docxEditor.deleteRow' },
+  { op: 'deleteColumn', labelKey: 'docxEditor.deleteColumn' },
+  { op: 'deleteTable', labelKey: 'docxEditor.deleteTable' },
 ];
 
 export type DocxToolbarProps = {
@@ -177,42 +192,42 @@ export type DocxToolbarProps = {
 
 const INLINE: Array<{
   format: DocxInlineFormat;
-  label: string;
+  labelKey: ToolbarLabelKey;
   icon: () => JSX.Element;
   shortcut?: string;
 }> = [
   {
     format: 'bold',
-    label: 'Bold',
+    labelKey: 'docxEditor.bold',
     icon: () => <TextB class="size-4.5" />,
     shortcut: 'Mod+B',
   },
   {
     format: 'italic',
-    label: 'Italic',
+    labelKey: 'docxEditor.italic',
     icon: () => <TextItalic class="size-4.5" />,
     shortcut: 'Mod+I',
   },
   {
     format: 'underline',
-    label: 'Underline',
+    labelKey: 'docxEditor.underline',
     icon: () => <TextUnderline class="size-4.5" />,
     shortcut: 'Mod+U',
   },
   {
     format: 'strike',
-    label: 'Strikethrough',
+    labelKey: 'docxEditor.strikethrough',
     icon: () => <TextStrikethrough class="size-4.5" />,
   },
   {
     format: 'superscript',
-    label: 'Superscript',
+    labelKey: 'docxEditor.superscript',
     icon: () => <TextSuperscript class="size-4.5" />,
     shortcut: 'Mod+Shift+=',
   },
   {
     format: 'subscript',
-    label: 'Subscript',
+    labelKey: 'docxEditor.subscript',
     icon: () => <TextSubscript class="size-4.5" />,
     shortcut: 'Mod+=',
   },
@@ -264,27 +279,27 @@ function ToolbarMenu(props: {
 
 const ALIGNMENTS: Array<{
   alignment: DocxAlignment;
-  label: string;
+  labelKey: ToolbarLabelKey;
   icon: () => JSX.Element;
 }> = [
   {
     alignment: 'left',
-    label: 'Align left',
+    labelKey: 'docxEditor.alignLeft',
     icon: () => <TextAlignLeft class="size-4.5" />,
   },
   {
     alignment: 'center',
-    label: 'Align center',
+    labelKey: 'docxEditor.alignCenter',
     icon: () => <TextAlignCenter class="size-4.5" />,
   },
   {
     alignment: 'right',
-    label: 'Align right',
+    labelKey: 'docxEditor.alignRight',
     icon: () => <TextAlignRight class="size-4.5" />,
   },
   {
     alignment: 'justify',
-    label: 'Justify',
+    labelKey: 'docxEditor.justify',
     icon: () => <TextAlignJustify class="size-4.5" />,
   },
 ];
@@ -299,6 +314,15 @@ const keepEditorFocus = (event: PointerEvent | MouseEvent) => {
 
 /** Formatting and document actions for the DOCX editor. */
 export function DocxToolbar(props: DocxToolbarProps) {
+  const trackingLabel = () =>
+    props.tracking
+      ? t('docxEditor.stopTrackingChanges')
+      : t('docxEditor.trackChanges');
+  const markupLabel = () =>
+    props.showMarkup
+      ? t('docxEditor.hideTrackedChanges')
+      : t('docxEditor.showTrackedChanges');
+
   return (
     <div
       class="shrink-0 border-b border-edge-muted"
@@ -308,21 +332,24 @@ export function DocxToolbar(props: DocxToolbarProps) {
       {/* Docked under the header like the spreadsheet toolbar, not floating. */}
       <Toolbar
         size="icon-sm"
-        aria-label="Document formatting"
+        aria-label={t('docxEditor.formatting')}
         class="flex h-10 w-full min-w-0 gap-0.5 overflow-x-auto overscroll-x-contain rounded-none border-0 bg-transparent px-3 py-0 touch:h-[48px] touch:touch-pan-x touch:px-1 [&_[data-button]]:size-7 [&_select]:h-7"
       >
         <Show when={props.canEdit}>
           <Toolbar.Group>
             <Toolbar.Button
-              aria-label="Undo"
-              tooltip={{ content: 'Undo', shortcut: 'Mod+Z' }}
+              aria-label={t('docxEditor.undo')}
+              tooltip={{ content: t('docxEditor.undo'), shortcut: 'Mod+Z' }}
               onClick={() => props.onUndo()}
             >
               <ArrowCounterClockwise class="size-4.5" />
             </Toolbar.Button>
             <Toolbar.Button
-              aria-label="Redo"
-              tooltip={{ content: 'Redo', shortcut: 'Mod+Shift+Z' }}
+              aria-label={t('docxEditor.redo')}
+              tooltip={{
+                content: t('docxEditor.redo'),
+                shortcut: 'Mod+Shift+Z',
+              }}
               onClick={() => props.onRedo()}
             >
               <ArrowClockwise class="size-4.5" />
@@ -330,7 +357,7 @@ export function DocxToolbar(props: DocxToolbarProps) {
           </Toolbar.Group>
           <Toolbar.Divider class="mx-1.5 my-2.5" />
           <select
-            aria-label="Paragraph style"
+            aria-label={t('docxEditor.paragraphStyle')}
             class="h-6 max-w-36 rounded-md border border-edge-muted bg-input px-1.5 text-xs text-ink"
             value={props.paragraphStyle ?? ''}
             onChange={(event) =>
@@ -345,7 +372,9 @@ export function DocxToolbar(props: DocxToolbarProps) {
               }
             >
               <option value="">
-                {props.paragraphStyle ? 'Custom style' : 'Style'}
+                {props.paragraphStyle
+                  ? t('docxEditor.customStyle')
+                  : t('docxEditor.style')}
               </option>
             </Show>
             <For each={props.paragraphStyles}>
@@ -360,7 +389,7 @@ export function DocxToolbar(props: DocxToolbarProps) {
             </For>
           </select>
           <select
-            aria-label="Font"
+            aria-label={t('docxEditor.font')}
             class="h-6 max-w-32 rounded-md border border-edge-muted bg-input px-1.5 text-xs text-ink"
             value={props.fontFamily ?? ''}
             onChange={(event) => props.onFontFamily(event.currentTarget.value)}
@@ -382,7 +411,7 @@ export function DocxToolbar(props: DocxToolbarProps) {
             </For>
           </select>
           <select
-            aria-label="Font size"
+            aria-label={t('docxEditor.fontSize')}
             class="h-6 w-14 rounded-md border border-edge-muted bg-input px-1 text-xs text-ink"
             value={props.fontSize ?? ''}
             onChange={(event) =>
@@ -394,12 +423,16 @@ export function DocxToolbar(props: DocxToolbarProps) {
                 props.fontSize !== null && !FONT_SIZES.includes(props.fontSize)
               }
             >
-              <option value={props.fontSize ?? ''}>{props.fontSize}</option>
+              <option value={props.fontSize ?? ''}>
+                {props.fontSize?.toLocaleString(formatLocale(), {
+                  maximumFractionDigits: 20,
+                })}
+              </option>
             </Show>
             <For each={FONT_SIZES}>
               {(size) => (
                 <option value={size} selected={size === props.fontSize}>
-                  {size}
+                  {size.toLocaleString(formatLocale())}
                 </option>
               )}
             </For>
@@ -409,8 +442,11 @@ export function DocxToolbar(props: DocxToolbarProps) {
             <For each={INLINE}>
               {(item) => (
                 <Toolbar.Button
-                  aria-label={item.label}
-                  tooltip={{ content: item.label, shortcut: item.shortcut }}
+                  aria-label={t(item.labelKey)}
+                  tooltip={{
+                    content: t(item.labelKey),
+                    shortcut: item.shortcut,
+                  }}
                   aria-pressed={!!props.format[item.format]}
                   onClick={() => props.onFormat(item.format)}
                 >
@@ -419,20 +455,20 @@ export function DocxToolbar(props: DocxToolbarProps) {
               )}
             </For>
             <ToolbarMenu
-              label="Text color"
+              label={t('docxEditor.textColor')}
               icon={<TextAUnderline class="size-4.5" />}
               testId="color"
               onClose={props.onRefocus}
             >
               <Dropdown.Item onSelect={() => props.onColor(null)}>
                 <Swatch hex={null} />
-                <span>Automatic</span>
+                <span>{t('docxEditor.automatic')}</span>
               </Dropdown.Item>
               <For each={TEXT_COLORS}>
                 {(c) => (
                   <Dropdown.Item onSelect={() => props.onColor(c.hex)}>
                     <Swatch hex={c.hex} />
-                    <span>{c.name}</span>
+                    <span>{t(c.labelKey)}</span>
                     <Show when={props.color === c.hex}>
                       <Check class="ml-auto size-3.5" />
                     </Show>
@@ -441,20 +477,20 @@ export function DocxToolbar(props: DocxToolbarProps) {
               </For>
             </ToolbarMenu>
             <ToolbarMenu
-              label="Highlight"
+              label={t('docxEditor.highlight')}
               icon={<Highlighter class="size-4.5" />}
               testId="highlight"
               onClose={props.onRefocus}
             >
               <Dropdown.Item onSelect={() => props.onHighlight(null)}>
                 <Swatch hex={null} />
-                <span>No highlight</span>
+                <span>{t('docxEditor.noHighlight')}</span>
               </Dropdown.Item>
               <For each={HIGHLIGHTS}>
                 {(h) => (
                   <Dropdown.Item onSelect={() => props.onHighlight(h.value)}>
                     <Swatch hex={h.hex} />
-                    <span>{h.name}</span>
+                    <span>{t(h.labelKey)}</span>
                     <Show when={props.highlight === h.value}>
                       <Check class="ml-auto size-3.5" />
                     </Show>
@@ -463,8 +499,8 @@ export function DocxToolbar(props: DocxToolbarProps) {
               </For>
             </ToolbarMenu>
             <Toolbar.Button
-              aria-label="Clear formatting"
-              tooltip="Clear formatting"
+              aria-label={t('docxEditor.clearFormatting')}
+              tooltip={t('docxEditor.clearFormatting')}
               onClick={() => props.onClearFormat()}
             >
               <TextTSlash class="size-4.5" />
@@ -473,15 +509,15 @@ export function DocxToolbar(props: DocxToolbarProps) {
           <Toolbar.Divider class="mx-1.5 my-2.5" />
           <Toolbar.Group>
             <Toolbar.Button
-              aria-label="Bulleted list"
-              tooltip="Bulleted list"
+              aria-label={t('docxEditor.bulletedList')}
+              tooltip={t('docxEditor.bulletedList')}
               onClick={() => props.onList('bullet')}
             >
               <ListBullets class="size-4.5" />
             </Toolbar.Button>
             <Toolbar.Button
-              aria-label="Numbered list"
-              tooltip="Numbered list"
+              aria-label={t('docxEditor.numberedList')}
+              tooltip={t('docxEditor.numberedList')}
               onClick={() => props.onList('number')}
             >
               <ListNumbers class="size-4.5" />
@@ -492,8 +528,8 @@ export function DocxToolbar(props: DocxToolbarProps) {
             <For each={ALIGNMENTS}>
               {(item) => (
                 <Toolbar.Button
-                  aria-label={item.label}
-                  tooltip={item.label}
+                  aria-label={t(item.labelKey)}
+                  tooltip={t(item.labelKey)}
                   onClick={() => props.onAlign(item.alignment)}
                 >
                   {item.icon()}
@@ -501,21 +537,24 @@ export function DocxToolbar(props: DocxToolbarProps) {
               )}
             </For>
             <Toolbar.Button
-              aria-label="Decrease indent"
-              tooltip={{ content: 'Decrease indent', shortcut: 'Shift+Tab' }}
+              aria-label={t('docxEditor.decreaseIndent')}
+              tooltip={{
+                content: t('docxEditor.decreaseIndent'),
+                shortcut: 'Shift+Tab',
+              }}
               onClick={() => props.onIndent(false)}
             >
               <TextOutdent class="size-4.5" />
             </Toolbar.Button>
             <Toolbar.Button
-              aria-label="Increase indent"
-              tooltip="Increase indent"
+              aria-label={t('docxEditor.increaseIndent')}
+              tooltip={t('docxEditor.increaseIndent')}
               onClick={() => props.onIndent(true)}
             >
               <TextIndent class="size-4.5" />
             </Toolbar.Button>
             <ToolbarMenu
-              label="Line spacing"
+              label={t('docxEditor.lineSpacing')}
               icon={<ArrowsDownUp class="size-4.5" />}
               testId="line-spacing"
               onClose={props.onRefocus}
@@ -523,7 +562,11 @@ export function DocxToolbar(props: DocxToolbarProps) {
               <For each={LINE_SPACINGS}>
                 {(m) => (
                   <Dropdown.Item onSelect={() => props.onLineSpacing(m)}>
-                    <span>{m.toFixed(m === 1.15 ? 2 : 1)}</span>
+                    <span>
+                      {m.toLocaleString(formatLocale(), {
+                        minimumFractionDigits: 1,
+                      })}
+                    </span>
                     <Show
                       when={
                         props.lineSpacing !== null &&
@@ -539,30 +582,30 @@ export function DocxToolbar(props: DocxToolbarProps) {
           </Toolbar.Group>
           <Toolbar.Divider class="mx-1.5 my-2.5" />
           <Toolbar.Button
-            aria-label="Insert table"
-            tooltip="Insert table"
+            aria-label={t('docxEditor.insertTable')}
+            tooltip={t('docxEditor.insertTable')}
             onClick={() => props.onInsertTable()}
           >
             <Table class="size-4.5" />
           </Toolbar.Button>
           <Show when={props.inBody}>
             <ToolbarMenu
-              label="Insert footnote or endnote"
+              label={t('docxEditor.insertNote')}
               icon={<AsteriskSimple class="size-4.5" />}
               testId="notes"
               onClose={props.onRefocus}
             >
               <Dropdown.Item onSelect={() => props.onInsertNote(false)}>
-                <span>Footnote</span>
+                <span>{t('docxEditor.footnote')}</span>
               </Dropdown.Item>
               <Dropdown.Item onSelect={() => props.onInsertNote(true)}>
-                <span>Endnote</span>
+                <span>{t('docxEditor.endnote')}</span>
               </Dropdown.Item>
             </ToolbarMenu>
           </Show>
           <Show when={props.inTable}>
             <ToolbarMenu
-              label="Table rows and columns"
+              label={t('docxEditor.tableRowsAndColumns')}
               icon={<RowsPlusBottom class="size-4.5" />}
               testId="table"
               onClose={props.onRefocus}
@@ -570,7 +613,7 @@ export function DocxToolbar(props: DocxToolbarProps) {
               <For each={TABLE_OPS}>
                 {(item) => (
                   <Dropdown.Item onSelect={() => props.onTable(item.op)}>
-                    <span>{item.label}</span>
+                    <span>{t(item.labelKey)}</span>
                   </Dropdown.Item>
                 )}
               </For>
@@ -579,12 +622,8 @@ export function DocxToolbar(props: DocxToolbarProps) {
           <Toolbar.Divider class="mx-1.5 my-2.5" />
           <Toolbar.Group>
             <Toolbar.Button
-              aria-label={
-                props.tracking ? 'Stop tracking changes' : 'Track changes'
-              }
-              tooltip={
-                props.tracking ? 'Stop tracking changes' : 'Track changes'
-              }
+              aria-label={trackingLabel()}
+              tooltip={trackingLabel()}
               aria-pressed={props.tracking}
               data-docx-track-changes
               onClick={() => props.onToggleTracking()}
@@ -592,16 +631,8 @@ export function DocxToolbar(props: DocxToolbarProps) {
               <GitDiff class="size-4.5" />
             </Toolbar.Button>
             <Toolbar.Button
-              aria-label={
-                props.showMarkup
-                  ? 'Hide tracked changes'
-                  : 'Show tracked changes'
-              }
-              tooltip={
-                props.showMarkup
-                  ? 'Hide tracked changes'
-                  : 'Show tracked changes'
-              }
+              aria-label={markupLabel()}
+              tooltip={markupLabel()}
               aria-pressed={props.showMarkup}
               onClick={() => props.onToggleMarkup()}
             >
@@ -614,31 +645,31 @@ export function DocxToolbar(props: DocxToolbarProps) {
             </Toolbar.Button>
             <Show when={props.tracking || props.onRevision}>
               <Toolbar.Button
-                aria-label="Accept change"
-                tooltip="Accept change"
+                aria-label={t('docxEditor.acceptChange')}
+                tooltip={t('docxEditor.acceptChange')}
                 disabled={!props.onRevision}
                 onClick={() => props.onAccept(false)}
               >
                 <Check class="size-4.5" />
               </Toolbar.Button>
               <Toolbar.Button
-                aria-label="Reject change"
-                tooltip="Reject change"
+                aria-label={t('docxEditor.rejectChange')}
+                tooltip={t('docxEditor.rejectChange')}
                 disabled={!props.onRevision}
                 onClick={() => props.onReject(false)}
               >
                 <X class="size-4.5" />
               </Toolbar.Button>
               <Toolbar.Button
-                aria-label="Accept all changes"
-                tooltip="Accept all changes"
+                aria-label={t('docxEditor.acceptAllChanges')}
+                tooltip={t('docxEditor.acceptAllChanges')}
                 onClick={() => props.onAccept(true)}
               >
                 <Checks class="size-4.5" />
               </Toolbar.Button>
               <Toolbar.Button
-                aria-label="Reject all changes"
-                tooltip="Reject all changes"
+                aria-label={t('docxEditor.rejectAllChanges')}
+                tooltip={t('docxEditor.rejectAllChanges')}
                 onClick={() => props.onReject(true)}
               >
                 <XCircle class="size-4.5" />
@@ -649,16 +680,22 @@ export function DocxToolbar(props: DocxToolbarProps) {
         </Show>
         <Show when={props.canComment}>
           <Toolbar.Button
-            aria-label="Comment on selection"
-            tooltip={{ content: 'Comment on selection', shortcut: 'Mod+Alt+M' }}
+            aria-label={t('docxEditor.commentOnSelection')}
+            tooltip={{
+              content: t('docxEditor.commentOnSelection'),
+              shortcut: 'Mod+Alt+M',
+            }}
             onClick={() => props.onComment()}
           >
             <ChatCircleText class="size-4.5" />
           </Toolbar.Button>
         </Show>
         <Toolbar.Button
-          aria-label="Find and replace"
-          tooltip={{ content: 'Find and replace', shortcut: 'Mod+F' }}
+          aria-label={t('docxEditor.findAndReplace')}
+          tooltip={{
+            content: t('docxEditor.findAndReplace'),
+            shortcut: 'Mod+F',
+          }}
           onClick={() => props.onFind()}
         >
           <MagnifyingGlass class="size-4.5" />

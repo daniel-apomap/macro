@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { triggerFocusNewElement } from '@core/directive/focusInput';
 import CaretDownIcon from '@icon/system/regular/caret-down.svg';
 import CheckIcon from '@icon/system/regular/check.svg';
@@ -53,13 +54,19 @@ export function TablePicker(props: {
           ref={(element: HTMLButtonElement) => {
             trigger = element;
           }}
-          aria-label={activeName() ? `Table: ${activeName()}` : 'Tables'}
+          aria-label={
+            activeName()
+              ? t('databaseEditor.namedTable', { name: activeName() ?? '' })
+              : t('databaseEditor.tables')
+          }
           variant="secondary"
           size="md"
           class="min-w-0 max-w-full"
         >
           <TableIcon class="size-3.5 shrink-0" />
-          <span class="truncate">{activeName() ?? 'Tables'}</span>
+          <span class="truncate">
+            {activeName() ?? t('databaseEditor.tables')}
+          </span>
           <CaretDownIcon class="size-3 shrink-0 text-ink-muted" />
         </Dropdown.Trigger>
         <Dropdown.Content
@@ -81,7 +88,9 @@ export function TablePicker(props: {
           }}
         >
           <Dropdown.Group>
-            <Dropdown.GroupLabel>Tables</Dropdown.GroupLabel>
+            <Dropdown.GroupLabel>
+              {t('databaseEditor.tables')}
+            </Dropdown.GroupLabel>
             <Dropdown.RadioGroup
               value={props.activeTableId}
               onChange={(tableId) => {
@@ -115,7 +124,7 @@ export function TablePicker(props: {
                   }}
                 >
                   <PlusIcon class="size-4" />
-                  New table
+                  {t('databaseEditor.newTable')}
                 </Dropdown.Item>
               </Show>
               {props.menuItems?.()}

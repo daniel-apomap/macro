@@ -1,4 +1,5 @@
 import { AskMacroButton } from '@app/features/chat/ChatWithAgentButton';
+import { t } from '@app/lib/i18n';
 import {
   PdfDocument,
   PdfDocumentContent,
@@ -74,12 +75,14 @@ function PdfDetailContent(props: {
       });
     } catch (error) {
       Telemetry.error(error, { surface: 'pdf-file-actions' });
-      toast.failure('Unable to download file');
+      toast.failure(t('pdfEditor.downloadFailed'));
     }
   };
   const operations: FileOperation[] = [
     {
-      label: 'Print',
+      get label() {
+        return t('entityActions.print');
+      },
       icon: Printer,
       action: () => {
         fireAndForget(
@@ -93,7 +96,9 @@ function PdfDetailContent(props: {
     },
     {
       group: 'file',
-      label: 'Download',
+      get label() {
+        return t('entityActions.download');
+      },
       icon: DownloadIcon,
       action: () => {
         fireAndForget(download(), 'pdf-file-actions');
@@ -103,7 +108,11 @@ function PdfDetailContent(props: {
       ? [
           {
             group: 'file' as const,
-            label: officeType === 'docx' ? 'Download DOCX' : 'Download PPTX',
+            get label() {
+              return officeType === 'docx'
+                ? t('entityActions.downloadAsDocx')
+                : t('pdfEditor.downloadPptx');
+            },
             icon: DownloadIcon,
             action: () => {
               fireAndForget(
@@ -167,7 +176,7 @@ export function PdfDetailDocument(props: {
       userAccessLevel={props.data.userAccessLevel}
     >
       <SidePanel.HeaderActions>
-        <HeaderActionGroup label="Actions">
+        <HeaderActionGroup label={t('entityActions.actions')}>
           <AskMacroButton
             grouped
             entity={{

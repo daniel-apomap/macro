@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { type Accessor, createSignal, onCleanup } from 'solid-js';
 import type { WorkbookCalculation } from '../core/calculation';
 import { createChartReader } from '../core/chart-data';
@@ -6,6 +7,7 @@ import {
   XLSX_MAX_BYTES,
 } from '../core/workbook-file-types';
 import type { SpreadsheetStore } from './create-spreadsheet-store';
+import { createSpreadsheetMessage } from './spreadsheet-message';
 import { exportWorkbookFile, importWorkbookFile } from './workbook-file-client';
 
 export function createWorkbookActions(options: {
@@ -15,8 +17,8 @@ export function createWorkbookActions(options: {
   commit: () => void;
   onExport: (bytes: Uint8Array) => void;
 }) {
-  const [busy, setBusy] = createSignal('');
-  const [notice, setNotice] = createSignal('');
+  const [busy, setBusy] = createSpreadsheetMessage();
+  const [notice, setNotice] = createSpreadsheetMessage();
   const [preview, setPreview] = createSignal<{
     name: string;
     data: WorkbookFileData;
@@ -25,7 +27,7 @@ export function createWorkbookActions(options: {
   const [importMode, setImportMode] = createSignal<'append' | 'replace'>(
     'append'
   );
-  const [importError, setImportError] = createSignal('');
+  const [importError, setImportError] = createSpreadsheetMessage();
   const [importing, setImporting] = createSignal(false);
   const [importProgress, setImportProgress] = createSignal(0);
   const [sheetDialog, setSheetDialog] = createSignal<{
@@ -34,7 +36,7 @@ export function createWorkbookActions(options: {
     name: string;
   }>();
   const [sheetName, setSheetName] = createSignal('');
-  const [sheetError, setSheetError] = createSignal('');
+  const [sheetError, setSheetError] = createSpreadsheetMessage();
   let pending: AbortController | undefined;
   onCleanup(() => pending?.abort());
 
@@ -45,7 +47,9 @@ export function createWorkbookActions(options: {
       action();
     } catch (error) {
       setNotice(
-        error instanceof Error ? error.message : 'Unable to update this sheet.'
+        error instanceof Error
+          ? error.message
+          : () => t('spreadsheetEditor.updateSheetFailed')
       );
     }
   }
@@ -72,21 +76,23 @@ export function createWorkbookActions(options: {
       setSheetDialog(undefined);
     } catch (error) {
       setSheetError(
-        error instanceof Error ? error.message : 'Unable to update this sheet.'
+        error instanceof Error
+          ? error.message
+          : () => t('spreadsheetEditor.updateSheetFailed')
       );
     }
   }
   async function importExcel(file: File) {
     if (!options.store.canEdit()) return;
     if (!/\.xls[xm]$/i.test(file.name)) {
-      setNotice(
-        'Choose an .xlsx or .xlsm Excel workbook. Other file formats are not supported here.'
-      );
+      setNotice(() => t('spreadsheetEditor.chooseExcelFile'));
       return;
     }
     if (file.size > XLSX_MAX_BYTES) {
-      setNotice(
-        `Choose an Excel workbook up to ${XLSX_MAX_BYTES / 1024 / 1024} MB.`
+      setNotice(() =>
+        t('spreadsheetEditor.excelFileLimit', {
+          size: XLSX_MAX_BYTES / 1024 / 1024,
+        })
       );
       return;
     }
@@ -95,7 +101,7 @@ export function createWorkbookActions(options: {
     pending = current;
     setPreview(undefined);
     setImportError('');
-    setBusy('Reading workbook…');
+    setBusy(() => t('spreadsheetEditor.readingWorkbook'));
     setNotice('');
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
@@ -111,7 +117,7 @@ export function createWorkbookActions(options: {
         setNotice(
           error instanceof Error
             ? error.message
-            : 'Unable to read this workbook.'
+            : () => t('spreadsheetEditor.readWorkbookFailed')
         );
     } finally {
       if (pending === current) {
@@ -135,9 +141,7 @@ export function createWorkbookActions(options: {
       if (preview() !== current || !options.store.canEdit()) return;
       if (importMode() === 'replace') {
         if (current.revision !== options.store.workbook()) {
-          setImportError(
-            'This workbook changed since the preview opened. Close this preview and import again to review the latest version.'
-          );
+          setImportError(() => t('spreadsheetEditor.importPreviewChanged'));
           return;
         }
         await options.store.replaceWorkbook(current.data.sheets, {
@@ -149,15 +153,18 @@ export function createWorkbookActions(options: {
           onProgress: setImportProgress,
           images: current.data.images,
         });
-      setNotice(
-        `Imported ${current.data.sheets.length} ${current.data.sheets.length === 1 ? 'sheet' : 'sheets'} from ${current.name}`
+      setNotice(() =>
+        t('spreadsheetEditor.importedSheets', {
+          count: current.data.sheets.length,
+          file: current.name,
+        })
       );
       setPreview(undefined);
     } catch (error) {
       setImportError(
         error instanceof Error
           ? error.message
-          : 'Unable to import this workbook.'
+          : () => t('spreadsheetEditor.importWorkbookFailed')
       );
     } finally {
       setImporting(false);
@@ -168,7 +175,7 @@ export function createWorkbookActions(options: {
     if (!options.calculationReady() || busy()) return;
     const current = new AbortController();
     pending = current;
-    setBusy('Preparing download…');
+    setBusy(() => t('spreadsheetEditor.preparingDownload'));
     setNotice('');
     try {
       const workbook = options.store.workbook();
@@ -193,13 +200,16 @@ export function createWorkbookActions(options: {
       );
       if (current.signal.aborted) return;
       options.onExport(result.bytes);
-      setNotice(result.warnings.join(' · ') || 'Excel workbook downloaded');
+      setNotice(
+        result.warnings.join(' · ') ||
+          (() => t('spreadsheetEditor.workbookDownloaded'))
+      );
     } catch (error) {
       if (!current.signal.aborted)
         setNotice(
           error instanceof Error
             ? error.message
-            : 'Unable to export this workbook.'
+            : () => t('spreadsheetEditor.exportWorkbookFailed')
         );
     } finally {
       if (pending === current) {

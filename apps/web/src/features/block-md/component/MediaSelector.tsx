@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { EntityIcon } from '@core/component/EntityIcon';
 import { INSERT_MEDIA_COMMAND } from '@core/component/LexicalMarkdown/plugins';
 import {
@@ -119,8 +120,8 @@ export function MediaSelector(props: MediaSelectorProps) {
     // TODO bring up to menu best practices, ie. fully focusable menu items, etc.
     <Dropdown open={menuOpen()} onOpenChange={setMenuOpen}>
       <Dropdown.Trigger
-        aria-label="Insert Media File"
-        tooltip="Insert Media File"
+        aria-label={t('markdownControls.insertMedia')}
+        tooltip={t('markdownControls.insertMedia')}
         variant="ghost"
         size="icon-md"
         disabled={props?.buttonIsDisabled?.() ?? false}
@@ -156,14 +157,16 @@ export function MediaSelector(props: MediaSelectorProps) {
                   }}
                 >
                   <UploadSimple class="size-3.5 shrink-0" />
-                  <span class="text-sm font-medium">Upload file</span>
+                  <span class="text-sm font-medium">
+                    {t('markdownControls.uploadFile')}
+                  </span>
                 </div>
               </div>
               <div class="w-full max-h-80 overflow-y-auto overflow-x-hidden">
                 <For
                   each={userMediaFiles()}
                   fallback={
-                    <div class="m-2">You haven't added any media yet!</div>
+                    <div class="m-2">{t('markdownControls.noMediaYet')}</div>
                   }
                 >
                   {(media) => <ItemOption media={media} editor={editor()} />}

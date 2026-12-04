@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import { Button } from '@ui/components/Button';
 import { createUniqueId, For, Show } from 'solid-js';
 import type { WorkbookFileData } from '../core/workbook-file-types';
@@ -37,16 +38,22 @@ export function SpreadsheetSheetDialog(props: {
         }}
       >
         <Dialog.Title class="mb-2 text-sm font-semibold">
-          {props.dialog?.kind === 'delete' ? 'Delete sheet?' : 'Rename sheet'}
+          {t(
+            props.dialog?.kind === 'delete'
+              ? 'spreadsheetEditor.confirmDeleteSheet'
+              : 'spreadsheetEditor.renameSheet'
+          )}
         </Dialog.Title>
         <Dialog.Description class="mb-4 text-sm text-ink-muted">
           {props.dialog?.kind === 'delete'
-            ? `Delete “${props.dialog.name}” and its contents? You can undo this change.`
-            : 'Choose a unique name for this sheet.'}
+            ? t('spreadsheetEditor.deleteSheetDescription', {
+                sheet: props.dialog.name,
+              })
+            : t('spreadsheetEditor.renameSheetDescription')}
         </Dialog.Description>
         <Show when={props.dialog?.kind === 'rename'}>
           <input
-            aria-label="Sheet name"
+            aria-label={t('spreadsheetEditor.sheetName')}
             aria-invalid={!!props.error}
             aria-describedby={props.error ? errorId : undefined}
             class="h-9 w-full touch:h-[44px] touch:text-[max(16px,1rem)] rounded-md border border-edge-muted bg-input px-3 text-sm outline-none focus:border-accent"
@@ -69,7 +76,7 @@ export function SpreadsheetSheetDialog(props: {
             type="button"
             onClick={props.onClose}
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             size="sm"
@@ -77,7 +84,11 @@ export function SpreadsheetSheetDialog(props: {
             type="submit"
             disabled={!canConfirm()}
           >
-            {props.dialog?.kind === 'delete' ? 'Delete sheet' : 'Save name'}
+            {t(
+              props.dialog?.kind === 'delete'
+                ? 'spreadsheetEditor.deleteSheet'
+                : 'spreadsheetEditor.saveName'
+            )}
           </Button>
         </div>
       </form>
@@ -113,7 +124,7 @@ export function SpreadsheetImportDialog(props: {
     >
       <div class="p-5 text-ink" onKeyDown={(event) => event.stopPropagation()}>
         <Dialog.Title class="mb-2 text-sm font-semibold">
-          Import Excel workbook
+          {t('spreadsheetEditor.importExcelWorkbook')}
         </Dialog.Title>
         <Dialog.Description class="mb-4 break-words text-sm text-ink-muted">
           {props.preview?.name}
@@ -124,7 +135,9 @@ export function SpreadsheetImportDialog(props: {
               <div class="flex justify-between gap-4 border-b border-edge-muted px-3 py-2 text-xs last:border-0">
                 <span class="min-w-0 break-all font-medium">{sheet.name}</span>
                 <span class="shrink-0 text-ink-muted">
-                  {Object.keys(sheet.cells).length.toLocaleString()} cells
+                  {t('spreadsheetEditor.cellCount', {
+                    count: Object.keys(sheet.cells).length,
+                  })}
                 </span>
               </div>
             )}
@@ -132,7 +145,9 @@ export function SpreadsheetImportDialog(props: {
         </div>
         <Show when={props.preview?.data.warnings.length}>
           <div class="mb-4 max-h-40 overflow-y-auto rounded-md bg-panel p-3 text-xs text-ink-muted">
-            <p class="mb-2 font-medium text-ink">Review before importing</p>
+            <p class="mb-2 font-medium text-ink">
+              {t('spreadsheetEditor.reviewImport')}
+            </p>
             <ul class="list-disc space-y-1 break-words pl-4">
               <For each={props.preview?.data.warnings}>
                 {(warning) => <li>{warning}</li>}
@@ -146,7 +161,7 @@ export function SpreadsheetImportDialog(props: {
           aria-describedby={props.error ? errorId : undefined}
         >
           <legend class="mb-3 text-xs font-medium text-ink-muted">
-            Import location
+            {t('spreadsheetEditor.importLocation')}
           </legend>
           <label class="flex items-start gap-2 touch:min-h-[44px]">
             <input
@@ -157,9 +172,9 @@ export function SpreadsheetImportDialog(props: {
               onChange={() => props.onMode('append')}
             />
             <span>
-              Insert new sheets
+              {t('spreadsheetEditor.insertNewSheets')}
               <span class="mt-0.5 block text-xs text-ink-muted">
-                Keep existing sheets. Imported sheet names must be unique.
+                {t('spreadsheetEditor.insertNewSheetsDescription')}
               </span>
             </span>
           </label>
@@ -172,9 +187,9 @@ export function SpreadsheetImportDialog(props: {
               onChange={() => props.onMode('replace')}
             />
             <span>
-              Replace workbook
+              {t('spreadsheetEditor.replaceWorkbook')}
               <span class="mt-0.5 block text-xs text-ink-muted">
-                Replace all existing sheets. You can undo the import.
+                {t('spreadsheetEditor.replaceWorkbookDescription')}
               </span>
             </span>
           </label>
@@ -182,7 +197,7 @@ export function SpreadsheetImportDialog(props: {
         <Show when={props.importing}>
           <div
             role="progressbar"
-            aria-label="Import progress"
+            aria-label={t('spreadsheetEditor.importProgress')}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round((props.progress ?? 0) * 100)}
@@ -206,7 +221,7 @@ export function SpreadsheetImportDialog(props: {
             disabled={props.importing}
             onClick={props.onClose}
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             size="sm"
@@ -215,8 +230,12 @@ export function SpreadsheetImportDialog(props: {
             onClick={props.onConfirm}
           >
             {props.importing
-              ? `Importing… ${Math.round((props.progress ?? 0) * 100)}%`
-              : 'Import workbook'}
+              ? t('spreadsheetEditor.importingProgress', {
+                  progress: new Intl.NumberFormat(formatLocale(), {
+                    style: 'percent',
+                  }).format(props.progress ?? 0),
+                })
+              : t('spreadsheetEditor.importWorkbook')}
           </Button>
         </div>
       </div>

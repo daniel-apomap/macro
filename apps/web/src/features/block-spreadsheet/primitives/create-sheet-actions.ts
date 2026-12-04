@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { type Accessor, createSignal, onCleanup } from 'solid-js';
 import type { CellCopy, SpreadsheetCalculation } from '../core/calculation';
 import { formulaRangeReference } from '../core/formula-reference';
@@ -25,6 +26,7 @@ import {
   type SpreadsheetCells,
 } from '../core/spreadsheet-document';
 import type { GridController } from './create-grid-controller';
+import { createSpreadsheetMessage } from './spreadsheet-message';
 
 type SheetActionsSource = {
   cells: Accessor<SpreadsheetCells>;
@@ -46,7 +48,7 @@ export function createSheetActions(
   source: SheetActionsSource,
   grid: GridController
 ) {
-  const [notice, setNotice] = createSignal('');
+  const [notice, setNotice] = createSpreadsheetMessage();
   const [pending, setPending] = createSignal(false);
   const [findOpen, setFindOpen] = createSignal(false);
   const [query, setQuery] = createSignal('');
@@ -108,13 +110,19 @@ export function createSheetActions(
         findOptions()
       );
       if (value.length > SPREADSHEET_MAX_CELL_LENGTH) {
-        setNotice('Replacement would exceed the 10,000 character cell limit.');
+        setNotice(() =>
+          t('spreadsheetEditor.replacementTooLong', {
+            limit: SPREADSHEET_MAX_CELL_LENGTH,
+          })
+        );
         return;
       }
       if (value !== original) edits[address] = { value };
     }
     source.setCells(edits);
-    setNotice(`Replaced text in ${Object.keys(edits).length} cells`);
+    setNotice(() =>
+      t('spreadsheetEditor.replacedCells', { count: Object.keys(edits).length })
+    );
     if (!all && next) grid.select(positionFromAddress(next)!);
   }
   function borders(border: 'all' | 'outer' | 'none') {
@@ -135,16 +143,16 @@ export function createSheetActions(
     if (!source.canEdit()) return;
     const edits = trimWhitespaceEdits(source.cells(), grid.selection());
     source.setCells(edits);
-    setNotice(`Trimmed whitespace in ${Object.keys(edits).length} cells`);
+    setNotice(() =>
+      t('spreadsheetEditor.trimmedCells', { count: Object.keys(edits).length })
+    );
   }
   async function sort(descending: boolean, sheetColumn?: number) {
     grid.commit();
     if (!source.canEdit() || source.busy() || pending()) return;
     const selection = grid.selection();
     if (selectionBounds(selection).top === selectionBounds(selection).bottom) {
-      setNotice(
-        'Select a range with two or more rows to sort. The active column is the sort key.'
-      );
+      setNotice(() => t('spreadsheetEditor.sortRangeHint'));
       return;
     }
     const revision = ++operation;
@@ -152,7 +160,7 @@ export function createSheetActions(
     const before = source.cells();
     const beforeRevision = source.revision();
     setPending(true);
-    setNotice('Sorting selected range…');
+    setNotice(() => t('spreadsheetEditor.sortingRange'));
     try {
       const edits = await source.copyCells(
         sortedRangeCopies(
@@ -179,18 +187,20 @@ export function createSheetActions(
         beforeRevision !== source.revision() ||
         selection !== grid.selection()
       ) {
-        setNotice(
-          'The sheet or selection changed while sorting. Select the range and try again.'
-        );
+        setNotice(() => t('spreadsheetEditor.sortSelectionChanged'));
         return;
       }
       source.setCells(edits);
-      setNotice(
-        `Sorted selected range by column ${cellAddress(selection.anchor).replace(/\d+/, '')}`
+      setNotice(() =>
+        t('spreadsheetEditor.sortedByColumn', {
+          column: cellAddress(selection.anchor).replace(/\d+/, ''),
+        })
       );
     } catch (error) {
       setNotice(
-        error instanceof Error ? error.message : 'Unable to sort the selection.'
+        error instanceof Error
+          ? error.message
+          : () => t('spreadsheetEditor.sortFailed')
       );
     } finally {
       if (revision === operation) setPending(false);
@@ -204,14 +214,12 @@ export function createSheetActions(
     if (top !== bottom || left !== right) {
       if (bottom + 1 >= source.rowCount()) source.appendRows(1);
       if (bottom + 1 >= source.rowCount()) {
-        setNotice('Choose a range with an empty cell below it.');
+        setNotice(() => t('spreadsheetEditor.chooseEmptyBelow'));
         return;
       }
       const destination = { row: bottom + 1, column: left };
       if (source.cells()[cellAddress(destination)]?.value) {
-        setNotice(
-          'The cell below the selection is occupied. Choose an empty cell and insert the function there.'
-        );
+        setNotice(() => t('spreadsheetEditor.cellBelowOccupied'));
         return;
       }
       grid.select(destination);
@@ -259,10 +267,19 @@ export function createSheetActions(
           return;
         grid.clear();
       }
-      setNotice(cut ? 'Cut selection' : 'Copied selection');
+      setNotice(() =>
+        t(
+          cut
+            ? 'spreadsheetEditor.cutSelection'
+            : 'spreadsheetEditor.copiedSelection'
+        )
+      );
     } catch {
-      setNotice(
-        'Clipboard access is unavailable. Use ⌘/Ctrl+C or ⌘/Ctrl+X in the grid.'
+      setNotice(() =>
+        t('spreadsheetEditor.copyClipboardUnavailable', {
+          copy: '⌘/Ctrl+C',
+          cut: '⌘/Ctrl+X',
+        })
       );
     }
   }
@@ -300,7 +317,9 @@ export function createSheetActions(
         !valuesOnly && copied?.text === text ? copied.metadata : undefined
       );
     } catch {
-      setNotice('Clipboard access is unavailable. Use ⌘/Ctrl+V in the grid.');
+      setNotice(() =>
+        t('spreadsheetEditor.pasteClipboardUnavailable', { paste: '⌘/Ctrl+V' })
+      );
     }
   }
   function importCsv(text: string) {
@@ -312,10 +331,16 @@ export function createSheetActions(
         source.appendRows(result.rowCount - source.rowCount());
       source.setCells(result.edits);
       grid.selectRange(result.selection.anchor, result.selection.focus);
-      setNotice(`Imported ${Object.keys(result.edits).length} cells`);
+      setNotice(() =>
+        t('spreadsheetEditor.importedCells', {
+          count: Object.keys(result.edits).length,
+        })
+      );
     } catch (error) {
       setNotice(
-        error instanceof Error ? error.message : 'Unable to import CSV.'
+        error instanceof Error
+          ? error.message
+          : () => t('spreadsheetEditor.importCsvFailed')
       );
     }
   }

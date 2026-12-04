@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import Spinner from '@icon/system/regular/spinner.svg';
 import { Badge, cn } from '@ui';
 import { type JSX, Show } from 'solid-js';
@@ -32,7 +33,10 @@ export function QuestionRow(props: {
   return (
     <div
       role="group"
-      aria-label={`Question ${props.number}: ${props.title}`}
+      aria-label={t('formEditor.numberedQuestion', {
+        number: props.number,
+        title: props.title,
+      })}
       data-drag-source
       data-form-question={props.questionId}
       data-selected={props.selected ? '' : undefined}
@@ -77,7 +81,8 @@ export function QuestionRow(props: {
               }
             >
               <DraftInput
-                aria-label="Question"
+                data-form-question-title=""
+                aria-label={t('formEditor.question')}
                 value={props.title}
                 maxlength={200}
                 class="h-9 w-full rounded-md border border-edge-muted bg-input px-2.5 text-sm font-medium text-ink outline-none focus:border-edge-focus"
@@ -96,7 +101,7 @@ export function QuestionRow(props: {
               <Spinner
                 aria-hidden={false}
                 class="size-3.5 animate-spin text-ink-muted"
-                aria-label="Saving"
+                aria-label={t('formEditor.saving')}
               />
             </Show>
             {props.typeChip}
@@ -104,8 +109,8 @@ export function QuestionRow(props: {
         </div>
         <Show when={props.selected}>
           <LiveTextInput
-            aria-label="Help text"
-            placeholder="Help text (optional)"
+            aria-label={t('formEditor.helpText')}
+            placeholder={t('formEditor.helpTextPlaceholder')}
             value={props.helpText}
             maxlength={2000}
             class="h-8 w-full rounded-md border border-transparent bg-transparent px-2.5 text-xs text-ink-muted outline-none placeholder:text-ink-placeholder hover:border-edge-muted focus:border-edge-focus focus:bg-input"
@@ -119,7 +124,7 @@ export function QuestionRow(props: {
         <Show when={!props.selected && props.required}>
           <div class="flex justify-end">
             <Badge variant="outline" size="xs">
-              Required
+              {t('formEditor.required')}
             </Badge>
           </div>
         </Show>

@@ -1,4 +1,6 @@
+import { interfaceLanguageReady, setInterfaceLanguage } from '@app/lib/i18n';
 import { describe, expect, it } from 'vitest';
+import { rulesSentence } from '../components/builder/rule-sentence';
 import {
   dateInputFromInstant,
   instantFromDateInput,
@@ -7,7 +9,6 @@ import {
 } from './date-answers';
 import type { FormColumn, FormMetadata } from './form-model';
 import { availabilityLine, formAvailability } from './form-status';
-import { rulesSentence } from './rule-sentence';
 
 describe('rulesSentence', () => {
   it('reads the RFC example back as one line', () => {
@@ -92,6 +93,67 @@ describe('rulesSentence', () => {
         columns
       )
     ).toBe('IF Rate is more than 25%');
+  });
+
+  it('formats a German rule without rewriting its column, options or threshold', async () => {
+    setInterfaceLanguage('de');
+    try {
+      await interfaceLanguageReady(5000);
+      const columns = new Map<string, FormColumn>([
+        [
+          'department',
+          {
+            id: 'department',
+            name: 'Department',
+            kind: { type: 'select', multi: true },
+            options: [
+              { id: 'design', label: 'Design', color: null },
+              { id: 'support', label: 'Customer Support', color: null },
+            ],
+          },
+        ],
+        [
+          'rate',
+          {
+            id: 'rate',
+            name: 'Rate',
+            kind: { type: 'number' },
+            options: [],
+            percentage: true,
+          },
+        ],
+      ]);
+      const test = {
+        kind: 'number',
+        operator: 'greaterThan',
+        value: 0.125,
+      } as const;
+      expect(
+        rulesSentence(
+          {
+            conjunction: 'and',
+            conditions: [
+              {
+                kind: 'condition',
+                column: 'department',
+                test: {
+                  kind: 'options',
+                  operator: 'hasAll',
+                  options: ['design', 'support'],
+                },
+              },
+              { kind: 'condition', column: 'rate', test },
+            ],
+          },
+          columns
+        )
+      ).toBe(
+        'WENN: Department enthält Design und Customer Support UND Rate ist größer als 12,5 %'
+      );
+      expect(test.value).toBe(0.125);
+    } finally {
+      setInterfaceLanguage('en');
+    }
   });
 });
 

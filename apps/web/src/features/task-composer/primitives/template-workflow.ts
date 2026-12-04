@@ -2,7 +2,6 @@ import {
   captureTaskTemplate,
   type TaskTemplateContents,
 } from '@app/features/task-templates/core/template';
-import { t } from '@app/lib/i18n';
 import type { TaskComposerDraft } from '@block-md/util/taskComposerStorage';
 import { thrownResultErrorHasCode } from '@core/util/result';
 import type { PropertyDefinitionDomain } from '@property/types';
@@ -17,6 +16,10 @@ import type { TaskComposerHost } from './task-composer';
 
 type TaskDraft = Omit<TaskComposerDraft, 'timestamp'>;
 type EditorSelection = TaskTemplateEditorDraft['selection'];
+export type TemplateErrorKey =
+  | 'create.taskTemplateCreationConflict'
+  | 'create.taskTemplateConflict'
+  | 'create.taskTemplateSaveError';
 
 type TemplateWorkflowOptions = {
   enabled: Accessor<boolean>;
@@ -40,7 +43,7 @@ type TemplateWorkflowOptions = {
   stripAttachments(): void;
   applyTemplate(template: SavedTaskTemplate, preserveTaskText?: boolean): void;
   persist(): boolean;
-  setError(message: string): void;
+  setError(key: '' | TemplateErrorKey): void;
   createTemplate: TaskComposerHost['createTemplate'];
   updateTemplate: TaskComposerHost['updateTemplate'];
 };
@@ -190,14 +193,14 @@ export function createTemplateWorkflow(options: TemplateWorkflowOptions) {
         contents,
       };
       if (request && JSON.stringify(request) !== JSON.stringify(next)) {
-        options.setError(t('create.taskTemplateCreationConflict'));
+        options.setError('create.taskTemplateCreationConflict');
         return;
       }
       request = next;
     }
     // Persist both the untouched task and the admitted creation identity before I/O.
     if (!options.persist()) {
-      options.setError(t('create.taskTemplateSaveError'));
+      options.setError('create.taskTemplateSaveError');
       return;
     }
     const teamId = options.teamId();
@@ -242,8 +245,8 @@ export function createTemplateWorkflow(options: TemplateWorkflowOptions) {
           thrownResultErrorHasCode(error, 'CONFLICT') ||
             (error instanceof Error &&
               error.message === 'Task template update conflict')
-            ? t('create.taskTemplateConflict')
-            : t('create.taskTemplateSaveError')
+            ? 'create.taskTemplateConflict'
+            : 'create.taskTemplateSaveError'
         );
     } finally {
       setPending(false);
@@ -308,8 +311,8 @@ export function createTemplateWorkflow(options: TemplateWorkflowOptions) {
           thrownResultErrorHasCode(error, 'CONFLICT') ||
             (error instanceof Error &&
               error.message === 'Task template update conflict')
-            ? t('create.taskTemplateConflict')
-            : t('create.taskTemplateSaveError')
+            ? 'create.taskTemplateConflict'
+            : 'create.taskTemplateSaveError'
         );
     } finally {
       setPending(false);

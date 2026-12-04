@@ -1,3 +1,4 @@
+import { type PluralKey, type TranslationKey, t } from '@app/lib/i18n';
 import {
   INSERT_HORIZONTAL_RULE_COMMAND,
   NODE_TRANSFORM,
@@ -91,7 +92,7 @@ function VerticalBar() {
 }
 
 type DropdownItemProps = {
-  label: string;
+  label: Exclude<TranslationKey, PluralKey>;
   icon: Component<JSX.SvgSVGAttributes<SVGSVGElement>>;
   show: boolean;
   themeClass?: string;
@@ -100,56 +101,71 @@ type DropdownItemProps = {
 
 export const NodeMenuOptions: Record<ElementName, DropdownItemProps> = {
   paragraph: {
-    label: 'Body',
+    label: 'markdownControls.body',
     icon: TextT,
     show: false,
     themeClass: '',
   },
   heading1: {
-    label: 'Heading 1',
+    label: 'markdownControls.heading1',
     icon: TextH1,
     show: true,
     themeClass: 'text-[1.15em] font-bold',
   },
   heading2: {
-    label: 'Heading 2',
+    label: 'markdownControls.heading2',
     icon: TextH2,
     show: true,
     themeClass: 'text-[1.07em] font-bold',
   },
   heading3: {
-    label: 'Heading 3',
+    label: 'markdownControls.heading3',
     icon: TextH3,
     show: true,
     themeClass: 'text-[1.03em] font-bold',
   },
-  quote: { label: 'Quote', icon: Quote, show: true, themeClass: 'italic' },
-  code: { label: 'Code', icon: CodeBlock, show: true, themeClass: 'font-mono' },
+  quote: {
+    label: 'markdownControls.quote',
+    icon: Quote,
+    show: true,
+    themeClass: 'italic',
+  },
+  code: {
+    label: 'markdownControls.codeBlock',
+    icon: CodeBlock,
+    show: true,
+    themeClass: 'font-mono',
+  },
   'custom-code': {
-    label: 'Code',
+    label: 'markdownControls.codeBlock',
     icon: CodeBlock,
     show: false,
     themeClass: 'font-mono',
   },
   'list-bullet': {
-    label: 'Bullet List',
+    label: 'markdownControls.bulletList',
     icon: ListBullets,
     show: true,
     before: () => <div class="bg-ink size-1.5 rounded-full ml-1.5 mr-3" />,
   },
   'list-number': {
-    label: 'Numbered List',
+    label: 'markdownControls.numberedList',
     icon: ListNumbers,
     show: true,
     before: () => <One class="size-4 mr-2" />,
   },
   'list-check': {
-    label: 'Checklist',
+    label: 'markdownControls.checklist',
     icon: ListChecks,
     show: true,
     before: () => <Check class="size-4 mr-2" />,
   },
-  link: { label: 'Link', icon: LinkIcon, show: false, themeClass: '' },
+  link: {
+    label: 'markdownControls.link',
+    icon: LinkIcon,
+    show: false,
+    themeClass: '',
+  },
 } as const;
 
 type InlineFormat =
@@ -185,15 +201,15 @@ const InlineShortcuts: Partial<Record<InlineFormat, ValidHotkey>> = {
   code: 'cmd+e',
 } as const;
 
-const InlineLabels: Record<InlineFormat, string> = {
-  bold: 'Bold',
-  italic: 'Italic',
-  underline: 'Underline',
-  strikethrough: 'Strikethrough',
-  highlight: 'Highlight',
-  code: 'Inline code',
-  superscript: 'Superscript',
-  subscript: 'Subscript',
+const InlineLabels = {
+  bold: 'markdownControls.bold',
+  italic: 'markdownControls.italic',
+  underline: 'markdownControls.underline',
+  strikethrough: 'markdownControls.strikethrough',
+  highlight: 'markdownControls.highlight',
+  code: 'markdownControls.inlineCode',
+  superscript: 'markdownControls.superscript',
+  subscript: 'markdownControls.subscript',
 } as const;
 
 const isInlineFormatActive = (
@@ -227,9 +243,9 @@ const InlineFormatButton = (props: {
   const isActive = () => isInlineFormatActive(props.selection(), props.format);
   return (
     <Button
-      aria-label={InlineLabels[props.format]}
+      aria-label={t(InlineLabels[props.format])}
       tooltip={{
-        content: InlineLabels[props.format],
+        content: t(InlineLabels[props.format]),
         shortcut: InlineShortcuts[props.format],
       }}
       size={props.size ?? 'icon-sm'}
@@ -261,7 +277,7 @@ const InlineFormatMenuItem = (props: {
       aria-checked={isActive()}
     >
       <Dynamic component={icon} class="size-4 shrink-0" />
-      <span class="flex-1 truncate">{InlineLabels[props.format]}</span>
+      <span class="flex-1 truncate">{t(InlineLabels[props.format])}</span>
       <Show when={InlineShortcuts[props.format]}>
         {(shortcut) => <Hotkey shortcut={shortcut()} theme="subtle" />}
       </Show>
@@ -277,11 +293,13 @@ export const ElementFormatButton = (props: {
   buttonIsDisabled: Accessor<boolean>;
   size?: ButtonSize;
 }) => {
-  const name = NodeMenuOptions[props.format]?.label || 'Body';
+  const label = () =>
+    t(NodeMenuOptions[props.format]?.label ?? 'markdownControls.body');
   const icon = NodeMenuOptions[props.format]?.icon;
   return (
     <Button
-      tooltip={name}
+      aria-label={label()}
+      tooltip={label()}
       size={props.size ?? 'icon-sm'}
       variant={
         isElementFormatActive(props.selection(), props.format)
@@ -308,7 +326,8 @@ const ElementFormatMenuItem = (
     buttonIsDisabled: Accessor<boolean>;
   }>
 ) => {
-  const name = NodeMenuOptions[props.format]?.label || 'Text';
+  const name = () =>
+    t(NodeMenuOptions[props.format]?.label ?? 'markdownControls.text');
   const themeClass = NodeMenuOptions[props.format]?.themeClass || '';
   const before = NodeMenuOptions[props.format]?.before;
   const isActive = () => isElementFormatActive(props.selection(), props.format);
@@ -317,11 +336,11 @@ const ElementFormatMenuItem = (
       return (
         <span class={themeClass + ' flex items-center gap-0 justify-start'}>
           {before?.()}
-          {name}
+          {name()}
         </span>
       );
     }
-    return <span>{name}</span>;
+    return <span>{name()}</span>;
   };
   const icon = () =>
     props.useIcon ? NodeMenuOptions[props.format]?.icon : undefined;
@@ -488,7 +507,7 @@ export function FormatTools(props: {
       undefined
     );
     if (!created) {
-      toast.failure('Please highlight text to comment.');
+      toast.failure(t('markdownControls.selectTextToComment'));
     }
   };
   const InlineFormats: InlineFormat[] = [
@@ -521,7 +540,8 @@ export function FormatTools(props: {
         <Dropdown.Trigger
           variant={isActive() ? 'primary' : 'ghost'}
           size={buttonSize()}
-          tooltip="Text Styles"
+          aria-label={t('markdownControls.textStyles')}
+          tooltip={t('markdownControls.textStyles')}
           disabled={buttonIsDisabled()}
           tabIndex={-1}
         >
@@ -583,7 +603,8 @@ export function FormatTools(props: {
         <Dropdown.Trigger
           variant={isActive() ? 'primary' : 'ghost'}
           size={buttonSize()}
-          tooltip="Text Styles"
+          aria-label={t('markdownControls.textStyles')}
+          tooltip={t('markdownControls.textStyles')}
           disabled={props.buttonIsDisabled()}
           tabIndex={-1}
         >
@@ -640,7 +661,8 @@ export function FormatTools(props: {
             : 'ghost'
         }
         size={buttonSize()}
-        tooltip={props.label ?? 'More Formats'}
+        aria-label={props.label ?? t('markdownControls.moreFormatting')}
+        tooltip={props.label ?? t('markdownControls.moreFormatting')}
         disabled={buttonIsDisabled()}
         tabIndex={-1}
       >
@@ -687,7 +709,8 @@ export function FormatTools(props: {
             : 'ghost'
         }
         size={buttonSize()}
-        tooltip={props.label ?? 'More Formats'}
+        aria-label={props.label ?? t('markdownControls.moreFormatting')}
+        tooltip={props.label ?? t('markdownControls.moreFormatting')}
         disabled={buttonIsDisabled()}
         tabIndex={-1}
       >
@@ -747,7 +770,8 @@ export function FormatTools(props: {
         <Dropdown.Trigger
           variant="ghost"
           size={buttonSize()}
-          tooltip="More formatting"
+          aria-label={t('markdownControls.moreFormatting')}
+          tooltip={t('markdownControls.moreFormatting')}
           disabled={buttonIsDisabled()}
           tabIndex={-1}
         >
@@ -804,8 +828,8 @@ export function FormatTools(props: {
         isElementFormatActive(selection(), format)
       );
       return active.length === 1
-        ? (NodeMenuOptions[active[0]]?.label ?? 'Text')
-        : 'Text';
+        ? t(NodeMenuOptions[active[0]]?.label ?? 'markdownControls.text')
+        : t('markdownControls.text');
     };
     return (
       <Dropdown open={textMenuOpen()} onOpenChange={setTextMenuOpen}>
@@ -813,7 +837,7 @@ export function FormatTools(props: {
           variant="ghost"
           size="sm"
           class="gap-1"
-          tooltip="Text style"
+          tooltip={t('markdownControls.textStyle')}
           disabled={buttonIsDisabled()}
           tabIndex={-1}
         >
@@ -849,6 +873,11 @@ export function FormatTools(props: {
       </Dropdown>
     );
   };
+
+  const linkLabel = () =>
+    selection()?.hasLinks
+      ? t('markdownControls.removeLink')
+      : t('markdownControls.insertLink');
 
   if (props.withinPopup) {
     return (
@@ -889,7 +918,8 @@ export function FormatTools(props: {
                 handleLink(e);
               }
             }}
-            tooltip={selection()?.hasLinks ? 'Remove Link' : 'Insert Link'}
+            aria-label={linkLabel()}
+            tooltip={linkLabel()}
             disabled={buttonIsDisabled()}
           >
             <Dynamic
@@ -904,7 +934,8 @@ export function FormatTools(props: {
             <Button
               variant="ghost"
               size={buttonSize()}
-              tooltip="Merge cells"
+              aria-label={t('markdownControls.mergeCells')}
+              tooltip={t('markdownControls.mergeCells')}
               onClick={handleMergeCells}
               disabled={buttonIsDisabled()}
             >
@@ -915,7 +946,8 @@ export function FormatTools(props: {
             <Button
               variant="ghost"
               size={buttonSize()}
-              tooltip="Split cell"
+              aria-label={t('markdownControls.splitCell')}
+              tooltip={t('markdownControls.splitCell')}
               onClick={handleSplitCell}
               disabled={buttonIsDisabled()}
             >
@@ -986,13 +1018,13 @@ export function FormatTools(props: {
               <ElementFormatMenu
                 elements={['heading1', 'heading2', 'heading3']}
                 icon={TextH}
-                label="Headings"
+                label={t('markdownControls.headings')}
                 buttonIsDisabled={buttonIsDisabled}
               />
               <ElementFormatMenu
                 elements={['list-bullet', 'list-number', 'list-check']}
                 icon={ListBullets}
-                label="Lists"
+                label={t('markdownControls.lists')}
                 buttonIsDisabled={buttonIsDisabled}
               />
               <ElementFormatButton
@@ -1044,7 +1076,8 @@ export function FormatTools(props: {
               size="icon-sm"
               onPointerDown={(e: PointerEvent) => e.preventDefault()}
               onClick={handleLink}
-              tooltip={selection()?.hasLinks ? 'Remove Link' : 'Insert Link'}
+              aria-label={linkLabel()}
+              tooltip={linkLabel()}
               disabled={buttonIsDisabled()}
             >
               <Dynamic
@@ -1067,7 +1100,8 @@ export function FormatTools(props: {
               <Dropdown.Trigger
                 variant="ghost"
                 size="icon-sm"
-                tooltip="More"
+                aria-label={t('markdownControls.more')}
+                tooltip={t('markdownControls.more')}
                 disabled={buttonIsDisabled()}
                 tabIndex={-1}
               >
@@ -1088,7 +1122,9 @@ export function FormatTools(props: {
                       disabled={buttonIsDisabled()}
                     >
                       <Quote class="size-4 shrink-0" />
-                      <span class="flex-1 truncate">Block Quote</span>
+                      <span class="flex-1 truncate">
+                        {t('markdownControls.blockQuote')}
+                      </span>
                     </Dropdown.Item>
                   </Dropdown.Group>
                   <Dropdown.Group>
@@ -1103,7 +1139,9 @@ export function FormatTools(props: {
                       disabled={buttonIsDisabled()}
                     >
                       <Minus class="size-4 shrink-0" />
-                      <span class="flex-1 truncate">Divider</span>
+                      <span class="flex-1 truncate">
+                        {t('markdownControls.divider')}
+                      </span>
                     </Dropdown.Item>
                     <Dropdown.Item
                       onSelect={() => {
@@ -1113,12 +1151,16 @@ export function FormatTools(props: {
                       disabled={buttonIsDisabled()}
                     >
                       <MathIcon class="size-4 shrink-0" />
-                      <span class="flex-1 truncate">Equation</span>
+                      <span class="flex-1 truncate">
+                        {t('markdownControls.equation')}
+                      </span>
                     </Dropdown.Item>
                     <Dropdown.Sub>
                       <Dropdown.SubTrigger disabled={buttonIsDisabled()}>
                         <Grid class="size-4 shrink-0" />
-                        <span class="flex-1 truncate">Table</span>
+                        <span class="flex-1 truncate">
+                          {t('markdownControls.table')}
+                        </span>
                         <CaretRight class="size-3.5" />
                       </Dropdown.SubTrigger>
                       <Dropdown.SubContent>

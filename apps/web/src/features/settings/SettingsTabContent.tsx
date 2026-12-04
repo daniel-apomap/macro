@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { SettingsTab } from '@core/constant/SettingsState';
 import { useSettingsTabAvailable } from '@core/constant/settingsTabsConfig';
 import { lazyNamed } from '@core/util/lazyNamed';
@@ -53,7 +54,9 @@ export function SettingsTabContent(props: {
     <Suspense
       fallback={
         <div role="status" class="p-8 text-center text-sm text-ink-muted">
-          Loading settings…
+          {import.meta.env.MODE === 'selfhost'
+            ? t('settingsNav.loadingSettings')
+            : 'Loading settings…'}
         </div>
       }
     >

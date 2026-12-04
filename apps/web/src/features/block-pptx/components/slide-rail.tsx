@@ -4,6 +4,7 @@
  * duplicate, hide, and delete together. With `grid` it is the slide sorter.
  */
 
+import { t } from '@app/lib/i18n';
 import { ContextMenuContent } from '@core/component/ContextMenu';
 import type { SlideOutline } from '@core/pptx-engine/types';
 import ChatIcon from '@icon/system/regular/chat.svg';
@@ -18,6 +19,7 @@ import { createSignal, For, type JSX, Show } from 'solid-js';
 import type { PresentationPeer } from '../context/pptx-editor-context';
 import { BitmapCanvas } from './bitmap-canvas';
 import { SlidePeers } from './peer-presence';
+import { localizedTransitionLabel } from './ribbon/other-tabs';
 
 /** The comment icon PowerPoint shows beside slides that have comments. */
 function SlideCommentsBadge(props: { slide: SlideOutline }) {
@@ -25,8 +27,8 @@ function SlideCommentsBadge(props: { slide: SlideOutline }) {
   return (
     <Show when={count() > 0}>
       <span
-        title={count() === 1 ? '1 comment' : `${count()} comments`}
-        aria-label={count() === 1 ? '1 comment' : `${count()} comments`}
+        title={t('slidesEditor.commentCount', { count: count() })}
+        aria-label={t('slidesEditor.commentCount', { count: count() })}
         data-testid="pptx-thumbnail-comments"
       >
         <ChatIcon class="size-3" />
@@ -135,7 +137,7 @@ export function SlideRail(props: SlideRailProps) {
 
   return (
     <nav
-      aria-label="Slides"
+      aria-label={t('slidesEditor.slides')}
       data-testid={props.grid ? 'pptx-slide-sorter' : 'pptx-slide-rail'}
       class="flex h-full shrink-0 flex-col bg-panel"
       classList={{
@@ -248,7 +250,14 @@ export function SlideRail(props: SlideRailProps) {
                 <button
                   type="button"
                   data-testid="pptx-thumbnail"
-                  aria-label={`Slide ${i() + 1}${slide.title ? `: ${slide.title}` : ''}`}
+                  aria-label={
+                    slide.title
+                      ? t('slidesEditor.slideWithTitle', {
+                          number: i() + 1,
+                          title: slide.title,
+                        })
+                      : t('slidesEditor.slideNumbered', { number: i() + 1 })
+                  }
                   aria-current={i() === props.current ? 'true' : undefined}
                   aria-selected={isSelected(slide.id)}
                   class="relative min-w-0 flex-1 overflow-hidden rounded-sm border-2 bg-page outline-none focus-visible:ring-2 focus-visible:ring-edge-focus"
@@ -281,36 +290,52 @@ export function SlideRail(props: SlideRailProps) {
                   <div class="flex items-center justify-between px-0.5 text-ink-muted text-xs">
                     <span class="flex items-center gap-1 tabular-nums">
                       {i() + 1}
-                      <Show when={slide.hidden}> (hidden)</Show>
+                      <Show when={slide.hidden}>
+                        {t('slidePanels.hiddenSlide')}
+                      </Show>
                       <SlideCommentsBadge slide={slide} />
                     </span>
                     <Show
                       when={
-                        slide.transition && slide.transition.kind !== 'none'
+                        slide.transition?.kind !== 'none' && slide.transition
                       }
                     >
-                      <span title={`Transition: ${slide.transition?.kind}`}>
-                        ★
-                      </span>
+                      {(transition) => (
+                        <span
+                          title={t('slidesEditor.transitionKind', {
+                            kind: localizedTransitionLabel(transition().kind),
+                          })}
+                        >
+                          ★
+                        </span>
+                      )}
                     </Show>
                   </div>
                 </Show>
                 <Show when={!props.readonly && !props.grid}>
                   <div class="absolute top-1 right-1 hidden flex-col gap-0.5 rounded-md bg-surface/90 p-0.5 shadow group-hover:flex group-focus-within:flex">
                     <Button
-                      aria-label="Duplicate slide"
+                      aria-label={t('slidesEditor.duplicateSlide')}
                       size="icon-xs"
                       variant="ghost"
-                      tooltip="Duplicate slide"
+                      tooltip={t('slidesEditor.duplicateSlide')}
                       onClick={() => props.onDuplicate(slide.id)}
                     >
                       <CopyIcon class="size-3 touch:size-6 shrink-0 pointer-events-none" />
                     </Button>
                     <Button
-                      aria-label={slide.hidden ? 'Show slide' : 'Hide slide'}
+                      aria-label={t(
+                        slide.hidden
+                          ? 'slidesEditor.showSlide'
+                          : 'slidesEditor.hideSlide'
+                      )}
                       size="icon-xs"
                       variant="ghost"
-                      tooltip={slide.hidden ? 'Show slide' : 'Hide slide'}
+                      tooltip={t(
+                        slide.hidden
+                          ? 'slidesEditor.showSlide'
+                          : 'slidesEditor.hideSlide'
+                      )}
                       onClick={() => props.onToggleHidden(slide)}
                     >
                       {slide.hidden ? (
@@ -321,10 +346,10 @@ export function SlideRail(props: SlideRailProps) {
                     </Button>
                     <Show when={props.slides.length > 1}>
                       <Button
-                        aria-label="Delete slide"
+                        aria-label={t('slidesEditor.deleteSlide')}
                         size="icon-xs"
                         variant="ghost"
-                        tooltip="Delete slide"
+                        tooltip={t('slidesEditor.deleteSlide')}
                         onClick={() => props.onDelete([slide.id])}
                       >
                         <TrashIcon class="size-3 touch:size-6 shrink-0 pointer-events-none" />
@@ -342,7 +367,10 @@ export function SlideRail(props: SlideRailProps) {
         </ContextMenu.Trigger>
         <Show when={props.menu}>
           <ContextMenu.Portal>
-            <ContextMenuContent class="w-60" data-testid="pptx-rail-menu">
+            <ContextMenuContent
+              class="min-w-60 max-w-[22rem]"
+              data-testid="pptx-rail-menu"
+            >
               <Show when={menuSection()} fallback={props.menu!(menuSlide())}>
                 {(id) => props.sectionMenu?.(id())}
               </Show>
@@ -353,15 +381,15 @@ export function SlideRail(props: SlideRailProps) {
       <Show when={!props.readonly && !props.grid}>
         <div class="border-edge-muted border-t p-2">
           <Button
-            aria-label="New slide"
-            tooltip="New slide"
+            aria-label={t('slidesEditor.newSlide')}
+            tooltip={t('slidesEditor.newSlide')}
             size="sm"
             variant="secondary"
             class="w-full"
             onClick={props.onAdd}
           >
             <PlusIcon class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-            New slide
+            {t('slidesEditor.newSlide')}
           </Button>
         </div>
       </Show>

@@ -1,6 +1,6 @@
+import { t } from '@app/lib/i18n';
 import { type PortalScope, ScopedPortal } from '@core/component/ScopedPortal';
 import clickOutside from '@core/directive/clickOutside';
-import { fuzzyFilter } from '@core/util/fuzzy';
 import { useIsKeyPressActive } from '@core/util/useIsKeyPressActive';
 import { debounce } from '@solid-primitives/scheduled';
 import { cn, Surface } from '@ui';
@@ -24,7 +24,10 @@ import {
   REMOVE_ACTION_SEARCH_COMMAND,
 } from '../../plugins';
 import { ACTIONS } from '../../plugins/actions/actions';
-import { availableActions } from '../../plugins/actions/available-actions';
+import {
+  availableActions,
+  searchActions,
+} from '../../plugins/actions/available-actions';
 import type { Action, ActionContext } from '../../plugins/actions/types';
 import { hasPromptBlocks } from '../../plugins/code/prompt-blocks';
 import type { MenuOperations } from '../../shared/inlineMenu';
@@ -102,7 +105,7 @@ function ActionsMenuItem(props: {
           <Dynamic component={props.action.icon} class="size-4" />
         </div>
         <p class=" text-sm text-ink font-medium flex-1 grow">
-          {props.action.name}
+          {props.action.labelKey ? t(props.action.labelKey) : props.action.name}
         </p>
         <Show when={props.action.shortcut}>
           <p class="text-xs text-ink-extra-muted">{props.action.shortcut}</p>
@@ -188,11 +191,9 @@ export function ActionMenu(props: {
     debouncedSetSearchTerm(props.menu.searchTerm().toLowerCase());
   });
 
-  const filteredItems = createMemo(() => {
-    return fuzzyFilter(searchTerm(), validActions(), (item) =>
-      [item.name, ...item.keywords].join(' ')
-    );
-  });
+  const filteredItems = createMemo(() =>
+    searchActions(searchTerm(), validActions())
+  );
 
   const [escapeSpaceState, setEscapeSpaceState] = createSignal<
     'start' | 'single' | null
@@ -284,7 +285,9 @@ export function ActionMenu(props: {
       <Show
         when={filteredItems().length > 0}
         fallback={
-          <div class="px-2 text text-ink-muted text-sm">No results</div>
+          <div class="px-2 text text-ink-muted text-sm">
+            {t('editorControls.noResults')}
+          </div>
         }
       >
         <For each={filteredItems()}>

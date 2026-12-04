@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   InlineInputDisabled,
   InlineInputLoading,
@@ -109,7 +110,8 @@ function GenerateActionMenu(props: GenerateMenuProps) {
         index={0}
       >
         <div class="flex justify-between">
-          Accept <span class="pl-4 opacity-50 w-full text-end "> Tab </span>
+          {t('markdownControls.acceptGeneration')}
+          <span class="pl-4 opacity-50 w-full text-end "> Tab </span>
         </div>
       </MenuItem>
       <MenuItem
@@ -120,7 +122,8 @@ function GenerateActionMenu(props: GenerateMenuProps) {
         setSelected={setSelected}
         index={1}
       >
-        Reject <span class="pl-4 opacity-50 w-full text-end"> Escape </span>
+        {t('markdownControls.rejectGeneration')}
+        <span class="pl-4 opacity-50 w-full text-end"> Escape </span>
       </MenuItem>
     </div>
   );
@@ -219,6 +222,7 @@ function InputOnceAi(props: {
             sendCallback={sendOnce}
             closeInput={props.closeCallback}
             options={{
+              placeholderText: t('markdownControls.generateWithAi'),
               closeOnEmptyDelete: true,
               focusOnMount: true,
             }}

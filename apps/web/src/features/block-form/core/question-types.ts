@@ -1,9 +1,5 @@
 import { match } from 'ts-pattern';
-import type {
-  FormColumnKind,
-  FormEntityKind,
-  QuestionWidget,
-} from './form-model';
+import type { FormColumnKind, QuestionWidget } from './form-model';
 
 /** A question type as the builder's type menu names it. */
 export type QuestionTypeId =
@@ -28,17 +24,18 @@ export type QuestionTypeId =
 
 /** Shared categories for the question palette and type menus. */
 export const QUESTION_TYPE_GROUPS = [
-  { id: 'text', label: 'Text & files' },
-  { id: 'choices', label: 'Choices' },
-  { id: 'details', label: 'Numbers & dates' },
-  { id: 'linked', label: 'Linked items' },
+  'text',
+  'choices',
+  'details',
+  'linked',
 ] as const;
 
 /** What a type is stored as: a column kind and how it is asked. */
 export type QuestionTypeChoice = {
   id: QuestionTypeId;
+  /** Stable English suffix used when naming a converted column. */
   label: string;
-  group: (typeof QUESTION_TYPE_GROUPS)[number]['id'];
+  group: (typeof QUESTION_TYPE_GROUPS)[number];
   /** A relation names its table when chosen, so it has no kind until then. */
   kind: FormColumnKind | 'pick-table';
   widget: QuestionWidget | null;
@@ -192,21 +189,6 @@ export function widgetFits(
   return widget === null || widgetsFor(kind).includes(widget);
 }
 
-const ENTITY_LABELS: Record<FormEntityKind, string> = {
-  USER: 'Person',
-  DOCUMENT: 'Document',
-  TASK: 'Task',
-  COMPANY: 'Company',
-  CONTACT: 'Contact',
-  CALL_RECORD: 'Call',
-  CHANNEL: 'Channel',
-  CHAT: 'Chat',
-  PROJECT: 'Project',
-  THREAD: 'Email thread',
-  CALENDAR_EVENT: 'Calendar event',
-  INITIATIVE: 'Initiative',
-};
-
 /** The type a column and widget read as in the builder. */
 export function questionTypeOf(
   kind: FormColumnKind,
@@ -237,38 +219,6 @@ export function questionTypeOf(
     .with({ type: 'entity' }, () => 'entity')
     .with({ type: 'relation' }, () => 'relation')
     .exhaustive(() => 'short');
-}
-
-/** The chip label of a question's type. */
-export function questionTypeLabel(
-  kind: FormColumnKind,
-  widget: QuestionWidget | null
-): string {
-  const id = questionTypeOf(kind, widget);
-  const listed = QUESTION_TYPE_CHOICES.find((choice) => choice.id === id);
-  if (listed) return listed.label;
-  return (
-    match(kind)
-      .with({ type: 'select_number' }, () => 'Number dropdown')
-      .with({ type: 'tag' }, () => 'Tags')
-      .with(
-        { type: 'entity' },
-        ({ target, multi }) => `${ENTITY_LABELS[target]}${multi ? 's' : ''}`
-      )
-      // Every other kind has a listed choice for each of its widgets.
-      .with(
-        { type: 'text' },
-        { type: 'number' },
-        { type: 'boolean' },
-        { type: 'date' },
-        { type: 'date_range' },
-        { type: 'link' },
-        { type: 'select' },
-        { type: 'relation' },
-        () => 'Question'
-      )
-      .exhaustive(() => 'Question')
-  );
 }
 
 /** Whether two kinds are the same column type, compared fact by fact. */

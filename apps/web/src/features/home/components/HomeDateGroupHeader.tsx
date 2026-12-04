@@ -1,12 +1,31 @@
 import type { SoupGroupHeaderRow } from '@app/features/soup';
+import { type TranslationKey, t } from '@app/lib/i18n';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { SOUP_ROW_CLASS } from '@entity/composed/list-entity/row-geometry';
 import { cn } from '@ui';
+
+const DATE_LABELS: Partial<Record<string, TranslationKey>> = {
+  'last-few-minutes': 'notificationsInbox.dateLastFewMinutes',
+  'last-hour': 'notificationsInbox.dateLastHour',
+  'this-evening': 'notificationsInbox.dateThisEvening',
+  'this-afternoon': 'notificationsInbox.dateThisAfternoon',
+  'this-morning': 'notificationsInbox.dateThisMorning',
+  'earlier-today': 'notificationsInbox.dateEarlierToday',
+  yesterday: 'notificationsInbox.dateYesterday',
+  'last-7-days': 'notificationsInbox.dateLast7Days',
+  'earlier-this-month': 'notificationsInbox.dateEarlierThisMonth',
+  'last-month': 'notificationsInbox.dateLastMonth',
+  older: 'notificationsInbox.dateOlder',
+};
 
 export function HomeDateGroupHeader(props: {
   row: SoupGroupHeaderRow;
   isFirst: boolean;
 }) {
+  const label = () => {
+    const key = DATE_LABELS[props.row.groupId];
+    return key ? t(key) : props.row.label;
+  };
   return (
     <div id={props.row.id} role="row">
       <div role="gridcell">
@@ -23,7 +42,7 @@ export function HomeDateGroupHeader(props: {
             !props.isFirst && 'pt-5'
           )}
         >
-          <span class="truncate">{props.row.label}</span>
+          <span class="truncate">{label()}</span>
         </div>
       </div>
     </div>

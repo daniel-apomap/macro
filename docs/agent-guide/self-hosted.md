@@ -27,6 +27,32 @@ Optional profiles such as Databases, Forms and CRM, Tasks and Projects, and
 Passwords are described in their
 [component READMEs](../../infra/k8s/self-host/README.md#component-index).
 
+For a German evaluation, choose **Settings → Appearance → Language → Deutsch**.
+Choose **Automatic** to follow the team default, or the browser language when
+the team has no default. Changing the interface language does not translate
+documents, messages or the sign-in email.
+
+German uses the same keys as English. The fork fills gaps in upstream German
+per message; it does not send text to a translation service. Catalog coverage
+does not include text a screen still renders directly. For a pilot walkthrough:
+
+- Try email-code sign-in, Home filters, a Drive folder upload, and sharing and
+  revoking direct access. Keep the folder name unchanged when switching languages.
+- Check Account, Features and AI models, creating a task or project, CRM empty
+  states and personal lists, and joining a meeting as a guest.
+- In a spreadsheet, rename a sheet with **Blattname** and inspect a formula.
+  The controls use German; sheet names, cell text and formula syntax do not
+  change. Try the same distinction with find and replace in a document or
+  code file, drawing tools in Canvas, and field and filter menus in a database.
+- PDF navigation, the signature dialog, Markdown formatting, native slide and
+  Word toolbars, and the form builder also use the interface language. A
+  presentation opened in the converted PDF viewer shows the PDF controls, not
+  the native slide ribbon.
+- Known remaining English includes parts of global search and the AI composer,
+  the Drive list and sidebar, project assignment, Mail and Calendar error
+  screens, some database detail and cell controls, and diagnostics from
+  document parsers. Submitted forms and user-written text are not translated.
+
 Before replacing an upstream dependency, trace the user action through its
 handlers, stored data and event consumers, and compare what the user sees.
 
@@ -56,7 +82,10 @@ until reload. `workspace-auth` stores the values and checks roles.
 
 `services/workspace-auth/feature-flags.json` is the catalog read by both the
 page and the server; the auth response lists which optional profile switches
-it accepts. Add a flag only when all of these hold:
+it accepts. The page translates each catalog entry's display label and
+description by its flag key; update the English and German `workspaceAdmin`
+messages when adding or changing entries. Add a flag only when all of these
+hold:
 
 - No module reads it while loading (top-level `isFeatureEnabled`, a
   module-level value), since start-up sets `override` after modules load.
@@ -85,8 +114,9 @@ checked. Until a policy is saved, employees cannot use the agent.
 The page reads and replaces the policy through `GET` and
 `PUT /auth/workspace/ai-models`. `services/workspace-auth/ai-models.json` is
 the catalog shared by the page, `workspace-auth` and the agent service. The
-agent's model picker lists only allowed models with the admin default
-preselected; a remembered model that is no longer allowed falls back to that
+settings page translates descriptions by model ID and leaves model names
+unchanged. The agent's model picker lists only allowed models with the admin
+default preselected; a remembered model that is no longer allowed falls back to that
 default, as do a database's chat button and new routine steps
 (`features/workspace-ai-models/use-default-agent-model.ts`). The agent caches
 the policy for up to 30 seconds.

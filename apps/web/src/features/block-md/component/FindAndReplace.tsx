@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   DO_REPLACE_COMMAND,
   DO_REPLACE_ONCE_COMMAND,
@@ -293,7 +294,7 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
       hotkey: 'cmd+f',
       scopeId: currentScopeId,
       hotkeyToken: TOKENS.md.find,
-      description: 'Find in Document',
+      description: () => t('markdownControls.findInDocument'),
       runWithInputFocused: true,
       keyDownHandler: () => {
         if (findAndReplaceStore.searchIsOpen) {
@@ -332,6 +333,24 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
     }
   });
 
+  const replacementToggleLabel = () =>
+    findAndReplaceStore.replaceInputOpen
+      ? t('editorControls.hideReplace')
+      : t('editorControls.showReplace');
+
+  const matchStatus = () => {
+    if (findAndReplaceStore.isSearching) return t('markdownControls.searching');
+    if (!findAndReplaceStore.matches) return t('editorControls.noMatches');
+
+    return t('markdownControls.matchStatus', {
+      current:
+        findAndReplaceStore.currentMatch === -1
+          ? '?'
+          : findAndReplaceStore.currentMatch + 1,
+      count: findAndReplaceStore.matches,
+    });
+  };
+
   return (
     <Show when={findAndReplaceStore.searchIsOpen}>
       <Panel
@@ -339,14 +358,12 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
         hideBorder
         class="menu-surface flex w-fit items-start justify-start rounded-xl bg-surface p-2"
       >
-        <Tooltip
-          label={`${findAndReplaceStore.replaceInputOpen ? 'Collapse' : 'Expand'} Search Bar`}
-        >
+        <Tooltip label={replacementToggleLabel()}>
           <Button
             variant="ghost"
             size="sm"
             class="mx-1"
-            aria-label={`${findAndReplaceStore.replaceInputOpen ? 'Collapse' : 'Expand'} search bar`}
+            aria-label={replacementToggleLabel()}
             onMouseDown={keepInputFocus}
             onClick={toggleReplaceInput}
           >
@@ -374,7 +391,8 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
               size="sm"
               class="w-58"
               type="text"
-              placeholder="Find..."
+              aria-label={t('editorControls.find')}
+              placeholder={t('editorControls.find')}
               ref={inputRef}
               value={findAndReplaceStore.searchInputText}
               onInput={(e) => {
@@ -383,27 +401,20 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
               }}
               onKeyDown={inputKeyDownHandler}
             />
-            <p class="text-xs text-ink whitespace-nowrap">
-              {findAndReplaceStore.isSearching
-                ? 'searching...'
-                : findAndReplaceStore.matches > 0
-                  ? `${findAndReplaceStore.currentMatch === -1 ? '?' : findAndReplaceStore.currentMatch + 1} of ${findAndReplaceStore.matches}` +
-                    ` match${findAndReplaceStore.matches === 1 ? '' : 'es'}`
-                  : 'no matches'}
-            </p>
+            <p class="text-xs text-ink whitespace-nowrap">{matchStatus()}</p>
             <div class="ml-2 flex items-center">
               <FindBarButton
-                label="Previous Match"
+                label={t('editorControls.previousMatch')}
                 icon={CaretUp}
                 onClick={() => jumpTo('prev')}
               />
               <FindBarButton
-                label="Next Match"
+                label={t('editorControls.nextMatch')}
                 icon={CaretDown}
                 onClick={() => jumpTo('next')}
               />
               <FindBarButton
-                label="Close Search Bar"
+                label={t('markdownControls.closeSearchBar')}
                 icon={X}
                 onClick={closeSearch}
               />
@@ -416,7 +427,8 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
                 size="sm"
                 class="w-58"
                 type="text"
-                placeholder="Replace with..."
+                aria-label={t('editorControls.replaceWith')}
+                placeholder={t('editorControls.replaceWith')}
                 ref={inputReplaceRef}
                 value={findAndReplaceStore.replaceInputText}
                 onInput={(e) =>
@@ -426,12 +438,12 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
               />
               <div class="flex grow justify-center">
                 <FindBarButton
-                  label="Replace"
+                  label={t('editorControls.replace')}
                   icon={Replace}
                   onClick={() => replaceTextAtIndex()}
                 />
                 <FindBarButton
-                  label="Replace All"
+                  label={t('editorControls.replaceAll')}
                   icon={ReplaceAll}
                   onClick={() => replaceTextAll()}
                 />

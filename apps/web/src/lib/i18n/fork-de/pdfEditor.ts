@@ -1,0 +1,36 @@
+import type { PartialDictionary } from '../dictionary';
+
+export default {
+  showTabs: 'Tabs anzeigen',
+  hideTabs: 'Tabs ausblenden',
+  page: 'Seite {{page}}',
+  pageNumber: 'Seitennummer',
+  pageCount: {
+    one: '{{count}} Seite',
+    other: '{{count}} Seiten',
+  },
+  loadingDocument: 'PDF wird geladen…',
+  textBox: 'Textfeld',
+  text: 'Text',
+  signature: 'Unterschrift',
+  drawSignature: 'Unterschrift zeichnen',
+  signatureDrawingArea: 'Zeichenfläche für die Unterschrift',
+  useSignature: 'Unterschrift übernehmen',
+  cancelSignature: 'Unterschrift verwerfen',
+  comment: 'Kommentieren',
+  highlight: 'Hervorheben',
+  removeHighlight: 'Hervorhebung entfernen',
+  deleteCommentFailed: 'Kommentar konnte nicht gelöscht werden',
+  removeHighlightFailed: 'Hervorhebung konnte nicht entfernt werden',
+  downloadPptx: 'Als PPTX herunterladen',
+  downloadFailed: 'Datei konnte nicht heruntergeladen werden',
+  downloadSucceeded: 'Datei heruntergeladen',
+  terms: 'Begriffe',
+  uses: 'Verwendungen',
+  onPage: 'Auf Seite {{page}}',
+  sectionOnPage: 'In {{section}} auf Seite {{page}}',
+  foundReferences: {
+    one: '{{count}} Verweis gefunden',
+    other: '{{count}} Verweise gefunden',
+  },
+} satisfies NonNullable<PartialDictionary['pdfEditor']>;

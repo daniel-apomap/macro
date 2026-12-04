@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { createSignal, onCleanup, onMount, Show } from 'solid-js';
 import { InlineTitleEditor } from '../../../lib/core/component/InlineTitleEditor';
 
@@ -37,8 +38,8 @@ export function DatabaseTitle(props: {
       >
         <InlineTitleEditor
           value={props.name}
-          placeholder="Untitled database"
-          ariaLabel="Database name"
+          placeholder={t('databaseEditor.untitledDatabase')}
+          ariaLabel={t('databaseEditor.databaseName')}
           class="text-sm"
           autofocus
           onExit={() => setEditing(false)}

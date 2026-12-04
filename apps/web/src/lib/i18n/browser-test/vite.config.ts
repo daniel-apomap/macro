@@ -11,6 +11,12 @@ const appConfig = createAppViteConfig();
 export default defineConfig(async (env) =>
   mergeConfig(await appConfig(env), {
     cacheDir: `${directory}.vite`,
-    optimizeDeps: { entries: ['src/lib/i18n/browser-test/menus.html'] },
+    optimizeDeps: {
+      entries: [
+        'src/lib/i18n/browser-test/editor.html',
+        'src/lib/i18n/browser-test/menus.html',
+        'src/lib/i18n/browser-test/pilot.html',
+      ],
+    },
   })
 );

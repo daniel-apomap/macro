@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { LinkHoverCard } from '@core/component/Link';
 import { ScopedPortal } from '@core/component/ScopedPortal';
 import { toast } from '@core/component/Toast/Toast';
@@ -189,10 +190,10 @@ export function FloatingLinkMenu(props: {
     try {
       await navigator.clipboard.writeText(pendingLinkInfo()!.url || '');
     } catch {
-      toast.failure('Could not copy link');
+      toast.failure(t('markdownControls.copyLinkFailed'));
       return;
     }
-    toast.success('Copied link to clipboard');
+    toast.success(t('markdownControls.linkCopied'));
   };
 
   const handleEditClick = () => {
@@ -439,6 +440,7 @@ export function FloatingLinkMenu(props: {
                   });
                 }}
                 onFocus={() => setIsEditing(true)}
+                aria-label={t('markdownControls.linkUrl')}
                 placeholder="https://example.com"
                 class="min-w-0 grow bg-transparent text-ink outline-none placeholder:text-ink-placeholder"
               />
@@ -452,7 +454,8 @@ export function FloatingLinkMenu(props: {
                   onClick={openInNewTab}
                   variant="primary"
                   size="icon-sm"
-                  tooltip="Open in new tab"
+                  aria-label={t('markdownControls.openInNewTab')}
+                  tooltip={t('markdownControls.openInNewTab')}
                 >
                   <NewTab class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
                 </Button>
@@ -460,7 +463,8 @@ export function FloatingLinkMenu(props: {
                   onClick={handleEditClick}
                   variant="ghost"
                   size="icon-sm"
-                  tooltip="Edit link"
+                  aria-label={t('markdownControls.editLink')}
+                  tooltip={t('markdownControls.editLink')}
                 >
                   <Pencil class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
                 </Button>
@@ -468,7 +472,8 @@ export function FloatingLinkMenu(props: {
                   onClick={copyLink}
                   variant="ghost"
                   size="icon-sm"
-                  tooltip="Copy link"
+                  aria-label={t('entityActions.copyLinkCommand')}
+                  tooltip={t('entityActions.copyLinkCommand')}
                 >
                   <Copy class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
                 </Button>
@@ -476,7 +481,8 @@ export function FloatingLinkMenu(props: {
                   onClick={handleUnlink}
                   variant="ghost"
                   size="icon-sm"
-                  tooltip="Remove link"
+                  aria-label={t('markdownControls.removeLink')}
+                  tooltip={t('markdownControls.removeLink')}
                 >
                   <Trash class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
                 </Button>
@@ -504,7 +510,8 @@ export function FloatingLinkMenu(props: {
                   });
                 }}
                 onFocus={() => setIsEditing(true)}
-                placeholder="Link text"
+                aria-label={t('markdownControls.linkText')}
+                placeholder={t('markdownControls.linkText')}
                 class="min-w-0 grow bg-transparent text-ink outline-none placeholder:text-ink-placeholder"
               />
             </div>
@@ -520,11 +527,11 @@ export function FloatingLinkMenu(props: {
               onClick={handleSubmit}
               variant="primary"
               size="sm"
-              tooltip="Apply link changes"
+              tooltip={t('markdownControls.applyLinkChanges')}
               disabled={!pendingLinkInfo()?.url && !pendingLinkInfo()?.linkText}
             >
-              <Check class="size-3 touch:size-6 shrink-0 pointer-events-none" />{' '}
-              Apply
+              <Check class="size-3 touch:size-6 shrink-0 pointer-events-none" />
+              {t('markdownControls.apply')}
             </Button>
           </div>
         </MenuWrapper>

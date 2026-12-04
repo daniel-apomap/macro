@@ -105,7 +105,8 @@ function ContinueInSplit() {
         onMouseDown={composer.continueInSplit}
         disabled={composer.isCreating()}
         tabIndex={-1}
-        tooltip="Continue editing in split"
+        aria-label={t('workspaceDrive.expandFolderDraft')}
+        tooltip={t('workspaceDrive.expandFolderDraft')}
         variant="ghost"
         size="icon-md"
       >
@@ -123,11 +124,11 @@ function ClearDraft() {
         onMouseDown={composer.clearDraft}
         disabled={composer.isCreating()}
         tabIndex={-1}
-        tooltip="Clear Draft"
+        tooltip={t('workspaceDrive.clearDraft')}
         size="xs"
         variant="secondary"
       >
-        Clear Draft
+        {t('workspaceDrive.clearDraft')}
       </Button>
     </Show>
   );
@@ -144,7 +145,7 @@ function Clear() {
         disabled={composer.isCreating()}
         onClick={composer.clearDraft}
       >
-        Clear
+        {t('workspaceTasks.clear')}
       </Button>
     </Show>
   );
@@ -158,7 +159,8 @@ function Close() {
         onMouseDown={composer.close}
         disabled={composer.isSavingTemplate()}
         tabIndex={-1}
-        tooltip="Close"
+        aria-label={t('common.close')}
+        tooltip={t('common.close')}
         variant="ghost"
         size="icon-md"
       >
@@ -182,8 +184,7 @@ function Recovery() {
       />
       <Show when={composer.recovered}>
         <div class="border-b border-edge-muted p-3 text-sm">
-          Recovered on this device. Task creation requires a connection. Check
-          Tasks before retrying to avoid creating a duplicate.
+          {t('workspaceTasks.recoveredTaskDraft')}
         </div>
       </Show>
     </>
@@ -258,7 +259,9 @@ function Body() {
               ? undefined
               : composer.initialState.content || undefined
           }
-          placeholder={composer.props.placeholder ?? 'Add description...'}
+          placeholder={
+            composer.props.placeholder ?? t('workspaceTasks.addDescription')
+          }
           portalScope={composer.portalScope()}
         />
       </Scroll>
@@ -290,7 +293,8 @@ function Attach() {
       <Button
         onMouseDown={() => input?.click()}
         tabIndex={-1}
-        tooltip="Attach image or video"
+        aria-label={t('workspaceTasks.attachMedia')}
+        tooltip={t('workspaceTasks.attachMedia')}
         variant="ghost"
         size="icon-md"
       >
@@ -479,7 +483,7 @@ function CreateMoreToggle() {
         onChange={composer.setCreateMore}
         disabled={!!composer.recovered || composer.isCreating()}
         checked={composer.createMore()}
-        label="Create More"
+        label={t('create.taskCreateMore')}
       />
     </Show>
   );

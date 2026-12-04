@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { DatabaseOpsError } from '@service-storage/databases';
 import type { DataType } from '@service-storage/generated/schemas/dataType';
 import type { ResultAsync } from 'neverthrow';
@@ -15,38 +16,24 @@ function refusalMessage(error: DatabaseOpsError): string | undefined {
 
 /** What the tabs say when a table rename was refused. */
 export function tableRenameMessage(error: DatabaseOpsError): string {
-  return (
-    refusalMessage(error) ??
-    'Could not rename this table. Its name may have changed. Check your connection, or reopen Rename table and try again.'
-  );
+  return refusalMessage(error) ?? t('databaseEditor.tableRenameFailed');
 }
 
 /** What the tabs say when deleting a table was refused. */
 export function tableDeleteMessage(error: DatabaseOpsError): string {
-  return (
-    refusalMessage(error) ??
-    'Could not delete this table. Check your connection and try again.'
-  );
+  return refusalMessage(error) ?? t('databaseEditor.tableDeleteFailed');
 }
 
 /** What the create dialog says when the service refused a new table. */
 export function tableCreateMessage(error: DatabaseOpsError): string {
-  return (
-    refusalMessage(error) ??
-    'Could not create this table. Check your connection and try again.'
-  );
+  return refusalMessage(error) ?? t('databaseEditor.tableCreateFailed');
 }
 
 /** What the tabs say when a new tab order was refused. */
 export function tableOrderMessage(error: DatabaseOpsError): string {
   return match(error.code)
-    .with(
-      'NETWORK_ERROR',
-      () => 'Could not move this table. Check your connection and try again.'
-    )
-    .otherwise(
-      () => 'Could not move this table. The tables may have changed; try again.'
-    );
+    .with('NETWORK_ERROR', () => t('databaseEditor.tableMoveNetworkFailed'))
+    .otherwise(() => t('databaseEditor.tableMoveFailed'));
 }
 
 /** A schema change the service applies or refuses. */
@@ -67,20 +54,15 @@ export function columnSchemaMessage(error: DatabaseOpsError): string {
       { code: 'INVALID_OP' },
       ({ refusal, message }) => refusal?.message ?? message
     )
-    .with(
-      { code: 'CONFLICT' },
-      () => 'This table changed. Refresh and try again.'
+    .with({ code: 'CONFLICT' }, () => t('databaseEditor.columnChangeConflict'))
+    .with({ code: 'FORBIDDEN' }, () => t('databaseEditor.tableChangeForbidden'))
+    .with({ code: P.union('NOT_FOUND', 'GONE') }, () =>
+      t('databaseEditor.tableUnavailable')
     )
-    .with({ code: 'FORBIDDEN' }, () => 'You can’t change this table.')
-    .with(
-      { code: P.union('NOT_FOUND', 'GONE') },
-      () => 'This table is no longer available.'
+    .with({ code: 'NETWORK_ERROR' }, () =>
+      t('databaseEditor.columnChangeNetworkFailed')
     )
-    .with(
-      { code: 'NETWORK_ERROR' },
-      () => 'Your change could not be sent. Check your connection.'
-    )
-    .otherwise(() => 'This column could not be updated. Try again.');
+    .otherwise(() => t('databaseEditor.columnChangeFailed'));
 }
 
 /** A type a column can become; a relation names its table's database, which may be another one. */

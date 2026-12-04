@@ -1,5 +1,6 @@
 import '@entity/composed/ListEntity.css';
 import { ListSkeleton } from '@app/components/view-shell/ListSkeleton';
+import { t } from '@app/lib/i18n';
 import { For, Show } from 'solid-js';
 
 const TITLE_WIDTHS = [
@@ -19,7 +20,11 @@ export function HomeListSkeleton(props: {
 }) {
   return (
     <ListSkeleton.Root
-      label={props.loadingMore ? 'Loading more Home items' : 'Loading Home'}
+      label={t(
+        props.loadingMore
+          ? 'workspaceHome.loadingMore'
+          : 'workspaceHome.loading'
+      )}
       class="soup-list min-w-0 shrink-0"
     >
       <Show when={props.grouped && !props.loadingMore}>

@@ -1,3 +1,4 @@
+import { formatLocale, type TranslationKey, t } from '@app/lib/i18n';
 import PlusIcon from '@icon/system/regular/plus.svg';
 import { Key } from '@solid-primitives/keyed';
 import { Dropdown } from '@ui/components/Dropdown';
@@ -12,18 +13,21 @@ import { type DatabaseRow, formatCellValue } from '../core/table';
 
 const calculations: {
   value: ColumnCalculation;
-  label: string;
+  labelKey: Extract<TranslationKey, `databaseEditor.calculation${string}`>;
   numeric?: boolean;
 }[] = [
-  { value: 'none', label: 'None' },
-  { value: 'count', label: 'Count filled' },
-  { value: 'unique', label: 'Count unique' },
-  { value: 'sum', label: 'Sum', numeric: true },
-  { value: 'average', label: 'Average', numeric: true },
-  { value: 'min', label: 'Min', numeric: true },
-  { value: 'max', label: 'Max', numeric: true },
+  { value: 'none', labelKey: 'databaseEditor.calculationNone' },
+  { value: 'count', labelKey: 'databaseEditor.calculationCount' },
+  { value: 'unique', labelKey: 'databaseEditor.calculationUnique' },
+  { value: 'sum', labelKey: 'databaseEditor.calculationSum', numeric: true },
+  {
+    value: 'average',
+    labelKey: 'databaseEditor.calculationAverage',
+    numeric: true,
+  },
+  { value: 'min', labelKey: 'databaseEditor.calculationMin', numeric: true },
+  { value: 'max', labelKey: 'databaseEditor.calculationMax', numeric: true },
 ];
-const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 });
 
 /** Shares the grid's column tracks and scroll container so totals stay aligned. */
 export function DatabaseTableSummary(props: {
@@ -38,7 +42,9 @@ export function DatabaseTableSummary(props: {
       role="row"
       data-grid-summary
       aria-label={
-        props.hasMoreRows ? 'Loaded records summary' : 'Table summary'
+        props.hasMoreRows
+          ? t('databaseEditor.loadedRecordsSummary')
+          : t('databaseEditor.tableSummary')
       }
       class="sticky bottom-0 z-2 grid h-10 shrink-0 border-t border-edge-muted bg-panel text-xs"
       style={{ 'grid-template-columns': props.template }}
@@ -49,12 +55,14 @@ export function DatabaseTableSummary(props: {
         class="sticky left-0 z-1 flex min-w-0 items-center gap-1 border-r border-edge-muted/40 bg-panel px-4 text-ink-muted"
         style={{ 'grid-column': props.columns.length ? 'span 2' : 'span 1' }}
       >
-        <span class="tabular-nums text-ink">
-          {format.format(props.rows.length)}
-        </span>
-        <span>
-          {props.rows.length === 1 ? 'record' : 'records'}{' '}
-          {props.hasMoreRows ? 'loaded' : 'in view'}
+        <span class="tabular-nums">
+          {props.hasMoreRows
+            ? t('databaseEditor.loadedRecordCount', {
+                count: props.rows.length,
+              })
+            : t('databaseEditor.inViewRecordCount', {
+                count: props.rows.length,
+              })}
         </span>
       </div>
       <Key each={props.columns.slice(1)} by="id">
@@ -88,6 +96,9 @@ function SummaryCell(props: {
       calculation().value
     )
   );
+  const format = createMemo(
+    () => new Intl.NumberFormat(formatLocale(), { maximumFractionDigits: 6 })
+  );
   const displayed = () => {
     if (props.column.percentage && calculation().numeric) {
       const current = value();
@@ -96,12 +107,12 @@ function SummaryCell(props: {
     if (props.column.currencyColumnId && calculation().numeric) {
       return (
         summarizeMoney(props.column, props.rows, calculation().value)
-          .map(({ currency, value }) => `${currency} ${format.format(value)}`)
+          .map(({ currency, value }) => `${currency} ${format().format(value)}`)
           .join(' · ') || '—'
       );
     }
     const current = value();
-    return current === null ? '—' : format.format(current);
+    return current === null ? '—' : format().format(current);
   };
   return (
     <div
@@ -113,21 +124,24 @@ function SummaryCell(props: {
           size="sm"
           variant="ghost"
           class="h-7 min-w-0 gap-1.5 rounded-none border-0 px-2 text-xs font-normal text-ink-muted"
-          aria-label={`${props.column.name} calculation: ${calculation().label}`}
+          aria-label={t('databaseEditor.summaryCalculation', {
+            name: props.column.name,
+            calculation: t(calculation().labelKey),
+          })}
         >
           <Show
             when={calculation().value !== 'none'}
             fallback={
               <>
                 <PlusIcon class="size-3.5 shrink-0" />
-                <span>Add calculation</span>
+                <span>{t('databaseEditor.addCalculation')}</span>
               </>
             }
           >
             <span class="truncate tabular-nums text-ink" title={displayed()}>
               {displayed()}
             </span>
-            <span class="truncate lowercase">{calculation().label}</span>
+            <span class="truncate">{t(calculation().labelKey)}</span>
           </Show>
         </Dropdown.Trigger>
         <Dropdown.Content>
@@ -136,7 +150,7 @@ function SummaryCell(props: {
             <For each={options()}>
               {(option) => (
                 <Dropdown.Item onSelect={() => setChoice(option.value)}>
-                  {option.label}
+                  {t(option.labelKey)}
                 </Dropdown.Item>
               )}
             </For>

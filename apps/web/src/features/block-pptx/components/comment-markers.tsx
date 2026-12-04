@@ -4,6 +4,7 @@
  * top-left corner). Clicking one opens its thread in the Comments pane.
  */
 
+import { t } from '@app/lib/i18n';
 import type { CommentOutline, ShapeOutline } from '@core/pptx-engine/types';
 import ChatFill from '@icon/system/fill/chat-fill.svg';
 import ChatIcon from '@icon/system/regular/chat.svg';
@@ -73,7 +74,7 @@ export function CommentMarkers(props: {
                 height: `${SIZE}px`,
               }}
               title={`${thread.author}: ${thread.text}`}
-              aria-label={`Comment by ${thread.author}`}
+              aria-label={t('slidePanels.commentBy', { author: thread.author })}
               aria-pressed={active()}
               data-testid="pptx-comment-marker"
               data-comment-id={thread.id}

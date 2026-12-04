@@ -1,5 +1,10 @@
 # Databases
 
+Database editor controls follow the interface language. In German, check the
+table and view toolbars, field menus, filter and sort panels, and the same
+controls on a phone. Table, view, column and record names and literal filter
+values stay as entered.
+
 Choose **Create → Database** to create a database and its first table with a Name
 column. **C → L** opens a new database with the normal static split-header title;
 opening or creating it does not start renaming or move focus into a cell.

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { FloatRegion } from '@components/app/mobile/float-regions/FloatRegion';
 import { FloatRegions } from '@components/app/mobile/float-regions/float-region-state';
 import { Button } from '@ui/components/Button';
@@ -87,7 +88,7 @@ function MobileCanvasEmbeddedLayout() {
               class="pointer-events-auto h-11"
               onClick={start}
             >
-              Interact
+              {t('workspaceEditors.canvasInteract')}
             </Button>
           </div>
         }
@@ -104,7 +105,7 @@ function MobileCanvasEmbeddedLayout() {
             class="pointer-events-auto h-11"
             onClick={view.fit}
           >
-            Zoom to fit
+            {t('workspaceEditors.canvasZoomToFit')}
           </Button>
           <Button
             variant="primary"
@@ -112,7 +113,7 @@ function MobileCanvasEmbeddedLayout() {
             class="pointer-events-auto h-11"
             onClick={end}
           >
-            Done
+            {t('workspaceEditors.canvasDone')}
           </Button>
         </InteractingBar>
       </Show>

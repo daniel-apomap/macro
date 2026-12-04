@@ -1,6 +1,7 @@
 import type { PartialDictionary } from '../dictionary';
+import { completeGermanCatalog } from '../fork-de';
 
-export default {
+export const upstreamGerman = {
   channelLabels: {
     newChannel: 'Neuer Kanal',
     newLabel: 'Neues Label',
@@ -73,7 +74,7 @@ export default {
     openCategory: 'Kategorie öffnen',
     openCategoryNamed: '{{category}} öffnen',
     createNewSplit: 'Neuen Bereich erstellen',
-    toggleSettings: 'Einstellungen ein-/ausblenden',
+    toggleSettings: 'Einstellungen öffnen',
     account: 'Konto',
     logout: 'Abmelden',
     mcpSetup: 'MCP-Einrichtung',
@@ -456,7 +457,7 @@ export default {
     favorite: 'Zu Favoriten hinzufügen',
     unfavorite: 'Aus Favoriten entfernen',
     removeFromFavorites: 'Aus Favoriten entfernen',
-    snoozeNotifications: 'Benachrichtigungen pausieren…',
+    snoozeNotifications: 'Benachrichtigungen pausieren',
     muteNotifications: 'Benachrichtigungen stummschalten',
     unmuteNotifications: 'Stummschaltung aufheben',
     remindMe: 'Erinnern',
@@ -937,3 +938,5 @@ export default {
     personal: 'Persönlich',
   },
 } satisfies PartialDictionary;
+
+export default completeGermanCatalog(upstreamGerman);

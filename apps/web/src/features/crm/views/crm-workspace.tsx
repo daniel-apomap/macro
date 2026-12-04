@@ -23,6 +23,7 @@ import { SoupViewContextGroup } from '@app/features/next-soup/soup-view/filters-
 import { SoupViewContextSort } from '@app/features/next-soup/soup-view/filters-bar/soup-view-context-sort';
 import { UnifiedFilterDropdown } from '@app/features/next-soup/soup-view/filters-bar/unified-filter-dropdown';
 import { useFilterRefinements } from '@app/features/next-soup/soup-view/filters-bar/use-filter-refinements';
+import { t } from '@app/lib/i18n';
 import { HeaderActionGroup } from '@components/app/HeaderActionGroup';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { createLabelCollapse } from '@core/signal/create-label-collapse';
@@ -497,7 +498,11 @@ export function CrmWorkspaceView(props: {
       resizable
     >
       <ViewShell.Aside>
-        <Suspense fallback={<CrmListSkeleton label="Loading CRM" />}>
+        <Suspense
+          fallback={
+            <CrmListSkeleton label={t('workspaceProfiles.crmLoading')} />
+          }
+        >
           <CrmSidebar
             canAccess={accessState() !== 'denied'}
             promotion={
@@ -608,13 +613,17 @@ export function CrmWorkspaceView(props: {
                 <Show when={pipelineId() && !activePipeline()}>
                   <Show
                     when={!pipelines.loading()}
-                    fallback={<CrmListSkeleton label="Loading pipeline" />}
+                    fallback={
+                      <CrmListSkeleton
+                        label={t('workspaceProfiles.crmPipelineLoading')}
+                      />
+                    }
                   >
                     <CrmListError
                       title={
                         pipelines.error()
-                          ? 'Could not load this pipeline.'
-                          : 'This pipeline is unavailable or you no longer have access.'
+                          ? t('workspaceProfiles.crmPipelineLoadFailed')
+                          : t('workspaceProfiles.crmPipelineUnavailable')
                       }
                       onRetry={() => pipelines.refresh()}
                     />
@@ -631,7 +640,7 @@ export function CrmWorkspaceView(props: {
                         variant="ghost"
                         onClick={() => navigate('active')}
                       >
-                        Back to companies
+                        {t('workspaceProfiles.crmBackToCompanies')}
                       </Button>
                     </Show>
                   </Show>
@@ -707,7 +716,7 @@ export function CrmWorkspaceView(props: {
                                 variant="ghost"
                                 onClick={editActiveList}
                               >
-                                Edit list
+                                {t('workspaceProfiles.crmEditList')}
                               </ButtonGroup.Button>
                             </Show>
                           </HeaderActionGroup>

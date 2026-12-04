@@ -4,6 +4,7 @@
  * ribbon. What each control does comes from `RibbonEnv`.
  */
 
+import { t } from '@app/lib/i18n';
 import type {
   DeckOutline,
   PresetPath,
@@ -174,7 +175,11 @@ export function Ribbon(props: {
       >
         <div class="flex h-8 items-center gap-1 px-2">
           {props.start}
-          <div role="tablist" aria-label="Ribbon" class="flex items-center">
+          <div
+            role="tablist"
+            aria-label={t('slidesEditor.ribbon')}
+            class="flex min-w-0 items-center overflow-x-auto [scrollbar-width:none]"
+          >
             <For each={props.tabs}>
               {(tab) => (
                 <button
@@ -182,7 +187,7 @@ export function Ribbon(props: {
                   role="tab"
                   aria-selected={current()?.id === tab.id}
                   data-testid={`pptx-tab-${tab.id}`}
-                  class="relative h-8 px-2.5 font-medium text-xs"
+                  class="relative h-8 shrink-0 whitespace-nowrap px-2.5 font-medium text-xs"
                   classList={{
                     'text-ink': current()?.id === tab.id,
                     'text-ink-muted hover:text-ink':

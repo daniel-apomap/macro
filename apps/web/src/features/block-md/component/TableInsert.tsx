@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { INSERT_TABLE_COMMAND } from '@lexical/table';
 import { createCallback } from '@solid-primitives/rootless';
 import { Button } from '@ui';
@@ -92,7 +93,10 @@ const TableGrid = ({
                 top: `${cursorPos().y + 10}px;`,
               }}
             >
-              {hoverPosition().row + 1} × {hoverPosition().col + 1}
+              {t('markdownControls.tableSize', {
+                rows: hoverPosition().row + 1,
+                columns: hoverPosition().col + 1,
+              })}
             </div>
           </Portal>
         )}
@@ -141,7 +145,8 @@ export function TableInsert(
           <input
             type="number"
             class="size-full p-2 border border-edge text-sm rounded"
-            placeholder="rows"
+            aria-label={t('markdownControls.tableRows')}
+            placeholder={t('markdownControls.tableRows')}
             value={`${rows()}`}
             onInput={(e) => setRows(Number(e.target.value))}
             on:focus={(e) => e.stopPropagation()}
@@ -153,7 +158,8 @@ export function TableInsert(
           <input
             type="number"
             class="size-full p-2 border border-edge bg-surface text-sm rounded"
-            placeholder="cols"
+            aria-label={t('markdownControls.tableColumns')}
+            placeholder={t('markdownControls.tableColumns')}
             value={`${cols()}`}
             onInput={(e) => setCols(Number(e.target.value))}
             on:focus={(e) => e.stopPropagation()}
@@ -165,7 +171,7 @@ export function TableInsert(
           disabled={!rows() || !cols()}
           onClick={() => handleInsertTable(rows() ?? 0, cols() ?? 0)}
         >
-          Insert Table
+          {t('markdownControls.insertTable')}
         </Button>
       </div>
     </div>

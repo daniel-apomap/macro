@@ -1,3 +1,4 @@
+import { type TranslationKey, t } from '@app/lib/i18n';
 import { useQueryAccount } from '@queries/auth/use-query-account';
 import { queryClient } from '@queries/client';
 import { useMutation, useQuery } from '@tanstack/solid-query';
@@ -11,13 +12,13 @@ import {
 } from '../queries/capture';
 
 const statusLabel = {
-  unavailable: 'Unavailable',
-  off: 'Off',
-  starting: 'Starting',
-  active: 'Active',
-  finished: 'Finished',
-  unknown: 'Not confirmed; may be active',
-} satisfies Record<CaptureState, string>;
+  unavailable: 'workspaceComms.captureUnavailable',
+  off: 'workspaceComms.captureOff',
+  starting: 'workspaceComms.captureStarting',
+  active: 'workspaceComms.captureActive',
+  finished: 'workspaceComms.captureFinished',
+  unknown: 'workspaceComms.captureUnknown',
+} satisfies Record<CaptureState, TranslationKey>;
 
 /** Separate disclosure before joining and throughout a self-hosted call. */
 export function CallCaptureNotice(props: {
@@ -69,10 +70,10 @@ export function CallCaptureNotice(props: {
   const label = () => {
     const capture = displayed();
     if (capture?.recording === 'off' && capture.transcription === 'off')
-      return 'Start recording and transcription';
+      return t('workspaceComms.startRecordingAndTranscription');
     return capture?.recording === 'off'
-      ? 'Start recording'
-      : 'Start transcription';
+      ? t('workspaceComms.startRecording')
+      : t('workspaceComms.startTranscription');
   };
 
   return (
@@ -81,28 +82,29 @@ export function CallCaptureNotice(props: {
         <div role="status" aria-live="polite">
           <Show
             when={displayed()}
-            fallback={<span>Capture status is not confirmed.</span>}
+            fallback={
+              <span>{t('workspaceComms.captureStatusUnconfirmed')}</span>
+            }
           >
             {(capture) => (
               <span>
-                Recording: {statusLabel[capture().recording]}. Transcription:{' '}
-                {statusLabel[capture().transcription]}.
+                {t('workspaceComms.captureStatus', {
+                  recording: t(statusLabel[capture().recording]),
+                  transcription: t(statusLabel[capture().transcription]),
+                })}
               </span>
             )}
           </Show>
           <Show when={status.isError && displayed()}>
-            <span> Could not refresh capture status.</span>
+            <span> {t('workspaceComms.captureStatusRefreshError')}</span>
           </Show>
         </div>
         <p id={detailsId} class="text-xs text-ink-muted">
-          The call initiator or a participating workspace owner or admin can
-          start capture. Recording saves call media. Transcription sends audio
-          to Mistral. Authorized members can access the results for 30 days.
+          {t('workspaceComms.captureDisclosure')}
         </p>
         <Show when={start.isError && displayed()?.canStart}>
           <p role="alert" class="text-xs text-failure">
-            Capture did not return a confirmation. Check the status before
-            trying again. The call can continue.
+            {t('workspaceComms.captureStartUnconfirmed')}
           </p>
         </Show>
       </div>
@@ -127,7 +129,7 @@ export function CallCaptureNotice(props: {
             });
           }}
         >
-          {start.isPending ? 'Requesting capture…' : label()}
+          {start.isPending ? t('workspaceComms.requestingCapture') : label()}
         </Button>
       </Show>
     </aside>

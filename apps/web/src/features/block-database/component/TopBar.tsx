@@ -1,4 +1,5 @@
 import { EntityAppearanceTrigger } from '@app/features/entity-appearance/entity-appearance';
+import { t } from '@app/lib/i18n';
 import { HeaderActionGroup } from '@components/app/HeaderActionGroup';
 import {
   SplitHeaderLeft,
@@ -90,18 +91,18 @@ export function TopBar(props: DatabaseHeaderProps) {
       </SplitHeaderRight>
       <Show when={props.detail}>
         <SplitHeaderRight>
-          <HeaderActionGroup label="Database actions">
+          <HeaderActionGroup label={t('databaseEditor.databaseActions')}>
             <ButtonGroup.Button
               variant="ghost"
               size="sm"
               class="gap-1.5"
               disabled={props.openingChat}
-              aria-label="Database AI"
+              aria-label={t('databaseEditor.databaseAi')}
               aria-busy={props.openingChat}
               onClick={props.onOpenChat}
             >
               <SparkleIcon class="size-4" />
-              <span>AI</span>
+              <span>{t('databaseEditor.ai')}</span>
             </ButtonGroup.Button>
           </HeaderActionGroup>
         </SplitHeaderRight>

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   editorStateAsMarkdown,
   getSaveState,
@@ -38,11 +39,11 @@ export function useCopyDocumentAsMarkdown(options: { silent?: boolean } = {}) {
       await navigator.clipboard.writeText(
         editorStateAsMarkdown(editor, 'external')
       );
-      if (!options.silent) toast.success('Markdown copied to clipboard');
+      if (!options.silent) toast.success(t('markdownControls.markdownCopied'));
       return true;
     } catch (error) {
       console.error('Failed to copy markdown', error);
-      toast.failure('Failed to copy markdown');
+      toast.failure(t('markdownControls.copyMarkdownFailed'));
       return false;
     }
   });

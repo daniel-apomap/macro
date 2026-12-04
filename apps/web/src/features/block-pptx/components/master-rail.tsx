@@ -4,6 +4,7 @@
  * says which slides use it; right-clicking one offers the layout actions.
  */
 
+import { t } from '@app/lib/i18n';
 import { ContextMenuContent } from '@core/component/ContextMenu';
 import type { DeckOutline, SlideOutline } from '@core/pptx-engine/types';
 import { ContextMenu } from '@kobalte/core/context-menu';
@@ -79,7 +80,7 @@ export function MasterRail(props: MasterRailProps) {
 
   return (
     <nav
-      aria-label="Slide masters and layouts"
+      aria-label={t('slidesEditor.mastersAndLayouts')}
       data-testid="pptx-master-rail"
       class="flex h-full w-52 shrink-0 flex-col border-edge-muted border-r bg-panel"
     >

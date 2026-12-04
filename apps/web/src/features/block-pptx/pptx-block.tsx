@@ -4,6 +4,7 @@
  */
 
 import { useBlockEntityCommands } from '@app/features/next-soup/actions';
+import { t } from '@app/lib/i18n';
 import { useBlockId } from '@core/block';
 import { DocumentBlockContainer } from '@core/component/DocumentBlockContainer';
 import { toast } from '@core/component/Toast/Toast';
@@ -131,14 +132,14 @@ function PresentationHost(props: {
     <Switch
       fallback={
         <div class="flex size-full items-center justify-center text-ink-muted text-sm">
-          Opening presentation…
+          {t('slidesEditor.opening')}
         </div>
       }
     >
       <Match when={failure()}>
         {(message) => (
           <div class="flex size-full items-center justify-center p-6 text-center text-ink-muted text-sm">
-            This presentation could not be opened: {message()}
+            {t('slidesEditor.openError', { detail: message() })}
           </div>
         )}
       </Match>
@@ -187,7 +188,7 @@ function CollaborativePresentationHost(props: {
     <Switch
       fallback={
         <div class="flex size-full items-center justify-center text-ink-muted text-sm">
-          Opening presentation…
+          {t('slidesEditor.opening')}
         </div>
       }
     >
@@ -223,10 +224,10 @@ function CollaborativePresentationHost(props: {
 function DownloadOnly(props: { onDownload: () => void }): JSX.Element {
   return (
     <div class="flex size-full flex-col items-center justify-center gap-3 p-6 text-ink-muted text-sm">
-      Presentations can't be previewed here yet.
+      {t('slidesEditor.previewUnavailable')}
       <Button variant="secondary" size="sm" onClick={props.onDownload}>
         <DownloadSimple class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-        Download
+        {t('entityActions.download')}
       </Button>
     </div>
   );
@@ -271,7 +272,7 @@ export default function PptxBlock(props: { share?: string }) {
       const response = await fetch(url);
       download(await response.blob(), downloadName());
     } catch {
-      toast.failure('Error downloading file');
+      toast.failure(t('slidesEditor.downloadError'));
     }
   };
 

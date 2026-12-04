@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import * as Slider from '@kobalte/core/slider';
 import {
   batch,
@@ -102,7 +103,7 @@ function Root(props: ColorPickerRootProps) {
     <Context.Provider value={context}>
       <div
         role="group"
-        aria-label="Color picker"
+        aria-label={t('editorControls.colorPicker')}
         data-color-picker
         data-disabled={local.disabled || undefined}
         data-readonly={local.readOnly || undefined}
@@ -181,7 +182,10 @@ function Field(props: ColorPickerFieldProps) {
     <div
       {...rest}
       role="group"
-      aria-label={local['aria-label'] ?? 'Saturation and brightness'}
+      aria-label={
+        local['aria-label'] ??
+        t('workspaceEditors.canvasSaturationAndBrightness')
+      }
       data-color-picker-field
       data-slot="color-picker-field"
       class={cn(
@@ -232,8 +236,10 @@ function Field(props: ColorPickerFieldProps) {
         ref={saturationInput}
         type="range"
         class="sr-only"
-        aria-label="Saturation"
-        aria-valuetext={`${Math.round(context.color().s * 100)}% saturation`}
+        aria-label={t('editorControls.saturation')}
+        aria-valuetext={t('editorControls.saturationValue', {
+          value: Math.round(context.color().s * 100),
+        })}
         min="0"
         max="100"
         step="1"
@@ -254,8 +260,10 @@ function Field(props: ColorPickerFieldProps) {
       <input
         type="range"
         class="sr-only"
-        aria-label="Brightness"
-        aria-valuetext={`${Math.round(context.color().v * 100)}% brightness`}
+        aria-label={t('editorControls.brightness')}
+        aria-valuetext={t('editorControls.brightnessValue', {
+          value: Math.round(context.color().v * 100),
+        })}
         min="0"
         max="100"
         step="1"
@@ -375,7 +383,12 @@ function Track(props: ColorPickerTrackProps & { channel: 'h' | 'a' }) {
   const context = usePicker();
   const [local, rest] = splitProps(props, ['channel', 'class', 'aria-label']);
   const label = () =>
-    local['aria-label'] ?? (local.channel === 'h' ? 'Hue' : 'Opacity');
+    local['aria-label'] ??
+    t(
+      local.channel === 'h'
+        ? 'workspaceEditors.canvasHue'
+        : 'workspaceEditors.canvasOpacity'
+    );
   return (
     <Slider.Root
       {...rest}
@@ -450,7 +463,7 @@ function Input(props: ColorPickerInputProps) {
   return (
     <input
       type="text"
-      aria-label="Hex color"
+      aria-label={t('editorControls.hexColor')}
       spellcheck={false}
       autocomplete="off"
       {...rest}
@@ -501,7 +514,9 @@ function Preview(props: ColorPickerPreviewProps) {
   return (
     <div
       role="img"
-      aria-label={`Current color ${context.value()}`}
+      aria-label={t('workspaceEditors.canvasCurrentColor', {
+        color: context.value(),
+      })}
       {...rest}
       class={cn(
         'relative size-8 shrink-0 overflow-hidden rounded-md border border-edge-muted',

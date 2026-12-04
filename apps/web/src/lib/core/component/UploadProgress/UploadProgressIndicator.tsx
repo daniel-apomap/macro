@@ -1,3 +1,4 @@
+import { formatLocale } from '@app/lib/i18n';
 import { ProgressRing, Surface } from '@ui';
 import { Show } from 'solid-js';
 import { uploadProgress } from './uploadProgress';
@@ -23,9 +24,11 @@ export function UploadProgressIndicator() {
           >
             <ProgressRing fraction={progress().fraction} />
             <span class="min-w-0 truncate font-medium">{progress().label}</span>
-            <Show when={percent() !== undefined}>
+            <Show when={progress().fraction !== null}>
               <span class="shrink-0 tabular-nums text-ink-muted">
-                {percent()}%
+                {new Intl.NumberFormat(formatLocale(), {
+                  style: 'percent',
+                }).format(progress().fraction ?? 0)}
               </span>
             </Show>
           </Surface>

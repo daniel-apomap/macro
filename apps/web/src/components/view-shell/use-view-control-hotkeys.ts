@@ -35,7 +35,7 @@ export function useViewControlHotkeys(options: UseViewControlHotkeysOptions) {
       hotkey,
       hotkeyToken,
       scopeId: options.scopeId,
-      description: action.description,
+      description: () => action.description,
       condition: () => isEnabled() && (action.condition?.() ?? true),
       keyDownHandler: () => action.run() !== false,
       registrationType,

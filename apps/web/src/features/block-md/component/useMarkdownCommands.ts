@@ -1,3 +1,4 @@
+import { type PluralKey, type TranslationKey, t } from '@app/lib/i18n';
 import { ACTIONS } from '@core/component/LexicalMarkdown/plugins/actions/actions';
 import { createHotkeyGroup, registerHotkey } from '@core/hotkey/hotkeys';
 import type { HotkeyToken } from '@core/hotkey/tokens';
@@ -22,7 +23,7 @@ import type { Component, JSX } from 'solid-js';
 type InlineFormatDef = {
   token: HotkeyToken;
   format: TextFormatType;
-  description: string;
+  description: Exclude<TranslationKey, PluralKey>;
   icon: Component<JSX.SvgSVGAttributes<SVGSVGElement>>;
   hotkey?: ValidHotkey;
 };
@@ -31,55 +32,55 @@ const INLINE_FORMATS: InlineFormatDef[] = [
   {
     token: TOKENS.md.bold,
     format: 'bold',
-    description: 'Bold',
+    description: 'markdownControls.bold',
     icon: TextBold,
     hotkey: 'cmd+b',
   },
   {
     token: TOKENS.md.italic,
     format: 'italic',
-    description: 'Italic',
+    description: 'markdownControls.italic',
     icon: TextItalic,
     hotkey: 'cmd+i',
   },
   {
     token: TOKENS.md.underline,
     format: 'underline',
-    description: 'Underline',
+    description: 'markdownControls.underline',
     icon: TextUnderline,
     hotkey: 'cmd+u',
   },
   {
     token: TOKENS.md.strikethrough,
     format: 'strikethrough',
-    description: 'Strikethrough',
+    description: 'markdownControls.strikethrough',
     icon: TextStrikethrough,
     hotkey: 'shift+cmd+x',
   },
   {
     token: TOKENS.md.highlight,
     format: 'highlight',
-    description: 'Highlight',
+    description: 'markdownControls.highlight',
     icon: TextHighlight,
     hotkey: 'shift+cmd+h',
   },
   {
     token: TOKENS.md.inlineCode,
     format: 'code',
-    description: 'Inline code',
+    description: 'markdownControls.inlineCode',
     icon: TextCode,
     hotkey: 'cmd+e',
   },
   {
     token: TOKENS.md.superscript,
     format: 'superscript',
-    description: 'Superscript',
+    description: 'markdownControls.superscript',
     icon: TextSuper,
   },
   {
     token: TOKENS.md.subscript,
     format: 'subscript',
-    description: 'Subscript',
+    description: 'markdownControls.subscript',
     icon: TextSub,
   },
 ];
@@ -159,7 +160,7 @@ export function registerMarkdownCommands(
       ...shared,
       hotkeyToken: def.token,
       hotkey: def.hotkey,
-      description: def.description,
+      description: () => t(def.description),
       icon: def.icon,
       proxiedHotkey: !!def.hotkey,
       keyDownHandler: () => {
@@ -180,7 +181,7 @@ export function registerMarkdownCommands(
     registerHotkey({
       ...shared,
       hotkeyToken: token,
-      description: action.name,
+      description: () => (action.labelKey ? t(action.labelKey) : action.name),
       icon: action.icon,
       keyDownHandler: () => {
         const editor = getEditor();

@@ -23,8 +23,8 @@ import { screenToWorld, worldToScreen } from '../core/camera';
 import { connectorWorldView } from '../core/connectors';
 import type { GraphicsEditor } from '../core/editor';
 import type { GraphicsDocument, Point, ShapeItem } from '../core/model';
-import { isRadiusHandle } from '../core/radius';
-import { isResizeEdge, resizeHandles } from '../core/resize';
+import { isRadiusHandle, type RadiusHandle } from '../core/radius';
+import { isResizeEdge, type ResizeHandle, resizeHandles } from '../core/resize';
 import { selectionFrame } from '../core/selection-frame';
 import {
   rotationKnobOffset,
@@ -67,19 +67,29 @@ const TOUCH_ENDPOINT_REACH = 16;
 
 const CONNECTOR_ENDS = ['start', 'end'] as const;
 
+export type GraphicsSurfaceLabels = {
+  surface?: string;
+  selectionOverlay?: string;
+  resizeHandle?: (handle: ResizeHandle) => string;
+  rotateSelection?: string;
+  connectorEnd?: (end: (typeof CONNECTOR_ENDS)[number]) => string;
+  radiusHandle?: (handle: RadiusHandle) => string;
+  radiusHint?: (radius: number) => string;
+};
+
 type ConnectorEndProps = {
-  end: 'start' | 'end';
+  end: (typeof CONNECTOR_ENDS)[number];
   connectorId: string;
   point: Point;
 };
 
 /** One end of the selected connector, to drag onto another shape. */
-function ConnectorEndHandle(props: ConnectorEndProps) {
+function ConnectorEndHandle(props: ConnectorEndProps & { label: string }) {
   return (
     <circle
       data-graphics-connector-end={props.end}
       data-graphics-connector-id={props.connectorId}
-      aria-label={`Connector ${props.end}`}
+      aria-label={props.label}
       role="img"
       cx={props.point.x}
       cy={props.point.y}
@@ -137,6 +147,8 @@ export function GraphicsSurface(props: {
   input?: GraphicsInputOptions;
   image?: { src: string; alt: string };
   children?: JSX.Element;
+  /** Host accessibility labels. Omitted labels retain their English defaults. */
+  labels?: GraphicsSurfaceLabels;
   hideSelection?: boolean;
   /** Allow interactive shape content to receive clicks through the selection box. */
   selectionHitArea?: 'bounds' | 'shapes';
@@ -312,6 +324,8 @@ export function GraphicsSurface(props: {
       selected().length === 1 && isShape(scene().items[selected()[0]!]),
       rotationKnobOffset(props.input?.touchHandles)
     );
+  const resizeLabel = (handle: ResizeHandle) =>
+    props.labels?.resizeHandle?.(handle) ?? `Resize ${handle}`;
   const renderers = { ...defaultRenderers, ...props.renderers };
   const previewItem = (): ShapeItem | undefined => {
     if (!projection.preview()) return undefined;
@@ -328,7 +342,7 @@ export function GraphicsSurface(props: {
       class={props.class}
       tabIndex={0}
       role="region"
-      aria-label="Graphics canvas"
+      aria-label={props.labels?.surface ?? 'Graphics canvas'}
       style={{
         position: 'relative',
         isolation: 'isolate',
@@ -472,7 +486,7 @@ export function GraphicsSurface(props: {
         </Show>
       </div>
       <svg
-        aria-label="Selection overlay"
+        aria-label={props.labels?.selectionOverlay ?? 'Selection overlay'}
         style={{
           position: 'absolute',
           'z-index': 1,
@@ -580,6 +594,10 @@ export function GraphicsSurface(props: {
                         end={end}
                         connectorId={item().id}
                         point={point(end)}
+                        label={
+                          props.labels?.connectorEnd?.(end) ??
+                          `Connector ${end}`
+                        }
                       />
                     )}
                   </For>
@@ -646,7 +664,7 @@ export function GraphicsSurface(props: {
                     <line
                       data-graphics-handle={handle}
                       role="img"
-                      aria-label={`Resize ${handle}`}
+                      aria-label={resizeLabel(handle)}
                       x1={edge().start.x}
                       y1={edge().start.y}
                       x2={edge().end.x}
@@ -669,7 +687,7 @@ export function GraphicsSurface(props: {
                     <rect
                       data-graphics-handle={handle}
                       role="img"
-                      aria-label={`Resize ${handle}`}
+                      aria-label={resizeLabel(handle)}
                       x={point().x - 5}
                       y={point().y - 5}
                       width="10"
@@ -691,7 +709,9 @@ export function GraphicsSurface(props: {
                 <circle
                   data-graphics-handle="rotate"
                   role="img"
-                  aria-label="Rotate selection"
+                  aria-label={
+                    props.labels?.rotateSelection ?? 'Rotate selection'
+                  }
                   cx={handle().x}
                   cy={handle().y}
                   r="6"
@@ -708,6 +728,8 @@ export function GraphicsSurface(props: {
                 item={item()}
                 transform={worldMatrix(scene(), item().id, overrides())}
                 camera={projection.camera()}
+                label={props.labels?.radiusHandle}
+                hint={props.labels?.radiusHint}
                 active={(() => {
                   const handle = projection.session().transform?.handle;
                   return isRadiusHandle(handle) ? handle : undefined;

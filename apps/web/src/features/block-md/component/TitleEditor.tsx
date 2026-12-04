@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { activeElement } from '@app/signal/focus';
 import { useSplitPanel } from '@components/app/split-layout/layoutUtils';
 import { EmojiMenu } from '@core/component/LexicalMarkdown/component/menu/EmojiMenu';
@@ -484,6 +485,9 @@ export function TitleEditor(props: { autoFocusOnMount?: boolean } = {}) {
     <div class="relative">
       <div
         contentEditable={canEdit() ?? false}
+        role="textbox"
+        aria-label={t('markdownControls.documentTitle')}
+        aria-readonly={!canEdit()}
         class="ph-no-capture text-2xl font-semibold"
         classList={{
           'select-auto': !canEdit(),

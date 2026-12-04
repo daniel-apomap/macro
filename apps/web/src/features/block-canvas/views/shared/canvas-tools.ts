@@ -1,3 +1,4 @@
+import { type TranslationKey, t } from '@app/lib/i18n';
 import ArrowUpRight from '@icon/system/regular/arrow-up-right.svg';
 import Circle from '@icon/system/regular/circle.svg';
 import Cursor from '@icon/system/regular/cursor.svg';
@@ -12,7 +13,7 @@ import { ElbowConnectorIcon } from '../../components/connector-style-icon';
 import type { CanvasTool } from '../../primitives/create-canvas-state';
 
 type CanvasToolDescription = {
-  label: string;
+  labelKey: TranslationKey;
   icon: Component<{ class?: string }>;
   /** The key that picks the tool, for the tools that have one. */
   key?: string;
@@ -23,14 +24,39 @@ type CanvasToolDescription = {
  * own order; this only describes them.
  */
 export const CANVAS_TOOLS = {
-  select: { label: 'Select', icon: Cursor, key: 'v' },
-  pan: { label: 'Hand', icon: Hand, key: 'h' },
-  rectangle: { label: 'Rectangle', icon: Rectangle, key: 'r' },
-  ellipse: { label: 'Ellipse', icon: Circle, key: 'o' },
-  arrow: { label: 'Arrow', icon: ArrowUpRight, key: 'a' },
-  line: { label: 'Line', icon: LineSegment, key: 'l' },
-  connector: { label: 'Connector', icon: ElbowConnectorIcon },
-  pencil: { label: 'Pencil', icon: Pencil, key: 'p' },
-  eraser: { label: 'Eraser', icon: Eraser, key: 'e' },
-  text: { label: 'Text', icon: Text, key: 't' },
+  select: { labelKey: 'workspaceEditors.canvasSelect', icon: Cursor, key: 'v' },
+  pan: { labelKey: 'workspaceEditors.canvasHand', icon: Hand, key: 'h' },
+  rectangle: {
+    labelKey: 'workspaceEditors.canvasRectangle',
+    icon: Rectangle,
+    key: 'r',
+  },
+  ellipse: {
+    labelKey: 'workspaceEditors.canvasEllipse',
+    icon: Circle,
+    key: 'o',
+  },
+  arrow: {
+    labelKey: 'workspaceEditors.canvasArrow',
+    icon: ArrowUpRight,
+    key: 'a',
+  },
+  line: {
+    labelKey: 'workspaceEditors.canvasLine',
+    icon: LineSegment,
+    key: 'l',
+  },
+  connector: {
+    labelKey: 'workspaceEditors.canvasConnector',
+    icon: ElbowConnectorIcon,
+  },
+  pencil: { labelKey: 'workspaceEditors.canvasPencil', icon: Pencil, key: 'p' },
+  eraser: { labelKey: 'workspaceEditors.canvasEraser', icon: Eraser, key: 'e' },
+  text: { labelKey: 'workspaceEditors.canvasText', icon: Text, key: 't' },
 } satisfies Record<CanvasTool, CanvasToolDescription>;
+
+export function canvasToolName(tool: CanvasTool): string {
+  return t('workspaceEditors.canvasTool', {
+    tool: t(CANVAS_TOOLS[tool].labelKey),
+  });
+}

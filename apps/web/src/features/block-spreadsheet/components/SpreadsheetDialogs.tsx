@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import CaretDown from '@icon/system/regular/caret-down.svg';
 import CaretUp from '@icon/system/regular/caret-up.svg';
 import MagnifyingGlass from '@icon/system/regular/magnifying-glass.svg';
@@ -61,16 +62,20 @@ export function SpreadsheetFindDialog(props: SpreadsheetFindDialogProps) {
 
   const status = () => {
     if (!props.query) return '';
-    if (!props.matchCount) return 'No results';
-    const current = props.matchIndex >= 0 ? props.matchIndex + 1 : '–';
-    return `${current}/${props.matchCount}`;
+    if (!props.matchCount) return t('editorControls.noResults');
+    const locale = formatLocale();
+    const current =
+      props.matchIndex >= 0
+        ? (props.matchIndex + 1).toLocaleString(locale)
+        : '–';
+    return `${current}/${props.matchCount.toLocaleString(locale)}`;
   };
 
   return (
     <Show when={props.open}>
       <div
         role="search"
-        aria-label="Find and replace"
+        aria-label={t('spreadsheetEditor.findAndReplace')}
         class="absolute top-2 right-3 z-20 flex w-80 max-w-[calc(100%-1.5rem)] flex-col gap-1 rounded-md border border-edge bg-surface p-1 shadow-md focus-within:border-accent touch:top-[calc(var(--mobile-content-inset-top,0)+0.5rem)]"
         onKeyDown={(event) => {
           event.stopPropagation();
@@ -91,7 +96,7 @@ export function SpreadsheetFindDialog(props: SpreadsheetFindDialogProps) {
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Search"
+            aria-label={t('common.search')}
             classList={{ '!text-accent': !!props.query.trim() }}
             onClick={() => props.onFind()}
           >
@@ -100,8 +105,9 @@ export function SpreadsheetFindDialog(props: SpreadsheetFindDialogProps) {
           <input
             ref={findInputRef}
             type="text"
-            aria-label="Find in sheet"
-            placeholder="Find"
+            data-spreadsheet-find
+            aria-label={t('spreadsheetEditor.findInSheet')}
+            placeholder={t('editorControls.find')}
             value={props.query}
             spellcheck={false}
             onInput={(e) => props.onQuery(e.currentTarget.value)}
@@ -127,7 +133,7 @@ export function SpreadsheetFindDialog(props: SpreadsheetFindDialogProps) {
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Previous match"
+            aria-label={t('editorControls.previousMatch')}
             disabled={!props.matchCount}
             onClick={() => props.onFind(true)}
           >
@@ -136,7 +142,7 @@ export function SpreadsheetFindDialog(props: SpreadsheetFindDialogProps) {
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Next match"
+            aria-label={t('editorControls.nextMatch')}
             disabled={!props.matchCount}
             onClick={() => props.onFind()}
           >
@@ -144,8 +150,16 @@ export function SpreadsheetFindDialog(props: SpreadsheetFindDialogProps) {
           </Button>
           <Show when={!props.readonly}>
             <Button
-              aria-label={replacing() ? 'Hide replace' : 'Replace'}
-              tooltip={replacing() ? 'Hide replace' : 'Replace'}
+              aria-label={t(
+                replacing()
+                  ? 'editorControls.hideReplace'
+                  : 'editorControls.replace'
+              )}
+              tooltip={t(
+                replacing()
+                  ? 'editorControls.hideReplace'
+                  : 'editorControls.replace'
+              )}
               size="icon-sm"
               variant="ghost"
               aria-pressed={replacing()}
@@ -157,7 +171,7 @@ export function SpreadsheetFindDialog(props: SpreadsheetFindDialogProps) {
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Close find bar"
+            aria-label={t('editorControls.closeFindBar')}
             onClick={close}
           >
             <X class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
@@ -168,8 +182,8 @@ export function SpreadsheetFindDialog(props: SpreadsheetFindDialogProps) {
             <div class="flex items-center gap-1">
               <input
                 type="text"
-                aria-label="Replace with"
-                placeholder="Replace with"
+                aria-label={t('editorControls.replaceWith')}
+                placeholder={t('editorControls.replaceWith')}
                 value={props.replacement}
                 spellcheck={false}
                 onInput={(e) => props.onReplacement(e.currentTarget.value)}
@@ -187,7 +201,7 @@ export function SpreadsheetFindDialog(props: SpreadsheetFindDialogProps) {
                 disabled={props.matchIndex < 0}
                 onClick={() => props.onReplace(false)}
               >
-                Replace
+                {t('editorControls.replace')}
               </Button>
               <Button
                 size="sm"
@@ -195,7 +209,7 @@ export function SpreadsheetFindDialog(props: SpreadsheetFindDialogProps) {
                 disabled={!props.matchCount}
                 onClick={() => props.onReplace(true)}
               >
-                All
+                {t('spreadsheetEditor.all')}
               </Button>
             </div>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
@@ -207,7 +221,7 @@ export function SpreadsheetFindDialog(props: SpreadsheetFindDialogProps) {
                     props.onOptions({ matchCase: e.currentTarget.checked })
                   }
                 />
-                Match case
+                {t('editorControls.matchCase')}
               </label>
               <label class="flex items-center gap-1.5">
                 <input
@@ -217,7 +231,7 @@ export function SpreadsheetFindDialog(props: SpreadsheetFindDialogProps) {
                     props.onOptions({ entireCell: e.currentTarget.checked })
                   }
                 />
-                Entire cell
+                {t('spreadsheetEditor.entireCell')}
               </label>
               <label class="flex items-center gap-1.5">
                 <input
@@ -227,7 +241,7 @@ export function SpreadsheetFindDialog(props: SpreadsheetFindDialogProps) {
                     props.onOptions({ formulas: e.currentTarget.checked })
                   }
                 />
-                Formulas
+                {t('spreadsheetEditor.formulas')}
               </label>
             </div>
           </div>
@@ -263,12 +277,10 @@ export function SpreadsheetMoveDialog(props: {
         }}
       >
         <Dialog.Title class="mb-2 text-sm font-semibold">
-          Replace cells?
+          {t('spreadsheetEditor.replaceCells')}
         </Dialog.Title>
         <Dialog.Description class="mb-4 text-sm text-ink-muted">
-          There are already values where you are moving these cells. Moving
-          replaces them, and formulas that refer to them show #REF!. You can
-          undo this change.
+          {t('spreadsheetEditor.replaceCellsDescription', { error: '#REF!' })}
         </Dialog.Description>
         <div class="mt-5 flex justify-end gap-2">
           <Button
@@ -277,10 +289,10 @@ export function SpreadsheetMoveDialog(props: {
             type="button"
             onClick={props.onClose}
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button size="sm" variant="secondary" type="submit">
-            Replace
+            {t('editorControls.replace')}
           </Button>
         </div>
       </form>

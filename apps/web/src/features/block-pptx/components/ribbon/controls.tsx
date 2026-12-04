@@ -3,6 +3,7 @@
  * panels, color pickers, and numeric fields. Presentational.
  */
 
+import { type PluralKey, type TranslationKey, t } from '@app/lib/i18n';
 import CaretDown from '@icon/system/regular/caret-down.svg';
 import Eyedropper from '@icon/system/regular/eyedropper.svg';
 import { Popover } from '@kobalte/core/popover';
@@ -46,11 +47,16 @@ export function RibbonTextButton(props: ButtonProps) {
 }
 
 /** A labelled cluster of controls, divided from the next. */
-export function RibbonGroup(props: { label: string; children: JSX.Element }) {
+export function RibbonGroup(props: {
+  label: string;
+  slideTools?: boolean;
+  children: JSX.Element;
+}) {
   return (
     <div
       role="group"
       aria-label={props.label}
+      data-slide-tools={props.slideTools ? '' : undefined}
       class="flex shrink-0 items-center gap-0.5 border-edge-muted border-r pr-1.5 pl-1 last:border-r-0"
     >
       {props.children}
@@ -194,6 +200,42 @@ function rememberColor(hex: string) {
   }
 }
 
+const COLOR_LABELS: Readonly<
+  Partial<Record<string, Exclude<TranslationKey, PluralKey>>>
+> = {
+  tx1: 'slidesEditor.text',
+  bg1: 'slidesEditor.background',
+  tx2: 'slideRibbon.textColor2',
+  bg2: 'slideRibbon.backgroundColor2',
+  C00000: 'slideRibbon.darkRed',
+  FF0000: 'slideRibbon.red',
+  FFC000: 'slideRibbon.orange',
+  FFFF00: 'slideRibbon.yellow',
+  '92D050': 'slideRibbon.lightGreen',
+  '00B050': 'slideRibbon.green',
+  '00B0F0': 'slideRibbon.lightBlue',
+  '0070C0': 'slideRibbon.blue',
+  '002060': 'slideRibbon.darkBlue',
+  '7030A0': 'slideRibbon.purple',
+};
+
+function colorLabel(swatch: Swatch, base?: Swatch): string {
+  if (base) {
+    const match = /, (Darker|Lighter) (\d+)%$/.exec(swatch.label);
+    if (!match) return swatch.label;
+    return t(
+      match[1] === 'Darker'
+        ? 'slideRibbon.darkerSwatch'
+        : 'slideRibbon.lighterSwatch',
+      { color: colorLabel(base), percent: Number(match[2]) }
+    );
+  }
+  const accent = /^accent([1-6])$/.exec(swatch.value);
+  if (accent) return t('slideRibbon.accentColor', { index: Number(accent[1]) });
+  const key = COLOR_LABELS[swatch.value];
+  return key ? t(key) : swatch.label;
+}
+
 /**
  * PowerPoint's color picker: theme grid, standard colors, recent colors,
  * none, custom, and the Eyedropper.
@@ -214,11 +256,11 @@ export function ColorPicker(props: {
     rememberColor(hex);
     props.onPick(hex);
   };
-  const swatch = (s: Swatch) => (
+  const swatch = (s: Swatch, base?: Swatch) => (
     <button
       type="button"
-      title={s.label}
-      aria-label={s.label}
+      title={colorLabel(s, base)}
+      aria-label={colorLabel(s, base)}
       class="size-4 border border-edge-muted hover:outline hover:outline-2 hover:outline-accent"
       style={{ background: s.css }}
       onClick={() => props.onPick(s.value)}
@@ -236,26 +278,28 @@ export function ColorPicker(props: {
         />
       </Show>
       <Show when={props.themeGrid.length > 0}>
-        <PopoverLabel>Theme colors</PopoverLabel>
+        <PopoverLabel>{t('slidesEditor.themeColors')}</PopoverLabel>
         <div class="flex justify-between px-1">
           <For each={props.themeGrid}>
             {(column) => (
               <div class="flex flex-col gap-0.5">
                 {swatch(column[0])}
                 <div class="mt-1 flex flex-col">
-                  <For each={column.slice(1)}>{swatch}</For>
+                  <For each={column.slice(1)}>
+                    {(shade) => swatch(shade, column[0])}
+                  </For>
                 </div>
               </div>
             )}
           </For>
         </div>
       </Show>
-      <PopoverLabel>Standard colors</PopoverLabel>
+      <PopoverLabel>{t('slidesEditor.standardColors')}</PopoverLabel>
       <div class="flex justify-between px-1">
-        <For each={props.standard}>{swatch}</For>
+        <For each={props.standard}>{(color) => swatch(color)}</For>
       </div>
       <Show when={recentColors().length > 0}>
-        <PopoverLabel>Recent colors</PopoverLabel>
+        <PopoverLabel>{t('slidesEditor.recentColors')}</PopoverLabel>
         <div class="flex gap-[5px] px-1" data-testid="pptx-recent-colors">
           <For each={recentColors()}>
             {(hex) => swatch({ value: hex, css: `#${hex}`, label: `#${hex}` })}
@@ -263,7 +307,7 @@ export function ColorPicker(props: {
         </div>
       </Show>
       <PopoverItem
-        label="More colors…"
+        label={t('slidesEditor.moreColors')}
         icon={
           <span class="block size-3.5 rounded-full bg-[conic-gradient(red,yellow,lime,cyan,blue,magenta,red)]" />
         }
@@ -272,7 +316,7 @@ export function ColorPicker(props: {
       <Show when={eyeDropper()}>
         {(EyeDropper) => (
           <PopoverItem
-            label="Eyedropper"
+            label={t('slidesEditor.eyedropper')}
             icon={<Eyedropper class="size-4" />}
             testId="pptx-eyedropper"
             onClick={() => {
@@ -289,6 +333,7 @@ export function ColorPicker(props: {
       <input
         ref={custom}
         type="color"
+        aria-label={t('slidesEditor.customColor')}
         class="sr-only"
         tabIndex={-1}
         data-testid="pptx-more-colors"

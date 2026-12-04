@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { emailToMacroId } from '@core/user/macroId';
 import { createSignal, onCleanup } from 'solid-js';
 import type { SharingSource } from '../context/contracts';
@@ -20,12 +21,9 @@ export function createDirectAccessInvite(source: SharingSource) {
       await source.setGrant(userId, 'view');
       if (!alive) return;
       setEmail('');
-      setNotice('View access added.');
+      setNotice(t('workspaceDrive.shareInviteSuccess'));
     } catch {
-      if (alive)
-        setError(
-          "Couldn't add this person. Check their Macro email and try again."
-        );
+      if (alive) setError(t('workspaceDrive.shareInviteFailed'));
     }
   };
   return { email, setEmail, notice, error, invite };

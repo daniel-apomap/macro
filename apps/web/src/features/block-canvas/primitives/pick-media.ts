@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { pickPhotoLibraryMediaOrFiles } from '@core/mobile/nativePhotoLibrary';
 
 /** What a canvas takes as media. HEIC photos often arrive without a type. */
@@ -21,7 +22,7 @@ function openFileInput(onFiles: (files: File[]) => void) {
   input.multiple = true;
   input.accept = ACCEPT;
   input.hidden = true;
-  input.setAttribute('aria-label', 'Upload media');
+  input.setAttribute('aria-label', t('workspaceEditors.canvasUploadMedia'));
   const answered = () => {
     input.remove();
     if (unanswered === input) unanswered = undefined;

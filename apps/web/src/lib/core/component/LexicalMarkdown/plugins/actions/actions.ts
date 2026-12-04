@@ -138,6 +138,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'paragraph',
     name: 'Normal Text',
+    labelKey: 'markdownControls.normalText',
     keywords: ['paragraph', 'text', 'none', 'normal'],
     category: ActionCategory.ELEMENT,
     icon: TextT,
@@ -148,6 +149,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'heading1',
     name: 'Heading 1',
+    labelKey: 'markdownControls.heading1',
     keywords: ['h1', 'title', 'large', 'header'],
     category: ActionCategory.FORMAT,
     icon: TextH1,
@@ -160,6 +162,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'heading2',
     name: 'Heading 2',
+    labelKey: 'markdownControls.heading2',
     keywords: ['h2', 'title', 'medium', 'header'],
     category: ActionCategory.FORMAT,
     icon: TextH2,
@@ -172,6 +175,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'heading3',
     name: 'Heading 3',
+    labelKey: 'markdownControls.heading3',
     keywords: ['h3', 'title', 'medium', 'header'],
     category: ActionCategory.FORMAT,
     icon: TextH3,
@@ -184,6 +188,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'quote',
     name: 'Quote',
+    labelKey: 'markdownControls.quote',
     keywords: ['quote'],
     category: ActionCategory.ELEMENT,
     icon: Quote,
@@ -196,6 +201,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'code',
     name: 'Code',
+    labelKey: 'markdownControls.codeBlock',
     keywords: ['code', 'pre', 'programming'],
     category: ActionCategory.ELEMENT,
     icon: CodeBlock,
@@ -208,6 +214,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'prompt',
     name: 'Prompt',
+    labelKey: 'markdownControls.prompt',
     keywords: ['prompt', 'ai', 'agent', 'run', 'executable'],
     category: ActionCategory.ELEMENT,
     icon: TerminalIcon,
@@ -219,6 +226,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'list-bullet',
     name: 'Bullet List',
+    labelKey: 'markdownControls.bulletList',
     keywords: ['bullet', 'list', 'unordered'],
     category: ActionCategory.ELEMENT,
     icon: ListBullets,
@@ -231,6 +239,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'list-number',
     name: 'Numbered List',
+    labelKey: 'markdownControls.numberedList',
     keywords: ['numbered', 'list', 'ordered'],
     category: ActionCategory.ELEMENT,
     icon: ListNumbers,
@@ -243,6 +252,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'list-check',
     name: 'Checklist',
+    labelKey: 'markdownControls.checklist',
     keywords: ['checklist', 'list', 'checked'],
     category: ActionCategory.ELEMENT,
     icon: ListChecks,
@@ -255,6 +265,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'task',
     name: 'Task',
+    labelKey: 'markdownControls.task',
     keywords: ['task', 'todo', 'create'],
     category: ActionCategory.ELEMENT,
     icon: CheckSquare,
@@ -264,6 +275,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'document',
     name: 'Document',
+    labelKey: 'markdownControls.document',
     keywords: ['document', 'doc', 'markdown', 'create'],
     category: ActionCategory.ELEMENT,
     icon: FileText,
@@ -274,6 +286,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'image',
     name: 'Image',
+    labelKey: 'markdownControls.image',
     keywords: ['picture', 'photo', 'img', 'upload'],
     category: ActionCategory.MEDIA,
     icon: ImageIcon,
@@ -287,6 +300,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'gif',
     name: 'GIF',
+    labelKey: 'markdownControls.gif',
     keywords: ['gif', 'giphy', 'tenor', 'animated', 'meme', 'reaction'],
     category: ActionCategory.MEDIA,
     icon: GifIcon,
@@ -300,6 +314,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'video',
     name: 'Video',
+    labelKey: 'markdownControls.video',
     keywords: ['video', 'movie', 'film', 'upload'],
     category: ActionCategory.MEDIA,
     icon: VideoIcon,
@@ -313,6 +328,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'link',
     name: 'Link',
+    labelKey: 'markdownControls.link',
     keywords: ['link', 'url'],
     icon: LinkIcon,
     category: ActionCategory.MEDIA,
@@ -326,6 +342,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'latex',
     name: 'Math',
+    labelKey: 'markdownControls.math',
     keywords: ['math', 'latex', 'equation'],
     icon: MathIcon,
     category: ActionCategory.MEDIA,
@@ -339,6 +356,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'table',
     name: 'Table',
+    labelKey: 'markdownControls.table',
     keywords: ['table', 'grid'],
     icon: TableIcon,
     category: ActionCategory.MEDIA,
@@ -362,6 +380,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'hr',
     name: 'Divider',
+    labelKey: 'markdownControls.divider',
     keywords: ['hr', 'horizontal', 'line', 'divider'],
     icon: Minus,
     shortcut: '---',
@@ -374,6 +393,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'database-query',
     name: 'Query',
+    labelKey: 'markdownControls.query',
     keywords: ['query', 'query-database', 'ask', 'live', 'answer', 'sql'],
     category: ActionCategory.MEDIA,
     icon: LightningIcon,
@@ -395,6 +415,7 @@ export const ACTIONS: Action[] = [
   {
     id: 'database',
     name: 'Database',
+    labelKey: 'markdownControls.database',
     keywords: ['database', 'new database', 'editable', 'records'],
     category: ActionCategory.MEDIA,
     icon: TableIcon,

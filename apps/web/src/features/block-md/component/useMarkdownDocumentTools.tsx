@@ -88,7 +88,9 @@ export function useMarkdownDocumentTools() {
       ? ([
           {
             group: 'sharing' as const,
-            label: 'Copy Branch Name',
+            get label() {
+              return t('entityActions.copyBranchName');
+            },
             icon: GitBranch,
             action: copyBranchName,
             copy: true,
@@ -99,7 +101,9 @@ export function useMarkdownDocumentTools() {
       ? ([
           {
             group: 'sharing' as const,
-            label: 'Copy as markdown',
+            get label() {
+              return t('markdownControls.copyAsMarkdown');
+            },
             icon: Copy,
             action: copyAsMarkdown,
             copy: true,
@@ -108,7 +112,9 @@ export function useMarkdownDocumentTools() {
       : []),
     {
       group: 'file',
-      label: 'Download',
+      get label() {
+        return t('entityActions.download');
+      },
       icon: Download,
       action: downloadAsMarkdownText,
     },
@@ -119,7 +125,7 @@ export function useMarkdownDocumentTools() {
   const actions = {
     history: {
       group: 'file',
-      label: 'History',
+      label: () => t('markdownControls.history'),
       icon: ClockCounterClockwise,
       condition: () => isFeatureEnabled(enableHistoryComponent),
       action: () => history.enter(),
@@ -139,12 +145,12 @@ export function useMarkdownDocumentTools() {
       action: () => setMarkdownWideMode((wide) => !wide),
     },
     askMacro: {
-      label: 'Ask Macro',
+      label: () => t('entityActions.askMacro'),
       icon: ChatWithAgentIcon,
       action: () => openChatWithAgent(chatEntity()),
     },
     codeActions: {
-      label: 'Code Actions',
+      label: () => t('markdownControls.codeActions'),
       icon: TerminalWindowIcon,
       action: () => {},
       condition: () => isTask,
@@ -152,7 +158,7 @@ export function useMarkdownDocumentTools() {
     },
     share: {
       group: 'sharing',
-      label: 'Share',
+      label: () => t('entityActions.share'),
       icon: IconLink,
       action: openShare,
       focusTarget: getShareDrawerRecipientInput,

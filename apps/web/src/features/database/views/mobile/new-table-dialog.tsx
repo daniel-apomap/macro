@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { ActionDialogShell, Button, Dialog, TextField } from '@ui';
 import { createSignal, Show } from 'solid-js';
@@ -31,7 +32,7 @@ export function NewTableDialog(props: {
     if (pending() || !name()) return;
 
     if (!createdTableId() && isDatabaseNameTaken(name(), props.existingNames)) {
-      setError('A table with this name already exists. Try another name.');
+      setError(t('databaseEditor.tableNameTaken'));
       return;
     }
 
@@ -74,7 +75,9 @@ export function NewTableDialog(props: {
         >
           <ActionDialogShell.Body>
             <ActionDialogShell.Header>
-              <ActionDialogShell.Title>New table</ActionDialogShell.Title>
+              <ActionDialogShell.Title>
+                {t('databaseEditor.newTable')}
+              </ActionDialogShell.Title>
             </ActionDialogShell.Header>
             <TextField
               value={value()}
@@ -83,10 +86,10 @@ export function NewTableDialog(props: {
                 setError('');
               }}
             >
-              <TextField.Label>Name</TextField.Label>
+              <TextField.Label>{t('databaseEditor.name')}</TextField.Label>
               <TextField.Input
                 {...{ [NEW_TABLE_NAME_ATTRIBUTE]: '' }}
-                placeholder="Table name"
+                placeholder={t('databaseEditor.tableName')}
                 maxLength={200}
                 readOnly={pending() || !!createdTableId()}
               />
@@ -104,15 +107,17 @@ export function NewTableDialog(props: {
               disabled={pending()}
               onClick={() => props.onOpenChange(false)}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               type="submit"
               variant="primary"
               disabled={pending() || !name()}
             >
-              <Show when={!pending()} fallback="Creating…">
-                {createdTableId() ? 'Open table' : 'Create table'}
+              <Show when={!pending()} fallback={t('databaseEditor.creating')}>
+                {createdTableId()
+                  ? t('databaseEditor.openTable')
+                  : t('databaseEditor.createTable')}
               </Show>
             </Button>
           </ActionDialogShell.Footer>

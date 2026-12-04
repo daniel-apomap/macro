@@ -3,6 +3,7 @@
  * relative times, initials, and marker positions that do not overlap.
  */
 
+import { formatLocale, t } from '@app/lib/i18n';
 import type { Point } from './geometry';
 
 /**
@@ -15,21 +16,21 @@ export function relativeTime(created: string | undefined, now: Date): string {
   const ms = date.getTime();
   if (Number.isNaN(ms)) return '';
   const seconds = Math.max(0, (now.getTime() - ms) / 1000);
-  if (seconds < 60) return 'A few seconds ago';
+  if (seconds < 60) return t('slidePanels.fewSecondsAgo');
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60)
-    return minutes === 1 ? '1 minute ago' : `${minutes} minutes ago`;
+  if (minutes < 60) return t('slidePanels.minutesAgo', { count: minutes });
   const hours = Math.floor(minutes / 60);
   const sameDay = date.toDateString() === now.toDateString();
-  if (sameDay || hours < 6)
-    return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
+  if (sameDay || hours < 6) return t('slidePanels.hoursAgo', { count: hours });
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  const month = date.toLocaleDateString('en-US', { month: 'long' });
-  return date.getFullYear() === now.getFullYear()
-    ? `${month} ${date.getDate()}`
-    : `${month} ${date.getDate()}, ${date.getFullYear()}`;
+  if (date.toDateString() === yesterday.toDateString())
+    return t('slidePanels.yesterday');
+  return date.toLocaleDateString(formatLocale(), {
+    month: 'long',
+    day: 'numeric',
+    year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+  });
 }
 
 /** The initials shown in an author's circle: stored ones, else from the name. */

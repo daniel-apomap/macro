@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { TOKENS } from '@core/hotkey/tokens';
 import Undo from '@icon/system/regular/arrow-u-up-left.svg';
 import Redo from '@icon/system/regular/arrow-u-up-right.svg';
@@ -14,7 +15,8 @@ import type {
   CanvasState,
   CanvasTool,
 } from '../primitives/create-canvas-state';
-import { CANVAS_TOOLS } from './shared/canvas-tools';
+import { CANVAS_TOOLS, canvasToolName } from './shared/canvas-tools';
+import { CANVAS_SNAP_OPTIONS } from './shared/canvas-view-options';
 
 const EDITING_TOOLS = [
   'select',
@@ -42,16 +44,16 @@ export function CanvasDrawingToolbar(props: {
     <div class="pointer-events-none absolute bottom-4 left-1/2 z-40 max-w-[calc(100%-2rem)] -translate-x-1/2">
       <Toolbar
         size="icon-md"
-        aria-label="Drawing tools"
+        aria-label={t('workspaceEditors.canvasDrawingTools')}
         class="pointer-events-auto relative max-w-full overflow-x-auto"
       >
         <Toolbar.Group>
           <For each={props.readOnly ? READ_ONLY_TOOLS : EDITING_TOOLS}>
             {(id) => (
               <Toolbar.Button
-                aria-label={`${CANVAS_TOOLS[id].label} tool`}
+                aria-label={canvasToolName(id)}
                 tooltip={{
-                  content: `${CANVAS_TOOLS[id].label} tool`,
+                  content: canvasToolName(id),
                   shortcut: CANVAS_TOOLS[id].key,
                 }}
                 aria-pressed={props.tool === id}
@@ -66,9 +68,9 @@ export function CanvasDrawingToolbar(props: {
         <Show when={!props.readOnly && props.onAttach}>
           <Toolbar.Divider />
           <Toolbar.Button
-            aria-label="Attach"
+            aria-label={t('workspaceEditors.canvasAttach')}
             tooltip={{
-              content: 'Attach',
+              content: t('workspaceEditors.canvasAttach'),
               disabled: props.attachOpen,
               shortcut: 'i',
             }}
@@ -95,11 +97,18 @@ export function CanvasHistoryControls(props: {
     props.state.session().canUndo || props.state.session().canRedo;
   return (
     <Show when={hasHistory()}>
-      <div class="flex items-center" role="group" aria-label="Canvas history">
+      <div
+        class="flex items-center"
+        role="group"
+        aria-label={t('workspaceEditors.canvasHistory')}
+      >
         <Button
           variant="ghost"
-          aria-label="Undo"
-          tooltip={{ content: 'Undo', hotkey: TOKENS.canvas.undo }}
+          aria-label={t('workspaceEditors.canvasUndo')}
+          tooltip={{
+            content: t('workspaceEditors.canvasUndo'),
+            hotkey: TOKENS.canvas.undo,
+          }}
           size="icon-xs"
           disabled={!props.state.session().canUndo}
           onClick={() => {
@@ -111,8 +120,11 @@ export function CanvasHistoryControls(props: {
         </Button>
         <Button
           variant="ghost"
-          aria-label="Redo"
-          tooltip={{ content: 'Redo', hotkey: TOKENS.canvas.redo }}
+          aria-label={t('workspaceEditors.canvasRedo')}
+          tooltip={{
+            content: t('workspaceEditors.canvasRedo'),
+            hotkey: TOKENS.canvas.redo,
+          }}
           size="icon-xs"
           disabled={!props.state.session().canRedo}
           onClick={() => {
@@ -156,29 +168,37 @@ function CanvasZoomMenu(props: ParentProps<CanvasZoomProps>) {
   return (
     <Dropdown placement="bottom-end">
       <Dropdown.Trigger
-        aria-label="Zoom options"
-        tooltip="Zoom options"
+        aria-label={t('workspaceEditors.canvasZoomOptions')}
+        tooltip={t('workspaceEditors.canvasZoomOptions')}
         variant="ghost"
         size="sm"
         class="gap-1.5 tabular-nums"
       >
-        <output aria-label="Zoom level">
-          {Math.round(props.scale * 100)}%
+        <output aria-label={t('workspaceEditors.canvasZoomLevel')}>
+          {t('workspaceEditors.canvasZoomPercent', {
+            percent: Math.round(props.scale * 100),
+          })}
         </output>
         <CaretDown class="size-3" />
       </Dropdown.Trigger>
-      <Dropdown.Content class="w-56">
+      <Dropdown.Content class="min-w-56 max-w-[min(22rem,calc(100vw-2rem))]">
         <Dropdown.Group>
           <Dropdown.Item onSelect={() => props.onZoom(1.2)}>
-            <span class="flex-1">Zoom In</span>
+            <span class="min-w-0 flex-1 truncate">
+              {t('workspaceEditors.canvasZoomIn')}
+            </span>
             <Hotkey shortcut="cmd+plus" theme="subtle" />
           </Dropdown.Item>
           <Dropdown.Item onSelect={() => props.onZoom(1 / 1.2)}>
-            <span class="flex-1">Zoom Out</span>
+            <span class="min-w-0 flex-1 truncate">
+              {t('workspaceEditors.canvasZoomOut')}
+            </span>
             <Hotkey token={TOKENS.canvas.zoomOut} theme="subtle" />
           </Dropdown.Item>
           <Dropdown.Item onSelect={props.onFit}>
-            <span class="flex-1">Zoom to fit</span>
+            <span class="min-w-0 flex-1 truncate">
+              {t('workspaceEditors.canvasZoomToFit')}
+            </span>
             <Show when={!props.hasSelection}>
               <Hotkey token={TOKENS.canvas.zoomFit} theme="subtle" />
             </Show>
@@ -187,7 +207,9 @@ function CanvasZoomMenu(props: ParentProps<CanvasZoomProps>) {
             disabled={!props.hasSelection}
             onSelect={props.onFitSelection}
           >
-            <span class="flex-1">Zoom to fit selection</span>
+            <span class="min-w-0 flex-1 truncate">
+              {t('workspaceEditors.canvasZoomToSelection')}
+            </span>
             <Show when={props.hasSelection}>
               <Hotkey token={TOKENS.canvas.zoomFit} theme="subtle" />
             </Show>
@@ -201,7 +223,7 @@ function CanvasZoomMenu(props: ParentProps<CanvasZoomProps>) {
                 checked={Math.round(props.scale * 100) === percent}
                 onChange={() => props.onZoom(percent / 100 / props.scale)}
               >
-                Zoom to {percent}%
+                {t('workspaceEditors.canvasZoomToPercent', { percent })}
               </CanvasViewCheckboxItem>
             )}
           </For>
@@ -215,19 +237,19 @@ function CanvasZoomMenu(props: ParentProps<CanvasZoomProps>) {
 export function CanvasZoomToolbar(props: CanvasZoomProps) {
   return (
     <div class="absolute bottom-4 left-4 z-40">
-      <Toolbar size="icon-sm" aria-label="Canvas zoom">
+      <Toolbar size="icon-sm" aria-label={t('workspaceEditors.canvasZoom')}>
         <Toolbar.Group>
           <Toolbar.Button
-            aria-label="Zoom out"
-            tooltip="Zoom out"
+            aria-label={t('workspaceEditors.canvasZoomOut')}
+            tooltip={t('workspaceEditors.canvasZoomOut')}
             onClick={() => props.onZoom(1 / 1.2)}
           >
             <Minus class="size-4" />
           </Toolbar.Button>
           <CanvasZoomMenu {...props} />
           <Toolbar.Button
-            aria-label="Zoom in"
-            tooltip="Zoom in"
+            aria-label={t('workspaceEditors.canvasZoomIn')}
+            tooltip={t('workspaceEditors.canvasZoomIn')}
             onClick={() => props.onZoom(1.2)}
           >
             <Plus class="size-4" />
@@ -258,7 +280,7 @@ export function CanvasViewControls(
     >
       <Dropdown.Group>
         <CanvasViewCheckboxItem checked={props.grid} onChange={props.onGrid}>
-          Toggle dot grid
+          {t('workspaceEditors.canvasDotGrid')}
         </CanvasViewCheckboxItem>
       </Dropdown.Group>
       <Dropdown.Group>
@@ -266,26 +288,18 @@ export function CanvasViewControls(
           checked={props.snapToObjects}
           onChange={props.onSnapToObjects}
         >
-          Snap to objects
+          {t('workspaceEditors.canvasSnapToObjects')}
         </CanvasViewCheckboxItem>
       </Dropdown.Group>
       <Dropdown.Group>
-        <For
-          each={
-            [
-              { mode: 'none', label: 'No grid snapping' },
-              { mode: 'pixel', label: 'Snap to px' },
-              { mode: 'auto', label: 'Auto snapping' },
-            ] as const
-          }
-        >
+        <For each={CANVAS_SNAP_OPTIONS}>
           {(option) => (
             <CanvasViewCheckboxItem
               closeOnSelect
               checked={props.snapMode === option.mode}
               onChange={() => props.onSnapMode(option.mode)}
             >
-              {option.label}
+              {t(option.labelKey)}
             </CanvasViewCheckboxItem>
           )}
         </For>

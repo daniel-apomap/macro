@@ -5,6 +5,7 @@
  * dragging or the arrows reorder.
  */
 
+import { t } from '@app/lib/i18n';
 import type { ShapeOutline, SlideOutline } from '@core/pptx-engine/types';
 import ArrowDown from '@icon/system/regular/arrow-down.svg';
 import ArrowUp from '@icon/system/regular/arrow-up.svg';
@@ -145,7 +146,11 @@ export function SelectionPane(props: {
               <button
                 type="button"
                 class="rounded p-0.5 hover:text-ink"
-                aria-label={open() ? 'Collapse group' : 'Expand group'}
+                aria-label={t(
+                  open()
+                    ? 'slidesEditor.collapseGroup'
+                    : 'slidesEditor.expandGroup'
+                )}
                 onClick={(e) => {
                   e.stopPropagation();
                   setCollapsed((c) =>
@@ -181,7 +186,7 @@ export function SelectionPane(props: {
               }}
               class="h-6 min-w-0 flex-1 rounded border border-accent bg-input px-1 text-ink text-xs outline-none"
               value={s().name}
-              aria-label="Shape name"
+              aria-label={t('slidesEditor.shapeName')}
               data-testid="pptx-selection-rename"
               onClick={(e) => e.stopPropagation()}
               onKeyDown={(e) => {
@@ -196,7 +201,9 @@ export function SelectionPane(props: {
             type="button"
             class="shrink-0 rounded p-1 text-ink-muted hover:text-ink disabled:opacity-50"
             classList={{ 'opacity-0 group-hover:opacity-100': !s().hidden }}
-            aria-label={s().hidden ? 'Show' : 'Hide'}
+            aria-label={t(
+              s().hidden ? 'slidesEditor.show' : 'slidesEditor.hide'
+            )}
             aria-pressed={s().hidden}
             data-testid="pptx-selection-eye"
             disabled={ro()}
@@ -223,13 +230,15 @@ export function SelectionPane(props: {
     <aside
       class="flex w-64 shrink-0 flex-col border-edge-muted border-l bg-panel"
       data-testid="pptx-selection-pane"
-      aria-label="Selection pane"
+      aria-label={t('slidesEditor.selectionPane')}
     >
       <div class="flex h-9 items-center justify-between border-edge-muted border-b px-3">
-        <span class="font-semibold text-ink text-sm">Selection</span>
+        <span class="font-semibold text-ink text-sm">
+          {t('slidesEditor.selection')}
+        </span>
         <Button
-          aria-label="Close"
-          tooltip="Close"
+          aria-label={t('common.close')}
+          tooltip={t('common.close')}
           size="icon-sm"
           variant="ghost"
           onClick={props.onClose}
@@ -245,7 +254,7 @@ export function SelectionPane(props: {
           disabled={ro()}
           onClick={() => props.onHide(allIds(props.slide.shapes), false)}
         >
-          Show All
+          {t('slidesEditor.showAll')}
         </Button>
         <Button
           size="sm"
@@ -254,14 +263,14 @@ export function SelectionPane(props: {
           disabled={ro()}
           onClick={() => props.onHide(allIds(props.slide.shapes), true)}
         >
-          Hide All
+          {t('slidesEditor.hideAll')}
         </Button>
         <div class="flex-1" />
         <Button
-          aria-label="Bring forward"
+          aria-label={t('slidesEditor.bringForward')}
           size="icon-sm"
           variant="ghost"
-          tooltip="Bring Forward"
+          tooltip={t('slidesEditor.bringForward')}
           data-testid="pptx-selection-forward"
           disabled={
             ro() ||
@@ -276,10 +285,10 @@ export function SelectionPane(props: {
           <ArrowUp class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
         </Button>
         <Button
-          aria-label="Send backward"
+          aria-label={t('slidesEditor.sendBackward')}
           size="icon-sm"
           variant="ghost"
-          tooltip="Send Backward"
+          tooltip={t('slidesEditor.sendBackward')}
           data-testid="pptx-selection-backward"
           disabled={ro() || !position() || position()!.index === 0}
           onClick={() => {
@@ -293,12 +302,14 @@ export function SelectionPane(props: {
       <div
         class="min-h-0 flex-1 overflow-y-auto p-1"
         role="tree"
-        aria-label="Objects on this slide"
+        aria-label={t('slidesEditor.objectsOnSlide')}
       >
         <Show
           when={props.slide.shapes.length > 0}
           fallback={
-            <p class="p-3 text-ink-muted text-xs">This slide has no objects.</p>
+            <p class="p-3 text-ink-muted text-xs">
+              {t('slidesEditor.noObjects')}
+            </p>
           }
         >
           <For each={[...props.slide.shapes].reverse()}>

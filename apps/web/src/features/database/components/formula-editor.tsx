@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { Formula } from '@core/database-sql/generated/types';
 import { fireAndForget } from '@core/util/fireAndForget';
 import FunctionIcon from '@icon/system/regular/function.svg';
@@ -191,16 +192,18 @@ export function FormulaEditor(props: {
     <div class="flex w-[22rem] max-w-[calc(100vw-2rem)] flex-col gap-3 p-3 text-xs text-ink">
       <div class="flex items-center gap-2 font-medium">
         <FunctionIcon class="size-4 text-ink-muted" />
-        {props.own ? 'Edit formula' : 'New formula column'}
+        {props.own
+          ? t('databaseEditor.editFormula')
+          : t('databaseEditor.newFormulaColumn')}
       </div>
       <Show when={naming()}>
         <label class="flex flex-col gap-1">
-          <span class="text-ink-muted">Name</span>
+          <span class="text-ink-muted">{t('databaseEditor.name')}</span>
           <input
             class={inputClasses({ size: 'sm' })}
             value={name()}
             maxlength={200}
-            aria-label="Column name"
+            aria-label={t('databaseEditor.columnName')}
             ref={(element) => queueMicrotask(() => element.select())}
             onInput={(event) => setName(event.currentTarget.value)}
             onKeyDown={onKeyDown}
@@ -208,7 +211,7 @@ export function FormulaEditor(props: {
         </label>
       </Show>
       <label class="flex flex-col gap-1">
-        <span class="text-ink-muted">Formula</span>
+        <span class="text-ink-muted">{t('databaseEditor.formula')}</span>
         <div class="relative">
           <input
             ref={input}
@@ -217,7 +220,7 @@ export function FormulaEditor(props: {
             spellcheck={false}
             autocomplete="off"
             role="combobox"
-            aria-label="Formula"
+            aria-label={t('databaseEditor.formula')}
             aria-autocomplete="list"
             aria-expanded={!!completion()}
             aria-controls={listId}
@@ -248,7 +251,7 @@ export function FormulaEditor(props: {
               <ul
                 id={listId}
                 role="listbox"
-                aria-label="Columns"
+                aria-label={t('databaseEditor.columns')}
                 class="menu-surface absolute top-full right-0 left-0 z-1 mt-1 max-h-48 overflow-y-auto p-1"
               >
                 <For each={open().matches}>
@@ -281,14 +284,18 @@ export function FormulaEditor(props: {
           <Switch>
             <Match when={loadError()}>
               <span class="text-failure-ink">
-                Formulas could not load. Try again.
+                {t('databaseEditor.formulaLoadFailed')}
               </span>
             </Match>
             <Match when={valid()}>
               {(read) => (
                 <span class="text-ink-muted">
-                  Gives a{' '}
-                  <span class="font-medium text-ink">{read().result}</span>
+                  {t('databaseEditor.formulaResult', {
+                    result:
+                      read().result === 'number'
+                        ? t('databaseEditor.formulaResultNumber')
+                        : t('databaseEditor.formulaResultDate'),
+                  })}
                 </span>
               )}
             </Match>
@@ -305,7 +312,7 @@ export function FormulaEditor(props: {
             each={formulaInputs(props.columns, props.own)}
             fallback={
               <span class="text-ink-placeholder">
-                Add a number or date column to use it here.
+                {t('databaseEditor.formulaAddColumn')}
               </span>
             }
           >
@@ -334,9 +341,10 @@ export function FormulaEditor(props: {
           </For>
         </div>
         <p class="text-ink-placeholder">
-          Add days to a date with <code class="font-mono">Due + 7</code>; count
-          the days between dates with <code class="font-mono">Due - Start</code>
-          .
+          {t('databaseEditor.formulaAddDays')}{' '}
+          <code class="font-mono">Due + 7</code>.{' '}
+          {t('databaseEditor.formulaDateDifference')}{' '}
+          <code class="font-mono">Due - Start</code>.
         </p>
       </div>
       <Show when={saveError()}>
@@ -346,7 +354,7 @@ export function FormulaEditor(props: {
       </Show>
       <div class="flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={() => props.onCancel()}>
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button
           variant="primary"
@@ -354,7 +362,7 @@ export function FormulaEditor(props: {
           disabled={!canSave()}
           onClick={() => fireAndForget(save(), 'database')}
         >
-          {pending() ? 'Saving…' : 'Save'}
+          {pending() ? t('databaseEditor.saving') : t('databaseEditor.save')}
         </Button>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   createEffect,
   createSignal,
@@ -262,7 +263,7 @@ function FormulaTextarea(props: FormulaInputProps & { typed?: boolean }) {
             <div
               id={`${id}-list`}
               role="listbox"
-              aria-label="Formula suggestions"
+              aria-label={t('spreadsheetEditor.formulaSuggestions')}
               class="min-h-0 max-h-48 shrink overflow-y-auto overscroll-contain p-1"
             >
               <For each={references()}>
@@ -316,7 +317,7 @@ function FormulaTextarea(props: FormulaInputProps & { typed?: boolean }) {
               <div
                 id={`${id}-list`}
                 role="listbox"
-                aria-label="Formula suggestions"
+                aria-label={t('spreadsheetEditor.formulaSuggestions')}
                 class="min-h-0 max-h-40 shrink overflow-y-auto overscroll-contain p-1"
               >
                 <For each={choices()}>

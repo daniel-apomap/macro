@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import DotsSixVertical from '@icon/system/regular/dots-six-vertical.svg';
 import { cn } from '@ui';
 import type { JSX } from 'solid-js';
@@ -6,9 +7,7 @@ import type { JSX } from 'solid-js';
 export function DragInstructions(props: { id: string }) {
   return (
     <p id={props.id} class="sr-only">
-      Press Space or Enter to pick up. Use the up and down arrow keys to move,
-      Space or Enter to drop, Escape to cancel. The item’s menu also has Move
-      up, Move down and Move to section.
+      {t('formEditor.dragInstructions')}
     </p>
   );
 }
@@ -40,7 +39,7 @@ export function DragHandle(props: {
       aria-label={props.label}
       aria-describedby={props.instructionsId}
       aria-pressed={props.dragging}
-      aria-roledescription="drag handle"
+      aria-roledescription={t('formEditor.dragHandle')}
       disabled={props.disabled}
       class={cn(
         'flex size-7 shrink-0 touch-none items-center justify-center rounded-md text-ink-extra-muted outline-none transition-colors',

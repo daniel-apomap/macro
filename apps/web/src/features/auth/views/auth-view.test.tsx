@@ -124,7 +124,9 @@ describe('email sign-in', () => {
         screen.queryByRole('button', { name: /Google|Microsoft|Apple/ })
       ).toBeNull();
       click('Continue with email');
-      await typeEmail('member@example.test');
+      fireEvent.input(await screen.findByLabelText('Email address'), {
+        target: { value: 'member@example.test' },
+      });
       click('Continue');
       await screen.findByLabelText(/code/i);
     } finally {

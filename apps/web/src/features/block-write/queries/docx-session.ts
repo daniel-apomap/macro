@@ -52,7 +52,15 @@ export type DocxSessionState =
   | { t: 'ready'; doc: LoroDoc }
   /** The uploaded file, read-only, before anyone with edit access opened it. */
   | { t: 'original'; bytes: Uint8Array }
-  | { t: 'error'; message: string };
+  | {
+      t: 'error';
+      reason:
+        | 'newerFormat'
+        | 'noEditableContent'
+        | 'couldNotOpen'
+        | 'couldNotConnect'
+        | 'stillProcessing';
+    };
 
 export type DocxConnection = {
   source: LiveSyncSource;
@@ -206,14 +214,14 @@ export function createDocxSession(options: DocxSessionOptions): DocxSession {
     if (version !== undefined && version > DOCX_FORMAT_VERSION) {
       setState({
         t: 'error',
-        message: 'This document uses a newer format. Update Macro to open it.',
+        reason: 'newerFormat',
       });
       return;
     }
     if (!isDocxSeeded(manager.doc)) {
       setState({
         t: 'error',
-        message: 'This document has no editable content.',
+        reason: 'noEditableContent',
       });
       return;
     }
@@ -248,7 +256,7 @@ export function createDocxSession(options: DocxSessionOptions): DocxSession {
       : [];
     if (failed.length) {
       console.error('DOCX snapshot import failed', failed);
-      setState({ t: 'error', message: 'This document could not be opened.' });
+      setState({ t: 'error', reason: 'couldNotOpen' });
       return;
     }
     if (started) notify();
@@ -293,7 +301,7 @@ export function createDocxSession(options: DocxSessionOptions): DocxSession {
             if (!disposed)
               setState({
                 t: 'error',
-                message: 'Unable to open this document.',
+                reason: 'couldNotOpen',
               });
           });
     });
@@ -304,7 +312,7 @@ export function createDocxSession(options: DocxSessionOptions): DocxSession {
       if (!started)
         setState({
           t: 'error',
-          message: 'Unable to connect to this document.',
+          reason: 'couldNotConnect',
         });
       return;
     }
@@ -316,9 +324,9 @@ export function createDocxSession(options: DocxSessionOptions): DocxSession {
     if (!disposed)
       setState({
         t: 'error',
-        message: thrownResultErrorHasCode(cause, 'CONFLICT')
-          ? 'This document is still processing. Try opening it again shortly.'
-          : 'Unable to open this document.',
+        reason: thrownResultErrorHasCode(cause, 'CONFLICT')
+          ? 'stillProcessing'
+          : 'couldNotOpen',
       });
   });
 

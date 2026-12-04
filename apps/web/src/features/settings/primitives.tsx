@@ -243,6 +243,8 @@ export function SettingsCard(props: {
  */
 export function SettingsRow(props: {
   label: JSX.Element;
+  /** Stable settings search target, independent of the displayed label. */
+  target?: string;
   description?: JSX.Element;
   children?: JSX.Element;
   align?: 'center' | 'start';
@@ -262,9 +264,11 @@ export function SettingsRow(props: {
   return (
     <div
       data-settings-target={
-        typeof props.label === 'string'
-          ? settingsTarget(props.label)
-          : undefined
+        props.target
+          ? settingsTarget(props.target)
+          : typeof props.label === 'string'
+            ? settingsTarget(props.label)
+            : undefined
       }
       tabIndex={-1}
       class={cn(

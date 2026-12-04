@@ -4,6 +4,7 @@ import {
   MobileFilterDrawer,
   useViewControlHotkeys,
 } from '@app/components/view-shell';
+import { t } from '@app/lib/i18n';
 import { useSplitPanelOrThrow } from '@components/app/split-layout/layoutUtils';
 import { EntityIcon } from '@core/component/EntityIcon';
 import FilterIcon from '@icon/system/regular/funnel-simple.svg';
@@ -119,9 +120,15 @@ const FILTER_ICONS = new Map<string, () => JSX.Element>([
 ]);
 
 const FILTER_GROUPS = HOME_TYPE_FILTER_GROUPS.map((group) => ({
-  ...group,
+  id: group.id,
+  get label() {
+    return t('notificationsInbox.type');
+  },
   options: group.options.map((option) => ({
-    ...option,
+    id: option.id,
+    get label() {
+      return option.label;
+    },
     icon: FILTER_ICONS.get(option.id),
   })),
 }));
@@ -186,16 +193,33 @@ function useHomeFilters() {
 const HOME_FILTER_GROUPS: ListFilterGroup<string, string>[] = [
   {
     id: 'read',
-    label: 'Status',
+    get label() {
+      return t('notificationsInbox.status');
+    },
     selectionMode: 'single',
     defaultOptionId: 'all',
     options: [
-      { id: 'unread', label: 'Unread' },
-      { id: 'read', label: 'Read' },
-      { id: 'all', label: 'All' },
+      {
+        id: 'unread',
+        get label() {
+          return t('common.unread');
+        },
+      },
+      {
+        id: 'read',
+        get label() {
+          return t('viewMenus.read');
+        },
+      },
+      {
+        id: 'all',
+        get label() {
+          return t('notificationsInbox.statusAll');
+        },
+      },
     ],
   },
-  ...FILTER_GROUPS.map((group) => ({ ...group, label: 'Type' })),
+  ...FILTER_GROUPS,
 ];
 
 export function HomeFilterDropdown() {
@@ -206,7 +230,9 @@ export function HomeFilterDropdown() {
     scopeId: panel.splitHotkeyScope,
     enabled: panel.isPanelActive,
     filter: {
-      description: 'Filter Home',
+      get description() {
+        return t('workspaceHome.filterHome');
+      },
       run: () => {
         setOpen(true);
       },
@@ -215,11 +241,11 @@ export function HomeFilterDropdown() {
 
   return (
     <ListFilterDropdown
-      label="Filter Home"
+      label={t('workspaceHome.filterHome')}
       customTrigger={
         <Dropdown.Trigger
-          aria-label="Filter Home"
-          tooltip="Filter Home"
+          aria-label={t('workspaceHome.filterHome')}
+          tooltip={t('workspaceHome.filterHome')}
           ref={tourTarget(HOME_TOUR.filter)}
           variant="ghost"
           size={filters.activeCount() ? 'xs' : 'icon-xs'}
@@ -236,7 +262,7 @@ export function HomeFilterDropdown() {
       isGroupActive={filters.isGroupActive}
       onSelectionChange={filters.setSelected}
       onClear={filters.clear}
-      clearLabel="Reset filters"
+      clearLabel={t('notificationsInbox.resetFilters')}
     />
   );
 }
@@ -246,8 +272,8 @@ export function HomeFilterDrawer() {
 
   return (
     <MobileFilterDrawer
-      triggerLabel="Filter Home"
-      label="Home filters"
+      triggerLabel={t('workspaceHome.filterHome')}
+      label={t('workspaceHome.homeFilters')}
       activeCount={filters.activeCount()}
       onClear={filters.clear}
     >

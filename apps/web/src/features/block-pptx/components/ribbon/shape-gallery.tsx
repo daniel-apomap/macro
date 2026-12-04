@@ -3,13 +3,15 @@
  * engine's own preset geometry.
  */
 
+import { t } from '@app/lib/i18n';
 import type { PresetPath } from '@core/pptx-engine/types';
 import { createResource, For, Show } from 'solid-js';
 
-export const SHAPE_CATEGORIES: { label: string; presets: string[] }[] = [
-  { label: 'Lines', presets: ['line', 'arrow'] },
+const SHAPE_CATEGORIES = [
+  { id: 'lines', key: 'slideRibbon.lines', presets: ['line', 'arrow'] },
   {
-    label: 'Rectangles',
+    id: 'rectangles',
+    key: 'slideRibbon.rectangles',
     presets: [
       'rect',
       'roundRect',
@@ -23,7 +25,8 @@ export const SHAPE_CATEGORIES: { label: string; presets: string[] }[] = [
     ],
   },
   {
-    label: 'Basic shapes',
+    id: 'basic',
+    key: 'slideRibbon.basicShapes',
     presets: [
       'ellipse',
       'triangle',
@@ -69,7 +72,8 @@ export const SHAPE_CATEGORIES: { label: string; presets: string[] }[] = [
     ],
   },
   {
-    label: 'Block arrows',
+    id: 'blockArrows',
+    key: 'slideRibbon.blockArrows',
     presets: [
       'rightArrow',
       'leftArrow',
@@ -101,7 +105,8 @@ export const SHAPE_CATEGORIES: { label: string; presets: string[] }[] = [
     ],
   },
   {
-    label: 'Equation shapes',
+    id: 'equation',
+    key: 'slideRibbon.equationShapes',
     presets: [
       'mathPlus',
       'mathMinus',
@@ -112,7 +117,8 @@ export const SHAPE_CATEGORIES: { label: string; presets: string[] }[] = [
     ],
   },
   {
-    label: 'Flowchart',
+    id: 'flowchart',
+    key: 'slideRibbon.flowchart',
     presets: [
       'flowChartProcess',
       'flowChartAlternateProcess',
@@ -145,7 +151,8 @@ export const SHAPE_CATEGORIES: { label: string; presets: string[] }[] = [
     ],
   },
   {
-    label: 'Stars and banners',
+    id: 'starsAndBanners',
+    key: 'slideRibbon.starsAndBanners',
     presets: [
       'irregularSeal1',
       'irregularSeal2',
@@ -170,7 +177,8 @@ export const SHAPE_CATEGORIES: { label: string; presets: string[] }[] = [
     ],
   },
   {
-    label: 'Callouts',
+    id: 'callouts',
+    key: 'slideRibbon.callouts',
     presets: [
       'wedgeRectCallout',
       'wedgeRoundRectCallout',
@@ -187,20 +195,22 @@ export const SHAPE_CATEGORIES: { label: string; presets: string[] }[] = [
       'callout3',
     ],
   },
+] as const;
+
+type ShapeCategory = (typeof SHAPE_CATEGORIES)[number]['id'];
+type ShapePreset = (typeof SHAPE_CATEGORIES)[number]['presets'][number];
+
+export const CLOSED_SHAPE_CATEGORIES: readonly ShapeCategory[] = [
+  'rectangles',
+  'basic',
+  'blockArrows',
+  'flowchart',
+  'starsAndBanners',
+  'callouts',
 ];
 
-/** Readable names: `flowChartDecision` → "Flow chart decision". */
-export function presetLabel(preset: string): string {
-  if (preset === 'rect') return 'Rectangle';
-  if (preset === 'roundRect') return 'Rounded rectangle';
-  if (preset === 'ellipse') return 'Oval';
-  if (preset === 'line') return 'Line';
-  if (preset === 'arrow') return 'Line arrow';
-  const words = preset
-    .replace(/([a-z])([A-Z0-9])/g, '$1 $2')
-    .replace(/([0-9])([A-Za-z])/g, '$1 $2')
-    .toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
+function presetLabel(preset: ShapePreset) {
+  return t(`slideRibbon.shapePreset_${preset}`);
 }
 
 const W = 22;
@@ -232,20 +242,20 @@ export function ShapeGallery(props: {
   ) => Promise<Record<string, PresetPath[]>>;
   onPick: (preset: string) => void;
   /** Categories to show (all by default). */
-  categories?: string[];
+  categories?: readonly ShapeCategory[];
 }) {
   const [paths] = createResource(
     () => props.load,
     (load) =>
       load(
-        SHAPE_CATEGORIES.flatMap((c) => c.presets),
+        SHAPE_CATEGORIES.flatMap<ShapePreset>((c) => c.presets),
         W,
         H
       ).catch(() => ({}) as Record<string, PresetPath[]>)
   );
   const categories = () =>
     props.categories
-      ? SHAPE_CATEGORIES.filter((c) => props.categories!.includes(c.label))
+      ? SHAPE_CATEGORIES.filter((c) => props.categories!.includes(c.id))
       : SHAPE_CATEGORIES;
   return (
     <div class="flex max-h-[60vh] w-[19rem] flex-col gap-1 overflow-y-auto">
@@ -253,10 +263,10 @@ export function ShapeGallery(props: {
         {(category) => (
           <div>
             <div class="px-1 pt-1 pb-0.5 font-medium text-ink-muted text-xs">
-              {category.label}
+              {t(category.key)}
             </div>
             <div class="flex flex-wrap">
-              <For each={category.presets}>
+              <For each={[...category.presets]}>
                 {(preset) => (
                   <button
                     type="button"

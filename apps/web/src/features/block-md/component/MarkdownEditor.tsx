@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { usePending } from '@app/observability/flow';
 import { activeElement } from '@app/signal/focus';
 import { MessageCommentsProvider } from '@block-md/comments/MessageCommentsProvider';
@@ -125,16 +126,10 @@ false && fileFolderDrop;
 const EDITOR_CLICK_TARGET_HEIGHT = 80;
 
 function getBlankMarkdownPlaceholder(canEdit: boolean) {
-  if (!canEdit) return 'This document is blank...';
-
-  const hints = [
-    "'/' for commands",
-    "'@' to reference files",
-    "';' for snippets",
-  ];
-  if (ENABLE_MARKDOWN_AI_GENERATE) hints.push("'space' for AI writing");
-
-  return `Press ${hints.join(', ')}...`;
+  if (!canEdit) return t('markdownControls.blankDocument');
+  return ENABLE_MARKDOWN_AI_GENERATE
+    ? t('markdownControls.blankEditorWithAiHint')
+    : t('markdownControls.blankEditorHint');
 }
 
 export function MarkdownEditor(props: {
@@ -164,7 +159,9 @@ export function MarkdownEditor(props: {
     documentKind === 'task' ? EntityType.TASK : EntityType.DOCUMENT
   );
   const tagApplyTargetLabel = () =>
-    documentKind === 'task' ? 'Task' : 'Document';
+    documentKind === 'task'
+      ? t('markdownControls.task')
+      : t('markdownControls.document');
 
   const saveDocumentMutation = createSaveMarkdownDocumentMutation();
   const {
@@ -344,7 +341,7 @@ export function MarkdownEditor(props: {
         highlightNodeId_
       );
       if (!found) {
-        toast.failure('Document reference not found');
+        toast.failure(t('markdownControls.documentReferenceNotFound'));
       }
     }
   });
@@ -713,7 +710,7 @@ export function MarkdownEditor(props: {
           role="textbox"
           aria-multiline="true"
           aria-readonly={!isContentEditable()}
-          aria-label="Document content"
+          aria-label={t('markdownControls.documentContent')}
           class="ph-no-capture w-full max-w-full min-h-52"
           classList={{
             'select-auto': !canEdit(),

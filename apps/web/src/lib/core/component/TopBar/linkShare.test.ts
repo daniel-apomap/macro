@@ -203,6 +203,7 @@ describe('getShareStatus', () => {
 
 it('reports default team sharing instead of claiming the project is private', () => {
   expect(getShareStatus(null, false, 'view')).toEqual({
+    kind: 'team',
     label: 'Team',
     tooltip: "Shared directly with the owner's team.",
   });

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import PlusIcon from '@icon/system/regular/plus.svg';
 import type { ColumnDetail } from '@service-storage/generated/schemas/columnDetail';
@@ -58,11 +59,11 @@ export function AddColumnMenu(props: {
         variant="ghost"
         size="sm"
         disabled={pending()}
-        aria-label={props.label ?? 'Add column'}
+        aria-label={props.label ?? t('databaseEditor.addColumn')}
         onClick={() => fireAndForget(add(), 'database-view')}
       >
         <PlusIcon class="size-3.5" />
-        {props.label ?? 'Add column'}
+        {props.label ?? t('databaseEditor.addColumn')}
       </Button>
       <Show when={error()}>
         <span

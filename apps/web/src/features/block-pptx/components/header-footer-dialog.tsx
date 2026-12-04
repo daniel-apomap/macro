@@ -6,6 +6,7 @@
  * later.
  */
 
+import { t } from '@app/lib/i18n';
 import type { DeckOutline, SlideOutline } from '@core/pptx-engine/types';
 import X from '@icon/system/regular/x.svg';
 import { Button } from '@ui/components/Button';
@@ -129,6 +130,7 @@ export function HeaderFooterDialog(props: {
   return (
     <Dialog
       open
+      aria-label={t('slidesEditor.headerFooter')}
       onOpenChange={(open) => !open && props.onClose()}
       class="w-[min(560px,94vw)]"
     >
@@ -136,19 +138,21 @@ export function HeaderFooterDialog(props: {
         class="relative flex flex-col gap-3 p-4"
         data-testid="pptx-header-footer"
       >
-        <h2 class="font-semibold text-ink text-sm">Header and Footer</h2>
+        <h2 class="font-semibold text-ink text-sm">
+          {t('slidesEditor.headerFooter')}
+        </h2>
         <div class="flex border-edge-muted border-b text-xs">
           <span class="-mb-px border-accent border-b-2 px-2 pb-1.5 font-medium text-ink">
-            Slide
+            {t('slidesEditor.slide')}
           </span>
         </div>
-        <div class="flex gap-5">
+        <div class="flex flex-wrap gap-5 sm:flex-nowrap">
           <fieldset class="flex min-w-0 flex-1 flex-col gap-2">
             <legend class="mb-2 font-medium text-ink-muted text-xs">
-              Include on slide
+              {t('slidesEditor.includeOnSlide')}
             </legend>
             <Check
-              label="Date and time"
+              label={t('slidesEditor.dateAndTime')}
               checked={form.date}
               disabled={ro()}
               testId="pptx-hf-date"
@@ -156,7 +160,7 @@ export function HeaderFooterDialog(props: {
             />
             <div class="ml-5.5 flex flex-col gap-1.5">
               <Radio
-                label="Update automatically"
+                label={t('slidesEditor.updateAutomatically')}
                 checked={form.dateMode === 'auto'}
                 disabled={ro() || !form.date}
                 testId="pptx-hf-date-auto"
@@ -167,7 +171,7 @@ export function HeaderFooterDialog(props: {
                   size: 'sm',
                   class: 'ml-5.5 w-[calc(100%-1.375rem)] text-sm',
                 })}
-                aria-label="Date format"
+                aria-label={t('slidesEditor.dateFormat')}
                 data-testid="pptx-hf-date-format"
                 disabled={ro() || !form.date || form.dateMode !== 'auto'}
                 value={form.dateFormat}
@@ -185,7 +189,7 @@ export function HeaderFooterDialog(props: {
                 </For>
               </select>
               <Radio
-                label="Fixed"
+                label={t('slidesEditor.fixed')}
                 checked={form.dateMode === 'fixed'}
                 disabled={ro() || !form.date}
                 testId="pptx-hf-date-fixed"
@@ -194,7 +198,7 @@ export function HeaderFooterDialog(props: {
               <Input
                 size="sm"
                 class="ml-5.5 w-[calc(100%-1.375rem)] text-sm"
-                aria-label="Fixed date"
+                aria-label={t('slidesEditor.fixedDate')}
                 data-testid="pptx-hf-date-fixed-text"
                 disabled={ro() || !form.date || form.dateMode !== 'fixed'}
                 value={form.dateText}
@@ -202,14 +206,14 @@ export function HeaderFooterDialog(props: {
               />
             </div>
             <Check
-              label="Slide number"
+              label={t('slidesEditor.slideNumber')}
               checked={form.slideNumber}
               disabled={ro()}
               testId="pptx-hf-slide-number"
               onChange={(v) => setForm('slideNumber', v)}
             />
             <Check
-              label="Footer"
+              label={t('slidesEditor.footer')}
               checked={form.footer}
               disabled={ro()}
               testId="pptx-hf-footer"
@@ -218,7 +222,7 @@ export function HeaderFooterDialog(props: {
             <Input
               size="sm"
               class="ml-5.5 w-[calc(100%-1.375rem)] text-sm"
-              aria-label="Footer text"
+              aria-label={t('slidesEditor.footerText')}
               data-testid="pptx-hf-footer-text"
               disabled={ro() || !form.footer}
               value={form.footerText}
@@ -226,7 +230,7 @@ export function HeaderFooterDialog(props: {
             />
             <div class="mt-2">
               <Check
-                label="Don't show on title slide"
+                label={t('slidesEditor.hideOnTitleSlide')}
                 checked={form.notOnTitle}
                 disabled={ro()}
                 testId="pptx-hf-not-on-title"
@@ -235,7 +239,9 @@ export function HeaderFooterDialog(props: {
             </div>
           </fieldset>
           <div class="flex w-40 shrink-0 flex-col gap-2">
-            <span class="font-medium text-ink-muted text-xs">Preview</span>
+            <span class="font-medium text-ink-muted text-xs">
+              {t('slidesEditor.preview')}
+            </span>
             <Preview
               form={form}
               aspect={props.deck.height / props.deck.width}
@@ -244,7 +250,7 @@ export function HeaderFooterDialog(props: {
         </div>
         <div class="flex items-center justify-end gap-2 pt-1">
           <Button size="sm" variant="ghost" onClick={props.onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             size="sm"
@@ -253,12 +259,14 @@ export function HeaderFooterDialog(props: {
             disabled={ro()}
             tooltip={
               props.selectedCount > 1
-                ? `Apply to the ${props.selectedCount} selected slides`
-                : 'Apply to this slide'
+                ? t('slidesEditor.applySelected', {
+                    count: props.selectedCount,
+                  })
+                : t('slidesEditor.applyCurrentSlide')
             }
             onClick={() => apply(false)}
           >
-            Apply
+            {t('slidesEditor.apply')}
           </Button>
           <Button
             size="sm"
@@ -267,12 +275,12 @@ export function HeaderFooterDialog(props: {
             disabled={ro()}
             onClick={() => apply(true)}
           >
-            Apply to All
+            {t('slidesEditor.applyAll')}
           </Button>
         </div>
         <Button
-          aria-label="Close"
-          tooltip="Close"
+          aria-label={t('common.close')}
+          tooltip={t('common.close')}
           size="icon-sm"
           variant="ghost"
           class="absolute top-3 right-3"

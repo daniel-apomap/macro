@@ -4,6 +4,7 @@
  * Design ▸ Slide Size; and Home ▸ Section.
  */
 
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import CalendarBlank from '@icon/system/regular/calendar-blank.svg';
 import Hash from '@icon/system/regular/hash.svg';
@@ -61,31 +62,31 @@ export function HeaderFooterButtons() {
   return (
     <Show when={env.deckSetup}>
       <RibbonTextButton
-        aria-label="Header & Footer"
+        aria-label={t('slidesEditor.headerFooter')}
         disabled={env.readonly()}
         data-testid="pptx-insert-header-footer"
         onClick={open}
       >
         <HeaderFooterIcon />
-        Header & Footer
+        {t('slidesEditor.headerFooter')}
       </RibbonTextButton>
       <RibbonTextButton
-        aria-label="Date & Time"
+        aria-label={t('slidesEditor.dateAndTime')}
         disabled={env.readonly()}
         data-testid="pptx-insert-date-time"
         onClick={open}
       >
         <CalendarBlank />
-        Date & Time
+        {t('slidesEditor.dateAndTime')}
       </RibbonTextButton>
       <RibbonTextButton
-        aria-label="Slide Number"
+        aria-label={t('slidesEditor.slideNumber')}
         disabled={env.readonly()}
         data-testid="pptx-insert-slide-number"
         onClick={open}
       >
         <Hash />
-        Slide Number
+        {t('slidesEditor.slideNumber')}
       </RibbonTextButton>
     </Show>
   );
@@ -105,10 +106,10 @@ export function SlideSizeGroup() {
   return (
     <Show when={env.deckSetup}>
       {(setup) => (
-        <RibbonGroup label="Customize">
+        <RibbonGroup label={t('slidesEditor.customize')}>
           <RibbonPopover
-            label="Slide Size"
-            text="Slide Size"
+            label={t('slidesEditor.slideSize')}
+            text={t('slidesEditor.slideSize')}
             icon={<AspectIcon ratio={ratio()} />}
             disabled={env.readonly()}
             testId="pptx-slide-size"
@@ -117,7 +118,7 @@ export function SlideSizeGroup() {
             {(close) => (
               <div class="flex w-56 flex-col">
                 <PopoverItem
-                  label="Standard (4:3)"
+                  label={t('slidesEditor.standardSize')}
                   icon={<AspectIcon ratio={4 / 3} />}
                   active={preset() === 'screen4x3'}
                   testId="pptx-slide-size-standard"
@@ -127,7 +128,7 @@ export function SlideSizeGroup() {
                   }}
                 />
                 <PopoverItem
-                  label="Widescreen (16:9)"
+                  label={t('slidesEditor.widescreenSize')}
                   icon={<AspectIcon ratio={16 / 9} />}
                   active={preset() === 'widescreen'}
                   testId="pptx-slide-size-widescreen"
@@ -138,7 +139,7 @@ export function SlideSizeGroup() {
                 />
                 <div class="my-1 h-px bg-edge-muted" />
                 <PopoverItem
-                  label="Custom Slide Size…"
+                  label={t('slidesEditor.customSlideSize')}
                   testId="pptx-slide-size-custom"
                   onClick={() => {
                     close();
@@ -164,7 +165,7 @@ export function SectionMenu() {
         const none = () => s.list().length === 0;
         return (
           <RibbonPopover
-            label="Section"
+            label={t('slidesEditor.section')}
             icon={
               <svg viewBox="0 0 16 16" class="size-3.5" aria-hidden="true">
                 <path
@@ -175,14 +176,14 @@ export function SectionMenu() {
                 <path d="M2 1.5l2.5 1.5L2 4.5z" class="fill-current" />
               </svg>
             }
-            text="Section"
+            text={t('slidesEditor.section')}
             disabled={env.readonly()}
             testId="pptx-section-menu"
           >
             {(close) => (
               <div class="flex w-52 flex-col">
                 <PopoverItem
-                  label="Add Section"
+                  label={t('slidesEditor.addSection')}
                   testId="pptx-section-add"
                   onClick={() => {
                     close();
@@ -190,7 +191,7 @@ export function SectionMenu() {
                   }}
                 />
                 <PopoverItem
-                  label="Rename Section"
+                  label={t('slidesEditor.renameSection')}
                   testId="pptx-section-rename-current"
                   disabled={none()}
                   onClick={() => {
@@ -199,7 +200,7 @@ export function SectionMenu() {
                   }}
                 />
                 <PopoverItem
-                  label="Remove Section"
+                  label={t('slidesEditor.removeSection')}
                   testId="pptx-section-remove"
                   disabled={none()}
                   onClick={() => {
@@ -209,7 +210,7 @@ export function SectionMenu() {
                   }}
                 />
                 <PopoverItem
-                  label="Remove All Sections"
+                  label={t('slidesEditor.removeAllSections')}
                   testId="pptx-section-remove-all"
                   disabled={none()}
                   onClick={() => {
@@ -219,7 +220,7 @@ export function SectionMenu() {
                 />
                 <div class="my-1 h-px bg-edge-muted" />
                 <PopoverItem
-                  label="Collapse All"
+                  label={t('slidesEditor.collapseAll')}
                   testId="pptx-section-collapse-all"
                   disabled={none()}
                   onClick={() => {
@@ -228,7 +229,7 @@ export function SectionMenu() {
                   }}
                 />
                 <PopoverItem
-                  label="Expand All"
+                  label={t('slidesEditor.expandAll')}
                   testId="pptx-section-expand-all"
                   disabled={none()}
                   onClick={() => {

@@ -2,6 +2,7 @@ import { createGraphicsEditor, insertShapesCommand } from '@macro-inc/graphics';
 import { attachCameraControls } from '@macro-inc/graphics/browser';
 import { createRoot } from 'solid-js';
 import { afterEach, expect, it, vi } from 'vitest';
+import { CANVAS_SURFACE_CLASS } from '../constants';
 import { createCanvasState } from './create-canvas-state';
 import { attachTextInput } from './text-input';
 
@@ -37,7 +38,8 @@ function setup() {
   ]);
   const root = document.createElement('div'),
     viewport = document.createElement('div');
-  viewport.setAttribute('aria-label', 'Graphics canvas');
+  viewport.classList.add(CANVAS_SURFACE_CLASS);
+  viewport.setAttribute('aria-label', 'Grafik-Canvas');
   root.append(viewport);
   document.body.append(root);
   viewport.setPointerCapture = vi.fn();

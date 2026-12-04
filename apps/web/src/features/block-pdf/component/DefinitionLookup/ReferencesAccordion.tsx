@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { Accordion } from '@kobalte/core/accordion';
 import { Scrollbars } from 'solid-custom-scrollbars';
 import { createMemo, createSignal, Index, Show } from 'solid-js';
@@ -41,8 +42,7 @@ export function ReferencesAccordion(props: IProps) {
   return (
     <>
       <DefinitionCount>
-        Found {references().length} reference
-        <Show when={references().length !== 1}>s</Show>
+        {t('pdfEditor.foundReferences', { count: references().length })}
       </DefinitionCount>
       <Scrollbars
         autoHide
@@ -67,29 +67,35 @@ export function ReferencesAccordion(props: IProps) {
                     class={'pinned-terms'}
                     style={accordionCardStyles}
                   >
-                    <button
-                      class="flex flex-row w-full justify-between"
-                      style={accordionHeadStyles}
-                      on:click={(e) => {
-                        e.stopPropagation();
-                        setExpandedItem([idx.toString()]);
-                      }}
-                    >
-                      <AccordionText>
-                        <Show
-                          when={section()}
-                          fallback={<>On page {r().pageNum + 1}</>}
-                        >
-                          {(section) => (
-                            <>
-                              In {section().fullDescriptor} on page{' '}
-                              {r().pageNum + 1}
-                            </>
-                          )}
-                        </Show>
-                      </AccordionText>
-                      <OpenRefInNewTabIcon reference={r()} term={props.term} />
-                    </button>
+                    <div class="w-full" style={accordionHeadStyles}>
+                      <button
+                        type="button"
+                        class="min-w-0 flex-1 text-start"
+                        on:click={(e) => {
+                          e.stopPropagation();
+                          setExpandedItem([idx.toString()]);
+                        }}
+                      >
+                        <AccordionText>
+                          <Show
+                            when={section()}
+                            fallback={t('pdfEditor.onPage', {
+                              page: r().pageNum + 1,
+                            })}
+                          >
+                            {(section) => (
+                              <>
+                                {t('pdfEditor.sectionOnPage', {
+                                  section: section().fullDescriptor,
+                                  page: r().pageNum + 1,
+                                })}
+                              </>
+                            )}
+                          </Show>
+                        </AccordionText>
+                      </button>
+                      <OpenRefInNewTabIcon reference={r()} />
+                    </div>
                     <Accordion.Content>
                       <div style={accordionCollapseStyles}>{r().context}</div>
                     </Accordion.Content>

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import ArrowsOutSimple from '@icon/system/regular/arrows-out-simple.svg';
 import CaretDown from '@icon/system/regular/caret-down.svg';
 import PencilSimple from '@icon/system/regular/pencil-simple.svg';
@@ -73,8 +74,12 @@ export function TableMenu(props: {
           modal={false}
         >
           <Dropdown.Trigger
-            aria-label={`Table ${props.table.name} menu`}
-            tooltip={`Table ${props.table.name} menu`}
+            aria-label={t('spreadsheetEditor.tableMenu', {
+              table: props.table.name,
+            })}
+            tooltip={t('spreadsheetEditor.tableMenu', {
+              table: props.table.name,
+            })}
             variant="ghost"
             size="xs"
             tabIndex={-1}
@@ -98,24 +103,29 @@ export function TableMenu(props: {
               <Dropdown.GroupLabel class="h-auto flex-col items-start py-1">
                 <span class="font-medium text-ink">{props.table.name}</span>
                 <span>
-                  {props.table.range} · formulas use {props.table.name}
+                  {t('spreadsheetEditor.tableFormulaName', {
+                    range: props.table.range,
+                    table: props.table.name,
+                  })}
                   [Column]
                 </span>
               </Dropdown.GroupLabel>
               <Dropdown.Item closeOnSelect onSelect={props.onRename}>
                 <PencilSimple class="size-4" />
-                Rename table
+                {t('spreadsheetEditor.renameTable')}
               </Dropdown.Item>
               <Dropdown.Item closeOnSelect onSelect={props.onAdjustRange}>
                 <ArrowsOutSimple class="size-4" />
-                Adjust table range…
+                {t('spreadsheetEditor.openAdjustTableRange')}
               </Dropdown.Item>
             </Dropdown.Group>
             <Dropdown.Group>
-              <Dropdown.GroupLabel>Color</Dropdown.GroupLabel>
+              <Dropdown.GroupLabel>
+                {t('spreadsheetEditor.color')}
+              </Dropdown.GroupLabel>
               <div
                 role="radiogroup"
-                aria-label="Table color"
+                aria-label={t('spreadsheetEditor.tableColor')}
                 class="grid grid-cols-5 gap-1.5 px-2 pb-1.5"
               >
                 <For each={TABLE_COLORS}>
@@ -124,8 +134,8 @@ export function TableMenu(props: {
                       type="button"
                       role="radio"
                       aria-checked={color() === choice.color}
-                      aria-label={choice.label}
-                      title={choice.label}
+                      aria-label={t(`spreadsheetEditor.color-${choice.label}`)}
+                      title={t(`spreadsheetEditor.color-${choice.label}`)}
                       class="size-6 rounded-full border-2 outline-none focus-visible:ring-2 focus-visible:ring-accent touch:size-9"
                       classList={{
                         'border-ink': color() === choice.color,
@@ -139,35 +149,37 @@ export function TableMenu(props: {
               </div>
             </Dropdown.Group>
             <Dropdown.Group>
-              <Dropdown.GroupLabel>Formatting</Dropdown.GroupLabel>
-              {option('Alternating colors', 'bandedRows')}
-              {option('Banded columns', 'bandedColumns')}
-              {option('Bold first column', 'firstColumn')}
-              {option('Bold last column', 'lastColumn')}
+              <Dropdown.GroupLabel>
+                {t('spreadsheetEditor.formatting')}
+              </Dropdown.GroupLabel>
+              {option(t('spreadsheetEditor.bandedRows'), 'bandedRows')}
+              {option(t('spreadsheetEditor.bandedColumns'), 'bandedColumns')}
+              {option(t('spreadsheetEditor.boldFirstColumn'), 'firstColumn')}
+              {option(t('spreadsheetEditor.boldLastColumn'), 'lastColumn')}
               <Dropdown.CheckboxItem
                 closeOnSelect={false}
                 checked={props.table.totalsRow}
                 onChange={props.onTotalsRow}
               >
-                Footer row with totals
+                {t('spreadsheetEditor.totalsRow')}
               </Dropdown.CheckboxItem>
             </Dropdown.Group>
             <Dropdown.Group>
               <Dropdown.Item closeOnSelect onSelect={props.onGroupBy}>
                 <Rows class="size-4" />
-                Group by view…
+                {t('spreadsheetEditor.openGroupBy')}
               </Dropdown.Item>
               <Show when={props.table.filters}>
                 <Dropdown.Item closeOnSelect onSelect={props.onClearFilters}>
                   <XCircle class="size-4" />
-                  Clear all filters
+                  {t('spreadsheetEditor.clearAllFilters')}
                 </Dropdown.Item>
               </Show>
             </Dropdown.Group>
             <Dropdown.Group>
               <Dropdown.Item closeOnSelect onSelect={props.onConvertToRange}>
                 <SelectionAll class="size-4" />
-                Convert to range
+                {t('spreadsheetEditor.convertToRange')}
               </Dropdown.Item>
               <Dropdown.Item
                 closeOnSelect
@@ -175,7 +187,7 @@ export function TableMenu(props: {
                 onSelect={props.onDelete}
               >
                 <Trash class="size-4" />
-                Delete table
+                {t('spreadsheetEditor.deleteTable')}
               </Dropdown.Item>
             </Dropdown.Group>
           </Dropdown.Content>

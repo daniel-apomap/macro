@@ -19,7 +19,7 @@ import { useQueryAccount } from '@queries/auth/use-query-account';
 import { batch, createMemo, createSignal, on, onCleanup } from 'solid-js';
 import { match } from 'ts-pattern';
 import type { TaskDateRangeDraft } from '../components/task-due-date-range-dialog';
-import { taskStartDateBucketLabel } from '../constants';
+import { taskDueDateBucketLabel, taskStartDateBucketLabel } from '../constants';
 import {
   isTaskDueDateBucket,
   isTaskStartDateBucket,
@@ -183,7 +183,10 @@ export function useTaskFilters() {
         defaultOptionId: 'any',
         options: [
           { id: 'any', label: t('viewMenus.anyDueDate') },
-          ...TASK_DUE_DATE_BUCKETS,
+          ...TASK_DUE_DATE_BUCKETS.map(({ id }) => ({
+            id,
+            label: taskDueDateBucketLabel(id),
+          })),
           { id: 'has_due_date', label: t('viewMenus.hasDueDate') },
           {
             id: 'range',

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { For } from 'solid-js';
 
 // Matches SpreadsheetGrid at 100% zoom so the grid replaces this in place.
@@ -23,7 +24,7 @@ function placeholder(row: number, column: number) {
 
 /** Loading state shaped like the grid, with a shimmer sweeping across it. */
 export function SpreadsheetSkeleton(props: { label?: string }) {
-  const label = () => props.label ?? 'Opening spreadsheet';
+  const label = () => props.label ?? t('spreadsheetEditor.openingSpreadsheet');
   return (
     <div
       role="status"

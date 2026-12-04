@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import { getCallExitPath } from '@channel/Call/call-exit';
 import { HeaderIsland } from '@components/app/split-layout/components/HeaderIsland';
 import type { BackgroundEffect } from '@core/media/background-effect';
@@ -197,7 +198,7 @@ export function MeetingPage(props: {
             <Button
               variant="ghost"
               size="icon-lg"
-              aria-label="Back"
+              aria-label={t('common.back')}
               onClick={props.onBack}
             >
               <ArrowLeft class="size-6" />
@@ -223,7 +224,7 @@ export function MeetingPage(props: {
                   class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-muted hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
                 >
                   <ArrowLeft class="size-4" />
-                  Back to Macro
+                  {t('workspaceComms.backToMacro')}
                 </a>
               </Show>
             }
@@ -234,7 +235,7 @@ export function MeetingPage(props: {
               class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-muted hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
             >
               <ArrowLeft class="size-4" />
-              Back to Macro
+              {t('workspaceComms.backToMacro')}
             </button>
           </Show>
           <Show
@@ -243,16 +244,18 @@ export function MeetingPage(props: {
               <div class="flex items-center gap-3">
                 <Phone class="size-6 text-accent" />
                 <div>
-                  <p class="text-xs font-medium text-ink-muted">Macro Calls</p>
+                  <p class="text-xs font-medium text-ink-muted">
+                    {t('workspaceComms.macroCalls')}
+                  </p>
                   <h1 class="text-lg font-semibold">
-                    {ready()?.title || 'Call'}
+                    {ready()?.title || t('create.callLabel')}
                   </h1>
                 </div>
               </div>
             }
           >
             <MeetingCallHeading
-              title={ready()?.title || 'Call'}
+              title={ready()?.title || t('create.callLabel')}
               onRename={props.onRename}
             />
           </Show>
@@ -264,7 +267,7 @@ export function MeetingPage(props: {
             class="flex flex-1 items-center justify-center text-ink-muted"
             role="status"
           >
-            Leaving call…
+            {t('workspaceComms.leavingCall')}
           </div>
         </Match>
         <Match when={inCall()}>
@@ -286,23 +289,26 @@ export function MeetingPage(props: {
             class="flex flex-1 items-center justify-center text-ink-muted"
             role="status"
           >
-            Loading call…
+            {t('workspaceComms.loadingCall')}
           </div>
         </Match>
         <Match when={props.source().kind === 'unavailable'}>
           <div class="m-auto max-w-md text-center">
-            <h2 class="text-2xl font-semibold">This call is unavailable</h2>
+            <h2 class="text-2xl font-semibold">
+              {t('workspaceComms.callUnavailable')}
+            </h2>
             <p class="mt-3 text-ink-muted">
-              The link may have expired or the call may have been canceled. Ask
-              the organizer for a new link.
+              {t('workspaceComms.callUnavailableHelp')}
             </p>
           </div>
         </Match>
         <Match when={membersOnly()}>
           <div class="m-auto max-w-md text-center">
-            <h2 class="text-2xl font-semibold">{ready()?.title || 'Call'}</h2>
+            <h2 class="text-2xl font-semibold">
+              {ready()?.title || t('create.callLabel')}
+            </h2>
             <p class="mt-3 text-ink-muted">
-              This call is for Macro members. Sign in to join.
+              {t('workspaceComms.callMembersOnly')}
             </p>
             <Button
               variant="ghost"
@@ -310,7 +316,7 @@ export function MeetingPage(props: {
               class="mt-6 bg-hover text-ink not-touch:not-disabled:hover:bg-active focus-visible:outline-2 focus-visible:outline-accent"
               onClick={() => props.onSignIn?.()}
             >
-              Sign in
+              {t('workspaceComms.signIn')}
             </Button>
           </div>
         </Match>
@@ -338,15 +344,15 @@ export function MeetingPage(props: {
                   <div>
                     <h2 class="text-2xl font-semibold">
                       {session.hasLeft()
-                        ? 'You left the call'
+                        ? t('workspaceComms.leftCall')
                         : props.startCall
-                          ? 'Ready to start?'
-                          : 'Ready to join?'}
+                          ? t('workspaceComms.readyToStart')
+                          : t('workspaceComms.readyToJoin')}
                     </h2>
                     <Show when={ready()?.scheduledStart}>
                       {(start) => (
                         <p class="mt-2 text-sm text-ink-muted">
-                          {new Date(start()).toLocaleString([], {
+                          {new Date(start()).toLocaleString(formatLocale(), {
                             weekday: 'short',
                             month: 'short',
                             day: 'numeric',
@@ -365,15 +371,15 @@ export function MeetingPage(props: {
                   when={!props.authenticated()}
                   fallback={
                     <p class="text-sm text-ink-muted">
-                      Joining as {props.author()}
+                      {t('workspaceComms.joiningAs', { name: props.author() })}
                     </p>
                   }
                 >
                   <label class="flex flex-col gap-2 text-sm font-medium">
-                    Your name
+                    {t('workspaceComms.yourName')}
                     <Input
                       size="lg"
-                      placeholder="Enter your name"
+                      placeholder={t('workspaceComms.enterYourName')}
                       autocomplete="name"
                       value={name()}
                       maxLength={80}
@@ -392,7 +398,7 @@ export function MeetingPage(props: {
                   when={session.joinedCallId() && !props.session.isInCall()}
                 >
                   <p role="status" class="text-sm text-ink-muted">
-                    You were disconnected. Join again to reconnect.
+                    {t('workspaceComms.disconnected')}
                   </p>
                 </Show>
                 <Show
@@ -418,18 +424,17 @@ export function MeetingPage(props: {
                   <Phone class="size-5" />
                   {session.joining()
                     ? props.startCall
-                      ? 'Starting…'
-                      : 'Joining…'
+                      ? t('workspaceComms.startingCall')
+                      : t('workspaceComms.joiningCall')
                     : session.hasLeft()
-                      ? 'Rejoin call'
+                      ? t('workspaceComms.rejoinCall')
                       : props.startCall
-                        ? 'Start call'
-                        : 'Join call'}
+                        ? t('workspaceComms.startCall')
+                        : t('channelComposer.joinCall')}
                 </Button>
                 <Show when={import.meta.env.MODE !== 'selfhost'}>
                   <p class="text-xs text-ink-muted">
-                    Calls are recorded and transcribed for the organizer and
-                    Macro participants.
+                    {t('workspaceComms.recordingDisclosure')}
                   </p>
                 </Show>
               </form>

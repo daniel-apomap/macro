@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { MobileDrawer } from '@components/app/mobile/MobileDrawer';
 import type { SplitFileMenuActionGroups } from '@components/app/split-layout/context';
 import { useSplitPanelOrThrow } from '@components/app/split-layout/layoutUtils';
@@ -22,11 +23,19 @@ export function SpreadsheetDraftMenu(props: {
   const groups = createMemo<SplitFileMenuActionGroups>(() => ({
     entity: [],
     sender: [],
-    macro: [{ label: 'Ask Macro', icon: Sparkle, action: props.onAsk }],
+    macro: [
+      {
+        label: t('entityActions.askMacro'),
+        icon: Sparkle,
+        action: props.onAsk,
+      },
+    ],
     notifications: [],
-    sharing: [{ label: 'Share', icon: Share, action: props.onShare }],
+    sharing: [
+      { label: t('entityActions.share'), icon: Share, action: props.onShare },
+    ],
     file: props.onRename
-      ? [{ label: 'Rename', icon: Rename, action: props.onRename }]
+      ? [{ label: t('common.rename'), icon: Rename, action: props.onRename }]
       : [],
     delete: [],
   }));
@@ -48,14 +57,14 @@ export function SpreadsheetDraftMenu(props: {
       fallback={
         <Dropdown open={props.open} onOpenChange={props.onOpenChange}>
           <Dropdown.Trigger
-            aria-label="File actions"
-            tooltip="File actions"
+            aria-label={t('splitMenu.fileActions')}
+            tooltip={t('splitMenu.fileActions')}
             size="icon-sm"
             variant="ghost"
           >
             <DotsThree class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
           </Dropdown.Trigger>
-          <Dropdown.Content class="w-64">
+          <Dropdown.Content class="min-w-64 max-w-[calc(100vw-1rem)]">
             <Dropdown.Group>
               <For each={actions()}>
                 {(action) => (
@@ -89,7 +98,7 @@ export function SpreadsheetDraftMenu(props: {
       >
         <MobileDrawer.Portal>
           <MobileDrawer.Overlay />
-          <MobileDrawer.Content aria-label="File actions">
+          <MobileDrawer.Content aria-label={t('splitMenu.fileActions')}>
             <MobileDrawer.Handle />
             <MobileDrawer.ScrollBody>
               <MobileDrawer.Section>

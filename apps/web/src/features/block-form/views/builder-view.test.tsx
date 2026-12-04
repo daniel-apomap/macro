@@ -1,3 +1,4 @@
+import { interfaceLanguageReady, setInterfaceLanguage } from '@app/lib/i18n';
 import * as mobile from '@core/mobile/isMobile';
 import {
   cleanup,
@@ -53,6 +54,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  setInterfaceLanguage('en');
   animationStyle.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -246,6 +248,48 @@ describe('BuilderView', () => {
       'q-team',
     ]);
     expect(questions[1].widget).toBe('short');
+  });
+
+  it('focuses an inserted question in German without translating its saved name', async () => {
+    setInterfaceLanguage('de');
+    await interfaceLanguageReady(5000);
+    const detail = rsvp();
+    const { context, setDetail } = mount({ detail });
+    const createColumn = vi
+      .spyOn(context.columns('database-1', 'table-1'), 'create')
+      .mockImplementation((column) => {
+        setDetail({
+          ...detail,
+          columns: [
+            ...detail.columns,
+            {
+              ...column,
+              options: column.options.map((option) => ({
+                ...option,
+                color: null,
+              })),
+            },
+          ],
+        });
+        return okAsync(undefined);
+      });
+    const trigger = screen.getByRole('button', { name: 'Frage hinzufügen' });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    await vi.advanceTimersByTimeAsync(0);
+    const item = screen.getByRole('menuitem', { name: 'Kurzantwort' });
+    item.focus();
+    fireEvent.keyDown(item, { key: 'Enter' });
+    await vi.advanceTimersByTimeAsync(100);
+
+    const question = screen.getByRole<HTMLInputElement>('textbox', {
+      name: 'Frage',
+    });
+    expect(document.activeElement).toBe(question);
+    expect(question.value).toBe('Untitled question');
+    expect(createColumn).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Untitled question' })
+    );
   });
 
   it.each(['Section', 'Gate'])(

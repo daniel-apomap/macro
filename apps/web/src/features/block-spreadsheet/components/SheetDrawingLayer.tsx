@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import ImageIcon from '@icon/system/regular/image.svg';
 import PencilSimple from '@icon/system/regular/pencil-simple.svg';
 import type {
@@ -129,15 +130,23 @@ export function SheetDrawingLayer(props: {
         const label = () => {
           const value = drawing();
           if (!value) return '';
-          if (value.type === 'chart')
-            return `Chart${value.chart.title ? `: ${value.chart.title}` : value.name ? `: ${value.name}` : ''}`;
+          if (value.type === 'chart') {
+            const title = value.chart.title || value.name;
+            return title
+              ? t('spreadsheetEditor.namedChart', { title })
+              : t('spreadsheetEditor.drawing-chart');
+          }
           if (value.type === 'shape')
             return (
               shapeText(value.shape, props.cellText).slice(0, 200) ||
               value.name ||
-              'Shape'
+              t('spreadsheetEditor.drawing-shape')
             );
-          return value.description ?? value.name ?? 'Image';
+          return (
+            value.description ??
+            value.name ??
+            t('spreadsheetEditor.drawing-image')
+          );
         };
         // Lines may have no height or width; they are pressed in a margin.
         const target = () => {
@@ -180,7 +189,9 @@ export function SheetDrawingLayer(props: {
               <div
                 role="figure"
                 aria-label={label()}
-                aria-roledescription={drawing()?.type ?? 'image'}
+                aria-roledescription={t(
+                  `spreadsheetEditor.drawing-${drawing()?.type ?? 'image'}`
+                )}
                 tabIndex={-1}
                 data-drawing={id}
                 class="absolute z-[3] outline-none"
@@ -397,8 +408,11 @@ export function SheetDrawingLayer(props: {
                   <Show when={drawing()?.type === 'chart'}>
                     <button
                       type="button"
-                      aria-label="Edit chart"
-                      title="Edit chart (Enter)"
+                      aria-label={t('spreadsheetEditor.editChart')}
+                      title={t('spreadsheetEditor.withShortcut', {
+                        label: t('spreadsheetEditor.editChart'),
+                        shortcut: 'Enter',
+                      })}
                       class="absolute right-1.5 top-1.5 flex size-7 items-center justify-center rounded-md border border-edge-muted bg-surface text-ink-muted hover:text-ink"
                       onPointerDown={(event) => event.stopPropagation()}
                       onClick={(event) => {

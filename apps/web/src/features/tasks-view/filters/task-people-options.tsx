@@ -1,4 +1,5 @@
 import type { SearchableOptionSourceFactory } from '@app/features/next-soup/soup-view/filters-bar/option-source';
+import { t } from '@app/lib/i18n';
 import { UserIcon } from '@core/component/UserIcon';
 import { useUserId } from '@core/context/user';
 import { useContactFilterOptions } from '@core/user/use-contact-filter-options';
@@ -9,16 +10,18 @@ import { TASK_VIEWER } from './task-facets';
 export function taskViewerOption(viewer: string | undefined) {
   return {
     id: TASK_VIEWER,
-    label: 'Me',
+    get label() {
+      return t('viewMenus.me');
+    },
     content: () => (
-      <Tooltip label="Matches whoever opens this saved view." as="span">
-        Me
+      <Tooltip label={t('workspaceTasks.viewerFilterHint')} as="span">
+        {t('viewMenus.me')}
       </Tooltip>
     ),
     icon: () => (
       <UserIcon
         id={viewer ?? ''}
-        name="Me"
+        name={t('viewMenus.me')}
         size="sm"
         class="size-3.5"
         suppressClick
@@ -45,7 +48,9 @@ export function taskPeopleSource(
       ],
       visibleIds: () => [
         ...(includeViewer() &&
-        'me'.includes(source.search().trim().toLowerCase())
+        t('viewMenus.me')
+          .toLowerCase()
+          .includes(source.search().trim().toLowerCase())
           ? [TASK_VIEWER]
           : []),
         ...source.visibleIds(),

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import CaretDown from '@icon/system/regular/caret-down.svg';
 import Funnel from '@icon/system/regular/funnel-simple.svg';
 import Rows from '@icon/system/regular/rows.svg';
@@ -10,14 +11,13 @@ import {
   type TableColumnFilter,
   type TableColumnType,
 } from '@macro-inc/spreadsheet/sheet-tables';
-import { TABLE_COLUMN_TYPE_LABELS } from '@macro-inc/spreadsheet/table-columns';
-import { filterSummary } from '@macro-inc/spreadsheet/table-filters';
 import ArrowLineLeft from '@phosphor/arrow-line-left.svg';
 import ArrowLineRight from '@phosphor/arrow-line-right.svg';
 import FunnelFill from '@phosphor-fill/funnel-simple-fill.svg';
 import { Dropdown } from '@ui/components/Dropdown';
 import { createSignal, For, Show } from 'solid-js';
 import type { TableFilterChoice } from '../core/table-types';
+import { filterSummary, tableColumnTypeLabel } from './spreadsheet-labels';
 import { TableColumnTypeIcon } from './TableColumnTypeIcon';
 import { TableFilterPanel } from './TableFilterPanel';
 
@@ -59,14 +59,26 @@ export function TableColumnMenu(props: {
         modal={false}
       >
         <Dropdown.Trigger
-          aria-label={`${props.column} column menu${props.filter ? ', filtered' : ''}`}
-          tooltip={`${props.column} column menu${props.filter ? ', filtered' : ''}`}
+          aria-label={t(
+            props.filter
+              ? 'spreadsheetEditor.filteredColumnMenu'
+              : 'spreadsheetEditor.columnMenu',
+            { column: props.column }
+          )}
+          tooltip={t(
+            props.filter
+              ? 'spreadsheetEditor.filteredColumnMenu'
+              : 'spreadsheetEditor.columnMenu',
+            { column: props.column }
+          )}
           variant="ghost"
           size="icon-xs"
           title={
             props.filter
-              ? `Filtered: ${filterSummary(props.filter)}`
-              : `${props.column} options`
+              ? t('spreadsheetEditor.filtered', {
+                  summary: filterSummary(props.filter),
+                })
+              : t('spreadsheetEditor.columnOptions', { column: props.column })
           }
           tabIndex={-1}
           class="size-full min-h-0 min-w-0 rounded-sm border border-edge-muted bg-panel p-0 text-ink-muted hover:text-ink touch:min-h-0 touch:min-w-0"
@@ -93,14 +105,16 @@ export function TableColumnMenu(props: {
               <TableColumnTypeIcon type={props.type} class="size-3.5" />
               <span class="truncate font-medium text-ink">{props.column}</span>
               <span class="ml-auto">
-                {props.type ? TABLE_COLUMN_TYPE_LABELS[props.type] : 'No type'}
+                {props.type
+                  ? tableColumnTypeLabel(props.type)
+                  : t('spreadsheetEditor.noType')}
               </span>
             </Dropdown.GroupLabel>
             <Dropdown.Sub>
               <Dropdown.SubTrigger>
                 <span class="flex items-center gap-1.5">
                   <TableColumnTypeIcon type={props.type} class="size-4" />
-                  Column type
+                  {t('spreadsheetEditor.columnType')}
                 </span>
               </Dropdown.SubTrigger>
               <Dropdown.SubContent class="min-w-44 text-xs touch:text-[max(14px,0.875rem)]">
@@ -115,7 +129,7 @@ export function TableColumnMenu(props: {
                   >
                     <Dropdown.RadioItem value="none" closeOnSelect>
                       <TableColumnTypeIcon type={undefined} class="size-4" />
-                      None
+                      {t('spreadsheetEditor.none')}
                       <Dropdown.ItemIndicator class="ml-auto text-accent">
                         ●
                       </Dropdown.ItemIndicator>
@@ -124,7 +138,7 @@ export function TableColumnMenu(props: {
                       {(type) => (
                         <Dropdown.RadioItem value={type} closeOnSelect>
                           <TableColumnTypeIcon type={type} class="size-4" />
-                          {TABLE_COLUMN_TYPE_LABELS[type]}
+                          {tableColumnTypeLabel(type)}
                           <Dropdown.ItemIndicator class="ml-auto text-accent">
                             ●
                           </Dropdown.ItemIndicator>
@@ -139,11 +153,11 @@ export function TableColumnMenu(props: {
           <Dropdown.Group>
             <Dropdown.Item closeOnSelect onSelect={() => props.onSort(false)}>
               <SortAscending class="size-4" />
-              Sort A → Z
+              {t('spreadsheetEditor.sortAsc')}
             </Dropdown.Item>
             <Dropdown.Item closeOnSelect onSelect={() => props.onSort(true)}>
               <SortDescending class="size-4" />
-              Sort Z → A
+              {t('spreadsheetEditor.sortDesc')}
             </Dropdown.Item>
           </Dropdown.Group>
           <Dropdown.Group>
@@ -154,7 +168,7 @@ export function TableColumnMenu(props: {
               }}
             >
               <Funnel class="size-4" />
-              Filter…
+              {t('spreadsheetEditor.openFilter')}
               <Show when={props.filter}>
                 {(filter) => (
                   <span class="ml-auto max-w-28 truncate text-ink-extra-muted">
@@ -169,12 +183,12 @@ export function TableColumnMenu(props: {
                 onSelect={() => props.onFilter(undefined)}
               >
                 <XCircle class="size-4" />
-                Clear filter
+                {t('spreadsheetEditor.clearFilter')}
               </Dropdown.Item>
             </Show>
             <Dropdown.Item closeOnSelect onSelect={props.onGroupBy}>
               <Rows class="size-4" />
-              Group by this column
+              {t('spreadsheetEditor.groupByColumn')}
             </Dropdown.Item>
           </Dropdown.Group>
           <Show when={props.canChangeStructure}>
@@ -184,14 +198,14 @@ export function TableColumnMenu(props: {
                 onSelect={() => props.onStructure('insert-before')}
               >
                 <ArrowLineLeft class="size-4" />
-                Insert column left
+                {t('spreadsheetEditor.insertColumnLeft')}
               </Dropdown.Item>
               <Dropdown.Item
                 closeOnSelect
                 onSelect={() => props.onStructure('insert-after')}
               >
                 <ArrowLineRight class="size-4" />
-                Insert column right
+                {t('spreadsheetEditor.insertColumnRight')}
               </Dropdown.Item>
               <Dropdown.Item
                 closeOnSelect
@@ -199,7 +213,7 @@ export function TableColumnMenu(props: {
                 onSelect={() => props.onStructure('delete')}
               >
                 <Trash class="size-4" />
-                Delete column
+                {t('spreadsheetEditor.deleteColumn')}
               </Dropdown.Item>
             </Dropdown.Group>
           </Show>

@@ -761,9 +761,7 @@ describe('agent session sharing', () => {
         expect(screen.getByRole('tab', { name: 'People' })).toBeTruthy();
         expect(screen.getByRole('tab', { name: 'Link' })).toBeTruthy();
       } else {
-        expect(
-          screen.getByText('People with access to this agent session')
-        ).toBeTruthy();
+        expect(screen.getByText('People with access')).toBeTruthy();
         expect(
           await screen.findByRole('group', { name: 'Link sharing scope' })
         ).toBeTruthy();
@@ -882,9 +880,7 @@ describe('agent session sharing', () => {
   });
   it('shares the persisted session instead of its enclosing launcher identity', async () => {
     const { onOpenChange } = mountShare(true);
-    expect(
-      screen.getByText('People with access to this agent session')
-    ).toBeTruthy();
+    expect(screen.getByText('People with access')).toBeTruthy();
     expect(mocks.blockPermissionsRead).not.toHaveBeenCalled();
     expect(mocks.getDocumentPermissions).not.toHaveBeenCalled();
     expect(mocks.getChatPermissions).not.toHaveBeenCalled();
@@ -941,9 +937,7 @@ describe('agent session sharing', () => {
         expect(screen.queryByRole('tab', { name: 'People' })).toBeNull();
       } else {
         expect(screen.getAllByText('Owner').length).toBeGreaterThan(0);
-        expect(
-          screen.queryByText('People with access to this agent session')
-        ).toBeNull();
+        expect(screen.queryByText('People with access')).toBeNull();
       }
     }
   );
@@ -968,9 +962,7 @@ describe('agent session sharing', () => {
         );
       else
         await vi.waitFor(() =>
-          expect(
-            screen.getByText('People with access to this agent session')
-          ).toBeTruthy()
+          expect(screen.getByText('People with access')).toBeTruthy()
         );
     }
   );
@@ -1529,10 +1521,7 @@ describe('native project sharing', () => {
         hasDirectShares: true,
       });
       if (mobile) fireEvent.click(screen.getByRole('tab', { name: 'People' }));
-      else
-        expect(
-          screen.getByText('People with access to this project')
-        ).toBeTruthy();
+      else expect(screen.getByText('People with access')).toBeTruthy();
       expect(screen.getByText('Collaborator row')).toBeTruthy();
       if (mobile) fireEvent.click(screen.getByRole('tab', { name: 'Link' }));
       expect(await screen.findByText('Shared')).toBeTruthy();

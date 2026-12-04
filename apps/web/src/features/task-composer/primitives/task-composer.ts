@@ -1,4 +1,5 @@
 import type { TaskTemplateContents } from '@app/features/task-templates/core/template';
+import { t } from '@app/lib/i18n';
 import {
   createTaskComposerProperties,
   createTaskWithProperties,
@@ -87,7 +88,10 @@ import {
   applyTemplateToEditor,
   removeTemplateAttachments,
 } from './template-editor';
-import { createTemplateWorkflow } from './template-workflow';
+import {
+  createTemplateWorkflow,
+  type TemplateErrorKey,
+} from './template-workflow';
 
 type ComposerTagLayoutMode = 'bottom' | 'title';
 
@@ -315,7 +319,16 @@ export function createTaskComposer(
   const linkCreatedTask = (result: ComposeTaskSuccess) => {
     if (linkInSourceEnabled()) props.linkInSource?.insert(result);
   };
-  const [errorMessage, setErrorMessage] = createSignal<string>('');
+  type ErrorKey =
+    | ''
+    | TemplateErrorKey
+    | 'workspaceTasks.taskTitleRequired'
+    | 'workspaceTasks.taskDraftSaveFailed';
+  const [errorKey, setErrorMessage] = createSignal<ErrorKey>('');
+  const errorMessage = () => {
+    const key = errorKey();
+    return key ? t(key) : '';
+  };
   const userTeams = useUserTeamsQuery();
   const team = () =>
     queryReadyGate(userTeams) ? userTeams.data.at(0) : undefined;
@@ -323,8 +336,8 @@ export function createTaskComposer(
   const sharesWithTeam = () => (team() ? shareWithTeam() : false);
   const sharingHint = () =>
     shareWithTeam()
-      ? 'Visible to your whole team'
-      : 'Only you and people you share with';
+      ? t('workspaceTasks.visibleToTeam')
+      : t('workspaceTasks.visibleToSharedPeople');
   const [taskCreating, setIsCreating] = createSignal(false);
   const isCreating = () => taskCreating() || isSavingTemplate();
   const [tagLayoutMode, setTagLayoutMode] =
@@ -551,7 +564,7 @@ export function createTaskComposer(
     const taskTitle = title().trim();
     const taskContent = content().trim();
     if (!taskTitle && !inSplit) {
-      setErrorMessage('Please give this task a title');
+      setErrorMessage('workspaceTasks.taskTitleRequired');
       return;
     }
     const id = recovered?.id ?? crypto.randomUUID();
@@ -634,17 +647,19 @@ export function createTaskComposer(
     if (!draftSessionActive || currentUserId() !== draftOwner) return;
     if (!createdTask) {
       if (!started) {
-        setErrorMessage(
-          'Unable to save this draft on your device. Keep the composer open and try again.'
-        );
+        setErrorMessage('workspaceTasks.taskDraftSaveFailed');
         return;
       }
       if (!inSplit && !keepOpen) props.onCreateFailure?.();
       pendingSplit?.cancel();
-      toast.failure('Task creation was not confirmed', {
-        subtext:
-          'Your draft is saved on this device. Check Tasks before retrying.',
-        actions: [{ label: 'Recover draft', onClick: () => recoverDraft(id) }],
+      toast.failure(t('workspaceTasks.taskCreationUnconfirmed'), {
+        subtext: t('workspaceTasks.taskDraftSavedLocally'),
+        actions: [
+          {
+            label: t('workspaceTasks.recoverDraft'),
+            onClick: () => recoverDraft(id),
+          },
+        ],
       });
       return;
     }

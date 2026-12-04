@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import ArrowDownIcon from '@icon/system/regular/arrow-down.svg';
 import ArrowUpIcon from '@icon/system/regular/arrow-up.svg';
 import EyeSlashIcon from '@icon/system/regular/eye-slash.svg';
@@ -82,22 +83,28 @@ export function RecordPanel(props: RecordPanelProps) {
         </span>
         <span class="text-[11px] text-ink-placeholder" role="status">
           {props.pending
-            ? 'Saving…'
+            ? t('databaseEditor.saving')
             : props.saveError
-              ? 'Change not saved'
+              ? t('databaseEditor.changeNotSaved')
               : props.canEdit
-                ? 'Saved'
-                : 'View only'}
+                ? t('databaseEditor.saved')
+                : t('databaseEditor.viewOnly')}
         </span>
         <Show when={props.position >= 0}>
           <span class="mr-1 text-[11px] tabular-nums text-ink-placeholder">
-            {props.position + 1} of {props.total}
+            {t('databaseEditor.recordPosition', {
+              position: props.position + 1,
+              total: props.total,
+            })}
           </span>
         </Show>
         <Button
           variant="ghost"
-          aria-label="Previous record"
-          tooltip={{ content: 'Previous record', disabled: true }}
+          aria-label={t('databaseEditor.previousRecord')}
+          tooltip={{
+            content: t('databaseEditor.previousRecord'),
+            disabled: true,
+          }}
           size="icon-sm"
           disabled={props.position <= 0}
           onClick={() => props.onNavigate(-1)}
@@ -106,8 +113,8 @@ export function RecordPanel(props: RecordPanelProps) {
         </Button>
         <Button
           variant="ghost"
-          aria-label="Next record"
-          tooltip={{ content: 'Next record', disabled: true }}
+          aria-label={t('databaseEditor.nextRecord')}
+          tooltip={{ content: t('databaseEditor.nextRecord'), disabled: true }}
           size="icon-sm"
           disabled={props.position < 0 || props.position >= props.total - 1}
           onClick={() => props.onNavigate(1)}
@@ -115,7 +122,7 @@ export function RecordPanel(props: RecordPanelProps) {
           <ArrowDownIcon class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
         </Button>
         <Dialog.CloseButton
-          aria-label="Close record"
+          aria-label={t('databaseEditor.closeRecord')}
           class={buttonClasses({ size: 'icon-sm' })}
         >
           <XIcon class="size-3.5 shrink-0 touch:size-6" />
@@ -125,7 +132,9 @@ export function RecordPanel(props: RecordPanelProps) {
         <Dialog.Title class="sr-only">
           {rowTitle(props.row, props.columns)}
         </Dialog.Title>
-        <Dialog.Description class="sr-only">Record details</Dialog.Description>
+        <Dialog.Description class="sr-only">
+          {t('databaseEditor.recordDetails')}
+        </Dialog.Description>
         <Key each={[props.row]} by="rowId">
           {(row) => (
             <RecordFields
@@ -151,7 +160,7 @@ export function RecordPanel(props: RecordPanelProps) {
               onClick={props.onRequestDelete}
             >
               <TrashIcon class="size-3 touch:size-6 shrink-0 pointer-events-none" />{' '}
-              Delete record
+              {t('databaseEditor.deleteRecord')}
             </Button>
           </div>
         </Show>
@@ -168,7 +177,7 @@ export function RecordPanel(props: RecordPanelProps) {
             disabled={props.pending}
             onClick={props.onRetry}
           >
-            Retry
+            {t('common.retry')}
           </Button>
         </div>
       </Show>

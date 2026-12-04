@@ -216,10 +216,10 @@ describe('galleries', () => {
   });
 
   it('groups color variations like Change Colors', () => {
-    expect(colorGroups(catalog).map((g) => g.label)).toEqual([
-      'Primary Theme Colors',
-      'Colorful',
-      'Accent 2',
+    expect(colorGroups(catalog).map((g) => g.category)).toEqual([
+      'mainScheme',
+      'colorful',
+      'accent2',
     ]);
   });
 

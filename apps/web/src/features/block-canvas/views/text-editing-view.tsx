@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { MarkdownShell } from '@core/component/LexicalMarkdown/builder/MarkdownShell';
 import {
   cssMatrix,
@@ -78,13 +79,11 @@ export function TextEditingView(props: {
         autofocus
         placeholder=""
         class="canvas-text-shell"
-        refFn={(element) => {
-          element.setAttribute('role', 'textbox');
-          element.setAttribute(
-            'aria-label',
-            props.text.isLabel() ? 'Shape label' : 'Canvas text'
-          );
-        }}
+        ariaLabel={t(
+          props.text.isLabel()
+            ? 'workspaceEditors.canvasShapeLabel'
+            : 'workspaceEditors.canvasTextEditor'
+        )}
         onConnect={() => {
           props.text.setFlush(() =>
             props.text.change(serializeCanvasText(config.lexical))

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { createEffect, createSignal, on, onCleanup, Show } from 'solid-js';
 
@@ -5,7 +6,7 @@ export function CanvasMediaSkeleton() {
   return (
     <div
       role="status"
-      aria-label="Loading media"
+      aria-label={t('workspaceEditors.canvasLoadingMedia')}
       class="skeleton-shimmer size-full bg-skeleton"
     />
   );
@@ -33,7 +34,7 @@ export function CanvasMediaContent(props: MediaContentProps) {
 function MediaUnavailable() {
   return (
     <div class="grid size-full place-items-center border border-edge-muted bg-panel p-3 text-xs text-ink-muted">
-      Media unavailable
+      {t('workspaceEditors.canvasMediaUnavailable')}
     </div>
   );
 }

@@ -33,6 +33,7 @@ import type { CanvasClipboard } from '../../clipboard';
 import type { CanvasEmbedViewProps } from '../../components/embed-view';
 import { EraserTrail } from '../../components/eraser-trail';
 import { MediaUploadPreviews } from '../../components/media-upload-previews';
+import { CANVAS_SURFACE_CLASS, CANVAS_SURFACE_SELECTOR } from '../../constants';
 import type { CanvasAsset } from '../../core/assets';
 import type { CanvasInsertMode } from '../../core/insert';
 import { registerCanvasZoomHotkeys } from '../../hotkeys';
@@ -56,6 +57,7 @@ import { CanvasDocumentView, CanvasMediaView } from '../embedded-items';
 import { CanvasTextContent } from '../text-content';
 import { TextEditingView } from '../text-editing-view';
 import { createCanvasFraming } from './canvas-framing';
+import { canvasSurfaceLabels } from './canvas-surface-labels';
 
 export type CanvasViewProps = {
   state: CanvasState;
@@ -88,7 +90,7 @@ function createCanvasView(props: CanvasViewProps) {
   };
   const focus = () =>
     host
-      ?.querySelector<HTMLElement>('[aria-label="Graphics canvas"]')
+      ?.querySelector<HTMLElement>(CANVAS_SURFACE_SELECTOR)
       ?.focus({ preventScroll: true });
   const { fit, fitSelection } = framing;
   const zoom = (factor: number) => {
@@ -384,7 +386,12 @@ function Surface(props: {
     >
       <GraphicsSurface
         editor={editor}
-        class={state.tool() === 'eraser' ? '!cursor-crosshair' : undefined}
+        labels={canvasSurfaceLabels}
+        class={
+          state.tool() === 'eraser'
+            ? `${CANVAS_SURFACE_CLASS} !cursor-crosshair`
+            : CANVAS_SURFACE_CLASS
+        }
         selectionHitArea={
           state.shapes().some((item) => item.type === 'document')
             ? 'shapes'

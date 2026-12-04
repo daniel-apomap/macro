@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import type { InputSnapshot } from '@channel/Input';
 import { buildPostMessageSendPayload } from '@channel/Input/message-payload';
 import { SplitHeaderRight } from '@components/app/split-layout/components/SplitHeader';
@@ -51,6 +52,7 @@ import {
   spreadsheetCommentAnchor,
 } from './core/spreadsheet-comments';
 import type { SpreadsheetStore } from './primitives/create-spreadsheet-store';
+import { createSpreadsheetMessage } from './primitives/spreadsheet-message';
 import { SpreadsheetCommentComposer } from './views/SpreadsheetCommentComposer';
 import { SpreadsheetCommentThread } from './views/SpreadsheetCommentThread';
 
@@ -60,9 +62,24 @@ const COMMENT_FILTER_OPTIONS: Array<{
   value: CommentFilter;
   label: string;
 }> = [
-  { value: 'open', label: 'Open' },
-  { value: 'resolved', label: 'Resolved' },
-  { value: 'all', label: 'All' },
+  {
+    value: 'open',
+    get label() {
+      return t('spreadsheetEditor.comment-open');
+    },
+  },
+  {
+    value: 'resolved',
+    get label() {
+      return t('editorControls.resolved');
+    },
+  },
+  {
+    value: 'all',
+    get label() {
+      return t('spreadsheetEditor.all');
+    },
+  },
 ];
 
 /** Production wiring for spreadsheet discussions on the shared message store. */
@@ -88,7 +105,7 @@ export function SpreadsheetComments(props: {
   const navigationCount = useParamNavigationCount('comment_id');
   const [open, setOpen] = createSignal(false);
   const [location, setLocation] = createSignal<SpreadsheetCommentAnchor>();
-  const [error, setError] = createSignal('');
+  const [error, setError] = createSpreadsheetMessage();
   const [commentFilter, setCommentFilter] = createSignal<CommentFilter>('open');
   const threads = () => (query.isSuccess ? query.data : []);
   const discussionTarget = () =>
@@ -125,7 +142,7 @@ export function SpreadsheetComments(props: {
   ) => {
     const senderId = userId();
     if (!senderId || !canComment())
-      throw new Error('Sign in with comment access to post');
+      throw new Error(t('spreadsheetEditor.commentAccessRequired'));
     const payload = buildPostMessageSendPayload({ snapshot });
     return send.mutateAsync({
       parent: parent(),
@@ -177,7 +194,7 @@ export function SpreadsheetComments(props: {
       .workbook()
       .find((sheet) => sheet.id === value.sheetId);
     if (!sheet) {
-      setError('This comment refers to a sheet that has been deleted.');
+      setError(() => t('spreadsheetEditor.commentSheetDeleted'));
       return;
     }
     const [start, end = start] = value.range.split(':');
@@ -189,7 +206,7 @@ export function SpreadsheetComments(props: {
       first.row >= sheet.layout.rowCount ||
       last.row >= sheet.layout.rowCount
     ) {
-      setError('The cells referenced by this comment are no longer available.');
+      setError(() => t('spreadsheetEditor.commentCellsUnavailable'));
       return;
     }
     setError('');
@@ -361,13 +378,17 @@ export function SpreadsheetComments(props: {
           size="sm"
           variant="ghost"
           onClick={toggle}
-          aria-label="Comments"
+          aria-label={t('spreadsheetEditor.comments')}
           aria-expanded={open()}
         >
           <ChatIcon class="size-4" />
-          <span class="hidden sm:inline">Comments</span>
+          <span class="hidden sm:inline">
+            {t('spreadsheetEditor.comments')}
+          </span>
           <Show when={count()}>
-            <span class="text-xs">{count()}</span>
+            <span class="text-xs">
+              {count().toLocaleString(formatLocale())}
+            </span>
           </Show>
         </Button>
       </SplitHeaderRight>
@@ -378,15 +399,17 @@ export function SpreadsheetComments(props: {
         <Show when={open()}>
           <aside
             ref={panel}
-            aria-label="Spreadsheet comments"
+            aria-label={t('spreadsheetEditor.spreadsheetComments')}
             class="absolute inset-0 z-30 flex flex-col bg-panel border-l border-edge-muted sm:static sm:w-96 sm:shrink-0"
           >
             <div class="flex items-center justify-between border-b border-edge-muted px-4 py-2">
-              <h2 class="text-sm font-medium">Comments</h2>
+              <h2 class="text-sm font-medium">
+                {t('spreadsheetEditor.comments')}
+              </h2>
               <Button
                 size="sm"
                 variant="ghost"
-                aria-label="Close comments"
+                aria-label={t('spreadsheetEditor.closeComments')}
                 onClick={() => setOpen(false)}
               >
                 <XIcon class="size-4" />
@@ -394,18 +417,20 @@ export function SpreadsheetComments(props: {
             </div>
             <div class="min-h-0 flex-1 overflow-y-auto p-3">
               <Show when={query.isPending}>
-                <p class="text-sm text-ink-muted">Loading comments…</p>
+                <p class="text-sm text-ink-muted">
+                  {t('spreadsheetEditor.loadingComments')}
+                </p>
               </Show>
               <Show when={query.isError}>
                 <p role="alert" class="text-sm">
-                  Could not load comments.{' '}
+                  {t('spreadsheetEditor.loadCommentsFailed')}{' '}
                   <button
                     class="underline"
                     onClick={() =>
                       fireAndForget(query.refetch(), 'spreadsheet-comments')
                     }
                   >
-                    Try again
+                    {t('common.tryAgain')}
                   </button>
                 </p>
               </Show>
@@ -416,10 +441,12 @@ export function SpreadsheetComments(props: {
               </Show>
               <Suspense
                 fallback={
-                  <p class="text-sm text-ink-muted">Loading comments…</p>
+                  <p class="text-sm text-ink-muted">
+                    {t('spreadsheetEditor.loadingComments')}
+                  </p>
                 }
               >
-                <section aria-label="Cell comments">
+                <section aria-label={t('spreadsheetEditor.cellComments')}>
                   <div class="mb-3">
                     <Tabs
                       touch="segmented"
@@ -427,13 +454,12 @@ export function SpreadsheetComments(props: {
                       options={COMMENT_FILTER_OPTIONS}
                       onChange={setCommentFilter}
                       size="sm"
-                      aria-label="Filter cell comments"
+                      aria-label={t('spreadsheetEditor.filterCellComments')}
                     />
                   </div>
                   <Show when={selectionThreads().length === 0}>
                     <p class="py-3 text-sm text-ink-muted">
-                      No cell comments yet. Select cells in the sheet to add
-                      one.
+                      {t('spreadsheetEditor.noCellComments')}
                     </p>
                   </Show>
                   <Show
@@ -443,7 +469,7 @@ export function SpreadsheetComments(props: {
                     }
                   >
                     <p class="py-3 text-sm text-ink-muted">
-                      No {commentFilter()} cell comments.
+                      {t(`spreadsheetEditor.noComment-${commentFilter()}`)}
                     </p>
                   </Show>
                   <For
@@ -459,7 +485,12 @@ export function SpreadsheetComments(props: {
                         const sheet = props.store
                           .workbook()
                           .find((sheet) => sheet.id === value.sheetId);
-                        return `${sheet?.name ?? value.sheetName} · ${value.range}${sheet ? '' : ' (deleted sheet)'}`;
+                        const location = `${sheet?.name ?? value.sheetName} · ${value.range}`;
+                        return sheet
+                          ? location
+                          : t('spreadsheetEditor.deletedSheetLocation', {
+                              location,
+                            });
                       };
                       return (
                         <>
@@ -482,7 +513,7 @@ export function SpreadsheetComments(props: {
                     canModerate={isOwner()}
                     link={{ type: 'spreadsheet', id: props.documentId }}
                     targetId={discussionTarget()}
-                    label="Discussion"
+                    label={t('common.discussion')}
                   />
                 </div>
               </Suspense>

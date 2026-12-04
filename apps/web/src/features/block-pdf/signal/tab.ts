@@ -92,7 +92,7 @@ export function useUpdateCurrentTab() {
     if (!viewer) return;
 
     pdf.tabs.commands.updateCurrent({
-      label: `Page ${currentPageNumber()}`,
+      label: currentPageNumber(),
       locationHash: viewer.getLocationHash() ?? undefined,
     });
   });
@@ -113,7 +113,7 @@ export function useCreateTab() {
 
     const newId = pdf.tabs.commands.create({
       locationHash: info?.locationHash ?? viewer.getLocationHash() ?? '',
-      label: info?.label ?? `Page ${currentPageNumber()}`,
+      label: info?.label ?? currentPageNumber(),
     });
     navigateToTab(newId);
   });

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import ChatTeardrop from '@icon/system/regular/chat-teardrop.svg';
 import { Button } from '@ui';
 
@@ -10,8 +11,8 @@ export function CommentButton(props: {
     <Button
       variant="ghost"
       size="icon-sm"
-      aria-label="Comment"
-      tooltip="Comment"
+      aria-label={t('markdownControls.comment')}
+      tooltip={t('markdownControls.comment')}
       disabled={props.disabled}
       onPointerDown={(event) => event.preventDefault()}
       onMouseDown={(event) => event.preventDefault()}

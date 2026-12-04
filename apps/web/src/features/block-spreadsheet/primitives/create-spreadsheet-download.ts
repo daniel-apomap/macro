@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { createSignal } from 'solid-js';
 
@@ -15,9 +16,7 @@ export function createSpreadsheetDownload() {
 
   const download = (format: SpreadsheetDownloadFormat) => {
     if (registered()?.(format)) return;
-    toast.failure(
-      "The spreadsheet isn't ready to download yet. Try again in a moment."
-    );
+    toast.failure(t('spreadsheetEditor.downloadNotReady'));
   };
 
   return {

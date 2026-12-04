@@ -1,11 +1,22 @@
+import { t } from '@app/lib/i18n';
 import { PillTabs } from '@components/app/mobile/PillTabs';
 import { useHomeView } from '../home-view-context';
 import type { HomeTab } from '../types';
 import { HomeFilterDrawer } from './HomeFilters';
 
 const HOME_TABS: { value: HomeTab; label: string }[] = [
-  { value: 'signal', label: 'Signal' },
-  { value: 'noise', label: 'Noise' },
+  {
+    value: 'signal',
+    get label() {
+      return t('viewMenus.signal');
+    },
+  },
+  {
+    value: 'noise',
+    get label() {
+      return t('viewMenus.noise');
+    },
+  },
 ];
 
 /**

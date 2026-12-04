@@ -230,12 +230,10 @@ describe('charts of cells', () => {
       firstColumn: true,
     });
     expect(chartTypeProblem('stock', layoutSeries('stock', layout(2)))).toBe(
-      'A stock chart needs three or four series: high, low and close, or open, high, low and close.'
+      'stock'
     );
     expect(chartTypeProblem('line', 2)).toBeUndefined();
-    expect(chartTypeProblem('combo', 1)).toBe(
-      'A combo chart needs at least two series: columns, and a line on the secondary axis.'
-    );
+    expect(chartTypeProblem('combo', 1)).toBe('combo');
     // Open, high, low and close: bars from open to close.
     const prices = chartFromLayout('stock', 'Sheet1', layout(4));
     expect(prices?.plots[0]).toMatchObject({

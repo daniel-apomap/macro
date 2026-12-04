@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   SplitToolbarLeft,
   SplitToolbarRight,
@@ -13,12 +14,14 @@ import { PageNumberInput } from './PageNumberInput';
 export function PdfTabsToggle() {
   const pdf = usePdfDocument();
   const canEdit = pdf.permissions.canEdit;
+  const label = () =>
+    pdf.tabs.isVisible() ? t('pdfEditor.hideTabs') : t('pdfEditor.showTabs');
 
   return (
     <Show when={canEdit()}>
       <Button
-        aria-label={pdf.tabs.isVisible() ? 'Hide Tabs' : 'Show Tabs'}
-        tooltip={pdf.tabs.isVisible() ? 'Hide Tabs' : 'Show Tabs'}
+        aria-label={label()}
+        tooltip={label()}
         size="icon-sm"
         variant="ghost"
         onClick={pdf.tabs.commands.toggleVisibility}

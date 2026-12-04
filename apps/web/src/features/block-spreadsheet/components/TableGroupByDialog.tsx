@@ -1,27 +1,21 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import CaretDown from '@icon/system/regular/caret-down.svg';
 import Check from '@icon/system/regular/check.svg';
 import type { CollectionNode } from '@kobalte/core';
 import type { TableCellText } from '@macro-inc/spreadsheet/table-filters';
 import {
   GROUP_SUMMARIES,
-  GROUP_SUMMARY_LABELS,
   type GroupSummary,
   percentSummary,
   summarize,
 } from '@macro-inc/spreadsheet/table-groups';
 import { Button } from '@ui/components/Button';
 import { Select } from '@ui/components/Select';
-import { For, Show } from 'solid-js';
+import { createMemo, For, Show } from 'solid-js';
 import type { TableGroupView } from '../core/table-types';
 import { SpreadsheetDialog } from './SpreadsheetDialog';
 
 type Choice = { value: number | GroupSummary; label: string };
-
-const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
-const percent = new Intl.NumberFormat('en-US', {
-  style: 'percent',
-  maximumFractionDigits: 1,
-});
 
 function Picker(props: {
   label: string;
@@ -94,14 +88,24 @@ export function TableGroupByDialog(props: {
 }) {
   const columnChoices = () =>
     props.columns.map((label, index) => ({ value: props.left + index, label }));
+  const number = createMemo(
+    () => new Intl.NumberFormat(formatLocale(), { maximumFractionDigits: 2 })
+  );
+  const percent = createMemo(
+    () =>
+      new Intl.NumberFormat(formatLocale(), {
+        style: 'percent',
+        maximumFractionDigits: 1,
+      })
+  );
   const shown = (value: number | undefined, summary: GroupSummary) =>
     value === undefined
       ? '—'
       : percentSummary(summary)
-        ? percent.format(value)
+        ? percent().format(value)
         : ['sum', 'average', 'min', 'max'].includes(summary)
           ? props.format(value)
-          : number.format(value);
+          : number().format(value);
   return (
     <SpreadsheetDialog
       open={!!props.view}
@@ -115,23 +119,23 @@ export function TableGroupByDialog(props: {
       <Show when={props.view}>
         {(view) => {
           const summaryLabel = () =>
-            `${GROUP_SUMMARY_LABELS[view().summary]} of ${
-              props.columns[view().summaryColumn - props.left] ?? ''
-            }`;
+            t('spreadsheetEditor.summaryOf', {
+              summary: t(`spreadsheetEditor.summary-${view().summary}`),
+              column: props.columns[view().summaryColumn - props.left] ?? '',
+            });
           const all = () => props.groups.flatMap((group) => group.cells);
           return (
             <div class="flex flex-col gap-3 p-5 text-sm">
               <SpreadsheetDialog.Title class="font-semibold">
-                Group by view · {view().table}
+                {t('spreadsheetEditor.groupByView', { table: view().table })}
               </SpreadsheetDialog.Title>
               <SpreadsheetDialog.Description class="text-ink-muted">
-                Rows grouped by one column, with another summarized for each
-                group.
-                {props.readonly ? '' : ' Choose a group to show only its rows.'}
+                {t('spreadsheetEditor.groupByDescription')}
+                {props.readonly ? '' : ` ${t('spreadsheetEditor.groupByHint')}`}
               </SpreadsheetDialog.Description>
               <div class="flex flex-wrap gap-2">
                 <Picker
-                  label="Group by"
+                  label={t('spreadsheetEditor.groupBy')}
                   choices={columnChoices()}
                   value={view().column}
                   onChange={(column) =>
@@ -139,7 +143,7 @@ export function TableGroupByDialog(props: {
                   }
                 />
                 <Picker
-                  label="Summarize"
+                  label={t('spreadsheetEditor.summarize')}
                   choices={columnChoices()}
                   value={view().summaryColumn}
                   onChange={(summaryColumn) =>
@@ -148,10 +152,12 @@ export function TableGroupByDialog(props: {
                   }
                 />
                 <Picker
-                  label="As"
+                  label={t('spreadsheetEditor.summarizeAs')}
                   choices={GROUP_SUMMARIES.map((value) => ({
                     value,
-                    label: GROUP_SUMMARY_LABELS[value],
+                    get label() {
+                      return t(`spreadsheetEditor.summary-${value}`);
+                    },
                   }))}
                   value={view().summary}
                   onChange={(summary) =>
@@ -166,7 +172,9 @@ export function TableGroupByDialog(props: {
                       <th class="px-3 py-2 font-medium">
                         {props.columns[view().column - props.left]}
                       </th>
-                      <th class="px-3 py-2 text-right font-medium">Rows</th>
+                      <th class="px-3 py-2 text-right font-medium">
+                        {t('spreadsheetEditor.rows')}
+                      </th>
                       <th class="px-3 py-2 text-right font-medium">
                         {summaryLabel()}
                       </th>
@@ -179,20 +187,28 @@ export function TableGroupByDialog(props: {
                           <td class="max-w-56 truncate px-3 py-1.5">
                             <Show
                               when={!props.readonly}
-                              fallback={group.value || '(Blank)'}
+                              fallback={
+                                group.value || t('spreadsheetEditor.blank')
+                              }
                             >
                               <button
                                 type="button"
-                                title={`Show only rows with ${group.value || 'blanks'}`}
+                                title={
+                                  group.value
+                                    ? t('spreadsheetEditor.showRowsWith', {
+                                        value: group.value,
+                                      })
+                                    : t('spreadsheetEditor.showBlankRows')
+                                }
                                 class="max-w-full truncate text-left text-accent hover:underline"
                                 onClick={() => props.onShowGroup(group.value)}
                               >
-                                {group.value || '(Blank)'}
+                                {group.value || t('spreadsheetEditor.blank')}
                               </button>
                             </Show>
                           </td>
                           <td class="px-3 py-1.5 text-right tabular-nums">
-                            {group.rows.length}
+                            {group.rows.length.toLocaleString(formatLocale())}
                           </td>
                           <td class="px-3 py-1.5 text-right tabular-nums">
                             {shown(
@@ -206,9 +222,11 @@ export function TableGroupByDialog(props: {
                   </tbody>
                   <tfoot class="border-t border-edge-muted font-semibold">
                     <tr>
-                      <td class="px-3 py-1.5">Total</td>
+                      <td class="px-3 py-1.5">
+                        {t('spreadsheetEditor.total')}
+                      </td>
                       <td class="px-3 py-1.5 text-right tabular-nums">
-                        {all().length}
+                        {all().length.toLocaleString(formatLocale())}
                       </td>
                       <td class="px-3 py-1.5 text-right tabular-nums">
                         {shown(
@@ -227,7 +245,7 @@ export function TableGroupByDialog(props: {
                     type="button"
                     onClick={() => props.onShowGroup(undefined)}
                   >
-                    Show all rows
+                    {t('spreadsheetEditor.showAllRows')}
                   </Button>
                 </Show>
                 <Button
@@ -235,7 +253,7 @@ export function TableGroupByDialog(props: {
                   type="button"
                   onClick={props.onClose}
                 >
-                  Close
+                  {t('common.close')}
                 </Button>
               </div>
             </div>

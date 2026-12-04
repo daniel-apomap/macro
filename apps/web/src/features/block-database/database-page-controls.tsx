@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { type JSX, type ParentProps, Show, splitProps } from 'solid-js';
 import {
@@ -93,7 +94,7 @@ export function DatabasePageNoTables(props: {
       when={isTouchDevice()}
       fallback={
         <div class="grid flex-1 place-items-center p-6 text-sm text-ink-muted">
-          Add a table to start organizing your data.
+          {t('databaseEditor.addTablePrompt')}
         </div>
       }
     >

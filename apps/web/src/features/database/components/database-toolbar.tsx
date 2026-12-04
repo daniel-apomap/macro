@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import TimelineIcon from '@icon/system/regular/chart-gantt.svg';
 import KanbanIcon from '@icon/system/regular/kanban.svg';
@@ -102,7 +103,12 @@ export function createViewControls(props: DatabaseToolbarProps) {
     rename: (view, name) => props.onRenameView(view, name),
     failureMessage: (failure: DatabaseOpFailure) =>
       databaseOpMessage(failure, 'this view'),
-    emptyName: { message: 'Enter a view name.', onBlur: 'keep-editing' },
+    emptyName: {
+      get message() {
+        return t('databaseEditor.enterViewName');
+      },
+      onBlur: 'keep-editing',
+    },
     input: () => renameInput,
     // The tab is drawn again when the rename input goes, so focus finds it by its view.
     restoreFocus: (view) =>
@@ -168,7 +174,7 @@ export function createViewControls(props: DatabaseToolbarProps) {
   const revealSelectedView = () => {
     const rail = viewRail();
     const selected =
-      rail?.querySelector<HTMLElement>('input[aria-label="View name"]') ??
+      rail?.querySelector<HTMLElement>('input[data-view-name]') ??
       rail?.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (!rail || !selected) return;
 
@@ -212,7 +218,7 @@ export function createViewControls(props: DatabaseToolbarProps) {
         ref={setViewRail}
         class="-m-1 flex min-w-0 items-center gap-1.5 overflow-x-auto p-1"
         role="group"
-        aria-label="Views"
+        aria-label={t('databaseEditor.views')}
       >
         <Button
           ref={allRecordsButton}
@@ -223,7 +229,7 @@ export function createViewControls(props: DatabaseToolbarProps) {
           onClick={() => props.onSelectView()}
           class="max-w-40"
         >
-          <span class="truncate">All records</span>
+          <span class="truncate">{t('databaseEditor.allRecords')}</span>
         </Button>
         <DragDropProvider
           collisionDetector={closestCenter}
@@ -283,21 +289,21 @@ export function createViewControls(props: DatabaseToolbarProps) {
           disabled={creating()}
         >
           <TableIcon class="size-4" />
-          Table
+          {t('databaseEditor.table')}
         </Dropdown.Item>
         <Dropdown.Item
           onSelect={() => fireAndForget(createView('board'), 'database')}
           disabled={creating()}
         >
           <KanbanIcon class="size-4" />
-          Board
+          {t('databaseEditor.board')}
         </Dropdown.Item>
         <Dropdown.Item
           onSelect={() => fireAndForget(createView('timeline'), 'database')}
           disabled={creating()}
         >
           <TimelineIcon class="size-4" />
-          Timeline
+          {t('databaseEditor.timeline')}
         </Dropdown.Item>
       </>
     ),
@@ -314,8 +320,8 @@ export function createViewControls(props: DatabaseToolbarProps) {
           onOpenChange={(open) => {
             if (!open) setDeleting(undefined);
           }}
-          title="Delete view?"
-          deleteLabel="Delete view"
+          title={t('databaseEditor.confirmDeleteView')}
+          deleteLabel={t('databaseEditor.deleteView')}
           onDelete={() => {
             const target = deleting();
             if (!target) return;
@@ -332,8 +338,9 @@ export function createViewControls(props: DatabaseToolbarProps) {
           }}
           body={
             <p class="break-words">
-              “{deleting()?.view.name}” will be deleted for everyone. The table
-              and its records stay.
+              {t('databaseEditor.deleteViewDescription', {
+                name: deleting()?.view.name ?? '',
+              })}
             </p>
           }
         />
@@ -366,8 +373,8 @@ export function DatabaseToolbar(props: DatabaseToolbarProps) {
             <Show when={props.canEdit}>
               <Dropdown placement="bottom-start">
                 <Dropdown.Trigger
-                  aria-label="New view"
-                  tooltip="New view"
+                  aria-label={t('databaseEditor.newView')}
+                  tooltip={t('databaseEditor.newView')}
                   size="icon-md"
                   variant="ghost"
                   class="ml-1.5 shrink-0"
@@ -429,7 +436,8 @@ function ViewTab(props: {
           >
             <Input
               ref={props.renameInput}
-              aria-label="View name"
+              data-view-name
+              aria-label={t('databaseEditor.viewName')}
               maxlength={100}
               value={props.renameDraft}
               readOnly={props.renamePending}
@@ -480,27 +488,27 @@ function ViewTab(props: {
             <ContextMenu.Portal>
               <ContextMenuContent class="min-w-48">
                 <MenuItem
-                  text="Rename view"
+                  text={t('databaseEditor.renameView')}
                   closeOnSelect
                   shortcut="F2"
                   onClick={props.onRename}
                 />
                 <Show when={props.view.layout.kind !== 'table'}>
                   <MenuItem
-                    text="Show as table"
+                    text={t('databaseEditor.showAsTable')}
                     closeOnSelect
                     onClick={() => props.onShowAs({ kind: 'table' })}
                   />
                 </Show>
                 <Show when={props.view.layout.kind !== 'board'}>
                   <ContextMenu.Sub>
-                    <SubTrigger text="Show as board" />
+                    <SubTrigger text={t('databaseEditor.showAsBoard')} />
                     <ContextMenuContent submenu class="min-w-44">
                       <For
                         each={boardGroupColumns(props.columns)}
                         fallback={
                           <MenuItem
-                            text="Create a Status column"
+                            text={t('databaseEditor.createStatusColumn')}
                             closeOnSelect
                             onClick={() =>
                               props.onShowAs({
@@ -513,7 +521,9 @@ function ViewTab(props: {
                       >
                         {(column) => (
                           <MenuItem
-                            text={`Group by ${column.name}`}
+                            text={t('databaseEditor.groupByColumn', {
+                              name: column.name,
+                            })}
                             closeOnSelect
                             onClick={() =>
                               props.onShowAs({
@@ -532,13 +542,13 @@ function ViewTab(props: {
                 </Show>
                 <Show when={props.view.layout.kind !== 'timeline'}>
                   <ContextMenu.Sub>
-                    <SubTrigger text="Show as timeline" />
+                    <SubTrigger text={t('databaseEditor.showAsTimeline')} />
                     <ContextMenuContent submenu class="min-w-44">
                       <For
                         each={timelineRangeColumns(props.columns)}
                         fallback={
                           <MenuItem
-                            text="Create a Time range column"
+                            text={t('databaseEditor.createTimeRangeColumn')}
                             closeOnSelect
                             onClick={() =>
                               props.onShowAs({
@@ -551,7 +561,9 @@ function ViewTab(props: {
                       >
                         {(column) => (
                           <MenuItem
-                            text={`Along ${column.name}`}
+                            text={t('databaseEditor.alongColumn', {
+                              name: column.name,
+                            })}
                             closeOnSelect
                             onClick={() =>
                               props.onShowAs({
@@ -566,7 +578,7 @@ function ViewTab(props: {
                   </ContextMenu.Sub>
                 </Show>
                 <MenuItem
-                  text="Delete view"
+                  text={t('databaseEditor.deleteView')}
                   closeOnSelect
                   onClick={props.onDelete}
                 />

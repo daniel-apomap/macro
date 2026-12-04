@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type {
   ArtifactLibrary,
   ArtifactLibraryEdit,
@@ -50,22 +51,26 @@ export function ArtifactLibraryInspector(props: {
   );
 
   return (
-    <InspectorSection title="Shared with this canvas's artifacts">
-      {entries('styles', (entry) => `Style: ${entry}`)}
-      {entries('components', (entry) => `Component: ${entry}`)}
+    <InspectorSection title={t('workspaceEditors.canvasSharedArtifactLibrary')}>
+      {entries('styles', (name) =>
+        t('workspaceEditors.canvasSharedStyle', { name })
+      )}
+      {entries('components', (name) =>
+        t('workspaceEditors.canvasSharedComponent', { name })
+      )}
       <Input
         size="sm"
-        aria-label="New shared entry name"
-        placeholder="Name"
+        aria-label={t('workspaceEditors.canvasSharedEntryName')}
+        placeholder={t('workspaceEditors.canvasNameField')}
         value={name()}
         onInput={(event) => setName(event.currentTarget.value)}
       />
-      <div class="flex gap-1">
+      <div class="flex flex-wrap gap-1">
         <Button variant="primary" size="sm" onClick={() => add('styles')}>
-          Add style
+          {t('workspaceEditors.canvasAddStyle')}
         </Button>
         <Button variant="primary" size="sm" onClick={() => add('components')}>
-          Add component
+          {t('workspaceEditors.canvasAddComponent')}
         </Button>
       </div>
     </InspectorSection>

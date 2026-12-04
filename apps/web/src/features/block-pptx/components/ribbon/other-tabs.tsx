@@ -2,6 +2,7 @@
  * The Design, Slide Show, View, and Shape Format tabs.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import type { TransitionKind } from '@core/pptx-engine/types';
 import { fireAndForget } from '@core/util/fireAndForget';
 import ArrowDown from '@icon/system/regular/arrow-down.svg';
@@ -53,10 +54,10 @@ export function DesignTab() {
   const ro = () => env.readonly();
   return (
     <>
-      <RibbonGroup label="Background">
+      <RibbonGroup label={t('slidesEditor.background')}>
         <RibbonPopover
-          label="Background color"
-          text="Background"
+          label={t('slidesEditor.backgroundColor')}
+          text={t('slidesEditor.background')}
           icon={<PaintBucket class="size-3.5" />}
           disabled={ro()}
           testId="pptx-background"
@@ -66,7 +67,7 @@ export function DesignTab() {
               <ColorPicker
                 themeGrid={env.themeGrid()}
                 standard={env.standardColors}
-                noneLabel="Reset to layout background"
+                noneLabel={t('slidesEditor.resetLayoutBackground')}
                 onPick={(v) => {
                   close();
                   env.commands.setBackground(
@@ -78,17 +79,17 @@ export function DesignTab() {
           )}
         </RibbonPopover>
         <RibbonTextButton
-          aria-label="Format background"
+          aria-label={t('slidesEditor.formatBackground')}
           disabled={ro()}
           onClick={() => env.openFormatPane('background')}
         >
-          Format background…
+          {t('slidesEditor.formatBackgroundMenu')}
         </RibbonTextButton>
       </RibbonGroup>
-      <RibbonGroup label="Variants">
+      <RibbonGroup label={t('slidesEditor.variants')}>
         <RibbonPopover
-          label="Theme colors"
-          text="Colors"
+          label={t('slidesEditor.themeColors')}
+          text={t('slidesEditor.colors')}
           icon={
             <span class="flex gap-px">
               <For each={accentsOf(env)}>
@@ -153,8 +154,8 @@ export function DesignTab() {
           )}
         </RibbonPopover>
         <RibbonPopover
-          label="Theme fonts"
-          text="Fonts"
+          label={t('slidesEditor.themeFonts')}
+          text={t('slidesEditor.fonts')}
           icon={<span class="font-serif text-sm leading-none">Aa</span>}
           disabled={ro()}
           testId="pptx-theme-fonts"
@@ -235,37 +236,47 @@ export function SlideShowTab() {
   const env = useRibbon();
   return (
     <>
-      <RibbonGroup label="Start slide show">
+      <RibbonGroup label={t('slidesEditor.startSlideShow')}>
         <RibbonTextButton
-          aria-label="From beginning"
-          tooltip="From beginning (F5)"
+          aria-label={t('slidesEditor.fromBeginning')}
+          tooltip={t('slidesEditor.shortcut', {
+            label: t('slidesEditor.fromBeginning'),
+            keys: 'F5',
+          })}
           data-testid="pptx-present-start"
           onClick={() => env.present(false)}
         >
           <Play />
-          From beginning
+          {t('slidesEditor.fromBeginning')}
         </RibbonTextButton>
         <RibbonTextButton
-          aria-label="From current slide"
-          tooltip="From current slide (⇧F5)"
+          aria-label={t('slidesEditor.fromCurrentSlide')}
+          tooltip={t('slidesEditor.shortcut', {
+            label: t('slidesEditor.fromCurrentSlide'),
+            keys: '⇧F5',
+          })}
           onClick={() => env.present(true)}
         >
           <ProjectorScreen />
-          From current slide
+          {t('slidesEditor.fromCurrentSlide')}
         </RibbonTextButton>
         <RibbonTextButton
-          aria-label="Presenter view"
-          tooltip="Presenter view: notes, next slide, and timer here; the show in a separate window (⌥F5)"
+          aria-label={t('slidesEditor.presenterView')}
+          tooltip={t('slidesEditor.presenterViewHelp')}
           data-testid="pptx-present-presenter"
           onClick={() => env.present(true, true)}
         >
           <Presentation />
-          Presenter view
+          {t('slidesEditor.presenterView')}
         </RibbonTextButton>
       </RibbonGroup>
-      <RibbonGroup label="Set up">
+      <RibbonGroup label={t('slidesEditor.setUp')}>
         <RibbonTextButton
-          aria-label="Hide slide"
+          aria-label={t(
+            env.slide()?.hidden
+              ? 'slidesEditor.unhideSlide'
+              : 'slidesEditor.hideSlide'
+          )}
           disabled={env.readonly()}
           onClick={() => {
             const s = env.slide();
@@ -273,7 +284,11 @@ export function SlideShowTab() {
           }}
         >
           <EyeSlash />
-          {env.slide()?.hidden ? 'Unhide slide' : 'Hide slide'}
+          {t(
+            env.slide()?.hidden
+              ? 'slidesEditor.unhideSlide'
+              : 'slidesEditor.hideSlide'
+          )}
         </RibbonTextButton>
       </RibbonGroup>
     </>
@@ -289,46 +304,49 @@ export function ViewTab() {
   };
   return (
     <>
-      <RibbonGroup label="Presentation views">
+      <RibbonGroup label={t('slidesEditor.presentationViews')}>
         <RibbonTextButton
-          aria-label="Normal"
+          aria-label={t('slidesEditor.normal')}
           aria-pressed={!env.sorter()}
           variant={env.sorter() ? 'ghost' : 'primary'}
           onClick={() => env.setSorter(false)}
         >
           <Rectangle />
-          Normal
+          {t('slidesEditor.normal')}
         </RibbonTextButton>
         <RibbonTextButton
-          aria-label="Slide Sorter"
+          aria-label={t('slidesEditor.slideSorter')}
           aria-pressed={env.sorter()}
           variant={env.sorter() ? 'primary' : 'ghost'}
           data-testid="pptx-tab-view-sorter"
           onClick={() => env.setSorter(true)}
         >
           <SquaresFour />
-          Slide Sorter
+          {t('slidesEditor.slideSorter')}
         </RibbonTextButton>
       </RibbonGroup>
       <Show when={env.openSlideMaster}>
         {(open) => (
-          <RibbonGroup label="Master views">
+          <RibbonGroup label={t('slidesEditor.masterViews')}>
             <RibbonTextButton
-              aria-label="Slide Master"
-              tooltip="Slide Master: edit the slide masters and layouts"
+              aria-label={t('slidesEditor.slideMaster')}
+              tooltip={t('slidesEditor.slideMasterHelp')}
               data-testid="pptx-view-slide-master"
               onClick={() => open()()}
             >
               <Layout />
-              Slide Master
+              {t('slidesEditor.slideMaster')}
             </RibbonTextButton>
           </RibbonGroup>
         )}
       </Show>
-      <RibbonGroup label="Zoom">
+      <RibbonGroup label={t('slidesEditor.zoom')}>
         <RibbonButton
-          aria-label="Zoom out"
-          tooltip="Zoom out (⌘−)"
+          aria-label={t('slidesEditor.zoomOut')}
+          tooltip={t('slidesEditor.shortcut', {
+            label: t('slidesEditor.zoomOut'),
+            keys: '⌘−',
+          })}
           onClick={() =>
             env.setZoom(Math.max(0.1, (percent() ?? 100) / 100 / 1.25))
           }
@@ -336,7 +354,7 @@ export function ViewTab() {
           <MagnifyingGlassMinus />
         </RibbonButton>
         <NumberField
-          label="Zoom"
+          label={t('slidesEditor.zoom')}
           unit="%"
           value={percent()}
           min={10}
@@ -346,8 +364,11 @@ export function ViewTab() {
           onCommit={(v) => env.setZoom(v / 100)}
         />
         <RibbonButton
-          aria-label="Zoom in"
-          tooltip="Zoom in (⌘+)"
+          aria-label={t('slidesEditor.zoomIn')}
+          tooltip={t('slidesEditor.shortcut', {
+            label: t('slidesEditor.zoomIn'),
+            keys: '⌘+',
+          })}
           onClick={() =>
             env.setZoom(Math.min(4, ((percent() ?? 100) / 100) * 1.25))
           }
@@ -355,54 +376,57 @@ export function ViewTab() {
           <MagnifyingGlassPlus />
         </RibbonButton>
         <RibbonTextButton
-          aria-label="Fit to window"
+          aria-label={t('slidesEditor.fitSlide')}
           variant={env.zoom() === 'fit' ? 'primary' : 'ghost'}
           onClick={() => env.setZoom('fit')}
         >
           <ArrowsOut />
-          Fit
+          {t('slidesEditor.fit')}
         </RibbonTextButton>
       </RibbonGroup>
-      <RibbonGroup label="Show">
+      <RibbonGroup label={t('slidesEditor.show')}>
         <RibbonTextButton
-          aria-label="Ruler"
+          aria-label={t('slidesEditor.ruler')}
           aria-pressed={view().ruler}
           variant={view().ruler ? 'primary' : 'ghost'}
           data-testid="pptx-view-ruler"
           onClick={() => env.view.set({ ruler: !view().ruler })}
         >
           <Ruler />
-          Ruler
+          {t('slidesEditor.ruler')}
         </RibbonTextButton>
         <RibbonTextButton
-          aria-label="Gridlines"
+          aria-label={t('slidesEditor.gridlines')}
           aria-pressed={view().gridlines}
           variant={view().gridlines ? 'primary' : 'ghost'}
           data-testid="pptx-view-gridlines"
           onClick={() => env.view.set({ gridlines: !view().gridlines })}
         >
           <GridFour />
-          Gridlines
+          {t('slidesEditor.gridlines')}
         </RibbonTextButton>
         <RibbonTextButton
-          aria-label="Guides"
-          tooltip="Guides (⌥F9)"
+          aria-label={t('slidesEditor.guides')}
+          tooltip={t('slidesEditor.shortcut', {
+            label: t('slidesEditor.guides'),
+            keys: '⌥F9',
+          })}
           aria-pressed={view().drawingGuides}
           variant={view().drawingGuides ? 'primary' : 'ghost'}
           data-testid="pptx-view-guides"
           onClick={() => env.view.set({ drawingGuides: !view().drawingGuides })}
         >
           <GuidesIcon />
-          Guides
+          {t('slidesEditor.guides')}
         </RibbonTextButton>
         <RibbonPopover
-          label="Grid settings"
+          label={t('slidesEditor.gridSettings')}
           icon={<GearSix />}
           testId="pptx-view-grid-settings"
         >
           {() => (
             <div class="flex w-60 flex-col gap-2 p-1 text-ink text-xs">
-              <PopoverLabel>Snap to</PopoverLabel>
+              <PopoverLabel>{t('slidesEditor.snapTo')}</PopoverLabel>
               <label class="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -412,11 +436,11 @@ export function ViewTab() {
                     env.view.set({ snapToGrid: e.currentTarget.checked })
                   }
                 />
-                Snap objects to grid
+                {t('slidesEditor.snapObjects')}
               </label>
-              <PopoverLabel>Grid settings</PopoverLabel>
+              <PopoverLabel>{t('slidesEditor.gridSettings')}</PopoverLabel>
               <label class="flex items-center justify-between gap-2">
-                Spacing
+                {t('slidesEditor.spacing')}
                 <select
                   class="h-7 rounded-md border border-edge-muted bg-input px-1 text-ink text-xs"
                   data-testid="pptx-view-grid-spacing"
@@ -440,9 +464,9 @@ export function ViewTab() {
                     env.view.set({ gridlines: e.currentTarget.checked })
                   }
                 />
-                Display grid on screen
+                {t('slidesEditor.displayGrid')}
               </label>
-              <PopoverLabel>Guide settings</PopoverLabel>
+              <PopoverLabel>{t('slidesEditor.guideSettings')}</PopoverLabel>
               <label class="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -452,7 +476,7 @@ export function ViewTab() {
                     env.view.set({ drawingGuides: e.currentTarget.checked })
                   }
                 />
-                Display drawing guides on screen
+                {t('slidesEditor.displayGuides')}
               </label>
               <label class="flex items-center gap-2">
                 <input
@@ -463,19 +487,19 @@ export function ViewTab() {
                     env.view.set({ guides: e.currentTarget.checked })
                   }
                 />
-                Display smart guides when shapes are aligned
+                {t('slidesEditor.displaySmartGuides')}
               </label>
             </div>
           )}
         </RibbonPopover>
         <RibbonTextButton
-          aria-label="Notes"
+          aria-label={t('slidesEditor.notes')}
           aria-pressed={env.notesVisible()}
           variant={env.notesVisible() ? 'primary' : 'ghost'}
           onClick={env.toggleNotes}
         >
           <Notepad />
-          Notes
+          {t('slidesEditor.notes')}
         </RibbonTextButton>
       </RibbonGroup>
     </>
@@ -500,9 +524,9 @@ export function ShapeFormatTab() {
     swatchCss(one()?.fill?.replace('#', ''), env.deck()?.themeColors ?? []);
   return (
     <>
-      <RibbonGroup label="Insert shapes">
+      <RibbonGroup label={t('slidesEditor.insertShapes')}>
         <RibbonPopover
-          label="Insert shape"
+          label={t('slidesEditor.insertShape')}
           icon={<ShapesIcon class="size-3.5" />}
           disabled={ro()}
         >
@@ -519,10 +543,10 @@ export function ShapeFormatTab() {
         <EditShapeMenu />
         <MergeShapesMenu />
       </RibbonGroup>
-      <RibbonGroup label="Shape styles">
+      <RibbonGroup label={t('slidesEditor.shapeStyles')}>
         <ShapeStyles />
         <RibbonPopover
-          label="Shape fill"
+          label={t('slidesEditor.shapeFill')}
           icon={
             <span class="flex flex-col items-center">
               <PaintBucket class="size-3.5" />
@@ -537,52 +561,61 @@ export function ShapeFormatTab() {
           {(close) => <FillMenu close={close} />}
         </RibbonPopover>
         <RibbonPopover
-          label="Shape outline"
+          label={t('slidesEditor.shapeOutline')}
           icon={<PenNib class="size-3.5" />}
           disabled={ro()}
         >
           {(close) => <OutlineMenu close={close} />}
         </RibbonPopover>
-        <ShapeEffectsMenu label="Shape effects" testId="pptx-shape-effects" />
+        <ShapeEffectsMenu
+          label={t('slidesEditor.shapeEffects')}
+          testId="pptx-shape-effects"
+        />
         <RibbonTextButton
-          aria-label="Format pane"
+          aria-label={t('slidesEditor.formatPane')}
           disabled={ro()}
           onClick={() => env.openFormatPane('shape')}
         >
-          Format pane
+          {t('slidesEditor.formatPane')}
         </RibbonTextButton>
       </RibbonGroup>
-      <RibbonGroup label="WordArt styles">
+      <RibbonGroup label={t('slidesEditor.wordArtStyles')}>
         <TextEffectsMenu />
       </RibbonGroup>
-      <RibbonGroup label="Arrange">
+      <RibbonGroup label={t('slidesEditor.arrange')}>
         <RibbonButton
-          aria-label="Bring forward"
-          tooltip="Bring forward (⌘])"
+          aria-label={t('slidesEditor.bringForward')}
+          tooltip={t('slidesEditor.shortcut', {
+            label: t('slidesEditor.bringForward'),
+            keys: '⌘]',
+          })}
           disabled={ro()}
           onClick={() => c.arrange('forward')}
         >
           <ArrowUp />
         </RibbonButton>
         <RibbonButton
-          aria-label="Send backward"
-          tooltip="Send backward (⌘[)"
+          aria-label={t('slidesEditor.sendBackward')}
+          tooltip={t('slidesEditor.shortcut', {
+            label: t('slidesEditor.sendBackward'),
+            keys: '⌘[',
+          })}
           disabled={ro()}
           onClick={() => c.arrange('backward')}
         >
           <ArrowDown />
         </RibbonButton>
         <RibbonPopover
-          label="Arrange"
+          label={t('slidesEditor.arrange')}
           icon={<Stack class="size-3.5" />}
           disabled={ro()}
         >
           {(close) => <ArrangeMenu close={close} />}
         </RibbonPopover>
       </RibbonGroup>
-      <RibbonGroup label="Size">
+      <RibbonGroup label={t('slidesEditor.size')}>
         <NumberField
-          label="Shape height"
+          label={t('slidesEditor.shapeHeight')}
           unit="pt"
           value={selectionSize(env)?.h}
           min={1}
@@ -592,7 +625,7 @@ export function ShapeFormatTab() {
           onCommit={(h) => c.resize({ h })}
         />
         <NumberField
-          label="Shape width"
+          label={t('slidesEditor.shapeWidth')}
           unit="pt"
           value={selectionSize(env)?.w}
           min={1}
@@ -620,14 +653,16 @@ function ShapeStyles() {
   const value = (slot: string) => (slot === 'dk1' ? 'tx1' : slot);
   return (
     <RibbonPopover
-      label="Shape styles"
-      text="Styles"
+      label={t('slidesEditor.shapeStyles')}
+      text={t('slideRibbon.styles')}
       icon={<span class="size-3 rounded-sm bg-accent" />}
       disabled={env.readonly()}
     >
       {(close) => (
         <div class="flex flex-col gap-1.5">
-          <div class="px-1 text-ink-muted text-xs">Theme styles</div>
+          <div class="px-1 text-ink-muted text-xs">
+            {t('slideRibbon.themeStyles')}
+          </div>
           <For each={['solid', 'outline', 'light'] as const}>
             {(kind) => (
               <div class="flex gap-1 px-1">
@@ -635,7 +670,14 @@ function ShapeStyles() {
                   {([slot, css]) => (
                     <button
                       type="button"
-                      title={`${kind} ${slot}`}
+                      title={t(SHAPE_STYLE_LABELS[kind], {
+                        color:
+                          slot === 'dk1'
+                            ? t('slideRibbon.dark1')
+                            : t('slideRibbon.accentColor', {
+                                index: Number(slot.slice(6)),
+                              }),
+                      })}
                       class="flex h-6 w-9 items-center justify-center rounded-sm border-2 font-semibold text-[9px]"
                       style={{
                         background:
@@ -666,85 +708,98 @@ function ShapeStyles() {
   );
 }
 
-const TRANSITIONS: { kind: TransitionKind; label: string }[] = [
-  { kind: 'none', label: 'None' },
-  { kind: 'morph', label: 'Morph' },
-  { kind: 'fade', label: 'Fade' },
-  { kind: 'push', label: 'Push' },
-  { kind: 'wipe', label: 'Wipe' },
-  { kind: 'split', label: 'Split' },
-  { kind: 'reveal', label: 'Reveal' },
-  { kind: 'cut', label: 'Cut' },
-  { kind: 'randomBar', label: 'Random bars' },
-  { kind: 'shape', label: 'Shape' },
-  { kind: 'uncover', label: 'Uncover' },
-  { kind: 'cover', label: 'Cover' },
-  { kind: 'zoom', label: 'Zoom' },
-  { kind: 'flash', label: 'Flash' },
-  { kind: 'dissolve', label: 'Dissolve' },
-];
+const SHAPE_STYLE_LABELS = {
+  solid: 'slideRibbon.solidStyle',
+  outline: 'slideRibbon.outlineStyle',
+  light: 'slideRibbon.lightStyle',
+} as const;
+
+const TRANSITIONS = [
+  { kind: 'none', key: 'slidesEditor.none' },
+  { kind: 'morph', key: 'slideRibbon.morph' },
+  { kind: 'fade', key: 'slideRibbon.fade' },
+  { kind: 'push', key: 'slideRibbon.push' },
+  { kind: 'wipe', key: 'slideRibbon.wipe' },
+  { kind: 'split', key: 'slideRibbon.split' },
+  { kind: 'reveal', key: 'slideRibbon.reveal' },
+  { kind: 'cut', key: 'slideRibbon.cut' },
+  { kind: 'randomBar', key: 'slideRibbon.randomBars' },
+  { kind: 'shape', key: 'slideRibbon.shape' },
+  { kind: 'uncover', key: 'slideRibbon.uncover' },
+  { kind: 'cover', key: 'slideRibbon.cover' },
+  { kind: 'zoom', key: 'slidesEditor.zoom' },
+  { kind: 'flash', key: 'slideRibbon.flash' },
+  { kind: 'dissolve', key: 'slideRibbon.dissolve' },
+] as const;
+
+export function localizedTransitionLabel(kind: string) {
+  const transition = TRANSITIONS.find((entry) => entry.kind === kind);
+  return transition ? t(transition.key) : kind;
+}
 
 /** Effect options per transition, as PowerPoint names them. */
-const EFFECT_OPTIONS: Partial<Record<TransitionKind, [string, string][]>> = {
+const EFFECT_OPTIONS: Partial<
+  Record<TransitionKind, [string, TranslationKey][]>
+> = {
   fade: [
-    ['smooth', 'Smoothly'],
-    ['black', 'Through black'],
+    ['smooth', 'slideRibbon.smoothly'],
+    ['black', 'slideRibbon.throughBlack'],
   ],
   push: [
-    ['u', 'From bottom'],
-    ['l', 'From right'],
-    ['d', 'From top'],
-    ['r', 'From left'],
+    ['u', 'slideRibbon.fromBottom'],
+    ['l', 'slideRibbon.fromRight'],
+    ['d', 'slideRibbon.fromTop'],
+    ['r', 'slideRibbon.fromLeft'],
   ],
   wipe: [
-    ['l', 'From right'],
-    ['u', 'From bottom'],
-    ['r', 'From left'],
-    ['d', 'From top'],
+    ['l', 'slideRibbon.fromRight'],
+    ['u', 'slideRibbon.fromBottom'],
+    ['r', 'slideRibbon.fromLeft'],
+    ['d', 'slideRibbon.fromTop'],
   ],
   cover: [
-    ['l', 'From right'],
-    ['u', 'From bottom'],
-    ['r', 'From left'],
-    ['d', 'From top'],
-    ['lu', 'From bottom-right'],
-    ['ru', 'From bottom-left'],
-    ['ld', 'From top-right'],
-    ['rd', 'From top-left'],
+    ['l', 'slideRibbon.fromRight'],
+    ['u', 'slideRibbon.fromBottom'],
+    ['r', 'slideRibbon.fromLeft'],
+    ['d', 'slideRibbon.fromTop'],
+    ['lu', 'slideRibbon.fromBottomRight'],
+    ['ru', 'slideRibbon.fromBottomLeft'],
+    ['ld', 'slideRibbon.fromTopRight'],
+    ['rd', 'slideRibbon.fromTopLeft'],
   ],
   uncover: [
-    ['l', 'To left'],
-    ['u', 'To top'],
-    ['r', 'To right'],
-    ['d', 'To bottom'],
+    ['l', 'slideRibbon.toLeft'],
+    ['u', 'slideRibbon.toTop'],
+    ['r', 'slideRibbon.toRight'],
+    ['d', 'slideRibbon.toBottom'],
   ],
   split: [
-    ['vertOut', 'Vertical out'],
-    ['vertIn', 'Vertical in'],
-    ['horzOut', 'Horizontal out'],
-    ['horzIn', 'Horizontal in'],
+    ['vertOut', 'slideRibbon.verticalOut'],
+    ['vertIn', 'slideRibbon.verticalIn'],
+    ['horzOut', 'slideRibbon.horizontalOut'],
+    ['horzIn', 'slideRibbon.horizontalIn'],
   ],
   reveal: [
-    ['l', 'From right'],
-    ['r', 'From left'],
+    ['l', 'slideRibbon.fromRight'],
+    ['r', 'slideRibbon.fromLeft'],
   ],
   randomBar: [
-    ['vert', 'Vertical'],
-    ['horz', 'Horizontal'],
+    ['vert', 'slideRibbon.vertical'],
+    ['horz', 'slidesEditor.horizontal'],
   ],
   shape: [
-    ['circle', 'Circle'],
-    ['diamond', 'Diamond'],
-    ['plus', 'Plus'],
+    ['circle', 'slideRibbon.circle'],
+    ['diamond', 'slideRibbon.diamond'],
+    ['plus', 'slideRibbon.plus'],
   ],
   zoom: [
-    ['in', 'In'],
-    ['out', 'Out'],
+    ['in', 'slideRibbon.zoomIn'],
+    ['out', 'slideRibbon.zoomOut'],
   ],
   morph: [
-    ['byObject', 'Objects'],
-    ['byWord', 'Words'],
-    ['byChar', 'Characters'],
+    ['byObject', 'slideRibbon.objects'],
+    ['byWord', 'slideRibbon.words'],
+    ['byChar', 'slideRibbon.characters'],
   ],
 };
 
@@ -836,27 +891,29 @@ export function TransitionsTab() {
   const options = () => EFFECT_OPTIONS[kind()];
   return (
     <>
-      <RibbonGroup label="Transition to this slide">
+      <RibbonGroup label={t('slidesEditor.transitionToSlide')}>
         <div class="flex items-center gap-0.5" data-testid="pptx-transitions">
           <For each={TRANSITIONS}>
-            {(t) => (
+            {(transition) => (
               <button
                 type="button"
-                title={t.label}
-                aria-pressed={kind() === t.kind}
-                data-testid={`pptx-transition-${t.kind}`}
+                title={t(transition.key)}
+                aria-pressed={kind() === transition.kind}
+                data-testid={`pptx-transition-${transition.kind}`}
                 disabled={ro()}
-                class="flex h-8 w-12 flex-col items-center justify-center rounded-md text-[9px] leading-tight hover:bg-ink/5 disabled:opacity-50"
-                classList={{ 'bg-accent-bg text-accent': kind() === t.kind }}
+                class="flex min-h-8 min-w-12 flex-col items-center justify-center rounded-md px-1 text-center text-[9px] leading-tight hover:bg-ink/5 disabled:opacity-50"
+                classList={{
+                  'bg-accent-bg text-accent': kind() === transition.kind,
+                }}
                 onClick={() =>
                   fireAndForget(
-                    c.setTransition({ kind: t.kind }),
+                    c.setTransition({ kind: transition.kind }),
                     'pptx-editor'
                   )
                 }
               >
-                <TransitionIcon kind={t.kind} />
-                {t.label}
+                <TransitionIcon kind={transition.kind} />
+                {t(transition.key)}
               </button>
             )}
           </For>
@@ -864,17 +921,19 @@ export function TransitionsTab() {
         <Show when={options()}>
           {(list) => (
             <RibbonPopover
-              label="Effect options"
-              text="Effect options"
-              icon={<span class="sr-only">Effect options</span>}
+              label={t('slidesEditor.effectOptions')}
+              text={t('slidesEditor.effectOptions')}
+              icon={
+                <span class="sr-only">{t('slidesEditor.effectOptions')}</span>
+              }
               disabled={ro()}
             >
               {(close) => (
                 <div class="flex w-44 flex-col">
                   <For each={list()}>
-                    {([direction, label]) => (
+                    {([direction, key]) => (
                       <PopoverItem
-                        label={label}
+                        label={t(key)}
                         active={current()?.direction === direction}
                         onClick={() => {
                           close();
@@ -892,10 +951,12 @@ export function TransitionsTab() {
           )}
         </Show>
       </RibbonGroup>
-      <RibbonGroup label="Timing">
-        <span class="px-1 text-ink-muted text-xs">Duration</span>
+      <RibbonGroup label={t('slidesEditor.timing')}>
+        <span class="px-1 text-ink-muted text-xs">
+          {t('slidesEditor.duration')}
+        </span>
         <NumberField
-          label="Duration (seconds)"
+          label={t('slidesEditor.durationSeconds')}
           unit="s"
           value={(current()?.durationMs ?? 0) / 1000 || undefined}
           min={0.01}
@@ -930,7 +991,7 @@ export function TransitionsTab() {
               )
             }
           />
-          On click
+          {t('slidesEditor.onClick')}
         </label>
         <label class="flex items-center gap-1 px-1 text-xs">
           <input
@@ -948,10 +1009,10 @@ export function TransitionsTab() {
               )
             }
           />
-          After
+          {t('slidesEditor.after')}
         </label>
         <NumberField
-          label="Advance after (seconds)"
+          label={t('slidesEditor.advanceAfterSeconds')}
           unit="s"
           value={
             current()?.advanceAfterMs !== undefined
@@ -973,7 +1034,7 @@ export function TransitionsTab() {
           }
         />
         <RibbonTextButton
-          aria-label="Apply to all"
+          aria-label={t('slidesEditor.applyAll')}
           disabled={ro()}
           data-testid="pptx-transition-all"
           onClick={() =>
@@ -983,7 +1044,7 @@ export function TransitionsTab() {
             )
           }
         >
-          Apply to all
+          {t('slidesEditor.applyAll')}
         </RibbonTextButton>
       </RibbonGroup>
     </>

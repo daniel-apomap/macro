@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import CaretDown from '@icon/system/regular/caret-down.svg';
 import { Dropdown, type DropdownContentProps } from '@ui/components/Dropdown';
 import { For, type JSX, Show } from 'solid-js';
@@ -12,6 +13,7 @@ import { ChoiceChip } from './ChoiceChip';
 export function CellListMenu(props: {
   address: string;
   items: string[];
+  itemLabel?: (item: string) => string;
   /** Choice colors by lowercase text. */
   colors?: Map<string, string>;
   open: boolean;
@@ -50,8 +52,12 @@ export function CellListMenu(props: {
           modal={false}
         >
           <Dropdown.Trigger
-            aria-label={`Choose a value for ${props.address}`}
-            tooltip={`Choose a value for ${props.address}`}
+            aria-label={t('spreadsheetEditor.chooseCellValue', {
+              address: props.address,
+            })}
+            tooltip={t('spreadsheetEditor.chooseCellValue', {
+              address: props.address,
+            })}
             variant="secondary"
             size="icon-xs"
             tabIndex={-1}
@@ -80,7 +86,11 @@ export function CellListMenu(props: {
                 >
                   <Show
                     when={props.colors?.get(item.toLowerCase())}
-                    fallback={<span class="truncate">{item}</span>}
+                    fallback={
+                      <span class="truncate">
+                        {props.itemLabel?.(item) ?? item}
+                      </span>
+                    }
                   >
                     {(color) => <ChoiceChip color={color()}>{item}</ChoiceChip>}
                   </Show>

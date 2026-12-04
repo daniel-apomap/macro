@@ -248,6 +248,11 @@ test-signup-browser *ARGS:
 # LD_LIBRARY_PATH caveat as the sign-up browser tests above.
 test-i18n-browser *ARGS:
     env -u LD_LIBRARY_PATH bunx playwright test --config src/lib/i18n/browser-test/playwright.config.ts {{ARGS}}
+    {{ if ARGS == "" { "just test-i18n-pilot-browser" } else { ":" } }}
+
+# Language precedence and draft preservation in real Settings and Drive views.
+test-i18n-pilot-browser *ARGS:
+    env -u LD_LIBRARY_PATH bunx playwright test --config src/lib/i18n/browser-test/pilot.playwright.config.ts {{ARGS}}
 
 # Database grid layout under remote presence, in Chromium. Same
 # LD_LIBRARY_PATH caveat as the sign-up browser tests above.

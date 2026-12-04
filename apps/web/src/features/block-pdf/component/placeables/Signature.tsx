@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { ScopedPortal } from '@core/component/ScopedPortal';
 import Dialog from '@corvu/dialog';
 import Check from '@icon/system/regular/check.svg';
@@ -172,9 +173,11 @@ function SignatureEditor(props: SignatureEditorProps) {
           )}
           style={positionStyle()}
         >
-          <Dialog.Label class="sr-only">Draw signature</Dialog.Label>
+          <Dialog.Label class="sr-only">
+            {t('pdfEditor.drawSignature')}
+          </Dialog.Label>
           <canvas
-            aria-label="Signature drawing area"
+            aria-label={t('pdfEditor.signatureDrawingArea')}
             class="block w-full aspect-[4/1]"
             width={400}
             height={100}
@@ -190,8 +193,8 @@ function SignatureEditor(props: SignatureEditorProps) {
           />
           <div class="flex flex-row w-full justify-center items-center border-t border-edge">
             <Button
-              aria-label="Use signature"
-              tooltip="Use signature"
+              aria-label={t('pdfEditor.useSignature')}
+              tooltip={t('pdfEditor.useSignature')}
               variant="ghost"
               size="icon-md"
               disabled={!hasStrokes()}
@@ -200,8 +203,8 @@ function SignatureEditor(props: SignatureEditorProps) {
               <Check class="size-4 touch:size-6 shrink-0 pointer-events-none" />
             </Button>
             <Button
-              aria-label="Cancel signature"
-              tooltip="Cancel signature"
+              aria-label={t('pdfEditor.cancelSignature')}
+              tooltip={t('pdfEditor.cancelSignature')}
               variant="ghost"
               size="icon-md"
               onClick={cancel}
@@ -225,7 +228,7 @@ export function Signature(props: SignatureProps) {
         {(base64) => (
           <img
             class="size-full"
-            alt="signature"
+            alt={t('pdfEditor.signature')}
             draggable={false}
             src={base64()}
           />

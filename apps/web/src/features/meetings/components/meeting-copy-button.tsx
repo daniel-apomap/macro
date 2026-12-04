@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { HeaderIsland } from '@components/app/split-layout/components/HeaderIsland';
 import { isMobile } from '@core/mobile/isMobile';
 import Copy from '@icon/system/regular/copy.svg';
@@ -48,8 +49,11 @@ export function MeetingCopyButton(props: {
           type="button"
           variant="ghost"
           size={size()}
-          aria-label="Copy Meeting Url"
-          tooltip={{ content: 'Copy Meeting Url', placement: 'top' }}
+          aria-label={t('workspaceComms.copyMeetingUrl')}
+          tooltip={{
+            content: t('workspaceComms.copyMeetingUrl'),
+            placement: 'top',
+          }}
           disabled={props.disabled || copying()}
           aria-busy={copying()}
           onClick={copy}
@@ -60,22 +64,24 @@ export function MeetingCopyButton(props: {
           }
         >
           <Show when={!props.compact}>
-            <span class="hidden @3xl/call-stage:inline">Copy Meeting Url</span>
+            <span class="hidden @3xl/call-stage:inline">
+              {t('workspaceComms.copyMeetingUrl')}
+            </span>
           </Show>
         </CopyButton>
       </HeaderIsland>
       <span role="status" class="sr-only">
-        {copied() ? 'Meeting URL copied' : ''}
+        {copied() ? t('calls.linkCopied') : ''}
       </span>
       <Show when={error()}>
         <p role="status" class="mt-2 text-xs">
           {props.url
-            ? 'Could not copy. Select the URL to copy it manually.'
-            : 'Could not load call link. Try again.'}
+            ? t('workspaceComms.copyCallLinkManually')
+            : t('calls.linkCopyFailed')}
         </p>
         <Show when={props.url}>
           <input
-            aria-label="Call link"
+            aria-label={t('workspaceComms.callLink')}
             readOnly
             value={props.url}
             onFocus={(event) => event.currentTarget.select()}

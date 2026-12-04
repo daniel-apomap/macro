@@ -122,7 +122,7 @@ export function usePdfHeaderTools() {
             get label() {
               return officeType === 'docx'
                 ? t('entityActions.downloadAsDocx')
-                : 'Download PPTX';
+                : t('pdfEditor.downloadPptx');
             },
             icon: DownloadIcon,
             action: downloadDocx,

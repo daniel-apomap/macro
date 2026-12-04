@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { ShapeViewProps } from '@macro-inc/graphics/solid';
 import { ArtifactFrame } from './artifact-frame';
 
@@ -9,7 +10,8 @@ export function CanvasArtifactView(
     onPresent: () => void;
   }
 ) {
-  const title = () => props.item.geometry.title || 'Artifact';
+  const title = () =>
+    props.item.geometry.title || t('workspaceEditors.canvasArtifact');
 
   return (
     <div
@@ -48,7 +50,9 @@ export function CanvasArtifactView(
             else props.onEnter();
           }}
         >
-          {props.active ? 'Done' : 'Interact'}
+          {props.active
+            ? t('workspaceEditors.canvasDone')
+            : t('workspaceEditors.canvasInteract')}
         </button>
         <button
           type="button"
@@ -58,7 +62,7 @@ export function CanvasArtifactView(
             props.onPresent();
           }}
         >
-          Present
+          {t('workspaceEditors.canvasPresent')}
         </button>
       </div>
     </div>

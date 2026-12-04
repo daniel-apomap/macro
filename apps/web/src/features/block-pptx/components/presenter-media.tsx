@@ -5,6 +5,7 @@
  * audience window closed, the console's copy plays the sound.
  */
 
+import { t } from '@app/lib/i18n';
 import type { MediaOutline } from '@core/pptx-engine/types';
 import Pause from '@icon/system/fill/pause-fill.svg';
 import Play from '@icon/system/fill/play-fill.svg';
@@ -169,14 +170,16 @@ export function ConsoleClip(props: {
             left: `${props.box.x + 8}px`,
             top: `${Math.max(props.box.y, props.box.y + props.box.h - 40)}px`,
           }}
-          aria-label={
-            props.media.kind === 'video' ? 'Play video' : 'Play audio'
-          }
-          title={
+          aria-label={t(
             props.media.kind === 'video'
-              ? 'Play on the audience screen'
-              : 'Play audio'
-          }
+              ? 'slidePanels.playVideo'
+              : 'slidePanels.playAudio'
+          )}
+          title={t(
+            props.media.kind === 'video'
+              ? 'slidePanels.playOnAudienceScreen'
+              : 'slidePanels.playAudio'
+          )}
           data-testid="pptx-presenter-media-play"
           onClick={(e) => {
             e.stopPropagation();
@@ -230,7 +233,7 @@ export function ConsoleClip(props: {
         <button
           type="button"
           class="rounded p-1 hover:bg-[white]/20"
-          aria-label={paused() ? 'Play' : 'Pause'}
+          aria-label={t(paused() ? 'video.play' : 'video.pause')}
           data-testid="pptx-presenter-media-toggle"
           onClick={toggle}
         >
@@ -241,7 +244,7 @@ export function ConsoleClip(props: {
         <button
           type="button"
           class="rounded p-1 hover:bg-[white]/20"
-          aria-label="Stop"
+          aria-label={t('slidePanels.stopPlayback')}
           data-testid="pptx-presenter-media-stop"
           onClick={() => props.onStop()}
         >
@@ -254,7 +257,7 @@ export function ConsoleClip(props: {
           max={duration() || 0}
           step="0.1"
           value={time()}
-          aria-label="Seek"
+          aria-label={t('slidePanels.seek')}
           data-testid="pptx-presenter-media-seek"
           onInput={(e) => {
             const el = primary();

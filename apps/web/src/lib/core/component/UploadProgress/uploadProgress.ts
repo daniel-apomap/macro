@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { createSignal } from 'solid-js';
 import { match } from 'ts-pattern';
 
@@ -77,14 +78,6 @@ function sentBytes(upload: TrackedUpload): number {
     .exhaustive();
 }
 
-function phaseVerb(phase: UploadPhase): string {
-  return match(phase)
-    .with('preparing', () => 'Preparing')
-    .with('sending', () => 'Uploading')
-    .with('processing', () => 'Processing')
-    .exhaustive();
-}
-
 function summarizeUpload(upload: TrackedUpload): UploadProgressSummary {
   const fraction = match(upload.phase)
     .with('preparing', 'processing', () => upload.done)
@@ -94,7 +87,13 @@ function summarizeUpload(upload: TrackedUpload): UploadProgressSummary {
         : Math.min(1, upload.sent / upload.size)
     )
     .exhaustive();
-  return { label: `${phaseVerb(upload.phase)} ${upload.name}`, fraction };
+  const { name } = upload;
+  const label = match(upload.phase)
+    .with('preparing', () => t('workspaceDrive.uploadPreparing', { name }))
+    .with('sending', () => t('workspaceDrive.uploadSending', { name }))
+    .with('processing', () => t('workspaceDrive.uploadProcessing', { name }))
+    .exhaustive();
+  return { label, fraction };
 }
 
 function summarizeUploads(
@@ -105,8 +104,13 @@ function summarizeUploads(
 
   // Several uploads at the same stage name it; mixed stages read as uploading.
   const phases = new Set(list.map((upload) => upload.phase));
-  const verb = phases.size === 1 ? phaseVerb(list[0].phase) : 'Uploading';
-  const label = `${verb} ${list.length} files`;
+  const phase = phases.size === 1 ? list[0].phase : 'sending';
+  const count = list.length;
+  const label = match(phase)
+    .with('preparing', () => t('workspaceDrive.uploadsPreparing', { count }))
+    .with('sending', () => t('workspaceDrive.uploadsSending', { count }))
+    .with('processing', () => t('workspaceDrive.uploadsProcessing', { count }))
+    .exhaustive();
   const measurable = list.some(
     (upload) => upload.phase === 'sending' && upload.sent !== null
   );

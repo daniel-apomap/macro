@@ -4,6 +4,7 @@
  * SmartArt graphic).
  */
 
+import { t } from '@app/lib/i18n';
 import {
   ContextMenuContent,
   MenuItem,
@@ -136,31 +137,34 @@ function GridAndGuides(props: {
   readonly: boolean;
 }) {
   return (
-    <Sub text="Grid and Guides" icon={<GridFour class="size-4" />}>
+    <Sub
+      text={t('slidesEditor.gridAndGuides')}
+      icon={<GridFour class="size-4" />}
+    >
       <MenuItem
-        text="Guides"
+        text={t('slidesEditor.guides')}
         icon={props.actions.shown ? CheckIcon : undefined}
         shortcut="opt+f9"
         onClick={props.actions.toggle}
       />
       <MenuItem
-        text="Gridlines"
+        text={t('slidesEditor.gridlines')}
         icon={props.actions.gridlines ? CheckIcon : undefined}
         onClick={props.actions.toggleGridlines}
       />
       <MenuItem
-        text="Smart Guides"
+        text={t('slidesEditor.smartGuides')}
         icon={props.actions.smartGuides ? CheckIcon : undefined}
         onClick={props.actions.toggleSmartGuides}
       />
       <MenuSeparator />
       <MenuItem
-        text="Add Vertical Guide"
+        text={t('slidesEditor.addVerticalGuide')}
         disabled={props.readonly}
         onClick={() => props.actions.add('vertical')}
       />
       <MenuItem
-        text="Add Horizontal Guide"
+        text={t('slidesEditor.addHorizontalGuide')}
         disabled={props.readonly}
         onClick={() => props.actions.add('horizontal')}
       />
@@ -173,7 +177,7 @@ async function copyLink(link: string) {
     await navigator.clipboard.writeText(link.replace(/^mailto:/i, ''));
   } catch (error) {
     Telemetry.error(error, { surface: 'pptx-editor' });
-    toast.failure('Could not copy link');
+    toast.failure(t('slidesEditor.copyLinkError'));
   }
 }
 
@@ -185,7 +189,7 @@ function LinkItems(props: { a: StageMenuActions }) {
       when={props.a.link}
       fallback={
         <MenuItem
-          text="Link…"
+          text={t('slidesEditor.linkMenu')}
           icon={LinkIcon}
           shortcut="cmd+k"
           disabled={ro()}
@@ -196,26 +200,26 @@ function LinkItems(props: { a: StageMenuActions }) {
       {(link) => (
         <>
           <MenuItem
-            text="Edit link…"
+            text={t('slidesEditor.editLinkMenu')}
             icon={LinkIcon}
             shortcut="cmd+k"
             disabled={ro()}
             onClick={() => props.a.editLink()}
           />
           <MenuItem
-            text="Open link"
+            text={t('slidesEditor.openLink')}
             icon={ArrowSquareOut}
             onClick={() => props.a.openLink(link())}
           />
           <Show when={!link().startsWith('#')}>
             <MenuItem
-              text="Copy link"
+              text={t('slidesEditor.copyLink')}
               icon={CopyIcon}
               onClick={() => fireAndForget(copyLink(link()), 'pptx-editor')}
             />
           </Show>
           <MenuItem
-            text="Remove link"
+            text={t('slidesEditor.removeLink')}
             icon={LinkBreak}
             disabled={ro()}
             onClick={() => props.a.removeLink()}
@@ -240,7 +244,7 @@ function Sub(props: {
         disabled={props.disabled}
       />
       <ContextMenu.Portal>
-        <ContextMenuContent submenu class="w-56">
+        <ContextMenuContent submenu class="min-w-56 max-w-[22rem]">
           {props.children}
         </ContextMenuContent>
       </ContextMenu.Portal>
@@ -253,7 +257,7 @@ function ClipboardItems(props: { a: StageMenuActions; copyOnly?: boolean }) {
     <>
       <Show when={!props.copyOnly}>
         <MenuItem
-          text="Cut"
+          text={t('slidesEditor.cut')}
           icon={Scissors}
           shortcut="cmd+x"
           disabled={props.a.readonly}
@@ -261,13 +265,13 @@ function ClipboardItems(props: { a: StageMenuActions; copyOnly?: boolean }) {
         />
       </Show>
       <MenuItem
-        text="Copy"
+        text={t('slidesEditor.copy')}
         icon={CopyIcon}
         shortcut="cmd+c"
         onClick={props.a.copy}
       />
       <MenuItem
-        text="Paste"
+        text={t('slidesEditor.paste')}
         icon={ClipboardIcon}
         shortcut="cmd+v"
         disabled={props.a.readonly || !props.a.canPaste}
@@ -283,107 +287,124 @@ function ArrangeItems(props: { a: StageMenuActions }) {
   return (
     <>
       <Sub
-        text="Group"
+        text={t('slidesEditor.group')}
         icon={<Stack class="size-4" />}
         disabled={props.a.readonly}
       >
         <MenuItem
-          text="Group"
+          text={t('slidesEditor.group')}
           shortcut="cmd+g"
           disabled={props.a.selectionCount < 2}
           onClick={() => fireAndForget(c().group(), 'pptx-editor')}
         />
         <MenuItem
-          text="Ungroup"
+          text={t('slidesEditor.ungroup')}
           shortcut="cmd+shift+g"
           disabled={!props.a.isGroup}
           onClick={() => fireAndForget(c().ungroup(), 'pptx-editor')}
         />
       </Sub>
       <Sub
-        text="Bring to front"
+        text={t('slidesEditor.bringToFront')}
         icon={<ArrowLineUp class="size-4" />}
         disabled={props.a.readonly}
       >
         <MenuItem
-          text="Bring to front"
+          text={t('slidesEditor.bringToFront')}
           shortcut="cmd+shift+]"
           onClick={() => c().arrange('front')}
         />
         <MenuItem
-          text="Bring forward"
+          text={t('slidesEditor.bringForward')}
           shortcut="cmd+]"
           onClick={() => c().arrange('forward')}
         />
       </Sub>
       <Sub
-        text="Send to back"
+        text={t('slidesEditor.sendToBack')}
         icon={<ArrowLineDown class="size-4" />}
         disabled={props.a.readonly}
       >
         <MenuItem
-          text="Send to back"
+          text={t('slidesEditor.sendToBack')}
           shortcut="cmd+shift+["
           onClick={() => c().arrange('back')}
         />
         <MenuItem
-          text="Send backward"
+          text={t('slidesEditor.sendBackward')}
           shortcut="cmd+["
           onClick={() => c().arrange('backward')}
         />
       </Sub>
       <Sub
-        text="Align"
+        text={t('slidesEditor.align')}
         icon={<AlignLeft class="size-4" />}
         disabled={props.a.readonly}
       >
-        <MenuItem text="Align left" icon={AlignLeft} onClick={align('left')} />
         <MenuItem
-          text="Align center"
+          text={t('slidesEditor.alignLeft')}
+          icon={AlignLeft}
+          onClick={align('left')}
+        />
+        <MenuItem
+          text={t('slidesEditor.alignCenter')}
           icon={AlignCenterHorizontal}
           onClick={align('center')}
         />
         <MenuItem
-          text="Align right"
+          text={t('slidesEditor.alignRight')}
           icon={AlignRight}
           onClick={align('right')}
         />
         <MenuSeparator />
-        <MenuItem text="Align top" icon={AlignTop} onClick={align('top')} />
         <MenuItem
-          text="Align middle"
+          text={t('slidesEditor.alignTop')}
+          icon={AlignTop}
+          onClick={align('top')}
+        />
+        <MenuItem
+          text={t('slidesEditor.alignMiddle')}
           icon={AlignCenterVertical}
           onClick={align('middle')}
         />
         <MenuItem
-          text="Align bottom"
+          text={t('slidesEditor.alignBottom')}
           icon={AlignBottom}
           onClick={align('bottom')}
         />
         <MenuSeparator />
         <MenuItem
-          text="Distribute horizontally"
+          text={t('slidesEditor.distributeHorizontally')}
           disabled={props.a.selectionCount === 2}
           onClick={align('distributeH')}
         />
         <MenuItem
-          text="Distribute vertically"
+          text={t('slidesEditor.distributeVertically')}
           disabled={props.a.selectionCount === 2}
           onClick={align('distributeV')}
         />
       </Sub>
       <Sub
-        text="Rotate"
+        text={t('slidesEditor.rotate')}
         icon={<ArrowClockwise class="size-4" />}
         disabled={props.a.readonly}
       >
         <MenuItem
-          text="Rotate right 90°"
+          text={t('slidesEditor.rotateRight')}
           onClick={() => c().rotate('right90')}
         />
-        <MenuItem text="Rotate left 90°" onClick={() => c().rotate('left90')} />
-        <MenuItem text="Flip vertical" onClick={() => c().rotate('flipV')} />
-        <MenuItem text="Flip horizontal" onClick={() => c().rotate('flipH')} />
+        <MenuItem
+          text={t('slidesEditor.rotateLeft')}
+          onClick={() => c().rotate('left90')}
+        />
+        <MenuItem
+          text={t('slidesEditor.flipVertical')}
+          onClick={() => c().rotate('flipV')}
+        />
+        <MenuItem
+          text={t('slidesEditor.flipHorizontal')}
+          onClick={() => c().rotate('flipH')}
+        />
       </Sub>
     </>
   );
@@ -437,21 +458,21 @@ export function StageMenuItems(props: {
           <ClipboardItems a={a()} copyOnly />
           <MenuSeparator />
           <MenuItem
-            text="Select all"
+            text={t('slidesEditor.selectAll')}
             icon={SelectionAll}
             shortcut="cmd+a"
             onClick={() => c().selectAll()}
           />
           <MenuSeparator />
           <MenuItem
-            text="New slide"
+            text={t('slidesEditor.newSlide')}
             icon={Plus}
             shortcut="cmd+m"
             disabled={ro()}
             onClick={a().newSlide}
           />
           <Show when={a().layouts.length > 0}>
-            <Sub text="Layout" disabled={ro()}>
+            <Sub text={t('slidesEditor.layout')} disabled={ro()}>
               <For each={a().layouts}>
                 {(layout) => (
                   <MenuItem
@@ -466,7 +487,11 @@ export function StageMenuItems(props: {
             </Sub>
           </Show>
           <MenuItem
-            text={a().slideHidden ? 'Unhide slide' : 'Hide slide'}
+            text={t(
+              a().slideHidden
+                ? 'slidesEditor.unhideSlide'
+                : 'slidesEditor.hideSlide'
+            )}
             disabled={ro()}
             onClick={a().hideSlide}
           />
@@ -475,7 +500,7 @@ export function StageMenuItems(props: {
             {(actions) => <GridAndGuides actions={actions()} readonly={ro()} />}
           </Show>
           <MenuItem
-            text="Format background…"
+            text={t('slidesEditor.formatBackgroundMenu')}
             icon={PaintBucket}
             disabled={ro()}
             onClick={() => a().openFormatPane('background')}
@@ -491,25 +516,25 @@ export function StageMenuItems(props: {
           {(guide) => (
             <>
               <MenuItem
-                text="Add Vertical Guide"
+                text={t('slidesEditor.addVerticalGuide')}
                 disabled={ro()}
                 onClick={() => guide().actions.add('vertical')}
               />
               <MenuItem
-                text="Add Horizontal Guide"
+                text={t('slidesEditor.addHorizontalGuide')}
                 disabled={ro()}
                 onClick={() => guide().actions.add('horizontal')}
               />
               <MenuSeparator />
               <ColorSub
-                text="Color"
+                text={t('slidesEditor.color')}
                 icon={<PaintBucket class="size-4" />}
                 swatches={a().swatches}
                 disabled={ro()}
                 onPick={(v) => v && guide().actions.recolor(guide().index, v)}
               />
               <MenuItem
-                text="Delete"
+                text={t('common.delete')}
                 icon={Trash}
                 disabled={ro()}
                 onClick={() => guide().actions.remove(guide().index)}
@@ -521,24 +546,24 @@ export function StageMenuItems(props: {
           <ClipboardItems a={a()} />
           <MenuSeparator />
           <MenuItem
-            text="Font…"
+            text={t('slidesEditor.fontMenu')}
             icon={TextAa}
             disabled={ro()}
             onClick={() => a().openFormatPane('text')}
           />
           <MenuItem
-            text="Paragraph…"
+            text={t('slidesEditor.paragraphMenu')}
             icon={ListBullets}
             disabled={ro()}
             onClick={() => a().openFormatPane('text')}
           />
           <Sub
-            text="Bullets"
+            text={t('slidesEditor.bullets')}
             icon={<ListBullets class="size-4" />}
             disabled={ro()}
           >
             <MenuItem
-              text="None"
+              text={t('slidesEditor.none')}
               onClick={() =>
                 fireAndForget(c().setBullets({ kind: 'none' }), 'pptx-editor')
               }
@@ -546,7 +571,7 @@ export function StageMenuItems(props: {
             <For each={['•', '○', '▪', '➢', '✓', '–']}>
               {(char) => (
                 <MenuItem
-                  text={`${char}  Bullet`}
+                  text={t('slidesEditor.bulletChoice', { char })}
                   onClick={() =>
                     fireAndForget(
                       c().setBullets({ kind: 'char', char }),
@@ -557,9 +582,9 @@ export function StageMenuItems(props: {
               )}
             </For>
           </Sub>
-          <Sub text="Numbering" disabled={ro()}>
+          <Sub text={t('slidesEditor.numbering')} disabled={ro()}>
             <MenuItem
-              text="None"
+              text={t('slidesEditor.none')}
               onClick={() =>
                 fireAndForget(c().setBullets({ kind: 'none' }), 'pptx-editor')
               }
@@ -589,7 +614,7 @@ export function StageMenuItems(props: {
           <LinkItems a={a()} />
           <MenuSeparator />
           <MenuItem
-            text="Select all"
+            text={t('slidesEditor.selectAll')}
             icon={SelectionAll}
             shortcut="cmd+a"
             onClick={() => c().selectAll()}
@@ -598,78 +623,95 @@ export function StageMenuItems(props: {
         <Match when={props.target.kind === 'table'}>
           <ClipboardItems a={a()} />
           <MenuSeparator />
-          <Sub text="Insert" icon={<Plus class="size-4" />} disabled={ro()}>
+          <Sub
+            text={t('slidesEditor.insert')}
+            icon={<Plus class="size-4" />}
+            disabled={ro()}
+          >
             <MenuItem
-              text="Insert rows above"
+              text={t('slidesEditor.insertRowsAbove')}
               icon={Rows}
               onClick={() =>
                 fireAndForget(c().insertRows('above'), 'pptx-editor')
               }
             />
             <MenuItem
-              text="Insert rows below"
+              text={t('slidesEditor.insertRowsBelow')}
               icon={Rows}
               onClick={() =>
                 fireAndForget(c().insertRows('below'), 'pptx-editor')
               }
             />
             <MenuItem
-              text="Insert columns left"
+              text={t('slidesEditor.insertColumnsLeft')}
               icon={Columns}
               onClick={() =>
                 fireAndForget(c().insertColumns('left'), 'pptx-editor')
               }
             />
             <MenuItem
-              text="Insert columns right"
+              text={t('slidesEditor.insertColumnsRight')}
               icon={Columns}
               onClick={() =>
                 fireAndForget(c().insertColumns('right'), 'pptx-editor')
               }
             />
           </Sub>
-          <Sub text="Delete" icon={<Trash class="size-4" />} disabled={ro()}>
+          <Sub
+            text={t('common.delete')}
+            icon={<Trash class="size-4" />}
+            disabled={ro()}
+          >
             <MenuItem
-              text="Delete rows"
+              text={t('slidesEditor.deleteRows')}
               onClick={() => fireAndForget(c().deleteRows(), 'pptx-editor')}
             />
             <MenuItem
-              text="Delete columns"
+              text={t('slidesEditor.deleteColumns')}
               onClick={() => fireAndForget(c().deleteColumns(), 'pptx-editor')}
             />
             <MenuItem
-              text="Delete table"
+              text={t('slidesEditor.deleteTable')}
               onClick={() => fireAndForget(c().deleteTable(), 'pptx-editor')}
             />
           </Sub>
-          <Sub text="Select" icon={<TableIcon class="size-4" />}>
-            <MenuItem text="Select row" onClick={() => a().selectRows?.()} />
+          <Sub
+            text={t('slidesEditor.select')}
+            icon={<TableIcon class="size-4" />}
+          >
             <MenuItem
-              text="Select column"
+              text={t('slidesEditor.selectRow')}
+              onClick={() => a().selectRows?.()}
+            />
+            <MenuItem
+              text={t('slidesEditor.selectColumn')}
               onClick={() => a().selectColumns?.()}
             />
-            <MenuItem text="Select table" onClick={() => a().selectTable?.()} />
+            <MenuItem
+              text={t('slidesEditor.selectTable')}
+              onClick={() => a().selectTable?.()}
+            />
           </Sub>
           <MenuItem
-            text="Merge cells"
+            text={t('slidesEditor.mergeCells')}
             disabled={ro() || !c().canMerge()}
             onClick={() => fireAndForget(c().mergeCells(), 'pptx-editor')}
           />
           <MenuItem
-            text="Split cells"
+            text={t('slidesEditor.splitCells')}
             disabled={ro() || !c().canSplit()}
             onClick={() => fireAndForget(c().splitCells(), 'pptx-editor')}
           />
           <MenuSeparator />
           <ColorSub
-            text="Shading"
+            text={t('slidesEditor.shading')}
             icon={<PaintBucket class="size-4" />}
             swatches={a().swatches}
             noneLabel="No fill"
             disabled={ro()}
             onPick={(v) => fireAndForget(c().fillCells(v), 'pptx-editor')}
           />
-          <Sub text="Borders" disabled={ro()}>
+          <Sub text={t('slidesEditor.borders')} disabled={ro()}>
             <For
               each={
                 [
@@ -696,29 +738,29 @@ export function StageMenuItems(props: {
             </For>
             <MenuSeparator />
             <MenuItem
-              text="No border"
+              text={t('slidesEditor.noBorder')}
               onClick={() =>
                 fireAndForget(c().borderCells('all', true), 'pptx-editor')
               }
             />
           </Sub>
-          <Sub text="Align text" disabled={ro()}>
+          <Sub text={t('slidesEditor.alignText')} disabled={ro()}>
             <MenuItem
-              text="Left"
+              text={t('slidesEditor.left')}
               icon={AlignLeft}
               onClick={() =>
                 fireAndForget(c().alignCells('left'), 'pptx-editor')
               }
             />
             <MenuItem
-              text="Center"
+              text={t('slidesEditor.center')}
               icon={AlignCenterHorizontal}
               onClick={() =>
                 fireAndForget(c().alignCells('center'), 'pptx-editor')
               }
             />
             <MenuItem
-              text="Right"
+              text={t('slidesEditor.right')}
               icon={AlignRight}
               onClick={() =>
                 fireAndForget(c().alignCells('right'), 'pptx-editor')
@@ -726,21 +768,21 @@ export function StageMenuItems(props: {
             />
             <MenuSeparator />
             <MenuItem
-              text="Top"
+              text={t('slidesEditor.top')}
               icon={AlignTop}
               onClick={() =>
                 fireAndForget(c().anchorCells('top'), 'pptx-editor')
               }
             />
             <MenuItem
-              text="Middle"
+              text={t('slidesEditor.middle')}
               icon={AlignCenterVertical}
               onClick={() =>
                 fireAndForget(c().anchorCells('middle'), 'pptx-editor')
               }
             />
             <MenuItem
-              text="Bottom"
+              text={t('slidesEditor.bottom')}
               icon={AlignBottom}
               onClick={() =>
                 fireAndForget(c().anchorCells('bottom'), 'pptx-editor')
@@ -748,12 +790,12 @@ export function StageMenuItems(props: {
             />
           </Sub>
           <MenuItem
-            text="Distribute rows"
+            text={t('slidesEditor.distributeRows')}
             disabled={ro()}
             onClick={() => fireAndForget(c().distributeRows(), 'pptx-editor')}
           />
           <MenuItem
-            text="Distribute columns"
+            text={t('slidesEditor.distributeColumns')}
             disabled={ro()}
             onClick={() =>
               fireAndForget(c().distributeColumns(), 'pptx-editor')
@@ -762,7 +804,7 @@ export function StageMenuItems(props: {
           <MenuSeparator />
           <ArrangeItems a={a()} />
           <MenuItem
-            text="Format shape…"
+            text={t('slidesEditor.formatShapeMenu')}
             icon={SlidersHorizontal}
             disabled={ro()}
             onClick={() => a().openFormatPane('shape')}
@@ -773,7 +815,7 @@ export function StageMenuItems(props: {
           <MenuSeparator />
           <Show when={a().editChartData}>
             <MenuItem
-              text="Edit data…"
+              text={t('slidesEditor.editDataMenu')}
               icon={TableIcon}
               disabled={ro()}
               onClick={() => a().editChartData?.()}
@@ -781,7 +823,7 @@ export function StageMenuItems(props: {
           </Show>
           <Show when={a().changeChartType}>
             <MenuItem
-              text="Change chart type…"
+              text={t('slidesEditor.changeChartTypeMenu')}
               icon={ChartBar}
               disabled={ro()}
               onClick={() => a().changeChartType?.()}
@@ -790,14 +832,14 @@ export function StageMenuItems(props: {
           <MenuSeparator />
           <ArrangeItems a={a()} />
           <MenuItem
-            text="Format chart area…"
+            text={t('slidesEditor.formatChartAreaMenu')}
             icon={SlidersHorizontal}
             disabled={ro()}
             onClick={() => a().openFormatPane('shape')}
           />
           <MenuSeparator />
           <MenuItem
-            text="Delete"
+            text={t('common.delete')}
             icon={Trash}
             shortcut="delete"
             disabled={ro()}
@@ -813,13 +855,13 @@ export function StageMenuItems(props: {
           <MenuSeparator />
           <ArrangeItems a={a()} />
           <MenuItem
-            text="Size and position…"
+            text={t('slidesEditor.sizeAndPosition')}
             disabled={ro()}
             onClick={() => a().openFormatPane('size')}
           />
           <MenuSeparator />
           <MenuItem
-            text="Delete"
+            text={t('common.delete')}
             icon={Trash}
             shortcut="delete"
             disabled={ro()}
@@ -831,7 +873,7 @@ export function StageMenuItems(props: {
         <Match when={props.target.kind === 'shapes'}>
           <ClipboardItems a={a()} />
           <MenuItem
-            text="Duplicate"
+            text={t('slidesEditor.duplicate')}
             icon={CopySimple}
             shortcut="cmd+d"
             disabled={ro()}
@@ -844,7 +886,7 @@ export function StageMenuItems(props: {
             when={a().editText && a().textShape && a().selectionCount === 1}
           >
             <MenuItem
-              text="Edit text"
+              text={t('slidesEditor.editText')}
               icon={PencilSimple}
               shortcut="enter"
               disabled={ro()}
@@ -853,7 +895,7 @@ export function StageMenuItems(props: {
           </Show>
           <Show when={a().editPoints && a().selectionCount === 1}>
             <MenuItem
-              text="Edit Points"
+              text={t('slidesEditor.editPoints')}
               icon={PencilSimple}
               disabled={ro()}
               onClick={() => a().editPoints?.()}
@@ -861,7 +903,7 @@ export function StageMenuItems(props: {
           </Show>
           <Show when={a().isPicture && a().replacePicture}>
             <MenuItem
-              text="Change picture…"
+              text={t('slidesEditor.changePictureMenu')}
               icon={ImageIcon}
               disabled={ro()}
               onClick={() => a().replacePicture?.()}
@@ -869,7 +911,7 @@ export function StageMenuItems(props: {
           </Show>
           <Show when={a().isPicture && a().crop}>
             <MenuItem
-              text="Crop"
+              text={t('slidesEditor.crop')}
               icon={CropIcon}
               disabled={ro()}
               onClick={() => a().crop?.()}
@@ -882,7 +924,7 @@ export function StageMenuItems(props: {
           </Show>
           <MenuSeparator />
           <ColorSub
-            text="Fill"
+            text={t('slidesEditor.fill')}
             icon={<PaintBucket class="size-4" />}
             swatches={a().swatches}
             noneLabel="No fill"
@@ -890,7 +932,7 @@ export function StageMenuItems(props: {
             onPick={(v) => fireAndForget(c().fillColor(v), 'pptx-editor')}
           />
           <ColorSub
-            text="Outline"
+            text={t('slidesEditor.outline')}
             icon={<PencilSimple class="size-4" />}
             swatches={a().swatches}
             noneLabel="No outline"
@@ -903,19 +945,23 @@ export function StageMenuItems(props: {
             }
           />
           <MenuItem
-            text="Size and position…"
+            text={t('slidesEditor.sizeAndPosition')}
             disabled={ro()}
             onClick={() => a().openFormatPane('size')}
           />
           <Show when={a().savePicture && a().selectionCount === 1}>
             <MenuItem
-              text="Save as picture…"
+              text={t('slidesEditor.saveAsPicture')}
               icon={ImageSquare}
               onClick={() => a().savePicture?.()}
             />
           </Show>
           <MenuItem
-            text={a().isPicture ? 'Format picture…' : 'Format shape…'}
+            text={t(
+              a().isPicture
+                ? 'slidesEditor.formatPictureMenu'
+                : 'slidesEditor.formatShapeMenu'
+            )}
             icon={SlidersHorizontal}
             disabled={ro()}
             onClick={() =>
@@ -924,7 +970,7 @@ export function StageMenuItems(props: {
           />
           <MenuSeparator />
           <MenuItem
-            text="Delete"
+            text={t('common.delete')}
             icon={Trash}
             shortcut="delete"
             disabled={ro()}
@@ -937,7 +983,7 @@ export function StageMenuItems(props: {
           <>
             <MenuSeparator />
             <MenuItem
-              text="New Comment"
+              text={t('slidesEditor.newComment')}
               icon={ChatText}
               disabled={ro()}
               onClick={() => newComment()()}

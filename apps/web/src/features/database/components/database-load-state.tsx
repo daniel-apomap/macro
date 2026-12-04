@@ -1,4 +1,5 @@
 import { ListSkeleton } from '@app/components/view-shell/ListSkeleton';
+import { t } from '@app/lib/i18n';
 import ArrowClockwiseIcon from '@icon/system/regular/arrow-clockwise.svg';
 import WarningIcon from '@icon/system/regular/warning-circle.svg';
 import { Button } from '@ui/components/Button';
@@ -20,7 +21,7 @@ export function DatabaseLoadFailure(props: {
       <p class="max-w-96 text-xs text-ink-muted">{props.message}</p>
       <Button variant="ghost" size="sm" class="gap-2" onClick={props.onRetry}>
         <ArrowClockwiseIcon class="size-3.5" />
-        Try again
+        {t('common.tryAgain')}
       </Button>
     </div>
   );
@@ -31,7 +32,7 @@ export function TableSkeleton() {
     <div
       class="flex-1 p-5"
       role="status"
-      aria-label="Loading records"
+      aria-label={t('databaseEditor.loadingRecords')}
       aria-busy="true"
     >
       <div class="mb-4 flex gap-1.5">
@@ -50,7 +51,7 @@ export function BoardSkeleton() {
     <div
       class="flex flex-1 gap-3 overflow-hidden p-5"
       role="status"
-      aria-label="Loading board"
+      aria-label={t('databaseEditor.loadingBoard')}
       aria-busy="true"
     >
       <For each={[0, 1, 2]}>

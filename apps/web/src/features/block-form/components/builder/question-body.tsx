@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import CheckSquare from '@icon/system/regular/check-square.svg';
 import { For, type JSX, Match, Show, Switch } from 'solid-js';
 import type { FormColumn, FormOption } from '../../core/form-model';
@@ -22,7 +23,9 @@ function OptionsPreview(props: {
   return (
     <Show
       when={props.options.length > 0}
-      fallback={<p class="text-xs text-ink-muted">No options yet.</p>}
+      fallback={
+        <p class="text-xs text-ink-muted">{t('formEditor.noOptions')}</p>
+      }
     >
       <ul class="flex flex-col gap-1.5">
         <For each={props.options}>
@@ -56,49 +59,51 @@ export function QuestionPreview(props: {
   return (
     <Switch>
       <Match when={props.type === 'short'}>
-        <FauxField>Short answer text</FauxField>
+        <FauxField>{t('formEditor.shortAnswerPreview')}</FauxField>
       </Match>
       <Match when={props.type === 'paragraph'}>
-        <FauxField tall>Long answer text</FauxField>
+        <FauxField tall>{t('formEditor.longAnswerPreview')}</FauxField>
       </Match>
       <Match when={props.type === 'number'}>
-        <FauxField>Number</FauxField>
+        <FauxField>{t('formEditor.type_number')}</FauxField>
       </Match>
       <Match when={props.type === 'datetime'}>
-        <FauxField>Month, day, year, time</FauxField>
+        <FauxField>{t('formEditor.dateTimePreview')}</FauxField>
       </Match>
       <Match when={props.type === 'date'}>
-        <FauxField>Month, day, year</FauxField>
+        <FauxField>{t('formEditor.datePreview')}</FauxField>
       </Match>
       <Match when={props.type === 'date-range'}>
-        <FauxField>Start date – end date</FauxField>
+        <FauxField>{t('formEditor.dateRangePreview')}</FauxField>
       </Match>
       <Match when={props.type === 'url'}>
         <FauxField>https://</FauxField>
       </Match>
       <Match when={props.type === 'file'}>
-        <p class="text-xs text-ink-muted">
-          Respondents upload one file. Needs respondents to sign in.
-        </p>
+        <p class="text-xs text-ink-muted">{t('formEditor.filePreview')}</p>
       </Match>
       <Match when={props.type === 'checkbox'}>
         <div class="flex items-center gap-2 text-sm text-ink-muted">
           <CheckSquare class="size-4 text-ink-extra-muted" aria-hidden="true" />
-          Checked, or left empty
+          {t('formEditor.checkboxPreview')}
         </div>
       </Match>
       <Match when={props.type === 'person'}>
-        <FauxField>Pick a person</FauxField>
+        <FauxField>{t('formEditor.personPreview')}</FauxField>
       </Match>
       <Match when={props.type === 'document'}>
-        <FauxField>Pick a document</FauxField>
+        <FauxField>{t('formEditor.documentPreview')}</FauxField>
       </Match>
       <Match when={props.type === 'entity'}>
-        <FauxField>Pick from Macro</FauxField>
+        <FauxField>{t('formEditor.entityPreview')}</FauxField>
       </Match>
       <Match when={props.type === 'relation'}>
         <FauxField>
-          Pick a row of {props.relationTableName ?? 'the related table'}
+          {props.relationTableName
+            ? t('formEditor.relationPreview', {
+                table: props.relationTableName,
+              })
+            : t('formEditor.relationPreviewUnnamed')}
         </FauxField>
       </Match>
       <Match

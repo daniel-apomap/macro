@@ -2,14 +2,15 @@ import { createSignal } from 'solid-js';
 import { createStore } from 'solid-js/store';
 
 export type TabInfo = {
-  label: string;
+  // Generated labels store a page number; supplied labels are shown verbatim.
+  label: number | string;
   locationHash?: string;
   id: number;
 };
 
 const initialTab = (): TabInfo => ({
   id: 0,
-  label: 'Page 1',
+  label: 1,
   locationHash: '#page=1',
 });
 

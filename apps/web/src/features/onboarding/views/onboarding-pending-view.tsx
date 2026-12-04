@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { OnboardingShell } from '../components/onboarding-shell';
 import { StepFallback } from '../components/step-fallback';
 
@@ -9,7 +10,11 @@ import { StepFallback } from '../components/step-fallback';
 export function OnboardingPendingView() {
   return (
     <OnboardingShell wide>
-      <StepFallback />
+      <StepFallback
+        label={
+          import.meta.env.MODE === 'selfhost' ? t('common.loading') : undefined
+        }
+      />
     </OnboardingShell>
   );
 }

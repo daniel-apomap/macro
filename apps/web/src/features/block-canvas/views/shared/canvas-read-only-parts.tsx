@@ -22,11 +22,13 @@ import {
   Show,
   useContext,
 } from 'solid-js';
+import { CANVAS_SURFACE_CLASS, CANVAS_SURFACE_SELECTOR } from '../../constants';
 import { ArtifactPresentation } from '../artifact-presentation';
 import { CanvasArtifactView } from '../artifact-view';
 import { CanvasMediaView } from '../embedded-items';
 import { CanvasTextContent } from '../text-content';
 import { createCanvasFraming } from './canvas-framing';
+import { canvasSurfaceLabels } from './canvas-surface-labels';
 
 export type CanvasReadOnlyViewProps = {
   editor: GraphicsEditor;
@@ -59,7 +61,7 @@ function createCanvasReadOnlyView(props: CanvasReadOnlyViewProps) {
   const framing = createCanvasFraming(editor, () => host);
   const focus = () =>
     host
-      ?.querySelector<HTMLElement>('[aria-label="Graphics canvas"]')
+      ?.querySelector<HTMLElement>(CANVAS_SURFACE_SELECTOR)
       ?.focus({ preventScroll: true });
   return {
     props,
@@ -128,7 +130,7 @@ function Root(props: ParentProps<CanvasReadOnlyViewProps>) {
         on:keydown={(event) => {
           if (
             !(event.target instanceof HTMLElement) ||
-            event.target.getAttribute('aria-label') !== 'Graphics canvas'
+            !event.target.matches(CANVAS_SURFACE_SELECTOR)
           )
             return;
           event.stopPropagation();
@@ -170,6 +172,8 @@ function Surface(surfaceProps: {
     <>
       <GraphicsSurface
         editor={props.editor}
+        labels={canvasSurfaceLabels}
+        class={CANVAS_SURFACE_CLASS}
         input={{
           editing: false,
           tool: view.tool,

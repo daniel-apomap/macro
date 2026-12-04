@@ -1,4 +1,18 @@
+import { t } from '@app/lib/i18n';
+import { fuzzyFilter } from '@core/util/fuzzy';
 import type { Action } from './types';
+
+/** Search what the menu displays without losing typed English slash aliases. */
+export function searchActions(query: string, actions: Action[]): Action[] {
+  return fuzzyFilter(query, actions, (item) => {
+    const aliases = [item.name, ...item.keywords];
+    if (item.labelKey) {
+      const label = t(item.labelKey);
+      if (label !== item.name) aliases.push(label);
+    }
+    return aliases.join(' ');
+  });
+}
 
 /** The slash-menu entries this editor offers, in their listed order. */
 export function availableActions(

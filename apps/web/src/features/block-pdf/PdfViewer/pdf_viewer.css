@@ -111,7 +111,7 @@
   --page-margin: 1px 0 8px;
 }
 
-.pdfPopupInner div.openInNewTab {
+.pdfPopupInner button.openInNewTab {
   position: absolute;
   top: 5px;
   right: 12px;
@@ -121,7 +121,7 @@
   border-radius: 5px;
 }
 
-.pdfPopupInner div.openInNewTab svg {
+.pdfPopupInner button.openInNewTab svg {
   cursor: pointer;
 }
 

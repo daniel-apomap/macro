@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fileDrop } from '@core/directive/fileDrop';
 import CodeIcon from '@icon/system/regular/code.svg';
 import ImageIcon from '@icon/system/regular/image.svg';
@@ -23,7 +24,7 @@ function MediaDropZone(props: {
   const [dragging, setDragging] = createSignal(false);
   return (
     <div
-      aria-label="Upload canvas media"
+      aria-label={t('workspaceEditors.canvasUploadMediaLabel')}
       class="m-3 mb-1.5 flex min-h-44 shrink-0 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-edge-muted p-4 text-center"
       classList={{ 'bg-hover': dragging() }}
       use:fileDrop={{
@@ -35,13 +36,13 @@ function MediaDropZone(props: {
     >
       <UploadIcon class="size-8 text-ink-extra-muted" />
       <div>
-        <p class="text-sm text-ink">Drop files here</p>
+        <p class="text-sm text-ink">{t('workspaceEditors.canvasDropFiles')}</p>
         <p class="mt-1 text-xs text-ink-muted">
-          Add images or videos to this canvas.
+          {t('workspaceEditors.canvasDropDescription')}
         </p>
       </div>
       <Button size="sm" variant="secondary" onClick={props.onUpload}>
-        Add files
+        {t('workspaceEditors.canvasAddFiles')}
       </Button>
     </div>
   );
@@ -92,7 +93,9 @@ export function CanvasInsertMenu(props: {
                     if (!mode()) props.onRestoreFocus();
                   }}
                 >
-                  <Popover.Title class="sr-only">Insert</Popover.Title>
+                  <Popover.Title class="sr-only">
+                    {t('workspaceEditors.canvasInsert')}
+                  </Popover.Title>
                   <CanvasInsertRadialMenu
                     center={props.location.screen}
                     onMedia={() => setMode('media')}
@@ -122,16 +125,20 @@ export function CanvasInsertMenu(props: {
             >
               <Dropdown.Group>
                 <Dropdown.Item onSelect={() => setMode('media')}>
-                  <ImageIcon class="size-4" /> Media
+                  <ImageIcon class="size-4" />
+                  {t('workspaceEditors.canvasMedia')}
                 </Dropdown.Item>
                 <Dropdown.Item onSelect={props.onUpload}>
-                  <UploadIcon class="size-4" /> Upload media
+                  <UploadIcon class="size-4" />
+                  {t('workspaceEditors.canvasUploadMedia')}
                 </Dropdown.Item>
                 <Dropdown.Item onSelect={() => setMode('reference')}>
-                  <LinkIcon class="size-4" /> Reference
+                  <LinkIcon class="size-4" />
+                  {t('workspaceEditors.canvasReference')}
                 </Dropdown.Item>
                 <Dropdown.Item onSelect={props.onArtifact}>
-                  <CodeIcon class="size-4" /> Artifact
+                  <CodeIcon class="size-4" />
+                  {t('workspaceEditors.canvasArtifact')}
                 </Dropdown.Item>
               </Dropdown.Group>
             </Dropdown.Content>
@@ -166,7 +173,11 @@ export function CanvasInsertMenu(props: {
                 if (mode()) props.onRestoreFocus();
               }}
             >
-              <Popover.Title class="sr-only">Insert {type}</Popover.Title>
+              <Popover.Title class="sr-only">
+                {type === 'media'
+                  ? t('workspaceEditors.canvasInsertMedia')
+                  : t('workspaceEditors.canvasInsertReference')}
+              </Popover.Title>
               <ErrorBoundary
                 fallback={(_, reset) => (
                   <button
@@ -174,14 +185,14 @@ export function CanvasInsertMenu(props: {
                     class="p-3 text-ink-muted"
                     onClick={reset}
                   >
-                    Could not load files. Try again
+                    {t('workspaceEditors.canvasLoadFilesError')}
                   </button>
                 )}
               >
                 <Suspense
                   fallback={
                     <p role="status" class="p-3 text-ink-muted">
-                      Loading files…
+                      {t('workspaceEditors.canvasLoadingFiles')}
                     </p>
                   }
                 >

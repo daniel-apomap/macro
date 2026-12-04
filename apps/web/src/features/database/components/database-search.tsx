@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { HeaderActionGroup } from '@components/app/HeaderActionGroup';
 import MagnifyingGlassIcon from '@icon/system/regular/magnifying-glass.svg';
 import XIcon from '@icon/system/regular/x.svg';
@@ -69,15 +70,15 @@ export function DatabaseSearch(props: {
     <Show
       when={props.isOpen}
       fallback={
-        <HeaderActionGroup label="Search">
+        <HeaderActionGroup label={t('common.search')}>
           <ButtonGroup.Button
-            aria-label="Search"
+            aria-label={t('common.search')}
             ref={searchButton}
             type="button"
             variant="ghost"
             size="icon-md"
             aria-keyshortcuts="Control+F Meta+F"
-            tooltip="Search every table"
+            tooltip={t('databaseEditor.searchEveryTable')}
             onClick={() => props.onOpen()}
           >
             <MagnifyingGlassIcon class="size-4 touch:size-3.5" />
@@ -105,14 +106,14 @@ export function DatabaseSearch(props: {
             }}
             type="search"
             role="combobox"
-            aria-label="Search every table"
+            aria-label={t('databaseEditor.searchEveryTable')}
             aria-expanded={!!props.term.trim()}
             aria-controls={listId}
             aria-autocomplete="list"
             aria-activedescendant={
               choices().length ? optionId(active()) : undefined
             }
-            placeholder="Search all tables…"
+            placeholder={t('databaseEditor.searchAllTables')}
             value={props.term}
             onInput={(event) => changeTerm(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -137,9 +138,15 @@ export function DatabaseSearch(props: {
           />
           <InputGroup.Addon align="inline-end">
             <InputGroup.Button
-              aria-label={props.term ? 'Clear search' : 'Close search'}
+              aria-label={
+                props.term
+                  ? t('databaseEditor.clearSearch')
+                  : t('databaseEditor.closeSearch')
+              }
               tooltip={{
-                content: props.term ? 'Clear search' : 'Close search',
+                content: props.term
+                  ? t('databaseEditor.clearSearch')
+                  : t('databaseEditor.closeSearch'),
                 disabled: true,
               }}
               size="icon-xs"
@@ -156,25 +163,29 @@ export function DatabaseSearch(props: {
           <div
             id={listId}
             role="listbox"
-            aria-label="Search results"
+            aria-label={t('databaseEditor.searchResults')}
             tabIndex={-1}
             class="menu-surface absolute top-full right-0 z-action-menu mt-1 max-h-96 w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl p-1.5 text-xs"
           >
             <Switch>
               <Match when={props.results.status === 'failed'}>
                 <p class="px-2 py-1.5 text-failure-ink">
-                  The search could not finish. Try again.
+                  {t('databaseEditor.searchFailed')}
                 </p>
               </Match>
               <Match
                 when={props.results.status === 'searching' && !choices().length}
               >
-                <p class="px-2 py-1.5 text-ink-muted">Searching…</p>
+                <p class="px-2 py-1.5 text-ink-muted">
+                  {t('databaseEditor.searching')}
+                </p>
               </Match>
               <Match
                 when={props.results.status === 'ready' && !choices().length}
               >
-                <p class="px-2 py-1.5 text-ink-muted">No records match.</p>
+                <p class="px-2 py-1.5 text-ink-muted">
+                  {t('databaseEditor.noSearchMatches')}
+                </p>
               </Match>
             </Switch>
             <For each={groups()}>
@@ -200,7 +211,10 @@ export function DatabaseSearch(props: {
                   </For>
                   <Show when={group.more}>
                     <p class="px-2 py-1 text-ink-extra-muted">
-                      {group.more} more in {group.tableName}
+                      {t('databaseEditor.moreSearchResults', {
+                        count: group.more,
+                        name: group.tableName,
+                      })}
                     </p>
                   </Show>
                 </div>

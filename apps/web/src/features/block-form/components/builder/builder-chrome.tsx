@@ -1,4 +1,5 @@
 import { ListSkeleton } from '@app/components/view-shell/ListSkeleton';
+import { t } from '@app/lib/i18n';
 import CaretDown from '@icon/system/regular/caret-down.svg';
 import Database from '@icon/system/regular/database.svg';
 import Plus from '@icon/system/regular/plus.svg';
@@ -13,7 +14,7 @@ export function BuilderSkeleton() {
   return (
     <div
       role="status"
-      aria-label="Loading form editor"
+      aria-label={t('formEditor.loadingEditor')}
       aria-busy="true"
       class="@container/builder h-full overflow-hidden"
     >
@@ -76,11 +77,14 @@ export function TitleCard(props: {
   onDescription: (description: string) => PromiseLike<boolean>;
 }) {
   return (
-    <section aria-label="Form details" class="flex min-w-0 flex-col">
+    <section
+      aria-label={t('formEditor.formDetails')}
+      class="flex min-w-0 flex-col"
+    >
       <div class="flex min-w-0 flex-col">
         <DraftTextarea
           singleLine
-          aria-label="Form name"
+          aria-label={t('formEditor.formName')}
           value={props.name}
           maxlength={200}
           rows={1}
@@ -91,8 +95,8 @@ export function TitleCard(props: {
           {props.databaseLink}
         </div>
         <DraftTextarea
-          aria-label="Form description"
-          placeholder="Tell people what this form is for…"
+          aria-label={t('formEditor.formDescription')}
+          placeholder={t('formEditor.formDescriptionPlaceholder')}
           value={props.description}
           maxlength={4000}
           rows={1}
@@ -126,9 +130,7 @@ export function HiddenColumns(props: {
         >
           <Database class="size-4" aria-hidden="true" />
           <span class="flex-1">
-            {props.columns.length === 1
-              ? '1 column not on this form'
-              : `${props.columns.length} columns not on this form`}
+            {t('formEditor.hiddenColumns', { count: props.columns.length })}
           </span>
           <CaretDown
             class={cn('size-3.5 transition-transform', open() && 'rotate-180')}
@@ -154,7 +156,7 @@ export function HiddenColumns(props: {
                     onClick={() => props.onAdd(column.id)}
                   >
                     <Plus class="size-3.5" />
-                    Add
+                    {t('formEditor.add')}
                   </Button>
                 </li>
               )}
@@ -179,18 +181,20 @@ export function ConversionNotice(props: {
       class="flex flex-col gap-2 rounded-lg border border-warning bg-warning-bg px-3 py-2.5 text-sm text-warning-ink"
     >
       <p>
-        Some answers can’t become {props.label}: {props.message}
+        {t('formEditor.conversionFailed', {
+          type: props.label,
+          message: props.message,
+        })}
       </p>
       <p class="text-xs">
-        Convert into a new question: a new {props.label} column gets every
-        answer that fits, and the current column keeps all of them.
+        {t('formEditor.conversionHint', { type: props.label })}
       </p>
       <div class="flex gap-2">
         <Button size="sm" variant="secondary" onClick={props.onConvert}>
-          Convert into a new question
+          {t('formEditor.convertQuestion')}
         </Button>
         <Button size="sm" variant="ghost" onClick={props.onDismiss}>
-          Keep as is
+          {t('formEditor.keepQuestion')}
         </Button>
       </div>
     </div>

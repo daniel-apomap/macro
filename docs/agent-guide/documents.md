@@ -5,6 +5,11 @@ Document creation, access and collaboration require the matching routes on the
 [self-hosted gateway](self-hosted.md). Revoking access stops new reads where
 the service checks current grants. It cannot retract content already downloaded.
 
+The Markdown formatting toolbar, slash menu, find and replace, and editor
+dialogs follow the interface language. For example, the German slash menu
+matches `Überschrift` as well as `heading` or `h1`. The interface language does
+not change the document's text or Markdown syntax.
+
 Private PDF reads are an optional DSS capability for existing ready PDFs.
 They do not configure gateway routes or enable private PDF uploads or Office
 conversion. Private `location_v3` also returns native sync content for
@@ -1101,6 +1106,14 @@ flag off it offers the file for download, as before. The deck is parsed,
 rendered, and edited by the Rust `pptx_engine` compiled to WebAssembly in a
 lazily created module worker, so the first open of a session pays a
 one-time ~6 MB module download.
+
+The PPTX editor uses the interface language for editor labels and controls,
+independently of the presentation's contents. Desktop and touch have separate
+headers (`views/pptx-header.tsx` and `views/mobile/pptx-header.tsx` under
+`features/block-pptx`), but use the same editor view, ribbon, slide rail, and
+dialogs. The English labels below identify the controls when the interface is
+set to English; the test IDs are independent of language. Standard self-hosted
+PPTX routes still open converted PDFs in the shared PDF viewer.
 
 Layout and test hooks:
 
@@ -3179,6 +3192,10 @@ as `<canvas>` sheets with Word's pagination, so the document's text is not
 in the DOM. Edits sync through the sync service as you type: every open copy
 updates live and shows each collaborator's caret with their name
 (`[data-docx-peer]`).
+
+The labels below are in English. When the interface language is German,
+the editor shows German controls, find status and error messages.
+Document text, style names, font names and author names stay as written.
 
 - Open a newly uploaded DOCX while it is still processing. The view stays
   loading and retries the original export once per second for up to 30 seconds,

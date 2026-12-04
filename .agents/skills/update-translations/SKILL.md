@@ -27,9 +27,7 @@ other interface language. Run everything from `apps/web`. Conventions are in
   (`git log --since='8 days ago' --format='%h %s' origin/main -- apps/web/src`)
   for user-visible text with a string literal in new UI, menus, or
   navigation. Move each into `src/lib/i18n/locales/en/<namespace>.ts` and
-  render it with `t()`, following the rule. Leave surfaces that aren't
-  translated yet (most page content; the slides, canvas, spreadsheet, and
-  database editors) alone, so no page mixes languages.
+  render it with `t()`, following the rule's guidance for existing editors.
 
 Nothing missing, stale, or newly converted: stop, without a branch or PR.
 
@@ -37,6 +35,13 @@ Nothing missing, stale, or newly converted: stop, without a branch or PR.
 
 For each key, write the translation in every `src/lib/i18n/locales/<language>.ts`
 file, in the key's namespace, in the same order as English.
+
+On the self-hosted fork, put German additions in
+`src/lib/i18n/fork-de/<namespace>.ts` and register new namespaces in its
+`index.ts`. The web app, tests and status command all read the resulting
+German dictionary. Upstream German takes precedence per key; after an
+upstream merge remove the supplemental entries named by `fork-de.test.ts`.
+For a German-only update, review the stale entries and accept `de`, not `all`.
 
 - Translate from the current English and the surface it appears on (find it
   with `grep -rn "'<namespace>.<key>'" src`), not from the old translation.

@@ -181,11 +181,11 @@ describe('spreadsheet interactions', () => {
     setHasMoreRows(true);
     expect(
       screen.getByRole('row', { name: 'Loaded records summary' }).textContent
-    ).toContain('2records loaded');
+    ).toContain('2 records loaded');
     setHasMoreRows(false);
     expect(
       screen.getByRole('row', { name: 'Table summary' }).textContent
-    ).toContain('2records in view');
+    ).toContain('2 records in view');
   });
 
   it('shows placeholder rows past the loaded records while pages remain', () => {

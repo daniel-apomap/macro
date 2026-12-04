@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import CheckIcon from '@icon/system/regular/check.svg';
 import PlusIcon from '@icon/system/regular/plus.svg';
 import XIcon from '@icon/system/regular/x.svg';
@@ -138,13 +139,17 @@ export function OptionPicker(props: {
             props.inputRef?.(element);
           }}
           role="combobox"
-          aria-label={`Search ${props.column.name} options`}
+          aria-label={t('databaseEditor.searchColumnOptions', {
+            name: props.column.name,
+          })}
           aria-expanded="true"
           aria-controls={listId}
           aria-activedescendant={active() >= 0 ? rowId(active()) : undefined}
           aria-autocomplete="list"
           placeholder={
-            props.column.fixedOptions ? 'Search…' : 'Search or create…'
+            props.column.fixedOptions
+              ? t('databaseEditor.searchMore')
+              : t('databaseEditor.searchOrCreate')
           }
           value={props.search}
           maxlength={200}
@@ -168,7 +173,9 @@ export function OptionPicker(props: {
       <div
         id={listId}
         role="listbox"
-        aria-label={`${props.column.name} options`}
+        aria-label={t('databaseEditor.columnOptions', {
+          name: props.column.name,
+        })}
         aria-multiselectable={props.column.isMultiSelect}
         class="flex max-h-64 flex-col overflow-y-auto"
       >
@@ -193,7 +200,9 @@ export function OptionPicker(props: {
                     <>
                       <PlusIcon class="size-3.5 shrink-0 text-ink-muted" />
                       <span class="min-w-0 flex-1 truncate">
-                        Create “{label()}”
+                        {t('databaseEditor.createNamedOption', {
+                          name: label(),
+                        })}
                       </span>
                     </>
                   )}
@@ -229,7 +238,9 @@ export function OptionPicker(props: {
           )}
         </Key>
         <Show when={!rows().length}>
-          <p class="px-2 py-1 text-xs text-ink-placeholder">No options</p>
+          <p class="px-2 py-1 text-xs text-ink-placeholder">
+            {t('databaseEditor.noAvailableOptions')}
+          </p>
         </Show>
       </div>
       <Show when={props.column.nullable !== false && props.selected.length}>
@@ -255,7 +266,7 @@ export function OptionPicker(props: {
             }}
           >
             <XIcon class="size-3.5 shrink-0" />
-            Clear value
+            {t('databaseEditor.clearValue')}
           </button>
         </div>
       </Show>

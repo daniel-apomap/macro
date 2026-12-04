@@ -1,4 +1,5 @@
 import { useAnalytics } from '@app/lib/analytics/analytics-context';
+import { t } from '@app/lib/i18n';
 import { clearNativeDiagnostics } from '@app/observability/native-diagnostics';
 import { reloadApp } from '@app/observability/reload';
 import { toast } from '@core/component/Toast/Toast';
@@ -179,6 +180,7 @@ export function useLogout() {
   const owner = getOwner();
 
   return createCallback(async () => {
+    const selfhost = import.meta.env.MODE === 'selfhost';
     let warning: string | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -201,17 +203,24 @@ export function useLogout() {
       ]);
       const unsynced = drafts.filter((draft) => draft.status !== 'synced');
       if (unsynced.length)
-        warning = `${unsynced.length} draft(s) have changes saved only on this device. Signing out removes those changes and their pending attachments.`;
+        warning = selfhost
+          ? t('workspaceAccount.logOutDraftsWarning', {
+              count: unsynced.length,
+            })
+          : `${unsynced.length} draft(s) have changes saved only on this device. Signing out removes those changes and their pending attachments.`;
       if (sends.some((send) => settledSendAttempt(send)?.status !== 'SENT'))
         warning = [
           warning,
-          'Pending sends remain saved for this account and resume when you sign in again. Sends already accepted by the server may still be delivered; signing out does not cancel them.',
+          selfhost
+            ? t('workspaceAccount.logOutPendingSendsWarning')
+            : 'Pending sends remain saved for this account and resume when you sign in again. Sends already accepted by the server may still be delivered; signing out does not cancel them.',
         ]
           .filter(Boolean)
           .join(' ');
     } catch {
-      warning =
-        'Draft storage could not be checked. Signing out removes unsubmitted drafts and their pending attachments. Approved sends stay saved for this account; sends already accepted by the server may still be delivered.';
+      warning = selfhost
+        ? t('workspaceAccount.logOutDraftStorageWarning')
+        : 'Draft storage could not be checked. Signing out removes unsubmitted drafts and their pending attachments. Approved sends stay saved for this account; sends already accepted by the server may still be delivered.';
     } finally {
       clearTimeout(timer);
     }
@@ -219,9 +228,12 @@ export function useLogout() {
       warning &&
       !(await confirmDialog(
         {
-          title: 'Sign out and remove local drafts?',
+          title: selfhost
+            ? t('workspaceAccount.logOutDraftsTitle')
+            : 'Sign out and remove local drafts?',
           body: warning,
-          confirmLabel: 'Sign out',
+          cancelLabel: selfhost ? t('common.cancel') : undefined,
+          confirmLabel: selfhost ? t('settingsNav.logOut') : 'Sign out',
         },
         { owner }
       ))
@@ -231,13 +243,13 @@ export function useLogout() {
     // Must run before the session is torn down — the unregister call is
     // authenticated. Time-boxed so a hung request can't block logout.
     await raceTimeout(unregisterPushRegistrationsForLogout(), 3000);
-    if (import.meta.env.MODE === 'selfhost') {
+    if (selfhost) {
       // Better Auth owns the server-side session. Don't report sign-out or
       // navigate away if it couldn't be revoked; the user can retry.
       const result = await authServiceClient.logout();
       if (result.isErr()) {
         // Callers start sign-out from a click without awaiting it.
-        toast.failure('Could not sign out of the workspace');
+        toast.failure(t('workspaceAccount.logOutFailed'));
         return;
       }
       await clearLocalAuthSession();

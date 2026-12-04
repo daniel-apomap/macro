@@ -4,6 +4,7 @@
  * tab on the graphic's edge that opens it.
  */
 
+import { t } from '@app/lib/i18n';
 import type {
   ShapeOutline,
   SmartArtNodeOutline,
@@ -12,7 +13,7 @@ import { fireAndForget } from '@core/util/fireAndForget';
 import CaretLeft from '@icon/system/regular/caret-left.svg';
 import CaretRight from '@icon/system/regular/caret-right.svg';
 import { createSignal, For, onCleanup, Show } from 'solid-js';
-import { nodeBox, PROMPT } from '../../core/smartart';
+import { nodeBox } from '../../core/smartart';
 import type { SmartArtState } from '../../primitives/create-smart-art';
 import { SmartArtTextPane } from './text-pane';
 
@@ -46,7 +47,7 @@ function Prompt(props: {
             color: props.node.textColor ?? 'currentColor',
           }}
         >
-          {PROMPT}
+          {t('slidePanels.smartArtTextPrompt')}
         </div>
       )}
     </Show>
@@ -95,7 +96,7 @@ function NodeEditor(props: {
   return (
     <textarea
       data-testid="pptx-smartart-node-input"
-      aria-label="SmartArt shape text"
+      aria-label={t('slidePanels.smartArtShapeText')}
       class="absolute z-10 resize-none overflow-hidden rounded-sm border-2 border-accent bg-surface/90 p-1 text-center text-ink shadow-lg outline-none"
       style={{
         left: px(box().x * props.scale),
@@ -106,7 +107,7 @@ function NodeEditor(props: {
         'line-height': '1.1',
       }}
       value={value()}
-      placeholder={PROMPT}
+      placeholder={t('slidePanels.smartArtTextPrompt')}
       spellcheck={false}
       ref={(el) =>
         queueMicrotask(() => {
@@ -230,10 +231,12 @@ export function SmartArtStage(props: {
         {(f) => (
           <button
             type="button"
-            aria-label={
-              s().pane.open() ? 'Hide the Text Pane' : 'Show the Text Pane'
-            }
-            title="Text Pane"
+            aria-label={t(
+              s().pane.open()
+                ? 'slidePanels.hideTextPane'
+                : 'slidePanels.showTextPane'
+            )}
+            title={t('slidePanels.textPane')}
             data-testid="pptx-smartart-pane-toggle"
             class="absolute z-10 flex h-8 w-3.5 items-center justify-center rounded-l-sm border border-edge bg-menu text-ink-muted shadow-sm hover:text-ink"
             style={{

@@ -3,6 +3,7 @@
  * reading order, each shown selected in its shape when visited.
  */
 
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import CaretDown from '@icon/system/regular/caret-down.svg';
 import CaretUp from '@icon/system/regular/caret-up.svg';
@@ -138,7 +139,7 @@ export function FindReplace(props: {
 
   return (
     <div
-      class="menu-surface absolute top-2 right-3 z-20 flex w-80 flex-col gap-1.5 p-2"
+      class="menu-surface absolute top-2 right-3 z-20 flex w-80 max-w-[calc(100%-1.5rem)] flex-col gap-1.5 p-2"
       data-testid="pptx-find"
       role="search"
       onKeyDown={onKeyDown}
@@ -148,8 +149,8 @@ export function FindReplace(props: {
         <input
           ref={findInput}
           data-testid="pptx-find-input"
-          placeholder="Find"
-          aria-label="Find"
+          placeholder={t('editorControls.find')}
+          aria-label={t('editorControls.find')}
           class="h-7 min-w-0 flex-1 rounded-md border border-edge-muted bg-input px-2 text-ink text-xs outline-none focus:border-accent"
           value={query()}
           onInput={(e) => {
@@ -158,18 +159,21 @@ export function FindReplace(props: {
           }}
         />
         <span
-          class="w-14 text-right text-ink-muted text-xs tabular-nums"
+          class="max-w-24 text-right text-ink-muted text-xs tabular-nums"
           data-testid="pptx-find-count"
         >
           {query()
             ? matches().length === 0
-              ? 'No results'
-              : `${current() < 0 ? '–' : current() + 1} of ${matches().length}`
+              ? t('editorControls.noResults')
+              : t('editorControls.currentOfTotal', {
+                  current: current() < 0 ? '–' : current() + 1,
+                  total: matches().length,
+                })
             : ''}
         </span>
         <Button
-          aria-label="Previous"
-          tooltip="Previous"
+          aria-label={t('editorControls.previousMatch')}
+          tooltip={t('editorControls.previousMatch')}
           size="icon-xs"
           variant="ghost"
           onClick={() => step(-1)}
@@ -177,8 +181,8 @@ export function FindReplace(props: {
           <CaretUp class="size-3 touch:size-6 shrink-0 pointer-events-none" />
         </Button>
         <Button
-          aria-label="Next"
-          tooltip="Next"
+          aria-label={t('editorControls.nextMatch')}
+          tooltip={t('editorControls.nextMatch')}
           size="icon-xs"
           variant="ghost"
           onClick={() => step(1)}
@@ -186,8 +190,8 @@ export function FindReplace(props: {
           <CaretDown class="size-3 touch:size-6 shrink-0 pointer-events-none" />
         </Button>
         <Button
-          aria-label="Close"
-          tooltip="Close"
+          aria-label={t('common.close')}
+          tooltip={t('common.close')}
           size="icon-xs"
           variant="ghost"
           onClick={props.onClose}
@@ -199,8 +203,8 @@ export function FindReplace(props: {
         <div class="flex items-center gap-1">
           <input
             data-testid="pptx-replace-input"
-            placeholder="Replace with"
-            aria-label="Replace with"
+            placeholder={t('editorControls.replaceWith')}
+            aria-label={t('editorControls.replaceWith')}
             class="h-7 min-w-0 flex-1 rounded-md border border-edge-muted bg-input px-2 text-ink text-xs outline-none focus:border-accent"
             value={replacement()}
             onInput={(e) => setReplacement(e.currentTarget.value)}
@@ -211,7 +215,7 @@ export function FindReplace(props: {
             disabled={matches().length === 0}
             onClick={() => fireAndForget(replaceOne(), 'pptx-editor')}
           >
-            Replace
+            {t('editorControls.replace')}
           </Button>
           <Button
             size="xs"
@@ -220,7 +224,7 @@ export function FindReplace(props: {
             disabled={matches().length === 0}
             onClick={() => fireAndForget(replaceAll(), 'pptx-editor')}
           >
-            All
+            {t('editorControls.replaceAll')}
           </Button>
         </div>
       </Show>
@@ -231,7 +235,7 @@ export function FindReplace(props: {
           aria-pressed={matchCase()}
           onClick={() => setMatchCase((v) => !v)}
         >
-          Match case
+          {t('editorControls.matchCase')}
         </button>
         <button
           type="button"
@@ -239,7 +243,7 @@ export function FindReplace(props: {
           aria-pressed={wholeWord()}
           onClick={() => setWholeWord((v) => !v)}
         >
-          Whole words
+          {t('slidesEditor.wholeWords')}
         </button>
         <span class="flex-1" />
         <Show when={!props.replace && !props.readonly}>
@@ -248,7 +252,7 @@ export function FindReplace(props: {
             class={toggleClass(false)}
             onClick={() => props.onReplaceMode(true)}
           >
-            Replace…
+            {t('slidesEditor.replaceMenu')}
           </button>
         </Show>
       </div>

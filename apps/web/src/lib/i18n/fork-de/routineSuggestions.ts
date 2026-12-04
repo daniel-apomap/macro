@@ -1,0 +1,71 @@
+import type { PartialDictionary } from '../dictionary';
+
+export default {
+  surfaceEmail: 'E-Mail',
+  surfaceCalendar: 'Kalender',
+  surfaceTasks: 'Aufgaben',
+  surfaceFiles: 'Dateien',
+  surfaceCrm: 'CRM',
+  surfaceChat: 'Chat',
+  surfaceCalls: 'Anrufe',
+  surfaceReviews: 'Reviews',
+  surfaceAgents: 'Agenten',
+  cardTitle: {
+    one: '{{count}} Routine für Sie',
+    other: '{{count}} Routinen für Sie',
+  },
+  hideCard: 'Vorschläge im Bereich „{{surface}}“ ausblenden',
+  hiddenToast: 'Routinenvorschläge im Bereich „{{surface}}“ ausgeblendet',
+  hiddenToastHint:
+    'Sie finden die Vorschläge jederzeit unter Routinen › Entdecken.',
+  dialogTitle: 'Routinen für „{{surface}}“',
+  dialogDescriptionEmail:
+    'Hier finden Sie Vorschläge für Ihr Postfach und Vorlagen von Macro. Ändern Sie einen unterstrichenen Wert und aktivieren Sie dann die Routine.',
+  dialogDescription:
+    'Hier finden Sie Vorschläge passend zu Ihrem Workspace und Vorlagen von Macro. Ändern Sie einen unterstrichenen Wert und aktivieren Sie dann die Routine.',
+  kindLabel: 'Vorschläge auswählen',
+  forYou: 'Für Sie',
+  templates: 'Vorlagen',
+  draft: 'Entwurf',
+  template: 'Vorlage',
+  fromMacro: 'Von Macro',
+  turnOn: 'Aktivieren',
+  turnOnName: '„{{name}}“ aktivieren',
+  turningOn: 'Wird aktiviert…',
+  turnOnFailed: 'Diese Routine konnte nicht aktiviert werden. {{reason}}',
+  review: 'Prüfen',
+  reviewName: '„{{name}}“ prüfen',
+  use: 'Verwenden',
+  useName: 'Routine aus „{{name}}“ erstellen',
+  editName: '„{{name}}“ vor dem Aktivieren bearbeiten',
+  openName: '„{{name}}“ öffnen',
+  enabled: 'Aktiviert',
+  notInterested: 'Kein Interesse',
+  notInterestedIn: 'Kein Interesse an „{{name}}“',
+  dismissFailed:
+    'Der Vorschlag konnte nicht ausgeblendet werden. Versuchen Sie es erneut.',
+  findingMore: 'Weitere Vorschläge werden gesucht…',
+  allRoutines: 'Alle Routinen',
+  listLabel: 'Vorgeschlagene Routinen',
+  loading:
+    'Ihr Workspace wird analysiert, um Routinen vorzuschlagen, die zu Ihrer Arbeitsweise passen…',
+  loadingLabel: 'Passende Routinen werden gesucht',
+  failed: 'Die Vorschläge konnten nicht geladen werden.',
+  retry: 'Erneut versuchen',
+  emptySurface:
+    'Noch keine Vorschläge für „{{surface}}“. Wenn Ihr Workspace wächst, erscheinen hier neue Ideen.',
+  empty:
+    'Noch keine Routinenvorschläge. Wenn Ihr Workspace wächst, erscheinen hier neue Ideen.',
+  discover: 'Entdecken',
+  suggestedForYou: 'Für Sie vorgeschlagen',
+  more: { one: '{{count}} weitere', other: '{{count}} weitere' },
+  inDiscover: 'Unter „Entdecken“',
+  moreInDiscover: {
+    one: '{{count}} weitere Routine unter „Entdecken“',
+    other: '{{count}} weitere Routinen unter „Entdecken“',
+  },
+  discoverHint: 'Erst Vorschläge für Sie, dann Vorlagen von Macro',
+  areaLabel: 'Bereich der Vorschläge',
+  allAreas: 'Alle',
+  noMatches: 'Keine Vorschläge entsprechen Ihrer Suche.',
+} satisfies NonNullable<PartialDictionary['routineSuggestions']>;

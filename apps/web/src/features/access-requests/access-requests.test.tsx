@@ -28,7 +28,8 @@ vi.mock('@ui', () => ({
     </button>
   ),
 }));
-vi.mock('./components/AccessLevelSelect', () => ({
+vi.mock(import('./components/AccessLevelSelect'), async (importOriginal) => ({
+  ...(await importOriginal()),
   AccessLevelSelect: (props: {
     value: string;
     label: string;

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { MobileDrawer } from '@components/app/mobile/MobileDrawer';
 import { Layer } from '@ui';
 import { CanvasInspectorSections } from '../shared/canvas-inspector-parts';
@@ -21,7 +22,10 @@ export function MobileCanvasInspectorSheet(props: {
     >
       <MobileDrawer.Portal>
         <MobileDrawer.Overlay class="bg-transparent backdrop-filter-none" />
-        <MobileDrawer.Content aria-label="Canvas inspector" maxHeight={50}>
+        <MobileDrawer.Content
+          aria-label={t('workspaceEditors.canvasInspector')}
+          maxHeight={50}
+        >
           <MobileDrawer.Handle />
           <MobileDrawer.ScrollBody data-canvas-inspector-scroll>
             <CanvasInspectorSections swatchRows />
@@ -49,7 +53,7 @@ export function MobileCanvasInspectorPanel() {
           'max-height':
             'calc(100% - var(--mobile-content-inset-top, 0px) - var(--mobile-content-inset-bottom, 0px) - 1rem)',
         }}
-        aria-label="Canvas inspector"
+        aria-label={t('workspaceEditors.canvasInspector')}
       >
         <div
           class="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4"

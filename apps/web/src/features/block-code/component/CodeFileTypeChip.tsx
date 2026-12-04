@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { useBlockId } from '@core/block';
 import { FileTypeChip } from '@core/component/FileTypeChip';
 import { blockMetadataSignal } from '@core/signal/load';
@@ -94,7 +95,8 @@ export function CodeFileTypeChip() {
                 <input
                   ref={searchRef}
                   type="text"
-                  placeholder="Search..."
+                  placeholder={t('commandMenu.searchPlaceholder')}
+                  aria-label={t('common.search')}
                   class="w-full bg-transparent text-xs outline-none placeholder:text-ink-placeholder"
                   value={search()}
                   onInput={(e) => setSearch(e.currentTarget.value)}
@@ -123,7 +125,9 @@ export function CodeFileTypeChip() {
                   )}
                 </For>
                 <Show when={filteredFileTypes().length === 0}>
-                  <div class="px-2 py-1 text-xs text-ink-muted">No results</div>
+                  <div class="px-2 py-1 text-xs text-ink-muted">
+                    {t('editorControls.noResults')}
+                  </div>
                 </Show>
               </div>
             </Popover.Content>

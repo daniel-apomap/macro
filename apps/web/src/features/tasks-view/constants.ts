@@ -11,7 +11,10 @@ import { SYSTEM_PROPERTY_IDS } from '@property/identifiers';
 import type { PropertyDefinitionDomain } from '@property/types';
 import { propertyDateSortKey, propertySortKey } from '@property/utils/sort';
 import { match } from 'ts-pattern';
-import type { TaskStartDateBucket } from './core/task-due-date';
+import type {
+  TaskDueDateBucket,
+  TaskStartDateBucket,
+} from './core/task-due-date';
 import type { ProjectTab, TaskGroupBy, TaskSortId, TasksTab } from './types';
 
 export type TaskTabItem = {
@@ -79,14 +82,54 @@ export const TASK_GROUP_OPTIONS: {
   id: TaskGroupBy;
   label: string;
 }[] = [
-  { id: 'none', label: 'None' },
-  { id: 'status', label: 'Status' },
-  { id: 'priority', label: 'Priority' },
-  { id: 'assignee', label: 'Assignee' },
-  { id: 'project', label: 'Project' },
-  { id: 'date', label: 'Date' },
-  { id: 'due_date', label: 'Due date' },
-  { id: 'start_date', label: 'Start date' },
+  {
+    id: 'none',
+    get label() {
+      return t('viewMenus.groupNone');
+    },
+  },
+  {
+    id: 'status',
+    get label() {
+      return t('viewMenus.status');
+    },
+  },
+  {
+    id: 'priority',
+    get label() {
+      return t('viewMenus.priority');
+    },
+  },
+  {
+    id: 'assignee',
+    get label() {
+      return t('viewMenus.assignee');
+    },
+  },
+  {
+    id: 'project',
+    get label() {
+      return t('viewMenus.project');
+    },
+  },
+  {
+    id: 'date',
+    get label() {
+      return t('viewMenus.date');
+    },
+  },
+  {
+    id: 'due_date',
+    get label() {
+      return t('viewMenus.dueDate');
+    },
+  },
+  {
+    id: 'start_date',
+    get label() {
+      return t('viewMenus.startDate');
+    },
+  },
 ];
 
 export const TASK_SORT_DEFINITIONS: SortDefinition<
@@ -131,9 +174,24 @@ export const TASK_SORT_OPTIONS: {
   /** Unselected direction for sorts without a property. */
   direction?: 'asc' | 'desc';
 }[] = [
-  { id: 'viewed_at', label: 'Viewed' },
-  { id: 'updated_at', label: 'Updated' },
-  { id: 'created_at', label: 'Created' },
+  {
+    id: 'viewed_at',
+    get label() {
+      return t('workspaceTasks.viewed');
+    },
+  },
+  {
+    id: 'updated_at',
+    get label() {
+      return t('viewMenus.updated');
+    },
+  },
+  {
+    id: 'created_at',
+    get label() {
+      return t('viewMenus.created');
+    },
+  },
   {
     id: 'title',
     get label() {
@@ -143,7 +201,9 @@ export const TASK_SORT_OPTIONS: {
   },
   {
     id: 'status',
-    label: 'Status',
+    get label() {
+      return t('viewMenus.status');
+    },
     property: {
       propertyDefinitionId: SYSTEM_PROPERTY_IDS.STATUS,
       direction: 'asc',
@@ -151,7 +211,9 @@ export const TASK_SORT_OPTIONS: {
   },
   {
     id: 'priority',
-    label: 'Priority',
+    get label() {
+      return t('viewMenus.priority');
+    },
     property: {
       propertyDefinitionId: SYSTEM_PROPERTY_IDS.PRIORITY,
       direction: 'desc',
@@ -159,7 +221,9 @@ export const TASK_SORT_OPTIONS: {
   },
   {
     id: 'due_date_earliest',
-    label: 'Due soonest',
+    get label() {
+      return t('workspaceTasks.dueSoonest');
+    },
     property: {
       propertyDefinitionId: SYSTEM_PROPERTY_IDS.DUE_DATE,
       direction: 'asc',
@@ -167,7 +231,9 @@ export const TASK_SORT_OPTIONS: {
   },
   {
     id: 'due_date_latest',
-    label: 'Due furthest away',
+    get label() {
+      return t('workspaceTasks.dueFurthestAway');
+    },
     property: {
       propertyDefinitionId: SYSTEM_PROPERTY_IDS.DUE_DATE,
       direction: 'desc',
@@ -194,6 +260,18 @@ export const TASK_SORT_OPTIONS: {
     },
   },
 ];
+
+/** A due date bucket as the interface language reads it. */
+export function taskDueDateBucketLabel(bucket: TaskDueDateBucket): string {
+  return match(bucket)
+    .with('overdue', () => t('workspaceTasks.overdue'))
+    .with('today', () => t('viewMenus.startDateToday'))
+    .with('tomorrow', () => t('viewMenus.startDateTomorrow'))
+    .with('next_7_days', () => t('viewMenus.startDateNext7Days'))
+    .with('later', () => t('viewMenus.startDateLater'))
+    .with('no_due_date', () => t('workspaceTasks.noDueDate'))
+    .exhaustive();
+}
 
 /** A Start date group or filter choice as the interface language reads it. */
 export function taskStartDateBucketLabel(bucket: TaskStartDateBucket): string {

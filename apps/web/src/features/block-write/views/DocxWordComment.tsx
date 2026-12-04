@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import type { DocComment } from '@core/docx-engine/types';
 import { For, Show } from 'solid-js';
 
@@ -6,7 +7,7 @@ function shownDate(date: string) {
   const parsed = new Date(date);
   return Number.isNaN(parsed.getTime())
     ? date
-    : parsed.toLocaleDateString(undefined, {
+    : parsed.toLocaleDateString(formatLocale(), {
         month: 'short',
         day: 'numeric',
         year: 'numeric',
@@ -34,7 +35,7 @@ export function DocxWordCommentCard(props: {
           >
             <div class="flex items-baseline gap-2">
               <span class="truncate font-medium text-ink">
-                {comment.author || 'Unknown author'}
+                {comment.author || t('docxEditor.unknownAuthor')}
               </span>
               <Show when={comment.date}>
                 {(date) => (
@@ -51,7 +52,9 @@ export function DocxWordCommentCard(props: {
         )}
       </For>
       <div class="px-1 pt-1 text-xs text-ink-extra-muted">
-        {props.comment.done ? 'In the document · Resolved' : 'In the document'}
+        {props.comment.done
+          ? t('docxEditor.resolvedWordComment')
+          : t('docxEditor.wordComment')}
       </div>
     </div>
   );

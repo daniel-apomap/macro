@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import ArrowDown from '@icon/system/regular/arrow-down.svg';
 import ArrowRight from '@icon/system/regular/arrow-right.svg';
 import CaretCircleDown from '@icon/system/regular/caret-circle-down.svg';
@@ -27,6 +28,7 @@ import type {
   SpreadsheetCommand,
   SpreadsheetToolbarProps,
 } from '../core/toolbar-types';
+import { chartTypeLabel } from './spreadsheet-labels';
 
 function ActionMenu(
   props: ParentProps<{
@@ -73,7 +75,7 @@ function ActionMenu(
 export function PasteMenu(props: SpreadsheetToolbarProps) {
   return (
     <ActionMenu
-      label="Paste special"
+      label={t('spreadsheetEditor.pasteSpecial')}
       icon={<Clipboard class="size-[18px]" />}
       disabled={props.readonly}
       onRestoreFocus={props.onRestoreFocus}
@@ -84,14 +86,14 @@ export function PasteMenu(props: SpreadsheetToolbarProps) {
           disabled={props.readonly}
           onSelect={() => props.onCommand('paste')}
         >
-          Paste
+          {t('spreadsheetEditor.paste')}
         </Dropdown.Item>
         <Dropdown.Item
           closeOnSelect
           disabled={props.readonly}
           onSelect={() => props.onCommand('paste-values')}
         >
-          Paste values only
+          {t('spreadsheetEditor.pasteValues')}
         </Dropdown.Item>
       </Dropdown.Group>
     </ActionMenu>
@@ -101,13 +103,15 @@ export function PasteMenu(props: SpreadsheetToolbarProps) {
 export function InsertMenu(props: SpreadsheetToolbarProps) {
   return (
     <ActionMenu
-      label="Insert chart, image or checkbox"
+      label={t('spreadsheetEditor.insertObjects')}
       icon={<ChartBar class="size-[18px]" />}
       disabled={props.readonly || !props.onInsertChart}
       onRestoreFocus={props.onRestoreFocus}
     >
       <Dropdown.Group>
-        <Dropdown.GroupLabel>Chart of the selected cells</Dropdown.GroupLabel>
+        <Dropdown.GroupLabel>
+          {t('spreadsheetEditor.chartSelectedCells')}
+        </Dropdown.GroupLabel>
         <For
           each={CHART_TYPES.filter(
             (type) => !('more' in type) && !('catalog' in type)
@@ -118,13 +122,13 @@ export function InsertMenu(props: SpreadsheetToolbarProps) {
               closeOnSelect
               onSelect={() => props.onInsertChart?.(type.id)}
             >
-              {type.label}
+              {chartTypeLabel(type.id)}
             </Dropdown.Item>
           )}
         </For>
         <Dropdown.Sub>
           <Dropdown.SubTrigger>
-            More charts
+            {t('spreadsheetEditor.moreCharts')}
             <CaretRight class="size-3.5 shrink-0" />
           </Dropdown.SubTrigger>
           <Dropdown.SubContent>
@@ -139,7 +143,7 @@ export function InsertMenu(props: SpreadsheetToolbarProps) {
                     closeOnSelect
                     onSelect={() => props.onInsertChart?.(type.id)}
                   >
-                    {type.label}
+                    {chartTypeLabel(type.id)}
                   </Dropdown.Item>
                 )}
               </For>
@@ -151,14 +155,14 @@ export function InsertMenu(props: SpreadsheetToolbarProps) {
       <Dropdown.Group>
         <Dropdown.Item closeOnSelect onSelect={() => props.onInsertImage?.()}>
           <ImageIcon class="size-4 shrink-0" />
-          Image…
+          {t('spreadsheetEditor.insertImage')}
         </Dropdown.Item>
         <Dropdown.Item
           closeOnSelect
           onSelect={() => props.onCommand('insert-checkbox')}
         >
           <CheckSquare class="size-4 shrink-0" />
-          Checkbox
+          {t('spreadsheetEditor.checkbox')}
         </Dropdown.Item>
         <Show when={props.onSelectDrawings}>
           <Dropdown.Item
@@ -166,7 +170,7 @@ export function InsertMenu(props: SpreadsheetToolbarProps) {
             onSelect={() => props.onSelectDrawings?.()}
           >
             <Selection class="size-4 shrink-0" />
-            Select charts and images
+            {t('spreadsheetEditor.selectDrawings')}
             <span class="ml-auto pl-4 text-xs text-ink-muted">Ctrl Alt 5</span>
           </Dropdown.Item>
         </Show>
@@ -178,7 +182,7 @@ export function InsertMenu(props: SpreadsheetToolbarProps) {
 export function ViewMenu(props: SpreadsheetToolbarProps) {
   return (
     <ActionMenu
-      label="View options"
+      label={t('spreadsheetEditor.viewOptions')}
       icon={<Eye class="size-[18px]" />}
       onRestoreFocus={props.onRestoreFocus}
     >
@@ -188,19 +192,19 @@ export function ViewMenu(props: SpreadsheetToolbarProps) {
           disabled={props.readonly}
           onChange={() => props.onCommand('toggle-gridlines')}
         >
-          Gridlines
+          {t('spreadsheetEditor.gridlines')}
         </Dropdown.CheckboxItem>
         <Dropdown.CheckboxItem
           checked={props.showFormulaBar}
           onChange={() => props.onCommand('toggle-formula-bar')}
         >
-          Formula bar
+          {t('spreadsheetEditor.formulaBar')}
         </Dropdown.CheckboxItem>
         <Dropdown.CheckboxItem
           checked={props.showFormulas}
           onChange={() => props.onCommand('toggle-formulas')}
         >
-          Formulas
+          {t('spreadsheetEditor.formulas')}
         </Dropdown.CheckboxItem>
       </Dropdown.Group>
     </ActionMenu>
@@ -210,7 +214,7 @@ export function ViewMenu(props: SpreadsheetToolbarProps) {
 export function DataFormatMenu(props: SpreadsheetToolbarProps) {
   return (
     <ActionMenu
-      label="Format and data"
+      label={t('spreadsheetEditor.formatAndData')}
       icon={<Sliders class="size-[18px]" />}
       disabled={props.readonly}
       onRestoreFocus={props.onRestoreFocus}
@@ -222,7 +226,7 @@ export function DataFormatMenu(props: SpreadsheetToolbarProps) {
           onSelect={() => props.onCommand('sort-asc')}
         >
           <SortAscending class="size-4" />
-          Sort selected range A → Z
+          {t('spreadsheetEditor.sortRangeAsc')}
         </Dropdown.Item>
         <Dropdown.Item
           closeOnSelect
@@ -230,7 +234,7 @@ export function DataFormatMenu(props: SpreadsheetToolbarProps) {
           onSelect={() => props.onCommand('sort-desc')}
         >
           <SortDescending class="size-4" />
-          Sort selected range Z → A
+          {t('spreadsheetEditor.sortRangeDesc')}
         </Dropdown.Item>
         <Dropdown.Item
           closeOnSelect
@@ -238,7 +242,7 @@ export function DataFormatMenu(props: SpreadsheetToolbarProps) {
           onSelect={() => props.onCommand('trim-whitespace')}
         >
           <TextAlignLeft class="size-4" />
-          Trim whitespace
+          {t('spreadsheetEditor.trimWhitespace')}
         </Dropdown.Item>
         <Dropdown.Item
           closeOnSelect
@@ -246,7 +250,7 @@ export function DataFormatMenu(props: SpreadsheetToolbarProps) {
           onSelect={() => props.onCommand('dropdown')}
         >
           <CaretCircleDown class="size-4" />
-          Dropdown…
+          {t('spreadsheetEditor.editDropdown')}
         </Dropdown.Item>
         <Dropdown.Item
           closeOnSelect
@@ -254,7 +258,11 @@ export function DataFormatMenu(props: SpreadsheetToolbarProps) {
           onSelect={() => props.onCommand('table')}
         >
           <Table class="size-4" />
-          {props.inTable ? 'Table options' : 'Convert to table'}
+          {t(
+            props.inTable
+              ? 'spreadsheetEditor.tableOptions'
+              : 'spreadsheetEditor.convertToTable'
+          )}
         </Dropdown.Item>
         <Dropdown.Item
           closeOnSelect
@@ -262,7 +270,7 @@ export function DataFormatMenu(props: SpreadsheetToolbarProps) {
           onSelect={() => props.onCommand('goal-seek')}
         >
           <Crosshair class="size-4" />
-          Goal Seek…
+          {t('spreadsheetEditor.openGoalSeek')}
         </Dropdown.Item>
       </Dropdown.Group>
       <Dropdown.Group>
@@ -272,7 +280,7 @@ export function DataFormatMenu(props: SpreadsheetToolbarProps) {
           onSelect={() => props.onCommand('fill-down')}
         >
           <ArrowDown class="size-4" />
-          Fill down
+          {t('spreadsheetEditor.fillDown')}
         </Dropdown.Item>
         <Dropdown.Item
           closeOnSelect
@@ -280,7 +288,7 @@ export function DataFormatMenu(props: SpreadsheetToolbarProps) {
           onSelect={() => props.onCommand('fill-right')}
         >
           <ArrowRight class="size-4" />
-          Fill right
+          {t('spreadsheetEditor.fillRight')}
         </Dropdown.Item>
       </Dropdown.Group>
       <Dropdown.Group>
@@ -290,14 +298,14 @@ export function DataFormatMenu(props: SpreadsheetToolbarProps) {
           onSelect={() => props.onCommand('clear-formatting')}
         >
           <Eraser class="size-4" />
-          Clear formatting
+          {t('spreadsheetEditor.clearFormatting')}
         </Dropdown.Item>
         <Dropdown.Item
           closeOnSelect
           disabled={props.readonly}
           onSelect={() => props.onCommand('clear-values')}
         >
-          Clear values
+          {t('spreadsheetEditor.clearValues')}
         </Dropdown.Item>
       </Dropdown.Group>
     </ActionMenu>
@@ -310,8 +318,8 @@ export function SpreadsheetImportButton(props: {
 }) {
   return (
     <Button
-      aria-label="Import"
-      tooltip="Import"
+      aria-label={t('spreadsheetEditor.import')}
+      tooltip={t('spreadsheetEditor.import')}
       size="icon-sm"
       variant="ghost"
       disabled={props.disabled}
@@ -331,7 +339,7 @@ export function SpreadsheetFileMenu(props: {
 }) {
   return (
     <ActionMenu
-      label="Download"
+      label={t('entityActions.download')}
       icon={<Download class="size-[18px]" />}
       placement="top-end"
       onRestoreFocus={props.onRestoreFocus}
@@ -343,7 +351,7 @@ export function SpreadsheetFileMenu(props: {
           onSelect={() => props.onCommand('export-xlsx')}
         >
           <FileXls class="size-4" />
-          Download as Excel (.xlsx)
+          {t('entityActions.downloadAsXlsx')}
         </Dropdown.Item>
         <Dropdown.Item
           closeOnSelect
@@ -351,7 +359,7 @@ export function SpreadsheetFileMenu(props: {
           onSelect={() => props.onCommand('export-csv')}
         >
           <FileCsv class="size-4" />
-          Download as CSV
+          {t('entityActions.downloadAsCsv')}
         </Dropdown.Item>
       </Dropdown.Group>
     </ActionMenu>

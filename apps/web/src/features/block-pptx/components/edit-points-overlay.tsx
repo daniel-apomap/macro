@@ -8,6 +8,7 @@
  * and Exit Edit Points. Esc or a click away from the outline leaves.
  */
 
+import { t } from '@app/lib/i18n';
 import {
   ContextMenuContent,
   MenuItem,
@@ -282,12 +283,12 @@ export function EditPointsOverlay(props: {
       when={isClosed(ep.model() ?? [], ref)}
       fallback={
         <MenuItem
-          text="Close Path"
+          text={t('slidePanels.closePath')}
           onClick={() => run((s) => closeSubpath(s, ref))}
         />
       }
     >
-      <MenuItem text="Open Path" onClick={open} />
+      <MenuItem text={t('slidePanels.openPath')} onClick={open} />
     </Show>
   );
 
@@ -446,7 +447,7 @@ export function EditPointsOverlay(props: {
         </Show>
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenuContent class="w-56">
+        <ContextMenuContent class="min-w-56 max-w-[22rem]">
           <Switch>
             <Match
               when={(() => {
@@ -457,7 +458,7 @@ export function EditPointsOverlay(props: {
               {(m) => (
                 <>
                   <MenuItem
-                    text="Delete Point"
+                    text={t('slidePanels.deletePoint')}
                     onClick={() => {
                       const shape = ep.model();
                       const next = shape && deleteNode(shape, m().ref);
@@ -467,9 +468,13 @@ export function EditPointsOverlay(props: {
                   />
                   {pathItem(m().ref, () => run((s) => openAt(s, m().ref)))}
                   <MenuSeparator />
-                  {kindItem(m().ref, 'smooth', 'Smooth Point')}
-                  {kindItem(m().ref, 'straight', 'Straight Point')}
-                  {kindItem(m().ref, 'corner', 'Corner Point')}
+                  {kindItem(m().ref, 'smooth', t('slidePanels.smoothPoint'))}
+                  {kindItem(
+                    m().ref,
+                    'straight',
+                    t('slidePanels.straightPoint')
+                  )}
+                  {kindItem(m().ref, 'corner', t('slidePanels.cornerPoint'))}
                 </>
               )}
             </Match>
@@ -482,7 +487,7 @@ export function EditPointsOverlay(props: {
               {(m) => (
                 <>
                   <MenuItem
-                    text="Add Point"
+                    text={t('slidePanels.addPoint')}
                     onClick={() => {
                       const shape = ep.model();
                       if (!shape) return;
@@ -494,7 +499,7 @@ export function EditPointsOverlay(props: {
                     }}
                   />
                   <MenuItem
-                    text="Delete Segment"
+                    text={t('slidePanels.deleteSegment')}
                     onClick={() => run((s) => deleteSegment(s, m().ref))}
                   />
                   {pathItem(m().ref, () =>
@@ -506,7 +511,7 @@ export function EditPointsOverlay(props: {
                   )}
                   <MenuSeparator />
                   <MenuItem
-                    text="Straight Segment"
+                    text={t('slidePanels.straightSegment')}
                     selectorType="checkbox"
                     closeOnSelect
                     checked={!isCurved(ep.model() ?? [], m().ref)}
@@ -515,7 +520,7 @@ export function EditPointsOverlay(props: {
                     }
                   />
                   <MenuItem
-                    text="Curved Segment"
+                    text={t('slidePanels.curvedSegment')}
                     selectorType="checkbox"
                     closeOnSelect
                     checked={isCurved(ep.model() ?? [], m().ref)}
@@ -530,7 +535,10 @@ export function EditPointsOverlay(props: {
           <Show when={menu().kind !== 'none'}>
             <MenuSeparator />
           </Show>
-          <MenuItem text="Exit Edit Points" onClick={() => ep.exit()} />
+          <MenuItem
+            text={t('slidePanels.exitEditPoints')}
+            onClick={() => ep.exit()}
+          />
         </ContextMenuContent>
       </ContextMenu.Portal>
     </ContextMenu>

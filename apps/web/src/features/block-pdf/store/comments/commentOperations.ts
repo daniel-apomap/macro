@@ -1,4 +1,5 @@
 import { useAnalytics } from '@app/lib/analytics/analytics-context';
+import { t } from '@app/lib/i18n';
 import { usePdfDocument } from '@block-pdf/context/pdf-document-context';
 import {
   isPdfDraftThreadId,
@@ -117,7 +118,7 @@ export function useDeleteMessageCommentThread() {
       await deleteThread(String(threadId));
     } catch (error) {
       console.error('Unable to delete comment thread', error);
-      toast.failure('Unable to delete comment');
+      toast.failure(t('pdfEditor.deleteCommentFailed'));
       return false;
     }
     analytics.track('comment_delete', { blockType: 'pdf' });

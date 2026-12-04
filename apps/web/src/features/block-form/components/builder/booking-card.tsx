@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import ArrowSquareOut from '@icon/system/regular/arrow-square-out.svg';
 import CalendarCheck from '@icon/system/regular/calendar-check.svg';
 import Check from '@icon/system/regular/check.svg';
@@ -49,7 +50,7 @@ export function BookingLinkMenu(props: {
       >
         {props.trigger}
       </Dropdown.Trigger>
-      <Dropdown.Content class="max-h-[min(32rem,75vh)] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto">
+      <Dropdown.Content class="max-h-[min(32rem,75vh)] min-w-72 max-w-[min(22rem,calc(100vw-1rem))] overflow-y-auto">
         <BookingLinkItems
           links={props.links}
           failed={props.failed}
@@ -75,18 +76,17 @@ function BookingLinkItems(props: {
       <Switch>
         <Match when={props.failed}>
           <p role="alert" class="px-2 py-1.5 text-xs text-failure-ink">
-            Your booking links couldn’t be loaded.
+            {t('formEditor.bookingLinksFailed')}
           </p>
         </Match>
         <Match when={!props.links}>
           <p role="status" class="px-2 py-1.5 text-xs text-ink-muted">
-            Loading booking links…
+            {t('formEditor.loadingBookingLinks')}
           </p>
         </Match>
         <Match when={props.links?.length === 0}>
           <p class="px-2 py-1.5 text-xs text-ink-muted">
-            You have no booking links yet. Create one in Booking links, then
-            come back to add it.
+            {t('formEditor.noBookingLinksHint')}
           </p>
         </Match>
         <Match when={props.links}>
@@ -105,14 +105,16 @@ function BookingLinkItems(props: {
                             {link.title}
                           </Dropdown.ItemLabel>
                           <Dropdown.ItemDescription class="text-xs text-ink-muted">
-                            {link.durationMinutes} min
+                            {t('formEditor.bookingDuration', {
+                              minutes: link.durationMinutes,
+                            })}
                           </Dropdown.ItemDescription>
                         </span>
                         <Show when={sameTarget(props.selected, link.target)}>
                           <Check
                             aria-hidden={false}
                             class="size-4"
-                            aria-label="Current"
+                            aria-label={t('formEditor.currentBookingLink')}
                           />
                         </Show>
                       </Dropdown.Item>
@@ -127,7 +129,7 @@ function BookingLinkItems(props: {
       <Dropdown.Separator class="my-1 h-px bg-edge-divider" />
       <Dropdown.Item onSelect={props.onCreate}>
         <ArrowSquareOut class="size-4" />
-        <span class="flex-1">Create a booking link</span>
+        <span class="flex-1">{t('formEditor.createBookingLink')}</span>
       </Dropdown.Item>
     </>
   );
@@ -157,7 +159,7 @@ export function BookingCard(props: {
 }) {
   return (
     <section
-      aria-label={props.title || 'Booking'}
+      aria-label={props.title || t('formEditor.booking')}
       data-form-section={props.sectionId}
       data-section-kind="booking"
       tabIndex={-1}
@@ -167,19 +169,19 @@ export function BookingCard(props: {
         <div class="flex min-w-0 flex-1 flex-col gap-0.5 pl-1">
           <div class="flex items-center gap-1.5 px-1.5 text-[11px] font-medium tracking-wide text-ink-muted uppercase">
             <CalendarCheck class="size-3.5" aria-hidden="true" />
-            <span>Booking · last step</span>
+            <span>{t('formEditor.bookingLastStep')}</span>
           </div>
           <LiveTextInput
-            aria-label="Booking step title"
-            placeholder="Book a time"
+            aria-label={t('formEditor.bookingStepTitle')}
+            placeholder={t('formEditor.bookingTitlePlaceholder')}
             value={props.title}
             maxlength={200}
             class="h-8 w-full rounded-md border border-transparent bg-transparent px-1.5 text-base font-semibold text-ink outline-none placeholder:text-ink-placeholder hover:border-edge-muted focus:border-edge-focus focus:bg-input"
             onEdit={props.onTitle}
           />
           <LiveTextInput
-            aria-label="Booking step description"
-            placeholder="Description (optional)"
+            aria-label={t('formEditor.bookingStepDescription')}
+            placeholder={t('formEditor.descriptionPlaceholder')}
             value={props.description}
             maxlength={2000}
             class="h-7 w-full rounded-md border border-transparent bg-transparent px-1.5 text-xs text-ink-muted outline-none placeholder:text-ink-placeholder hover:border-edge-muted focus:border-edge-focus focus:bg-input"
@@ -205,13 +207,12 @@ export function BookingCard(props: {
                   aria-hidden="true"
                 />
                 <p role="alert" class="text-sm text-failure-ink">
-                  This booking link is turned off or deleted. Respondents can’t
-                  book until you choose another.
+                  {t('formEditor.bookingLinkUnavailable')}
                 </p>
               </Match>
               <Match when={props.link.kind === 'loading'}>
                 <p role="status" class="text-sm text-ink-muted">
-                  Loading booking link…
+                  {t('formEditor.loadingBookingLink')}
                 </p>
               </Match>
               <Match
@@ -228,7 +229,10 @@ export function BookingCard(props: {
                         {ready().title}
                       </span>
                       <span class="truncate text-xs text-ink-muted">
-                        {ready().durationMinutes} min · {ready().host}
+                        {t('formEditor.bookingDurationAndHost', {
+                          minutes: ready().durationMinutes,
+                          host: ready().host,
+                        })}
                       </span>
                     </span>
                   </>
@@ -239,9 +243,7 @@ export function BookingCard(props: {
           {props.change}
         </div>
         <p class="text-[11px] text-ink-muted">
-          Respondents see this calendar only after their response is saved and
-          passes every gate. Anyone who already has the booking link can still
-          book it directly. Removing this step keeps the link and its bookings.
+          {t('formEditor.bookingStepHint')}
         </p>
       </div>
     </section>

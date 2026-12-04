@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   type CellSelection,
   selectionBounds,
@@ -30,6 +31,7 @@ import {
   SPREADSHEET_MAX_COLUMNS,
 } from '../core/spreadsheet-document';
 import type { SpreadsheetStore } from './create-spreadsheet-store';
+import type { SpreadsheetMessage } from './spreadsheet-message';
 
 /** A new chart's size: Excel's 5 by 3 inches at 96 dots per inch. */
 const CHART_SIZE = { width: 480, height: 288 };
@@ -76,7 +78,7 @@ export function createDrawingActions(options: {
   canEdit: Accessor<boolean>;
   selection: Accessor<CellSelection>;
   values: Accessor<WorkbookCalculation>;
-  setNotice: (message: string) => void;
+  setNotice: (message: SpreadsheetMessage) => void;
   /** Called with a new drawing, to select and show it. */
   onCreated: (id: string) => void;
 }) {
@@ -122,20 +124,18 @@ export function createDrawingActions(options: {
       { rows: sheet.layout.rowCount, columns: sheet.layout.columnCount }
     );
     if (!region) {
-      options.setNotice(
-        'Select the cells to chart, or a cell in a table of data.'
-      );
+      options.setNotice(() => t('spreadsheetEditor.chooseChartCells'));
       return;
     }
     const layout = guessLayout(region, value, type);
     const problem = chartTypeProblem(type, layoutSeries(type, layout));
     if (problem) {
-      options.setNotice(problem);
+      options.setNotice(() => t(`spreadsheetEditor.chartProblem-${problem}`));
       return;
     }
     const chart = chartFromLayout(type, sheet.name, layout);
     if (!chart) {
-      options.setNotice('The selected cells have no values to chart.');
+      options.setNotice(() => t('spreadsheetEditor.noChartValues'));
       return;
     }
     // A chart of one series is titled with its name, as in Excel.
@@ -171,12 +171,16 @@ export function createDrawingActions(options: {
   async function insertImage(file: File) {
     if (!options.canEdit()) return;
     if (file.size > MAX_IMAGE_BYTES) {
-      options.setNotice('Choose an image up to 2 MB.');
+      options.setNotice(() =>
+        t('spreadsheetEditor.imageSizeLimit', {
+          size: MAX_IMAGE_BYTES / 1024 / 1024,
+        })
+      );
       return;
     }
     const image = storedImage(new Uint8Array(await file.arrayBuffer()));
     if (!image) {
-      options.setNotice('Choose a PNG, JPEG, GIF, WebP or BMP image.');
+      options.setNotice(() => t('spreadsheetEditor.chooseImageType'));
       return;
     }
     const size = await imageSize(file);
@@ -244,7 +248,10 @@ export function createDrawingActions(options: {
    * the range or its reading changed. Macro then writes the chart on export,
    * in place of the part Excel saved. Returns an error to show, if any.
    */
-  function applyChart(id: string, settings: ChartSettings): string | undefined {
+  function applyChart(
+    id: string,
+    settings: ChartSettings
+  ): SpreadsheetMessage | undefined {
     if (!options.canEdit()) return;
     const drawing = drawings().find((value) => value.id === id);
     if (drawing?.type !== 'chart') return;
@@ -259,7 +266,8 @@ export function createDrawingActions(options: {
         settings.firstColumn !== before.firstColumn);
     if (dataChanged) {
       const target = parseChartReference(settings.range.trim());
-      if (!target) return 'Enter the cells to chart, like A1:C7.';
+      if (!target)
+        return () => t('spreadsheetEditor.enterChartCells', { range: 'A1:C7' });
       const type = settings.type ?? 'column';
       const layout = {
         range: target,
@@ -268,23 +276,26 @@ export function createDrawingActions(options: {
         firstColumn: settings.firstColumn,
       };
       const problem = chartTypeProblem(type, layoutSeries(type, layout));
-      if (problem) return problem;
+      if (problem) return () => t(`spreadsheetEditor.chartProblem-${problem}`);
       const rebuilt = chartFromLayout(
         type,
         target.sheet ?? home,
         layout,
         chart
       );
-      if (!rebuilt)
-        return 'Those cells have no values beside their names and labels.';
+      if (!rebuilt) return () => t('spreadsheetEditor.noChartData');
       chart = rebuilt;
     } else if (settings.type && settings.type !== before?.type) {
       const changed = withChartType(chart, settings.type);
-      if (!changed)
-        return chartTypeProblem(
+      if (!changed) {
+        const problem = chartTypeProblem(
           settings.type,
           chart.plots.flatMap((plot) => plot.series).length
         );
+        if (problem)
+          return () => t(`spreadsheetEditor.chartProblem-${problem}`);
+        return;
+      }
       chart = changed;
     }
     const { source: _source, pivot: _pivot, ...rest } = chart;

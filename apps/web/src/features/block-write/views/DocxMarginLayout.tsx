@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import ChatCircleText from '@icon/system/regular/chat-circle-text.svg';
 import { Button } from '@ui';
 import {
@@ -71,8 +72,8 @@ export function DocxMarginLayout(props: {
           style={{ top: `${props.selectionTop()}px` }}
         >
           <Button
-            aria-label="Comment"
-            tooltip="Comment"
+            aria-label={t('docxEditor.comment')}
+            tooltip={t('docxEditor.comment')}
             size="icon-md"
             variant="primary"
             data-docx-comment-button

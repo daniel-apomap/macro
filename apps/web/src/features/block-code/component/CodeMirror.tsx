@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { indentWithTab, toggleComment } from '@codemirror/commands';
 import {
   closeSearchPanel,
@@ -22,6 +23,7 @@ import {
   Show,
 } from 'solid-js';
 import { Portal } from 'solid-js/web';
+import { interfacePhrases } from '../util/interface-phrases';
 import { loadLanguageFromExtensionWithFallback } from '../util/languageSupport';
 import { CodeSearchPanel } from './CodeSearchPanel';
 import { macroThemeExtension } from './cmTheme';
@@ -94,6 +96,7 @@ export function CodeMirror(props: CodeMirrorProps) {
 
   const readOnlyCompartment = new Compartment();
   const languageCompartment = new Compartment();
+  const interfaceCompartment = new Compartment();
 
   const [languageExtension, setLanguageExtension] =
     createSignal<Extension | null>(null);
@@ -149,7 +152,7 @@ export function CodeMirror(props: CodeMirrorProps) {
   registerHotkey({
     hotkey: 'cmd+/',
     hotkeyToken: TOKENS.code.toggleComment,
-    description: 'Toggle comment',
+    description: () => t('editorControls.toggleComment'),
     scopeId: scope,
     keyDownHandler: () => {
       if (view) {
@@ -164,7 +167,7 @@ export function CodeMirror(props: CodeMirrorProps) {
   registerHotkey({
     hotkey: 'cmd+f',
     hotkeyToken: TOKENS.code.find,
-    description: 'Find in code',
+    description: () => t('editorControls.findInCode'),
     scopeId: scope,
     keyDownHandler: () => {
       if (!view) return false;
@@ -177,7 +180,7 @@ export function CodeMirror(props: CodeMirrorProps) {
   registerHotkey({
     hotkey: 'escape',
     hotkeyToken: TOKENS.code.escape,
-    description: 'Escape code editor',
+    description: () => t('editorControls.exitCodeEditor'),
     scopeId: scope,
     keyDownHandler: () => {
       if (!view) return false;
@@ -205,6 +208,7 @@ export function CodeMirror(props: CodeMirrorProps) {
           search({ top: true, createPanel: createSearchPanel }),
           readOnlyCompartment.of(readOnlyExtension(props.readOnly)),
           languageCompartment.of([]),
+          interfaceCompartment.of(interfacePhrases()),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged || applyingExternalText) return;
             latestText = update.state.doc.toString();
@@ -218,6 +222,11 @@ export function CodeMirror(props: CodeMirrorProps) {
     });
 
     let languageLoadId = 0;
+    createEffect(() => {
+      view?.dispatch({
+        effects: interfaceCompartment.reconfigure(interfacePhrases()),
+      });
+    });
     createEffect(
       on(
         () => props.fileType,

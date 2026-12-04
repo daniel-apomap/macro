@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { HeaderActionButton } from '@components/app/HeaderActionButton';
 import { HeaderActionGroup } from '@components/app/HeaderActionGroup';
 import {
@@ -60,10 +61,10 @@ export function FormBlockHeader(props: FormBlockHeaderProps) {
               props.detail()?.access !== 'view'
             }
           >
-            <HeaderActionGroup label="Form actions">
+            <HeaderActionGroup label={t('formEditor.formActions')}>
               <HeaderActionButton
                 grouped
-                label="Preview"
+                label={t('formEditor.preview')}
                 icon={<Eye class="size-3.5" />}
                 disabled={props.preview.opening()}
                 onClick={() =>
@@ -75,7 +76,7 @@ export function FormBlockHeader(props: FormBlockHeaderProps) {
                 fallback={
                   <HeaderActionButton
                     grouped
-                    label="Publish"
+                    label={t('formEditor.publish')}
                     icon={
                       <PaperPlaneTilt class="size-3.5 shrink-0 pointer-events-none" />
                     }
@@ -85,7 +86,7 @@ export function FormBlockHeader(props: FormBlockHeaderProps) {
               >
                 <HeaderActionButton
                   grouped
-                  label="Open form"
+                  label={t('formEditor.openForm')}
                   icon={<ArrowSquareOut class="size-3.5" />}
                   onClick={props.openRespond}
                 />

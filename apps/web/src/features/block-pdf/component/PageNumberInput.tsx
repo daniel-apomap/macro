@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { createCallback } from '@solid-primitives/rootless';
 import { cn } from '@ui';
@@ -18,6 +19,8 @@ export function PageNumberInput() {
 
   const inputValue = () => intermediateVal() || currentPageNumber();
   const getPageCount = () => pdfViewer.root.pageCount() ?? 1;
+  const formattedPageCount = () =>
+    new Intl.NumberFormat(formatLocale()).format(getPageCount());
 
   const getWidthClass = (value: number | string) => {
     const strLength = value.toString().length;
@@ -74,6 +77,10 @@ export function PageNumberInput() {
               ref={inputRef}
               id="page-number"
               data-testid="topbar-page-number"
+              aria-label={t('pdfEditor.pageNumber')}
+              aria-description={t('pdfEditor.pageCount', {
+                count: getPageCount(),
+              })}
               type="number"
               value={inputValue()}
               onChange={(e) => setIntermediate(e.currentTarget.value)}
@@ -86,8 +93,11 @@ export function PageNumberInput() {
               }}
             />
           </div>
-          <div class="select-none whitespace-nowrap text-ink-muted">
-            /&thinsp;{getPageCount()}
+          <div
+            class="select-none whitespace-nowrap text-ink-muted"
+            aria-hidden="true"
+          >
+            /&thinsp;{formattedPageCount()}
           </div>
         </div>
       </div>

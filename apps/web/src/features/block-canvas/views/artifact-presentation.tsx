@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import { beginInteraction } from '@app/observability/flow';
 import CaretLeft from '@icon/system/regular/caret-left.svg';
 import CaretRight from '@icon/system/regular/caret-right.svg';
@@ -79,7 +80,7 @@ export function ArtifactPresentation(props: {
         ref={root}
         tabIndex={-1}
         role="dialog"
-        aria-label="Artifact presentation"
+        aria-label={t('workspaceEditors.canvasPresentation')}
         data-canvas-artifact-presentation
         class="fixed inset-0 z-modal flex flex-col bg-[black] outline-none"
       >
@@ -105,7 +106,7 @@ export function ArtifactPresentation(props: {
         <div class="flex shrink-0 items-center justify-center gap-2 p-2 text-[white] text-xs">
           <button
             type="button"
-            aria-label="Previous artifact"
+            aria-label={t('workspaceEditors.canvasPreviousArtifact')}
             class="rounded-full p-2 hover:bg-[white]/20 disabled:opacity-40"
             disabled={index() === 0}
             onClick={() => go(-1)}
@@ -116,11 +117,12 @@ export function ArtifactPresentation(props: {
             class="tabular-nums"
             data-testid="canvas-artifact-presentation-counter"
           >
-            {index() + 1} / {artifacts().length}
+            {(index() + 1).toLocaleString(formatLocale())} /{' '}
+            {artifacts().length.toLocaleString(formatLocale())}
           </span>
           <button
             type="button"
-            aria-label="Next artifact"
+            aria-label={t('workspaceEditors.canvasNextArtifact')}
             class="rounded-full p-2 hover:bg-[white]/20 disabled:opacity-40"
             disabled={index() >= artifacts().length - 1}
             onClick={() => go(1)}
@@ -132,7 +134,7 @@ export function ArtifactPresentation(props: {
           </span>
           <button
             type="button"
-            aria-label="Exit presentation"
+            aria-label={t('workspaceEditors.canvasExitPresentation')}
             class="rounded-full p-2 hover:bg-[white]/20"
             onClick={props.onExit}
           >

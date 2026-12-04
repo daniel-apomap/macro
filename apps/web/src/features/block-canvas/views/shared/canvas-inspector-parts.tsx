@@ -1,9 +1,11 @@
+import { t } from '@app/lib/i18n';
 import Copy from '@icon/system/regular/copy.svg';
 import DownloadSimple from '@icon/system/regular/download-simple.svg';
 import {
   alignCommand,
   canLabel,
   distributeCommand,
+  type GraphicsItem,
   movedInPresentation,
   presentationOrder,
   setArtifactCommand,
@@ -24,7 +26,22 @@ import {
   selectionLayoutCommand,
   selectionLayoutInfo,
 } from '../../core/selection-layout';
+import { CANVAS_TOOLS } from './canvas-tools';
 import { useCanvasView } from './canvas-view-parts';
+
+const ITEM_LABELS = {
+  rectangle: CANVAS_TOOLS.rectangle.labelKey,
+  ellipse: CANVAS_TOOLS.ellipse.labelKey,
+  connector: CANVAS_TOOLS.connector.labelKey,
+  pencil: CANVAS_TOOLS.pencil.labelKey,
+  text: CANVAS_TOOLS.text.labelKey,
+  group: 'workspaceEditors.canvasGroupName',
+  image: 'workspaceEditors.canvasImage',
+  video: 'workspaceEditors.canvasVideo',
+  document: 'workspaceEditors.canvasDocument',
+  artifact: 'workspaceEditors.canvasArtifact',
+  surface: 'workspaceEditors.canvasSurface',
+} as const satisfies Record<GraphicsItem['type'], string>;
 
 /**
  * Everything the inspector shows for the selection: its name, then position
@@ -96,19 +113,20 @@ export function CanvasInspectorSections(sectionProps: {
     );
   };
   const title = () => {
-    if (state.selection().length > 1)
-      return `${state.selection().length} selected`;
+    const count = state.selection().length;
+    if (count > 1) return t('workspaceEditors.canvasSelectedCount', { count });
     const type = selectedItem()?.type;
-    if (type) return type;
-    return state.tool() === 'select' || state.tool() === 'pan'
-      ? 'Canvas'
-      : state.tool();
+    if (type) return t(ITEM_LABELS[type]);
+    const tool = state.tool();
+    return tool === 'select' || tool === 'pan'
+      ? t('workspaceEditors.canvasName')
+      : t(CANVAS_TOOLS[tool].labelKey);
   };
 
   return (
     <>
       <div class="border-b border-edge-muted px-3 py-3">
-        <h1 class="text-xs font-medium capitalize">{title()}</h1>
+        <h1 class="text-xs font-medium">{title()}</h1>
       </div>
 
       <SelectionLayoutInspector
@@ -253,7 +271,7 @@ export function CanvasInspectorSections(sectionProps: {
               onClick={() => actions().onCopy()}
             >
               <Copy class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-              Copy image
+              {t('workspaceEditors.canvasCopyImage')}
             </Button>
             <Button
               variant="ghost"
@@ -262,7 +280,7 @@ export function CanvasInspectorSections(sectionProps: {
               onClick={() => actions().onSave()}
             >
               <DownloadSimple class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-              Save image
+              {t('workspaceEditors.canvasSaveImage')}
             </Button>
           </div>
         )}
@@ -274,8 +292,8 @@ export function CanvasInspectorSections(sectionProps: {
           onClick={() => props.assets.togglePlayback(state.selection()[0]!)}
         >
           {props.assets.playing() === state.selection()[0]
-            ? 'Pause video'
-            : 'Play video'}
+            ? t('workspaceEditors.canvasPauseVideo')
+            : t('workspaceEditors.canvasPlayVideo')}
         </button>
       </Show>
       <Show when={selectedDocument()}>
@@ -288,8 +306,8 @@ export function CanvasInspectorSections(sectionProps: {
             >
               {item().geometry.entityType !== undefined &&
               item().geometry.entityType !== 'document'
-                ? 'Open item'
-                : 'Open document'}
+                ? t('workspaceEditors.canvasOpenItem')
+                : t('workspaceEditors.canvasOpenDocument')}
             </button>
             <Show when={item().geometry.display === 'embed'}>
               <button
@@ -303,7 +321,7 @@ export function CanvasInspectorSections(sectionProps: {
                   });
                 }}
               >
-                Use preview card
+                {t('workspaceEditors.canvasUsePreviewCard')}
               </button>
             </Show>
           </>

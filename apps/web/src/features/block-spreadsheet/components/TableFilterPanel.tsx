@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import CaretDown from '@icon/system/regular/caret-down.svg';
 import Check from '@icon/system/regular/check.svg';
 import type { CollectionNode } from '@kobalte/core';
@@ -7,7 +8,6 @@ import {
   type TableColumnFilter,
   type TableFilterOperator,
 } from '@macro-inc/spreadsheet/sheet-tables';
-import { TABLE_FILTER_LABELS } from '@macro-inc/spreadsheet/table-filters';
 import { Button } from '@ui/components/Button';
 import { Checkbox } from '@ui/components/Checkbox';
 import { Input } from '@ui/components/Input';
@@ -20,10 +20,17 @@ const MAX_CHOICES = 500;
 
 type ConditionOption = { value: TableFilterOperator | 'none'; label: string };
 const CONDITIONS: ConditionOption[] = [
-  { value: 'none', label: 'None' },
+  {
+    value: 'none',
+    get label() {
+      return t('spreadsheetEditor.none');
+    },
+  },
   ...TABLE_FILTER_OPERATORS.map((value) => ({
     value,
-    label: TABLE_FILTER_LABELS[value],
+    get label() {
+      return t(`spreadsheetEditor.filter-${value}`);
+    },
   })),
 ];
 
@@ -53,7 +60,9 @@ export function TableFilterPanel(props: {
     >
       <Popover.Portal>
         <Popover.Content
-          aria-label={`Filter ${props.column}`}
+          aria-label={t('spreadsheetEditor.filterColumn', {
+            column: props.column,
+          })}
           onFocusOutside={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -147,10 +156,12 @@ function FilterForm(props: {
       }}
     >
       <Popover.Title class="px-3 pt-3 pb-1 font-medium text-ink">
-        Filter “{props.column}”
+        {t('spreadsheetEditor.filterColumnTitle', { column: props.column })}
       </Popover.Title>
       <fieldset class="flex flex-col gap-1.5 px-3 py-2">
-        <legend class="mb-1.5 text-ink-extra-muted">By condition</legend>
+        <legend class="mb-1.5 text-ink-extra-muted">
+          {t('spreadsheetEditor.byCondition')}
+        </legend>
         <Select<ConditionOption>
           options={CONDITIONS}
           value={CONDITIONS.find((item) => item.value === operator())}
@@ -170,7 +181,7 @@ function FilterForm(props: {
           )}
         >
           <Select.Trigger
-            aria-label="Condition"
+            aria-label={t('spreadsheetEditor.condition')}
             class="flex h-7 w-full items-center justify-between rounded-md border border-edge-muted px-2 text-xs text-ink"
           >
             <Select.Value<ConditionOption>>
@@ -185,8 +196,16 @@ function FilterForm(props: {
         <Show when={needsValue()}>
           <Input
             size="sm"
-            aria-label={needsRange() ? 'From' : 'Value'}
-            placeholder={needsRange() ? 'From' : 'Value'}
+            aria-label={t(
+              needsRange()
+                ? 'spreadsheetEditor.from'
+                : 'spreadsheetEditor.value'
+            )}
+            placeholder={t(
+              needsRange()
+                ? 'spreadsheetEditor.from'
+                : 'spreadsheetEditor.value'
+            )}
             value={value()}
             onInput={(event) => setValue(event.currentTarget.value)}
           />
@@ -194,45 +213,45 @@ function FilterForm(props: {
         <Show when={needsRange()}>
           <Input
             size="sm"
-            aria-label="To"
-            placeholder="To"
+            aria-label={t('spreadsheetEditor.to')}
+            placeholder={t('spreadsheetEditor.to')}
             value={value2()}
             onInput={(event) => setValue2(event.currentTarget.value)}
           />
         </Show>
       </fieldset>
       <fieldset class="flex min-h-0 flex-col gap-1.5 border-t border-edge-divider px-3 py-2">
-        <legend class="sr-only">By values</legend>
+        <legend class="sr-only">{t('spreadsheetEditor.byValues')}</legend>
         <div class="flex items-center justify-between text-ink-extra-muted">
-          <span>By values</span>
+          <span>{t('spreadsheetEditor.byValues')}</span>
           <span class="flex gap-2">
             <button
               type="button"
               class="text-accent hover:underline"
               onClick={() => setMatches(true)}
             >
-              Select all
+              {t('spreadsheetEditor.selectAll')}
             </button>
             <button
               type="button"
               class="text-accent hover:underline"
               onClick={() => setMatches(false)}
             >
-              Clear
+              {t('spreadsheetEditor.clear')}
             </button>
           </span>
         </div>
         <Input
           size="sm"
           type="search"
-          aria-label="Search values"
-          placeholder="Search"
+          aria-label={t('spreadsheetEditor.searchValues')}
+          placeholder={t('common.search')}
           value={search()}
           onInput={(event) => setSearch(event.currentTarget.value)}
         />
         <div
           role="group"
-          aria-label="Values"
+          aria-label={t('spreadsheetEditor.values')}
           class="flex max-h-52 flex-col overflow-y-auto overscroll-contain"
         >
           <For each={matches().slice(0, MAX_CHOICES)}>
@@ -244,18 +263,23 @@ function FilterForm(props: {
               >
                 <Checkbox.Control />
                 <Checkbox.Label class="truncate">
-                  {choice.value || '(Blanks)'}
+                  {choice.value || t('spreadsheetEditor.blanks')}
                 </Checkbox.Label>
               </Checkbox>
             )}
           </For>
           <Show when={matches().length > MAX_CHOICES}>
             <p class="px-1 py-1 text-ink-extra-muted">
-              Showing the first {MAX_CHOICES} of {matches().length} values.
+              {t('spreadsheetEditor.limitedValues', {
+                shown: MAX_CHOICES,
+                total: matches().length,
+              })}
             </p>
           </Show>
           <Show when={!matches().length}>
-            <p class="px-1 py-1 text-ink-extra-muted">No matching values.</p>
+            <p class="px-1 py-1 text-ink-extra-muted">
+              {t('spreadsheetEditor.noMatchingValues')}
+            </p>
           </Show>
         </div>
       </fieldset>
@@ -267,7 +291,7 @@ function FilterForm(props: {
             size="sm"
             onClick={() => props.onApply(undefined)}
           >
-            Clear filter
+            {t('spreadsheetEditor.clearFilter')}
           </Button>
         </Show>
         <div class="ml-auto flex gap-2">
@@ -277,10 +301,10 @@ function FilterForm(props: {
             size="sm"
             onClick={props.onClose}
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button type="submit" variant="primary" size="sm">
-            OK
+            {t('spreadsheetEditor.ok')}
           </Button>
         </div>
       </div>

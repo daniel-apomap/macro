@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { useMutationState } from '@tanstack/solid-query';
 import { Button } from '@ui';
 import { For, Show } from 'solid-js';
@@ -22,25 +23,28 @@ export function RecoverTaskDrafts(props: {
   return (
     <Show when={props.drafts.length > 0}>
       <div class="border-b border-edge-muted p-3 text-sm">
-        <p>
-          Unconfirmed task drafts are saved on this device. Check Tasks before
-          retrying; a request may have reached the server.
-        </p>
+        <p>{t('workspaceTasks.unconfirmedTaskDrafts')}</p>
         <For each={props.drafts}>
-          {(draft) => (
-            <Button
-              variant="secondary"
-              class="mt-2 max-w-full"
-              tooltip={draft.draft.title || 'Untitled task'}
-              disabled={pending().includes(draft.id)}
-              onClick={() => props.onOpen(draft.id)}
-            >
-              <span class="truncate">
-                {pending().includes(draft.id) ? 'Creating: ' : 'Recover: '}
-                {draft.draft.title || 'Untitled task'}
-              </span>
-            </Button>
-          )}
+          {(draft) => {
+            const title = () =>
+              draft.draft.title || t('workspaceTasks.untitledTask');
+            const creating = () => pending().includes(draft.id);
+            return (
+              <Button
+                variant="secondary"
+                class="mt-2 max-w-full"
+                tooltip={title()}
+                disabled={creating()}
+                onClick={() => props.onOpen(draft.id)}
+              >
+                <span class="truncate">
+                  {creating()
+                    ? t('workspaceTasks.creatingTaskDraft', { title: title() })
+                    : t('workspaceTasks.recoverTaskDraft', { title: title() })}
+                </span>
+              </Button>
+            );
+          }}
         </For>
       </div>
     </Show>

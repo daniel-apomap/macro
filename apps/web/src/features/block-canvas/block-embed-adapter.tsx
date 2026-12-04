@@ -2,6 +2,7 @@ import {
   createPriorityCollapseController,
   PriorityCollapseOverflowSensor,
 } from '@app/components/priority-collapse/PriorityCollapseOverflowSensor';
+import { t } from '@app/lib/i18n';
 import {
   type SplitFileMenuActionGroups,
   SplitPanelContext,
@@ -176,7 +177,9 @@ function CanvasBlockEmbedContent(props: CanvasEmbedViewProps) {
         <SplitPanelContext.Provider value={panel}>
           <Suspense
             fallback={
-              <div class="p-4 text-base text-ink-muted">Loading editor…</div>
+              <div class="p-4 text-base text-ink-muted">
+                {t('workspaceEditors.canvasLoadingEditor')}
+              </div>
             }
           >
             <Dynamic component={instance.element} />

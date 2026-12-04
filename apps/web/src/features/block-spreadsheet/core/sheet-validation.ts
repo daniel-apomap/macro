@@ -92,7 +92,7 @@ export type ValidationOutcome =
       valid: false;
       style: 'stop' | 'warning' | 'information';
       title?: string;
-      message: string;
+      message?: string;
     };
 
 /** A bound written as a number, date or single-cell reference. */
@@ -181,9 +181,7 @@ export function validateInput(
     valid: false,
     style: rule.errorStyle ?? 'stop',
     ...(rule.errorTitle && { title: rule.errorTitle }),
-    message:
-      rule.error ??
-      "This value doesn't match the data validation restrictions defined for this cell.",
+    ...(rule.error !== undefined && { message: rule.error }),
   };
 }
 

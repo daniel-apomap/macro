@@ -1,9 +1,11 @@
+import { interfaceLanguage, t } from '@app/lib/i18n';
 import { ENABLE_SCRIPTING } from '@core/constant/featureFlags';
 import { showMessageBoxSync } from '@core/util/dialog';
 import { Telemetry } from '@macro-inc/observability';
 import debounce from 'lodash/debounce';
 import { AnnotationMode, type PageViewport } from 'pdfjs-dist';
 import scriptingSandbox from 'pdfjs-dist/build/pdf.sandbox.js?url';
+import type { IL10n } from 'pdfjs-dist/types/web/interfaces';
 import {
   PDFViewer as BaseViewer,
   NullL10n,
@@ -58,6 +60,33 @@ interface Match {
 const SCROLLBAR_OFFSET = -5;
 const CALLOUT_TIMEOUT_SECONDS = 1.5;
 export const DEFAULT_THUMBNAIL_WIDTH = 250;
+
+// PDF.js accepts interpolation arguments at runtime, but its generated
+// NullL10n declaration narrows them to null. Use the viewer's public contract.
+const fallbackL10n: IL10n = NullL10n;
+const viewerL10n: IL10n = {
+  async getLanguage() {
+    return interfaceLanguage();
+  },
+  async getDirection() {
+    return NullL10n.getDirection();
+  },
+  async translate(element) {
+    return NullL10n.translate(element);
+  },
+  async get(key, args, fallback) {
+    if (key === 'loading') return t('common.loading');
+    if (
+      key === 'page_landmark' &&
+      args &&
+      'page' in args &&
+      typeof args.page === 'number'
+    ) {
+      return t('pdfEditor.page', { page: args.page });
+    }
+    return fallbackL10n.get(key, args, fallback);
+  },
+};
 
 type TBoundEvents = {
   [TEvent in keyof TEvents]?: TEventListener<TEvent>;
@@ -122,7 +151,7 @@ export class InternalPDFViewer {
     term: string
   ) => void = () => {};
   protected _onScaleChange: (selectionElement?: HTMLElement) => void = () => {};
-  protected _openInNewTabButton: HTMLDivElement | null = null;
+  protected _openInNewTabButton: HTMLButtonElement | null = null;
 
   #textLayerMouseHandlerMap: WeakMap<
     HTMLDivElement,
@@ -181,7 +210,7 @@ export class InternalPDFViewer {
     this._viewer = new BaseViewer({
       container,
       viewer: viewerDiv,
-      l10n: NullL10n,
+      l10n: viewerL10n,
       eventBus,
       linkService,
       findController,
@@ -395,12 +424,30 @@ export class InternalPDFViewer {
     return { outer, inner };
   }
 
-  #buildPopupOpenInNewTabButton(): HTMLDivElement {
-    const button = document.createElement('div');
+  refreshInterfaceLabels() {
+    const loading = t('common.loading');
+    const openInNewTab = t('nav.openInNewTab');
+    this._openInNewTabButton?.setAttribute('aria-label', openInNewTab);
+
+    // PDF.js writes these labels when it creates a page view. Update existing
+    // views as well, without reloading the document or losing the reading position.
+    for (let index = 0; index < this._viewer.pagesCount; index += 1) {
+      const { div, id, loadingIconDiv } = this._viewer.getPageView(index);
+      div.setAttribute('aria-label', t('pdfEditor.page', { page: id }));
+      loadingIconDiv?.setAttribute('aria-label', loading);
+    }
+    this._popupViewer?.refreshInterfaceLabels();
+  }
+
+  #buildPopupOpenInNewTabButton(): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.type = 'button';
     button.className = 'openInNewTab';
+    button.setAttribute('aria-label', t('nav.openInNewTab'));
 
     const icon = MdOpenInNewIcon('1.5em', {
       class: 'icon',
+      'aria-hidden': 'true',
     });
     button.onclick = () => {
       const locationHash = this._viewer._location?.pdfOpenParams;

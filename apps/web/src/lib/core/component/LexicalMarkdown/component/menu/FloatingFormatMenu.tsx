@@ -5,6 +5,7 @@
  * block-specific actions, so lightweight editors like the email composer can
  * opt in via MarkdownTextarea.
  */
+import { type PluralKey, type TranslationKey, t } from '@app/lib/i18n';
 import { type PortalScope, ScopedPortal } from '@core/component/ScopedPortal';
 import { isMobile } from '@core/mobile/isMobile';
 import { debouncedDependent } from '@core/util/debounce';
@@ -82,14 +83,24 @@ type InlineFormat =
 type InlineOption = {
   format: InlineFormat;
   icon: SvgIcon;
-  label: string;
+  label: Exclude<TranslationKey, PluralKey>;
   shortcut?: string;
 };
 
 // Bold/italic always get their own buttons (cmd+b/i via Lexical rich text).
 const PrimaryInlineOptions: InlineOption[] = [
-  { format: 'bold', icon: TextBold, label: 'Bold', shortcut: 'cmd+b' },
-  { format: 'italic', icon: TextItalic, label: 'Italic', shortcut: 'cmd+i' },
+  {
+    format: 'bold',
+    icon: TextBold,
+    label: 'markdownControls.bold',
+    shortcut: 'cmd+b',
+  },
+  {
+    format: 'italic',
+    icon: TextItalic,
+    label: 'markdownControls.italic',
+    shortcut: 'cmd+i',
+  },
 ];
 
 // Markdown-safe inline formats, shown in the "..." menu. Shortcuts mirror the
@@ -98,14 +109,19 @@ const MoreInlineOptions: InlineOption[] = [
   {
     format: 'strikethrough',
     icon: TextStriketrough,
-    label: 'Strikethrough',
+    label: 'markdownControls.strikethrough',
     shortcut: 'shift+cmd+x',
   },
-  { format: 'code', icon: TextCode, label: 'Inline code', shortcut: 'cmd+e' },
+  {
+    format: 'code',
+    icon: TextCode,
+    label: 'markdownControls.inlineCode',
+    shortcut: 'cmd+e',
+  },
   {
     format: 'highlight',
     icon: TextHighlight,
-    label: 'Highlight',
+    label: 'markdownControls.highlight',
     shortcut: 'shift+cmd+h',
   },
 ];
@@ -116,38 +132,54 @@ const ExtendedInlineOptions: InlineOption[] = [
   {
     format: 'underline',
     icon: TextUnderline,
-    label: 'Underline',
+    label: 'markdownControls.underline',
     shortcut: 'cmd+u',
   },
-  { format: 'superscript', icon: TextSuper, label: 'Superscript' },
-  { format: 'subscript', icon: TextSub, label: 'Subscript' },
+  {
+    format: 'superscript',
+    icon: TextSuper,
+    label: 'markdownControls.superscript',
+  },
+  { format: 'subscript', icon: TextSub, label: 'markdownControls.subscript' },
 ];
 
 type ElementOption = {
   format: NodeTransformType;
   icon: SvgIcon;
-  label: string;
+  label: Exclude<TranslationKey, PluralKey>;
 };
 
 const HeadingOptions: ElementOption[] = [
-  { format: 'heading1', icon: TextH1, label: 'Heading 1' },
-  { format: 'heading2', icon: TextH2, label: 'Heading 2' },
-  { format: 'heading3', icon: TextH3, label: 'Heading 3' },
+  { format: 'heading1', icon: TextH1, label: 'markdownControls.heading1' },
+  { format: 'heading2', icon: TextH2, label: 'markdownControls.heading2' },
+  { format: 'heading3', icon: TextH3, label: 'markdownControls.heading3' },
 ];
 
 const ListOptions: ElementOption[] = [
-  { format: 'list-bullet', icon: ListBullets, label: 'Bullet List' },
-  { format: 'list-number', icon: ListNumbers, label: 'Numbered List' },
-  { format: 'list-check', icon: ListChecks, label: 'Checklist' },
+  {
+    format: 'list-bullet',
+    icon: ListBullets,
+    label: 'markdownControls.bulletList',
+  },
+  {
+    format: 'list-number',
+    icon: ListNumbers,
+    label: 'markdownControls.numberedList',
+  },
+  {
+    format: 'list-check',
+    icon: ListChecks,
+    label: 'markdownControls.checklist',
+  },
 ];
 
 // The full block-style list, surfaced through the single "Text" dropdown.
 const BlockOptions: ElementOption[] = [
-  { format: 'paragraph', icon: TextT, label: 'Body' },
+  { format: 'paragraph', icon: TextT, label: 'markdownControls.body' },
   ...HeadingOptions,
   ...ListOptions,
-  { format: 'code', icon: CodeBlock, label: 'Code' },
-  { format: 'quote', icon: Quote, label: 'Quote' },
+  { format: 'code', icon: CodeBlock, label: 'markdownControls.codeBlock' },
+  { format: 'quote', icon: Quote, label: 'markdownControls.quote' },
 ];
 
 export function FloatingFormatMenu(props: {
@@ -254,6 +286,11 @@ export function FloatingFormatMenu(props: {
     editor.dispatchCommand(TRY_INSERT_LINK_COMMAND, undefined);
   };
 
+  const linkLabel = () =>
+    selection()?.hasLinks
+      ? t('markdownControls.removeLink')
+      : t('markdownControls.insertLink');
+
   const domSelection = () => {
     const info = selectionInfo();
     return info?.type === 'range' ? info.domSelection : undefined;
@@ -266,9 +303,9 @@ export function FloatingFormatMenu(props: {
 
   const InlineButton = (buttonProps: { item: InlineOption }) => (
     <Button
-      aria-label={buttonProps.item.label}
+      aria-label={t(buttonProps.item.label)}
       tooltip={{
-        content: buttonProps.item.label,
+        content: t(buttonProps.item.label),
         shortcut: buttonProps.item.shortcut,
       }}
       size="icon-sm"
@@ -292,7 +329,8 @@ export function FloatingFormatMenu(props: {
         <Dropdown.Trigger
           variant="ghost"
           size="icon-sm"
-          tooltip="More formatting"
+          aria-label={t('markdownControls.moreFormatting')}
+          tooltip={t('markdownControls.moreFormatting')}
           tabIndex={-1}
         >
           <DotsThreeLarge class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
@@ -318,7 +356,9 @@ export function FloatingFormatMenu(props: {
       const active = BlockOptions.filter((option) =>
         selection()?.elementsInRange?.has(option.format)
       );
-      return active.length === 1 ? active[0].label : 'Text';
+      return active.length === 1
+        ? t(active[0].label)
+        : t('markdownControls.text');
     };
     return (
       <Dropdown open={open()} onOpenChange={setOpen}>
@@ -326,7 +366,8 @@ export function FloatingFormatMenu(props: {
           variant="ghost"
           size="sm"
           class="gap-1"
-          tooltip="Text style"
+          tooltip={t('markdownControls.textStyle')}
+          data-text-style-trigger
           tabIndex={-1}
         >
           {currentLabel()}
@@ -349,7 +390,7 @@ export function FloatingFormatMenu(props: {
                     aria-checked={isActive()}
                   >
                     <Dynamic component={item.icon} class="size-4 shrink-0" />
-                    <span class="flex-1 truncate">{item.label}</span>
+                    <span class="flex-1 truncate">{t(item.label)}</span>
                     <SingleSelectCheck active={isActive()} />
                   </Dropdown.Item>
                 );
@@ -387,7 +428,8 @@ export function FloatingFormatMenu(props: {
                 size="icon-sm"
                 onPointerDown={(e: PointerEvent) => e.preventDefault()}
                 onClick={handleLink}
-                tooltip={selection()?.hasLinks ? 'Remove Link' : 'Insert Link'}
+                aria-label={linkLabel()}
+                tooltip={linkLabel()}
               >
                 <Dynamic
                   component={selection()?.hasLinks ? BrokenLinkIcon : LinkIcon}

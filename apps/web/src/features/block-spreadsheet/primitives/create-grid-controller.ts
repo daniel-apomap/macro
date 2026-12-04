@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import {
   deleteCellEdits,
@@ -48,6 +49,10 @@ import {
   type SpreadsheetCells,
   type SpreadsheetSelection,
 } from '../core/spreadsheet-document';
+import {
+  createSpreadsheetMessage,
+  type SpreadsheetMessage,
+} from './spreadsheet-message';
 
 type GridSource = {
   cells: Accessor<SpreadsheetCells>;
@@ -129,14 +134,14 @@ export function createGridController(source: GridSource) {
   let referenceDraft:
     | { prefix: string; suffix: string; anchor: CellPosition; sheetId?: string }
     | undefined;
-  const [notice, setNotice] = createSignal('');
+  const [notice, setNotice] = createSpreadsheetMessage();
   // A rejected entry's message outlives the move that ends its edit (Enter,
   // Tab or a click), and clears with the next action.
   let keepNotice = false;
   function clearNotice() {
     if (!keepNotice) setNotice('');
   }
-  function alert(message: string) {
+  function alert(message: SpreadsheetMessage) {
     setNotice(message);
     keepNotice = true;
     queueMicrotask(() => {
@@ -298,11 +303,11 @@ export function createGridController(source: GridSource) {
         value
       );
       if (outcome && !outcome.valid) {
-        alert(
-          outcome.title
-            ? `${outcome.title}: ${outcome.message}`
-            : outcome.message
-        );
+        alert(() => {
+          const message =
+            outcome.message ?? t('spreadsheetEditor.validationFailed');
+          return outcome.title ? `${outcome.title}: ${message}` : message;
+        });
         // A stop alert rejects the entry; warnings and information allow it.
         if (outcome.style === 'stop') {
           if (target && target.sheetId !== source.sheetId?.())
@@ -421,7 +426,11 @@ export function createGridController(source: GridSource) {
     const reference = formulaRangeReference(range, sheetName);
     const value = referenceDraft.prefix + reference + referenceDraft.suffix;
     if (value.length > SPREADSHEET_MAX_CELL_LENGTH) {
-      setNotice('A cell can contain up to 10,000 characters.');
+      setNotice(() =>
+        t('spreadsheetEditor.cellLengthLimit', {
+          limit: SPREADSHEET_MAX_CELL_LENGTH,
+        })
+      );
       return;
     }
     const cursor = referenceDraft.prefix.length + reference.length;
@@ -549,7 +558,7 @@ export function createGridController(source: GridSource) {
     const before = new Map(
       copies.map(({ to }) => [cellAddress(to), snapshot(cellAddress(to))])
     );
-    setNotice('Copying cells…');
+    setNotice(() => t('spreadsheetEditor.copyingCells'));
     try {
       // Literal/series fills are synchronous, avoiding an old-value flash while
       // a worker starts up. Formula translation still uses IronCalc's parser.
@@ -564,7 +573,7 @@ export function createGridController(source: GridSource) {
             );
       if (current !== operation) return;
       if (!source.canEdit()) {
-        setNotice('Copy cancelled because this spreadsheet is view only.');
+        setNotice(() => t('spreadsheetEditor.copyViewOnly'));
         return;
       }
       // Do not overwrite edits that arrived while reference translation ran.
@@ -574,16 +583,20 @@ export function createGridController(source: GridSource) {
             (before.get(address) ?? snapshot(address)) !== snapshot(address)
         )
       ) {
-        setNotice('These cells changed while copying. Try again.');
+        setNotice(() => t('spreadsheetEditor.copyCellsChanged'));
         return;
       }
       source.setCells(edits);
       setSelection(target);
-      setNotice(`Filled ${copies.length} cells`);
+      setNotice(() =>
+        t('spreadsheetEditor.filledCells', { count: copies.length })
+      );
     } catch (error) {
       if (current === operation)
         setNotice(
-          error instanceof Error ? error.message : 'Unable to copy cells.'
+          error instanceof Error
+            ? error.message
+            : () => t('spreadsheetEditor.copyCellsFailed')
         );
     }
   }
@@ -634,8 +647,10 @@ export function createGridController(source: GridSource) {
           row: start.row + range.cells.length - 1,
           column: start.column + range.cells[0].length - 1,
         };
-        if (focus.row >= rowCount() || focus.column >= columnCount())
-          throw new Error('Add rows or choose a smaller range before pasting.');
+        if (focus.row >= rowCount() || focus.column >= columnCount()) {
+          setNotice(() => t('spreadsheetEditor.pasteRangeTooLarge'));
+          return;
+        }
         if (range.cut) {
           const edits = Object.fromEntries(
             rangeCopies(range, start).map(({ to, cell }) => [
@@ -645,8 +660,10 @@ export function createGridController(source: GridSource) {
           );
           source.setCells(edits);
           setSelection({ anchor: start, focus });
-          setNotice(
-            `Pasted ${range.cells.length * range.cells[0].length} cells`
+          setNotice(() =>
+            t('spreadsheetEditor.pastedCells', {
+              count: range.cells.length * range.cells[0].length,
+            })
           );
         } else
           fireAndForget(
@@ -655,8 +672,10 @@ export function createGridController(source: GridSource) {
           );
         return;
       }
-      if (text.length > 1_000_000)
-        throw new Error('Paste a smaller table (up to 1 MB).');
+      if (text.length > 1_000_000) {
+        setNotice(() => t('spreadsheetEditor.pasteSizeLimit'));
+        return;
+      }
       const rows = parseClipboard(text);
       const width = rows.reduce(
         (maximum, row) => Math.max(maximum, row.length),
@@ -667,16 +686,29 @@ export function createGridController(source: GridSource) {
         start.row + rows.length > rowCount() ||
         start.column + width > columnCount()
       ) {
-        throw new Error(
-          `This sheet has ${rowCount()} rows and ${columnCount()} columns. Paste a smaller range or start closer to A1.`
+        const rows = rowCount();
+        const columns = columnCount();
+        setNotice(() =>
+          t('spreadsheetEditor.pasteOutsideSheet', {
+            rows: t('spreadsheetEditor.rowCount', { count: rows }),
+            columns: t('spreadsheetEditor.columnCount', { count: columns }),
+            address: 'A1',
+          })
         );
+        return;
       }
       const edits: Record<string, Partial<SpreadsheetCell>> = {};
-      rows.forEach((row, rowIndex) => {
+      for (const [rowIndex, row] of rows.entries()) {
         for (let columnIndex = 0; columnIndex < width; columnIndex++) {
           const value = row[columnIndex] ?? '';
-          if (value.length > SPREADSHEET_MAX_CELL_LENGTH)
-            throw new Error('A cell can contain up to 10,000 characters.');
+          if (value.length > SPREADSHEET_MAX_CELL_LENGTH) {
+            setNotice(() =>
+              t('spreadsheetEditor.cellLengthLimit', {
+                limit: SPREADSHEET_MAX_CELL_LENGTH,
+              })
+            );
+            return;
+          }
           edits[
             cellAddress({
               row: start.row + rowIndex,
@@ -684,7 +716,7 @@ export function createGridController(source: GridSource) {
             })
           ] = { value };
         }
-      });
+      }
       source.setCells(edits);
       setSelection({
         anchor: start,
@@ -693,10 +725,14 @@ export function createGridController(source: GridSource) {
           column: start.column + width - 1,
         },
       });
-      setNotice(`Pasted ${rows.length * width} cells`);
+      setNotice(() =>
+        t('spreadsheetEditor.pastedCells', { count: rows.length * width })
+      );
     } catch (error) {
       setNotice(
-        error instanceof Error ? error.message : 'Unable to paste this table.'
+        error instanceof Error
+          ? error.message
+          : () => t('spreadsheetEditor.pasteFailed')
       );
     }
   }

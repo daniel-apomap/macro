@@ -4,6 +4,7 @@
  * background.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import type { TextDirection } from '@core/pptx-engine/types';
 import { fireAndForget } from '@core/util/fireAndForget';
 import X from '@icon/system/regular/x.svg';
@@ -63,13 +64,14 @@ function Row(props: { label: string; children: JSX.Element }) {
 
 function Choice<T extends string>(props: {
   name: string;
+  label: string;
   value: T | undefined;
   options: [T, string][];
   onChange: (value: T) => void;
   disabled?: boolean;
 }) {
   return (
-    <div class="flex flex-col gap-1" role="radiogroup" aria-label={props.name}>
+    <div class="flex flex-col gap-1" role="radiogroup" aria-label={props.label}>
       <For each={props.options}>
         {([value, label]) => (
           <label class="flex items-center gap-2 text-xs">
@@ -192,15 +194,19 @@ function FillControls(props: {
     <>
       <Choice
         name="fill"
+        label={t('slidesEditor.fill')}
         disabled={props.disabled}
         value={kind()}
         options={[
           ...(props.allowReset
-            ? ([['reset', 'Layout background']] as ['reset', string][])
+            ? ([['reset', t('slidesEditor.layoutBackground')]] as [
+                'reset',
+                string,
+              ][])
             : []),
-          ['none', 'No fill'],
-          ['solid', 'Solid fill'],
-          ['gradient', 'Gradient fill'],
+          ['none', t('slidesEditor.noFill')],
+          ['solid', t('slidesEditor.solidFill')],
+          ['gradient', t('slidesEditor.gradientFill')],
         ]}
         onChange={(k) => {
           setKind(k);
@@ -211,10 +217,10 @@ function FillControls(props: {
         }}
       />
       <Show when={kind() === 'solid'}>
-        <Row label="Color">
+        <Row label={t('slidesEditor.color')}>
           <ColorButton
             env={props.env}
-            label="Fill color"
+            label={t('slidesEditor.fillColor')}
             value={color()}
             disabled={props.disabled}
             onPick={(v) => {
@@ -223,12 +229,12 @@ function FillControls(props: {
             }}
           />
         </Row>
-        <Row label="Transparency">
+        <Row label={t('slidesEditor.transparency')}>
           <input
             type="range"
             min={0}
             max={100}
-            aria-label="Transparency"
+            aria-label={t('slidesEditor.transparency')}
             class="w-24 accent-accent"
             value={transparency()}
             disabled={props.disabled}
@@ -239,10 +245,10 @@ function FillControls(props: {
         </Row>
       </Show>
       <Show when={kind() === 'gradient'}>
-        <Row label="Start color">
+        <Row label={t('slidesEditor.startColor')}>
           <ColorButton
             env={props.env}
-            label="Gradient start"
+            label={t('slidesEditor.gradientStart')}
             value={stops()[0]}
             disabled={props.disabled}
             onPick={(v) => {
@@ -251,10 +257,10 @@ function FillControls(props: {
             }}
           />
         </Row>
-        <Row label="End color">
+        <Row label={t('slidesEditor.endColor')}>
           <ColorButton
             env={props.env}
-            label="Gradient end"
+            label={t('slidesEditor.gradientEnd')}
             value={stops()[1]}
             disabled={props.disabled}
             onPick={(v) => {
@@ -263,9 +269,9 @@ function FillControls(props: {
             }}
           />
         </Row>
-        <Row label="Angle">
+        <Row label={t('slidesEditor.angle')}>
           <NumberField
-            label="Gradient angle"
+            label={t('slidesEditor.gradientAngle')}
             unit="°"
             value={angle()}
             min={0}
@@ -303,12 +309,12 @@ export function FormatPane(props: {
     shapes().length > 0 && shapes().every((s) => s.kind === 'picture');
   const title = () =>
     props.section === 'background'
-      ? 'Format background'
+      ? t('slidesEditor.formatBackground')
       : props.section === 'text'
-        ? 'Format text'
+        ? t('slidesEditor.formatText')
         : pictures()
-          ? 'Format picture'
-          : 'Format shape';
+          ? t('slidesEditor.formatPicture')
+          : t('slidesEditor.formatShape');
   return (
     <aside
       class="flex w-72 shrink-0 flex-col border-edge-muted border-l bg-panel"
@@ -318,8 +324,8 @@ export function FormatPane(props: {
       <div class="flex h-9 items-center justify-between border-edge-muted border-b px-3">
         <span class="font-semibold text-ink text-sm">{title()}</span>
         <Button
-          aria-label="Close"
-          tooltip="Close"
+          aria-label={t('common.close')}
+          tooltip={t('common.close')}
           size="icon-xs"
           variant="ghost"
           onClick={props.onClose}
@@ -328,18 +334,21 @@ export function FormatPane(props: {
         </Button>
       </div>
       <Show when={props.section !== 'background'}>
-        <div class="flex gap-1 border-edge-muted border-b px-2 py-1.5">
+        <div class="flex flex-wrap gap-1 border-edge-muted border-b px-2 py-1.5">
           <For
             each={
               [
-                ['shape', 'Fill & line'],
-                ['effects', 'Effects'],
-                ['size', 'Size'],
+                ['shape', 'slidesEditor.fillAndLine'],
+                ['effects', 'slidesEditor.effects'],
+                ['size', 'slidesEditor.size'],
                 ...(shapes().some((s) => s.kind === 'picture')
-                  ? [['picture', 'Picture']]
+                  ? ([['picture', 'slidesEditor.picture']] satisfies [
+                      PaneSection,
+                      TranslationKey,
+                    ][])
                   : []),
-                ['text', 'Text'],
-              ] as [PaneSection, string][]
+                ['text', 'slidesEditor.text'],
+              ] satisfies [PaneSection, TranslationKey][]
             }
           >
             {([section, label]) => (
@@ -353,7 +362,7 @@ export function FormatPane(props: {
                 data-testid={`pptx-pane-tab-${section}`}
                 onClick={() => props.onSection(section)}
               >
-                {label}
+                {t(label)}
               </button>
             )}
           </For>
@@ -361,7 +370,9 @@ export function FormatPane(props: {
       </Show>
       <div class="min-h-0 flex-1 overflow-y-auto">
         <Show when={props.section !== 'background' && shapes().length === 0}>
-          <p class="p-3 text-ink-muted text-xs">Select a shape to format it.</p>
+          <p class="p-3 text-ink-muted text-xs">
+            {t('slidesEditor.selectShapeToFormat')}
+          </p>
         </Show>
         <Show
           when={
@@ -373,7 +384,7 @@ export function FormatPane(props: {
           }
           keyed
         >
-          <Section title="Fill">
+          <Section title={t('slidesEditor.fill')}>
             <FillControls
               env={env}
               current={one()?.fill}
@@ -383,14 +394,15 @@ export function FormatPane(props: {
               }}
             />
           </Section>
-          <Section title="Line">
+          <Section title={t('slidesEditor.line')}>
             <Choice
               name="line"
+              label={t('slidesEditor.line')}
               disabled={ro()}
               value={lineKind()}
               options={[
-                ['none', 'No line'],
-                ['solid', 'Solid line'],
+                ['none', t('slidesEditor.noLine')],
+                ['solid', t('slidesEditor.solidLine')],
               ]}
               onChange={(k) => {
                 setLineKind(k);
@@ -400,10 +412,10 @@ export function FormatPane(props: {
                 );
               }}
             />
-            <Row label="Color">
+            <Row label={t('slidesEditor.color')}>
               <ColorButton
                 env={env}
-                label="Line color"
+                label={t('slidesEditor.lineColor')}
                 value={undefined}
                 disabled={ro()}
                 onPick={(color) => {
@@ -412,9 +424,9 @@ export function FormatPane(props: {
                 }}
               />
             </Row>
-            <Row label="Width">
+            <Row label={t('slidesEditor.width')}>
               <NumberField
-                label="Line width"
+                label={t('slidesEditor.lineWidth')}
                 unit="pt"
                 value={undefined}
                 min={0}
@@ -427,55 +439,55 @@ export function FormatPane(props: {
                 }
               />
             </Row>
-            <Row label="Dash type">
+            <Row label={t('slidesEditor.dashType')}>
               <Select
-                label="Dash type"
+                label={t('slidesEditor.dashType')}
                 value={undefined}
                 disabled={ro()}
                 options={[
-                  ['solid', 'Solid'],
-                  ['sysDot', 'Round dot'],
-                  ['sysDash', 'Square dot'],
-                  ['dash', 'Dash'],
-                  ['dashDot', 'Dash dot'],
-                  ['lgDash', 'Long dash'],
-                  ['lgDashDot', 'Long dash dot'],
+                  ['solid', t('slidesEditor.solid')],
+                  ['sysDot', t('slidesEditor.roundDot')],
+                  ['sysDash', t('slidesEditor.squareDot')],
+                  ['dash', t('slidesEditor.dash')],
+                  ['dashDot', t('slidesEditor.dashDot')],
+                  ['lgDash', t('slidesEditor.longDash')],
+                  ['lgDashDot', t('slidesEditor.longDashDot')],
                 ]}
                 onChange={(dash) =>
                   fireAndForget(c.setLine({ dash }), 'pptx-editor')
                 }
               />
             </Row>
-            <Row label="Begin arrow">
+            <Row label={t('slidesEditor.beginArrow')}>
               <Select
-                label="Begin arrow"
+                label={t('slidesEditor.beginArrow')}
                 value={undefined}
                 disabled={ro()}
                 options={[
-                  ['none', 'None'],
-                  ['triangle', 'Arrow'],
-                  ['stealth', 'Stealth'],
-                  ['diamond', 'Diamond'],
-                  ['oval', 'Oval'],
-                  ['arrow', 'Open arrow'],
+                  ['none', t('slidesEditor.none')],
+                  ['triangle', t('slidesEditor.arrow')],
+                  ['stealth', t('slidesEditor.stealthArrow')],
+                  ['diamond', t('slidesEditor.diamond')],
+                  ['oval', t('slidesEditor.oval')],
+                  ['arrow', t('slidesEditor.openArrow')],
                 ]}
                 onChange={(head) =>
                   fireAndForget(c.setLine({ head }), 'pptx-editor')
                 }
               />
             </Row>
-            <Row label="End arrow">
+            <Row label={t('slidesEditor.endArrow')}>
               <Select
-                label="End arrow"
+                label={t('slidesEditor.endArrow')}
                 value={undefined}
                 disabled={ro()}
                 options={[
-                  ['none', 'None'],
-                  ['triangle', 'Arrow'],
-                  ['stealth', 'Stealth'],
-                  ['diamond', 'Diamond'],
-                  ['oval', 'Oval'],
-                  ['arrow', 'Open arrow'],
+                  ['none', t('slidesEditor.none')],
+                  ['triangle', t('slidesEditor.arrow')],
+                  ['stealth', t('slidesEditor.stealthArrow')],
+                  ['diamond', t('slidesEditor.diamond')],
+                  ['oval', t('slidesEditor.oval')],
+                  ['arrow', t('slidesEditor.openArrow')],
                 ]}
                 onChange={(tail) =>
                   fireAndForget(c.setLine({ tail }), 'pptx-editor')
@@ -491,10 +503,10 @@ export function FormatPane(props: {
           <PicturePaneSections env={env} />
         </Show>
         <Show when={props.section === 'size' && shapes().length > 0}>
-          <Section title="Size">
-            <Row label="Height">
+          <Section title={t('slidesEditor.size')}>
+            <Row label={t('slidesEditor.height')}>
               <NumberField
-                label="Height"
+                label={t('slidesEditor.height')}
                 unit="pt"
                 value={bounds()?.h}
                 min={1}
@@ -511,9 +523,9 @@ export function FormatPane(props: {
                 }}
               />
             </Row>
-            <Row label="Width">
+            <Row label={t('slidesEditor.width')}>
               <NumberField
-                label="Width"
+                label={t('slidesEditor.width')}
                 unit="pt"
                 value={bounds()?.w}
                 min={1}
@@ -530,9 +542,9 @@ export function FormatPane(props: {
                 }}
               />
             </Row>
-            <Row label="Rotation">
+            <Row label={t('slidesEditor.rotation')}>
               <NumberField
-                label="Rotation"
+                label={t('slidesEditor.rotation')}
                 unit="°"
                 value={one()?.rotation}
                 min={-360}
@@ -548,16 +560,16 @@ export function FormatPane(props: {
                 checked={lockAspect()}
                 onChange={(e) => setLockAspect(e.currentTarget.checked)}
               />
-              Lock aspect ratio
+              {t('slidesEditor.lockAspectRatio')}
             </label>
           </Section>
           <Show when={one()}>
             {(shape) => (
-              <Section title="Alt text">
+              <Section title={t('slidesEditor.altText')}>
                 <textarea
-                  aria-label="Alt text"
+                  aria-label={t('slidesEditor.altText')}
                   data-testid="pptx-alt-text"
-                  placeholder="Describe this object for people who can't see it"
+                  placeholder={t('slidesEditor.altTextPlaceholder')}
                   class="h-20 resize-none rounded-md border border-edge-muted bg-input p-2 text-ink text-xs outline-none focus:border-accent"
                   disabled={ro()}
                   value={shape().altText ?? ''}
@@ -571,10 +583,10 @@ export function FormatPane(props: {
               </Section>
             )}
           </Show>
-          <Section title="Position">
-            <Row label="Horizontal">
+          <Section title={t('slidesEditor.position')}>
+            <Row label={t('slidesEditor.horizontal')}>
               <NumberField
-                label="Horizontal position"
+                label={t('slidesEditor.horizontalPosition')}
                 unit="pt"
                 value={one()?.x}
                 min={-10000}
@@ -583,9 +595,9 @@ export function FormatPane(props: {
                 onCommit={(x) => fireAndForget(c.move({ x }), 'pptx-editor')}
               />
             </Row>
-            <Row label="Vertical">
+            <Row label={t('slidesEditor.vertical')}>
               <NumberField
-                label="Vertical position"
+                label={t('slidesEditor.verticalPosition')}
                 unit="pt"
                 value={one()?.y}
                 min={-10000}
@@ -597,10 +609,10 @@ export function FormatPane(props: {
           </Section>
         </Show>
         <Show when={props.section === 'text' && shapes().length > 0}>
-          <Section title="Text box">
-            <Row label="Text direction">
+          <Section title={t('slidesEditor.textBox')}>
+            <Row label={t('slidesEditor.textDirection')}>
               <Select
-                label="Text direction"
+                label={t('slidesEditor.textDirection')}
                 value={c.textDirection()}
                 disabled={ro()}
                 testId="pptx-pane-text-direction"
@@ -616,15 +628,15 @@ export function FormatPane(props: {
                 }
               />
             </Row>
-            <Row label="Vertical alignment">
+            <Row label={t('slidesEditor.verticalAlignment')}>
               <Select
-                label="Vertical alignment"
+                label={t('slidesEditor.verticalAlignment')}
                 value={undefined}
                 disabled={ro()}
                 options={[
-                  ['top', 'Top'],
-                  ['middle', 'Middle'],
-                  ['bottom', 'Bottom'],
+                  ['top', t('slidesEditor.top')],
+                  ['middle', t('slidesEditor.middle')],
+                  ['bottom', t('slidesEditor.bottom')],
                 ]}
                 onChange={(anchor) =>
                   fireAndForget(
@@ -636,12 +648,13 @@ export function FormatPane(props: {
             </Row>
             <Choice
               name="autofit"
+              label={t('slidesEditor.autofit')}
               disabled={ro()}
               value={undefined}
               options={[
-                ['none', 'Do not autofit'],
-                ['shrink', 'Shrink text on overflow'],
-                ['resize', 'Resize shape to fit text'],
+                ['none', t('slidesEditor.noAutofit')],
+                ['shrink', t('slidesEditor.shrinkTextOnOverflow')],
+                ['resize', t('slidesEditor.resizeShapeToText')],
               ]}
               onChange={(autofit) =>
                 fireAndForget(c.body({ autofit }), 'pptx-editor')
@@ -650,17 +663,17 @@ export function FormatPane(props: {
             <For
               each={
                 [
-                  ['Left margin', 0],
-                  ['Right margin', 2],
-                  ['Top margin', 1],
-                  ['Bottom margin', 3],
-                ] as [string, number][]
+                  ['slidesEditor.leftMargin', 0],
+                  ['slidesEditor.rightMargin', 2],
+                  ['slidesEditor.topMargin', 1],
+                  ['slidesEditor.bottomMargin', 3],
+                ] satisfies [TranslationKey, number][]
               }
             >
               {([label, index]) => (
-                <Row label={label}>
+                <Row label={t(label)}>
                   <NumberField
-                    label={label}
+                    label={t(label)}
                     unit="pt"
                     value={undefined}
                     min={0}
@@ -689,11 +702,11 @@ export function FormatPane(props: {
                   )
                 }
               />
-              Wrap text in shape
+              {t('slidesEditor.wrapText')}
             </label>
-            <Row label="Columns">
+            <Row label={t('slidesEditor.columns')}>
               <NumberField
-                label="Columns"
+                label={t('slidesEditor.columns')}
                 value={undefined}
                 min={1}
                 max={16}
@@ -705,18 +718,18 @@ export function FormatPane(props: {
               />
             </Row>
           </Section>
-          <Section title="Paragraph">
-            <Row label="Alignment">
+          <Section title={t('slidesEditor.paragraph')}>
+            <Row label={t('slidesEditor.alignment')}>
               <Select
-                label="Alignment"
+                label={t('slidesEditor.alignment')}
                 value={c.format().align}
                 disabled={ro()}
                 options={[
-                  ['left', 'Left'],
-                  ['center', 'Centered'],
-                  ['right', 'Right'],
-                  ['justify', 'Justified'],
-                  ['distributed', 'Distributed'],
+                  ['left', t('slidesEditor.left')],
+                  ['center', t('slidesEditor.centered')],
+                  ['right', t('slidesEditor.right')],
+                  ['justify', t('slidesEditor.justified')],
+                  ['distributed', t('slidesEditor.distributed')],
                 ]}
                 onChange={(a) =>
                   fireAndForget(
@@ -726,9 +739,9 @@ export function FormatPane(props: {
                 }
               />
             </Row>
-            <Row label="Before text">
+            <Row label={t('slidesEditor.beforeText')}>
               <NumberField
-                label="Indent before text"
+                label={t('slidesEditor.indentBeforeText')}
                 unit="pt"
                 value={undefined}
                 min={0}
@@ -739,9 +752,9 @@ export function FormatPane(props: {
                 }
               />
             </Row>
-            <Row label="First line">
+            <Row label={t('slidesEditor.firstLine')}>
               <NumberField
-                label="First line indent"
+                label={t('slidesEditor.firstLineIndent')}
                 unit="pt"
                 value={undefined}
                 min={-1000}
@@ -752,9 +765,9 @@ export function FormatPane(props: {
                 }
               />
             </Row>
-            <Row label="Space before">
+            <Row label={t('slidesEditor.spaceBefore')}>
               <NumberField
-                label="Space before"
+                label={t('slidesEditor.spaceBefore')}
                 unit="pt"
                 value={undefined}
                 min={0}
@@ -765,9 +778,9 @@ export function FormatPane(props: {
                 }
               />
             </Row>
-            <Row label="Space after">
+            <Row label={t('slidesEditor.spaceAfter')}>
               <NumberField
-                label="Space after"
+                label={t('slidesEditor.spaceAfter')}
                 unit="pt"
                 value={undefined}
                 min={0}
@@ -778,9 +791,9 @@ export function FormatPane(props: {
                 }
               />
             </Row>
-            <Row label="Line spacing">
+            <Row label={t('slidesEditor.lineSpacing')}>
               <NumberField
-                label="Line spacing (multiple)"
+                label={t('slidesEditor.lineSpacingMultiple')}
                 unit="×"
                 value={undefined}
                 min={0.5}
@@ -794,7 +807,7 @@ export function FormatPane(props: {
           </Section>
         </Show>
         <Show when={props.section === 'background'}>
-          <Section title="Fill">
+          <Section title={t('slidesEditor.fill')}>
             <FillControls
               env={env}
               allowReset
@@ -809,7 +822,7 @@ export function FormatPane(props: {
               disabled={ro()}
               onClick={() => c.applyBackgroundToAll()}
             >
-              Apply to all
+              {t('slidesEditor.applyAll')}
             </Button>
           </div>
         </Show>

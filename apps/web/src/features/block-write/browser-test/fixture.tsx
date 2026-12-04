@@ -416,7 +416,7 @@ function Fixture() {
           <div class="p-6 text-sm text-ink-muted" data-fixture-state>
             {(() => {
               const state = session.state();
-              return state.t === 'error' ? `error: ${state.message}` : state.t;
+              return state.t === 'error' ? `error: ${state.reason}` : state.t;
             })()}
           </div>
         }

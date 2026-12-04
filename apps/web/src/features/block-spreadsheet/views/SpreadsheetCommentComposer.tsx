@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   ChannelInput,
   type InputHandle,
@@ -16,7 +17,7 @@ export function SpreadsheetCommentComposer(props: {
       parent={props.parent}
       flat
       autofocus={props.autofocus ?? false}
-      input={{ mode: 'reply', placeholder: 'Leave a comment...' }}
+      input={{ mode: 'reply', placeholder: t('editorControls.leaveComment') }}
       onReady={(handle) => (input = handle)}
       onSend={async (snapshot) => {
         await props.onSend(snapshot);

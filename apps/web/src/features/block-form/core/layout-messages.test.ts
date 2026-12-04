@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { FormLayout, FormSection } from './form-model';
 import {
-  layoutRefusalMessage,
-  placementDescription,
+  builderPlacementDescription,
   routingLine,
-  sectionName,
-} from './layout-messages';
+} from '../components/builder/builder-labels';
+import type { FormLayout, FormSection } from './form-model';
+import { layoutRefusalMessage, sectionName } from './layout-messages';
 
 function section(
   id: string,
@@ -105,16 +104,19 @@ describe('routingLine past a section shown on a condition', () => {
   });
 });
 
-describe('placementDescription', () => {
+describe('builderPlacementDescription', () => {
   it('numbers the target among question sections, as the cards do', () => {
     expect(
-      placementDescription(layout, 'moved', {
+      builderPlacementDescription(layout, 'moved', {
         sectionId: 'logistics',
         index: 0,
       })
     ).toBe('Section 2, position 1 of 1');
     expect(
-      placementDescription(layout, 'moved', { sectionId: 'about', index: 0 })
+      builderPlacementDescription(layout, 'moved', {
+        sectionId: 'about',
+        index: 0,
+      })
     ).toBe('Section 1 (About you), position 1 of 1');
   });
 });

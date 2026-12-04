@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   commentView,
   DRAFT_THREAD_ID,
@@ -161,10 +162,10 @@ export function DocxDetachedComments(props: {
       <CommentsContext.Provider value={context}>
         <section
           class="flex flex-col gap-2"
-          aria-label="Comments on changed text"
+          aria-label={t('docxEditor.commentsOnChangedText')}
         >
           <h3 class="text-xs font-medium text-ink-muted">
-            Comments on text that has changed
+            {t('docxEditor.changedTextCommentsHeading')}
           </h3>
           <For each={props.threads}>
             {(thread) => (

@@ -64,7 +64,8 @@ async function setup() {
       values: () => ({}),
       calculating: () => false,
       copyCells,
-      setNotice: (message) => notices.push(message),
+      setNotice: (message) =>
+        notices.push(typeof message === 'function' ? message() : message),
     });
     return { store, actions, setSelection };
   });
@@ -145,15 +146,15 @@ describe('table actions', () => {
     actions.convert();
     actions.setTotalsRow('Table1', true);
     select(setSelection, 4, 1);
-    expect(actions.totalChoices()).toContain('Percent filled');
-    expect(actions.pickTotal('Average')).toBe(true);
+    expect(actions.totalChoices()).toContain('percentFilled');
+    expect(actions.pickTotal('average')).toBe(true);
     expect(store.cells().B5.value).toBe('=SUBTOTAL(101,[Amount])');
-    expect(actions.totalLabel(4, 1)).toBe('Average');
-    expect(actions.pickTotal('Unique')).toBe(true);
+    expect(actions.totalLabel(4, 1)).toBe('average');
+    expect(actions.pickTotal('unique')).toBe(true);
     expect(store.cells().B5.value).toBe(
       '=SUMPRODUCT(([Amount]<>"")/COUNTIF([Amount],[Amount]&""))'
     );
-    expect(actions.pickTotal('Percent empty')).toBe(true);
+    expect(actions.pickTotal('percentEmpty')).toBe(true);
     expect(store.cells().B5).toMatchObject({
       value: '=COUNTBLANK([Amount])/ROWS([Amount])',
       format: 'percent',

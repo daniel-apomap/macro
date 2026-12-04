@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { createAwareness } from '@macro-inc/collaboration/collab/awareness';
 import type { Chatter } from '@macro-inc/collaboration/collab/chatter';
@@ -34,6 +35,7 @@ import {
 } from '../core/spreadsheet-document';
 import { SPREADSHEET_LORO_SCHEMA } from '../core/spreadsheet-schema';
 import { isSpreadsheetSheetId } from '../core/workbook-document';
+import { createSpreadsheetMessage } from '../primitives/spreadsheet-message';
 
 export type SpreadsheetSessionOptions = {
   documentId: string;
@@ -95,7 +97,7 @@ export function createSpreadsheetSession(
   );
   const [doc, setDoc] = createSignal<LoroDoc>();
   const [ready, setReady] = createSignal(false);
-  const [error, setError] = createSignal<string>();
+  const [error, setError] = createSpreadsheetMessage();
   let disposed = false;
   const snapshots: SnapshotStore<Uint8Array> = {
     load: () =>
@@ -123,9 +125,7 @@ export function createSpreadsheetSession(
     } catch (cause) {
       console.error('Spreadsheet local storage could not be opened', cause);
       if (!disposed)
-        setError(
-          'Local storage is unavailable. Reopen this spreadsheet to try again.'
-        );
+        setError(() => t('spreadsheetEditor.localStorageUnavailable'));
       return false;
     }
   }
@@ -190,9 +190,7 @@ export function createSpreadsheetSession(
   async function startEditor(): Promise<void> {
     const version = manager.doc.getMap('spreadsheetMeta').get('formatVersion');
     if (version !== undefined && version !== SPREADSHEET_FORMAT_VERSION) {
-      setError(
-        'This spreadsheet uses a newer format. Update Macro to open it.'
-      );
+      setError(() => t('spreadsheetEditor.newerWorkbookFormat'));
       return;
     }
     // Persist the base before accepting edits so a crash can always replay
@@ -200,16 +198,14 @@ export function createSpreadsheetSession(
     if (!(await persistenceReady) || disposed) return;
     if (!(await saveSnapshot())) {
       if (!disposed)
-        setError(
-          'Local storage is unavailable. Reopen this spreadsheet to try again.'
-        );
+        setError(() => t('spreadsheetEditor.localStorageUnavailable'));
       return;
     }
     if (disposed) return;
     engine.start();
     setDoc(manager.doc);
     setReady(true);
-    setError(undefined);
+    setError('');
     if (options.canEdit()) fireAndForget(wal.flush(), 'spreadsheet-session');
   }
 
@@ -219,17 +215,17 @@ export function createSpreadsheetSession(
     if (manager.initialized) {
       const imported = manager.importUpdate(initial.snapshot);
       if (imported.isErr()) {
-        setError('Unable to merge the latest spreadsheet changes.');
+        setError(() => t('spreadsheetEditor.mergeChangesFailed'));
       } else {
         if (!ready()) await startEditor();
-        else setError(undefined);
+        else setError('');
       }
       return;
     }
     const initialized = await manager.initializeFromSnapshot(initial.snapshot);
     if (disposed) return;
     if (initialized.isErr()) {
-      setError('This spreadsheet could not be opened. Its data was preserved.');
+      setError(() => t('spreadsheetEditor.openSpreadsheetPreserved'));
       return;
     }
     await startEditor();
@@ -252,8 +248,8 @@ export function createSpreadsheetSession(
     if (initial.isErr()) {
       setError(
         ready()
-          ? 'Connection interrupted. Reconnecting…'
-          : 'Unable to connect to this spreadsheet. Reconnecting…'
+          ? () => t('spreadsheetEditor.connectionInterrupted')
+          : () => t('spreadsheetEditor.connectionUnavailable')
       );
       return;
     }
@@ -265,7 +261,8 @@ export function createSpreadsheetSession(
       await hydrate();
     } catch (cause) {
       console.error('Spreadsheet initialization failed', cause);
-      if (!disposed) setError('Unable to open this spreadsheet.');
+      if (!disposed)
+        setError(() => t('spreadsheetEditor.openSpreadsheetFailed'));
     }
   }
   const initialization = initialize();
@@ -279,7 +276,8 @@ export function createSpreadsheetSession(
       if (!disposed && options.canEdit()) await wal.flush();
     } catch (cause) {
       console.error('Spreadsheet reconnection failed', cause);
-      if (!disposed) setError('Unable to restore the spreadsheet connection.');
+      if (!disposed)
+        setError(() => t('spreadsheetEditor.restoreConnectionFailed'));
     } finally {
       recovery = undefined;
     }
@@ -312,7 +310,7 @@ export function createSpreadsheetSession(
   return {
     doc,
     ready,
-    error,
+    error: () => error() || undefined,
     status: () =>
       match(options.syncSource.status())
         .with(SyncSourceStatus.Connected, () => 'connected' as const)

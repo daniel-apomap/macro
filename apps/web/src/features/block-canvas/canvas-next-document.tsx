@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { useFlow, usePending } from '@app/observability/flow';
 import { ENABLE_MENTION_TRACKING } from '@core/constant/featureFlags';
 import { useUserId } from '@core/context/user';
@@ -228,12 +229,12 @@ function CanvasDocumentSession(
                     fireAndForget(session.retrySave(), 'canvas-session')
                   }
                 >
-                  Retry saving
+                  {t('workspaceEditors.canvasRetrySaving')}
                 </button>
               }
             >
               <button type="button" class="underline" onClick={props.retry}>
-                Retry
+                {t('workspaceEditors.canvasRetry')}
               </button>
             </Show>
           </div>

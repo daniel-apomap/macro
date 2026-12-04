@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { Select } from '@ui/components/Select';
 import { createMemo } from 'solid-js';
 
@@ -24,7 +25,7 @@ export function ViewSelect<Value extends string>(props: {
         if (option && option.value !== props.value)
           props.onChange(option.value);
       }}
-      placeholder={props.placeholder ?? 'Choose…'}
+      placeholder={props.placeholder ?? t('databaseEditor.chooseMore')}
       disabled={props.disabled}
       class={props.class ?? 'min-w-0 flex-1'}
       itemComponent={(item) => (

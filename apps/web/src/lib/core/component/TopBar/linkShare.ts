@@ -1,3 +1,4 @@
+import { type TranslationKey, t } from '@app/lib/i18n';
 import type { ItemType } from '@service-storage/client';
 import type { AccessLevel } from '@service-storage/generated/schemas/accessLevel';
 import type { LinkShare } from '@service-storage/generated/schemas/linkShare';
@@ -12,21 +13,27 @@ export type ShareItemType =
   | 'crm_pipeline'
   | 'external_chat';
 
-const TEAM_SHAREABLE_ITEM_TYPES: ReadonlySet<ShareItemType> =
-  new Set<ShareItemType>([
-    'document',
-    'chat',
-    'call',
-    'project',
-    'agent_session',
-    'initiative',
-    'crm_pipeline',
-    'database',
-    'external_chat',
-  ]);
+const TEAM_SHARE_HINTS = new Map<ShareItemType, TranslationKey>([
+  ['document', 'workspaceDrive.shareTeamDocument'],
+  ['chat', 'workspaceDrive.shareTeamChat'],
+  ['call', 'workspaceDrive.shareTeamCall'],
+  ['project', 'workspaceDrive.shareTeamFolder'],
+  ['agent_session', 'workspaceDrive.shareTeamSession'],
+  ['initiative', 'workspaceDrive.shareTeamProject'],
+  ['crm_pipeline', 'workspaceDrive.shareTeamPipeline'],
+  ['database', 'workspaceDrive.shareTeamDatabase'],
+  ['external_chat', 'workspaceDrive.shareTeamChat'],
+]);
 
 export function isTeamShareSupportedForItem(itemType: ShareItemType): boolean {
-  return TEAM_SHAREABLE_ITEM_TYPES.has(itemType);
+  return TEAM_SHARE_HINTS.has(itemType);
+}
+
+export function teamShareHint(itemType: ShareItemType, snippet: boolean) {
+  const key = snippet
+    ? 'workspaceDrive.shareTeamSnippet'
+    : TEAM_SHARE_HINTS.get(itemType);
+  return key ? t(key) : undefined;
 }
 
 /**
@@ -89,56 +96,53 @@ type LinkShareScopeCopy = {
 };
 
 export type ShareStatus = {
-  label: 'Public' | 'Team' | 'Shared' | 'Just me';
+  kind: 'public' | 'team' | 'shared' | 'private';
+  label: string;
   tooltip: string;
 };
 
-const LINK_SHARE_SCOPE_COPY: Record<LinkShareScope, LinkShareScopeCopy> = {
-  NONE: {
-    label: 'Only people with access',
-    title: 'Only people with access',
-    description: 'The link only works for people who already have access.',
-  },
-  PUBLIC: {
-    label: 'Anyone with the link',
-    title: 'Anyone with the link',
-    description: 'Anyone with the link can access this item.',
-  },
-  TEAM: {
-    label: 'Team members with the link',
-    title: 'Team members with the link',
-    description:
-      "Members of the owner's team can open this link. Others need to be added separately.",
-  },
-};
+const LINK_SHARE_SCOPE_KEYS = {
+  NONE: [
+    'workspaceDrive.shareLinkExisting',
+    'workspaceDrive.shareLinkExistingHint',
+  ],
+  PUBLIC: [
+    'workspaceDrive.shareLinkPublic',
+    'workspaceDrive.shareLinkPublicHint',
+  ],
+  TEAM: ['workspaceDrive.shareLinkTeam', 'workspaceDrive.shareLinkTeamHint'],
+} satisfies Record<LinkShareScope, [TranslationKey, TranslationKey]>;
 
-const TEAM_SHARE_COPY: Record<TeamShareScope, string> = {
-  NONE: 'No team access',
-  view: 'Can view',
-  comment: 'Can comment',
-  edit: 'Can edit',
-};
+const TEAM_SHARE_KEYS = {
+  NONE: 'workspaceDrive.shareNoTeamAccess',
+  view: 'workspaceDrive.shareCanView',
+  comment: 'workspaceDrive.shareCanComment',
+  edit: 'workspaceDrive.shareCanEdit',
+} satisfies Record<TeamShareScope, TranslationKey>;
+
+const teamShareOption = <T extends TeamShareScope>(scope: T) => ({
+  value: scope,
+  get label() {
+    return getTeamShareScopeCopy(scope);
+  },
+});
 
 export const LINK_SHARE_SCOPE_OPTIONS = (
   ['NONE', 'PUBLIC', 'TEAM'] as const
 ).map((scope) => ({
   value: scope,
-  label: LINK_SHARE_SCOPE_COPY[scope].label,
+  get label() {
+    return getLinkShareScopeCopy(scope).label;
+  },
 }));
 
 export const TEAM_SHARE_SCOPE_OPTIONS = (
   ['NONE', 'view', 'comment', 'edit'] as const
-).map((scope) => ({
-  value: scope,
-  label: TEAM_SHARE_COPY[scope],
-}));
+).map(teamShareOption);
 
 export const CALL_TEAM_SHARE_SCOPE_OPTIONS = (
   ['NONE', 'view'] as const satisfies readonly CallTeamShareScope[]
-).map((scope) => ({
-  value: scope,
-  label: TEAM_SHARE_COPY[scope],
-}));
+).map(teamShareOption);
 
 export function teamShareScopeOptionsForItem(itemType: ShareItemType) {
   if (itemType === 'crm_pipeline')
@@ -186,7 +190,9 @@ export function buildLinkShareScopePayload(
 export function getLinkShareScopeCopy(
   scope: LinkShareScope
 ): LinkShareScopeCopy {
-  return LINK_SHARE_SCOPE_COPY[scope];
+  const [titleKey, descriptionKey] = LINK_SHARE_SCOPE_KEYS[scope];
+  const title = t(titleKey);
+  return { label: title, title, description: t(descriptionKey) };
 }
 
 export function getTeamShareScope(
@@ -209,7 +215,7 @@ export function buildTeamSharePayload(scope: TeamShareScope): TeamSharePayload {
 }
 
 export function getTeamShareScopeCopy(scope: TeamShareScope): string {
-  return TEAM_SHARE_COPY[scope];
+  return t(TEAM_SHARE_KEYS[scope]);
 }
 
 export function getShareStatus(
@@ -219,31 +225,39 @@ export function getShareStatus(
 ): ShareStatus {
   if (linkShare === 'PUBLIC') {
     return {
-      label: 'Public',
-      tooltip: LINK_SHARE_SCOPE_COPY.PUBLIC.description,
+      kind: 'public',
+      label: t('workspaceDrive.sharePublic'),
+      tooltip: getLinkShareScopeCopy('PUBLIC').description,
     };
   }
 
   if (linkShare === 'TEAM') {
     return {
-      label: 'Team',
-      tooltip: LINK_SHARE_SCOPE_COPY.TEAM.description,
+      kind: 'team',
+      label: t('workspaceDrive.shareTeam'),
+      tooltip: getLinkShareScopeCopy('TEAM').description,
     };
   }
 
   if (getTeamShareScope(teamShareAccessLevel) !== 'NONE') {
-    return { label: 'Team', tooltip: "Shared directly with the owner's team." };
+    return {
+      kind: 'team',
+      label: t('workspaceDrive.shareTeam'),
+      tooltip: t('workspaceDrive.shareTeamDirectHint'),
+    };
   }
 
   if (hasExplicitShares) {
     return {
-      label: 'Shared',
-      tooltip: 'Shared with specific people or channels.',
+      kind: 'shared',
+      label: t('viewMenus.shared'),
+      tooltip: t('workspaceDrive.shareExplicitHint'),
     };
   }
 
   return {
-    label: 'Just me',
-    tooltip: 'Only you can access this item.',
+    kind: 'private',
+    label: t('workspaceDrive.shareJustMe'),
+    tooltip: t('workspaceDrive.shareJustMeHint'),
   };
 }

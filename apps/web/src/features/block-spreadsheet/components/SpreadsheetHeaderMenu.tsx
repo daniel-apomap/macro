@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { ContextMenuContent, MenuItem } from '@core/component/ContextMenu';
 import { ContextMenu } from '@kobalte/core/context-menu';
 import type { JSX } from 'solid-js';
@@ -29,8 +30,8 @@ export function SpreadsheetHeaderMenu(props: {
   onRestoreFocus: () => void;
 }) {
   let pending: HeaderAction | undefined;
-  const label = () =>
-    `${props.count} ${props.axis}${props.count === 1 ? '' : 's'}`;
+  const row = () => props.axis === 'row';
+  const count = () => ({ count: props.count });
   const item = (text: string, action: HeaderAction, writable = true) => (
     <MenuItem
       text={text}
@@ -77,34 +78,83 @@ export function SpreadsheetHeaderMenu(props: {
             });
           }}
         >
-          {item('Cut', 'cut')}
-          {item('Copy', 'copy', false)}
-          {item('Paste', 'paste')}
-          {item('Paste values only', 'paste-values')}
+          {item(t('spreadsheetEditor.cut'), 'cut')}
+          {item(t('spreadsheetEditor.copy'), 'copy', false)}
+          {item(t('spreadsheetEditor.paste'), 'paste')}
+          {item(t('spreadsheetEditor.pasteValues'), 'paste-values')}
           <ContextMenu.Separator class="my-1 border-t border-edge-muted" />
           {item(
-            `Insert ${label()} ${props.axis === 'row' ? 'above' : 'left'}`,
+            t(
+              row()
+                ? 'spreadsheetEditor.insertRowsAbove'
+                : 'spreadsheetEditor.insertColumnsLeft',
+              count()
+            ),
             'insert-before'
           )}
           {item(
-            `Insert ${label()} ${props.axis === 'row' ? 'below' : 'right'}`,
+            t(
+              row()
+                ? 'spreadsheetEditor.insertRowsBelow'
+                : 'spreadsheetEditor.insertColumnsRight',
+              count()
+            ),
             'insert-after'
           )}
           <Show when={!props.canChangeStructure && !props.readonly}>
             <div class="max-w-64 px-3 py-1 text-xs text-ink-muted">
-              Reconnect to insert or delete rows or columns.
+              {t('spreadsheetEditor.reconnectStructure')}
             </div>
           </Show>
-          {item(`Delete ${label()}`, 'delete')}
-          {item(`Clear ${label()}`, 'clear-values')}
-          {item(`Hide ${label()}`, 'hide')}
-          {item(`Unhide all ${props.axis}s`, 'unhide')}
-          {item(`Resize ${label()}…`, 'resize')}
-          {item('Fit to data', 'autofit')}
+          {item(
+            t(
+              row()
+                ? 'spreadsheetEditor.deleteRows'
+                : 'spreadsheetEditor.deleteColumns',
+              count()
+            ),
+            'delete'
+          )}
+          {item(
+            t(
+              row()
+                ? 'spreadsheetEditor.clearRows'
+                : 'spreadsheetEditor.clearColumns',
+              count()
+            ),
+            'clear-values'
+          )}
+          {item(
+            t(
+              row()
+                ? 'spreadsheetEditor.hideRows'
+                : 'spreadsheetEditor.hideColumns',
+              count()
+            ),
+            'hide'
+          )}
+          {item(
+            t(
+              row()
+                ? 'spreadsheetEditor.unhideRows'
+                : 'spreadsheetEditor.unhideColumns'
+            ),
+            'unhide'
+          )}
+          {item(
+            t(
+              row()
+                ? 'spreadsheetEditor.resizeRows'
+                : 'spreadsheetEditor.resizeColumns',
+              count()
+            ),
+            'resize'
+          )}
+          {item(t('spreadsheetEditor.fitToData'), 'autofit')}
           <Show when={props.axis === 'column'}>
             <ContextMenu.Separator class="my-1 border-t border-edge-muted" />
-            {item('Sort sheet A to Z', 'sort-asc')}
-            {item('Sort sheet Z to A', 'sort-desc')}
+            {item(t('spreadsheetEditor.sortSheetAsc'), 'sort-asc')}
+            {item(t('spreadsheetEditor.sortSheetDesc'), 'sort-desc')}
           </Show>
         </ContextMenuContent>
       </ContextMenu.Portal>

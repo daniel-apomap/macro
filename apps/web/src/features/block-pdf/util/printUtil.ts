@@ -1,3 +1,5 @@
+import { t } from '@app/lib/i18n';
+
 const frameTitle = 'printf';
 let frame = document.createElement('iframe');
 let src = '';
@@ -12,7 +14,7 @@ export async function doPrint(blob?: Blob | null) {
   frame = document.createElement('iframe');
   src = URL.createObjectURL(blob);
   frame.src = src;
-  frame.title = frameTitle;
+  frame.title = t('entityActions.print');
   frame.id = frameTitle;
   frame.name = frameTitle;
   frame.style.setProperty('display', 'hidden');

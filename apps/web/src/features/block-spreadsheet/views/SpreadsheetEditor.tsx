@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { cellPlainText } from '@macro-inc/spreadsheet/cell-mentions';
@@ -56,6 +57,7 @@ import {
   SpreadsheetImportDialog,
   SpreadsheetSheetDialog,
 } from '../components/SpreadsheetWorkbookDialogs';
+import { tableTotalLabel } from '../components/spreadsheet-labels';
 import type { SpreadsheetCommentsCapability } from '../context/spreadsheet-comments';
 import type { SpreadsheetMentions } from '../context/spreadsheet-mentions';
 import { cellDateInput, serialDay } from '../core/cell-date';
@@ -101,6 +103,7 @@ import type { SpreadsheetDownloadFormat } from '../primitives/create-spreadsheet
 import type { SpreadsheetStore } from '../primitives/create-spreadsheet-store';
 import { createTableActions } from '../primitives/create-table-actions';
 import { createWorkbookActions } from '../primitives/create-workbook-actions';
+import { createSpreadsheetMessage } from '../primitives/spreadsheet-message';
 import { SpreadsheetTableDialogs, tableGridUi } from './SpreadsheetTables';
 
 export function SpreadsheetEditor(props: {
@@ -221,9 +224,10 @@ export function SpreadsheetEditor(props: {
       grid.activeAddress()
     )
   );
+  const totalChoices = createMemo(() => tableActions.totalChoices());
   const activeList = createMemo(() => {
     // A table's total row offers its aggregates, as Excel does.
-    const totals = tableActions.totalChoices();
+    const totals = totalChoices();
     if (totals) return totals;
     const rule = activeValidation();
     if (rule?.type !== 'list' || rule.dropdown === false) return;
@@ -244,7 +248,7 @@ export function SpreadsheetEditor(props: {
   const [dropdownDialog, setDropdownDialog] = createSignal<
     DropdownDialogState & { sheetId: string }
   >();
-  const [dropdownError, setDropdownError] = createSignal<string>();
+  const [dropdownError, setDropdownError] = createSpreadsheetMessage();
   const rangeChoices = (range: string) => {
     const dialog = dropdownDialog();
     if (!dialog) return;
@@ -264,7 +268,7 @@ export function SpreadsheetEditor(props: {
     if (!editable()) return;
     const range = selectionRange();
     const validations = props.store.activeSheet().metadata?.validations;
-    setDropdownError(undefined);
+    setDropdownError('');
     setDropdownDialog({
       sheetId: props.store.activeSheetId(),
       range,
@@ -292,8 +296,10 @@ export function SpreadsheetEditor(props: {
         !props.store
           .workbook()
           .some((entry) => entry.name.toLowerCase() === sheet.toLowerCase())
-      )
-        throw new Error(`There is no sheet named “${sheet}”.`);
+      ) {
+        setDropdownError(() => t('spreadsheetEditor.missingSheet', { sheet }));
+        return;
+      }
       const metadata = props.store.activeSheet().metadata;
       const validations = replaceValidations(
         metadata?.validations,
@@ -307,7 +313,9 @@ export function SpreadsheetEditor(props: {
       setDropdownDialog(undefined);
     } catch (error) {
       setDropdownError(
-        error instanceof Error ? error.message : 'Unable to save the dropdown.'
+        error instanceof Error
+          ? error.message
+          : () => t('spreadsheetEditor.saveDropdownFailed')
       );
     }
   }
@@ -460,14 +468,17 @@ export function SpreadsheetEditor(props: {
       const sheet = props.store
         .workbook()
         .find((entry) => entry.id === sheetId);
-      if (!sheet) return 'That sheet is no longer in the workbook.';
+      if (!sheet) return () => t('spreadsheetEditor.sheetRemoved');
       const outcome = validateInput(
         validationAt(sheet.metadata?.validations, address),
         value,
         rangeValues(sheetId),
         definedNames(sheetId)
       );
-      if (!outcome.valid && outcome.style === 'stop') return outcome.message;
+      if (!outcome.valid && outcome.style === 'stop')
+        return (
+          outcome.message ?? (() => t('spreadsheetEditor.validationFailed'))
+        );
       props.store.setSheetCells(sheetId, { [address]: { value } });
     },
     select: (sheetId, address) => {
@@ -539,7 +550,7 @@ export function SpreadsheetEditor(props: {
       editor?.focus({ preventScroll: true });
     } else if (grid.editing() === 'formula') {
       const editor = editorElement.querySelector<HTMLElement>(
-        '[aria-label="Formula bar"]'
+        '[data-spreadsheet-formula-bar] textarea, [data-spreadsheet-formula-bar] [contenteditable=true]'
       );
       editor?.focus({ preventScroll: true });
       if (editor instanceof HTMLTextAreaElement)
@@ -610,9 +621,9 @@ export function SpreadsheetEditor(props: {
     }
     const sum = numbers.reduce((total, number) => total + number, 0);
     const format = (value: number) =>
-      new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }).format(
-        value
-      );
+      new Intl.NumberFormat(formatLocale(), {
+        maximumFractionDigits: 4,
+      }).format(value);
     return {
       count,
       numericCount: numbers.length,
@@ -660,8 +671,8 @@ export function SpreadsheetEditor(props: {
         if (calculation.busy() || calculation.error()) {
           actions.setNotice(
             calculation.error()
-              ? 'Fix the calculation error before using Goal Seek.'
-              : 'Wait for the sheet to finish calculating, then try Goal Seek again.'
+              ? () => t('spreadsheetEditor.goalFixCalculation')
+              : () => t('spreadsheetEditor.goalWaitForCalculation')
           );
           return;
         }
@@ -764,8 +775,16 @@ export function SpreadsheetEditor(props: {
               ];
         const count =
           axis === 'row' ? props.store.rowCount() : props.store.columnCount();
-        if (hidden.length >= count)
-          throw new Error(`Keep at least one ${axis} visible.`);
+        if (hidden.length >= count) {
+          actions.setNotice(() =>
+            t(
+              axis === 'row'
+                ? 'spreadsheetEditor.keepRowVisible'
+                : 'spreadsheetEditor.keepColumnVisible'
+            )
+          );
+          return;
+        }
         props.store.setMetadata({ ...sheet.metadata, [key]: hidden });
         if (action === 'hide') {
           const hiddenSet = new Set(hidden);
@@ -788,7 +807,7 @@ export function SpreadsheetEditor(props: {
       actions.setNotice(
         error instanceof Error
           ? error.message
-          : 'Unable to change rows or columns.'
+          : () => t('spreadsheetEditor.changeStructureFailed')
       );
     } finally {
       setStructureBusy(false);
@@ -828,13 +847,11 @@ export function SpreadsheetEditor(props: {
     if (!file || !editable()) return;
     if (/\.xls$/i.test(file.name)) {
       // Converting .xls to .xlsx needs the server; uploads are upgraded.
-      actions.setNotice(
-        'Legacy .xls workbooks are converted when uploaded. Upload the file, then choose Edit in Macro.'
-      );
+      actions.setNotice(() => t('spreadsheetEditor.legacyWorkbook'));
       return;
     }
     if (!/\.(csv|xlsx|xlsm)$/i.test(file.name)) {
-      actions.setNotice('Choose a .csv, .xlsx or .xlsm file.');
+      actions.setNotice(() => t('spreadsheetEditor.chooseImportFile'));
       return;
     }
     if (/\.xls[xm]$/i.test(file.name)) {
@@ -846,8 +863,10 @@ export function SpreadsheetEditor(props: {
     const sheetId = props.store.activeSheetId();
     const operation = grid.operationRevision();
     if (file.size > CSV_MAX_BYTES) {
-      actions.setNotice(
-        `Import a CSV up to ${CSV_MAX_BYTES / 1024 / 1024} MB.`
+      actions.setNotice(() =>
+        t('spreadsheetEditor.csvFileLimit', {
+          size: CSV_MAX_BYTES / 1024 / 1024,
+        })
       );
       return;
     }
@@ -861,15 +880,13 @@ export function SpreadsheetEditor(props: {
         sheetId !== props.store.activeSheetId() ||
         operation !== grid.operationRevision()
       ) {
-        actions.setNotice(
-          'The sheet or selection changed. Choose the import location and try again.'
-        );
+        actions.setNotice(() => t('spreadsheetEditor.importLocationChanged'));
         return;
       }
       actions.importCsv(text);
       revealSelection();
     } catch {
-      actions.setNotice('Unable to read this CSV file.');
+      actions.setNotice(() => t('spreadsheetEditor.readCsvFailed'));
     }
   }
 
@@ -888,7 +905,7 @@ export function SpreadsheetEditor(props: {
       command('find');
       queueMicrotask(() => {
         const input = editorElement.querySelector<HTMLInputElement>(
-          '[aria-label="Find in sheet"]'
+          '[data-spreadsheet-find]'
         );
         input?.focus();
         input?.select();
@@ -900,11 +917,19 @@ export function SpreadsheetEditor(props: {
     );
   });
 
+  const addRowsLabel = () =>
+    t('spreadsheetEditor.addRowCount', {
+      count: Math.min(100, SPREADSHEET_MAX_ROWS - props.store.rowCount()),
+    });
+  const addColumnsLabel = () =>
+    t('spreadsheetEditor.addColumnCount', {
+      count: Math.min(26, SPREADSHEET_MAX_COLUMNS - props.store.columnCount()),
+    });
   return (
     <section
       ref={editorElement}
       class="flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-panel text-ink"
-      aria-label={`${props.name} spreadsheet`}
+      aria-label={t('spreadsheetEditor.namedSpreadsheet', { name: props.name })}
     >
       <SpreadsheetDialog
         open={!!resize()}
@@ -924,13 +949,17 @@ export function SpreadsheetEditor(props: {
           onKeyDown={(event) => event.stopPropagation()}
         >
           <SpreadsheetDialog.Title class="font-semibold">
-            Resize {resize()?.axis}s
+            {t(
+              resize()?.axis === 'row'
+                ? 'spreadsheetEditor.resizeRowDialog'
+                : 'spreadsheetEditor.resizeColumnDialog'
+            )}
           </SpreadsheetDialog.Title>
           <SpreadsheetDialog.Description class="my-3 text-ink-muted">
-            Enter the size in pixels.
+            {t('spreadsheetEditor.resizeDescription')}
           </SpreadsheetDialog.Description>
           <input
-            aria-label="Size in pixels"
+            aria-label={t('spreadsheetEditor.sizeInPixels')}
             type="number"
             required
             min={resize()?.axis === 'row' ? 21 : 64}
@@ -946,10 +975,10 @@ export function SpreadsheetEditor(props: {
               type="button"
               onClick={() => setResize(undefined)}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button type="submit" variant="secondary">
-              Apply
+              {t('spreadsheetEditor.apply')}
             </Button>
           </div>
         </form>
@@ -970,17 +999,21 @@ export function SpreadsheetEditor(props: {
             role="alert"
             class="flex items-center gap-3 border-y border-failure/20 bg-failure-bg px-4 py-2 text-xs text-failure"
           >
-            <span>Calculation is unavailable: {error()}</span>
+            <span>
+              {t('spreadsheetEditor.calculationUnavailable', {
+                detail: error(),
+              })}
+            </span>
             <Button
               variant="ghost"
-              aria-label="Retry calculation"
-              tooltip="Retry calculation"
+              aria-label={t('spreadsheetEditor.retryCalculation')}
+              tooltip={t('spreadsheetEditor.retryCalculation')}
               size="sm"
               onClick={() => {
                 calculation.retry();
               }}
             >
-              Retry
+              {t('common.retry')}
             </Button>
           </div>
         )}
@@ -1032,7 +1065,7 @@ export function SpreadsheetEditor(props: {
         type="file"
         accept="image/png,image/jpeg,image/gif,image/webp,image/bmp"
         class="hidden"
-        aria-label="Insert image file"
+        aria-label={t('spreadsheetEditor.insertImageFile')}
         onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = '';
@@ -1048,7 +1081,7 @@ export function SpreadsheetEditor(props: {
         type="file"
         accept=".csv,.xlsx,.xlsm,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12"
         class="hidden"
-        aria-label="Import spreadsheet file"
+        aria-label={t('spreadsheetEditor.importSpreadsheetFile')}
         onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = '';
@@ -1185,6 +1218,13 @@ export function SpreadsheetEditor(props: {
           revealDrawing={revealDrawing()}
           inputMessage={inputMessage()}
           listItems={activeList()}
+          listItemLabel={(item) => {
+            const aggregate = totalChoices()?.find((choice) => choice === item);
+            if (!aggregate) return item;
+            return aggregate === 'none'
+              ? t('spreadsheetEditor.none')
+              : tableTotalLabel(aggregate);
+          }}
           dropdowns={dropdowns()}
           onToggleCheckbox={(position) => {
             actions.clearNotice();
@@ -1335,19 +1375,25 @@ export function SpreadsheetEditor(props: {
                 }
               : undefined
           }
-          addRowsLabel={`Add ${Math.min(100, SPREADSHEET_MAX_ROWS - props.store.rowCount())} rows`}
+          addRowsLabel={addRowsLabel()}
         />
         <span class="hidden shrink-0 whitespace-nowrap xl:inline">
-          {props.store.rowCount().toLocaleString('en-US')} rows ×{' '}
-          {props.store.columnCount().toLocaleString('en-US')} columns
+          {t('spreadsheetEditor.dimensions', {
+            rows: t('spreadsheetEditor.rowCount', {
+              count: props.store.rowCount(),
+            }),
+            columns: t('spreadsheetEditor.columnCount', {
+              count: props.store.columnCount(),
+            }),
+          })}
         </span>
         <Show
           when={editable() && props.store.rowCount() < SPREADSHEET_MAX_ROWS}
         >
           <Button
             variant="ghost"
-            aria-label={`Add ${Math.min(100, SPREADSHEET_MAX_ROWS - props.store.rowCount())} rows`}
-            tooltip={`Add ${Math.min(100, SPREADSHEET_MAX_ROWS - props.store.rowCount())} rows`}
+            aria-label={addRowsLabel()}
+            tooltip={addRowsLabel()}
             size="sm"
             class="max-sm:hidden touch:min-h-[44px]"
             onClick={() => {
@@ -1356,7 +1402,7 @@ export function SpreadsheetEditor(props: {
               focusGrid();
             }}
           >
-            + Add rows
+            + {t('spreadsheetEditor.addRows')}
           </Button>
         </Show>
         <Show
@@ -1366,8 +1412,8 @@ export function SpreadsheetEditor(props: {
         >
           <Button
             variant="ghost"
-            aria-label="Add 26 columns"
-            tooltip="Add 26 columns"
+            aria-label={addColumnsLabel()}
+            tooltip={addColumnsLabel()}
             size="sm"
             class="max-sm:hidden touch:min-h-[44px]"
             onClick={() => {
@@ -1376,11 +1422,11 @@ export function SpreadsheetEditor(props: {
               focusGrid();
             }}
           >
-            + Add columns
+            + {t('spreadsheetEditor.addColumns')}
           </Button>
         </Show>
         <span role="status" class="w-18 min-w-0 truncate max-sm:sr-only">
-          {showCalculationStatus() ? 'Calculating…' : ''}
+          {showCalculationStatus() ? t('spreadsheetEditor.calculating') : ''}
         </span>
         <Show
           when={
@@ -1390,8 +1436,8 @@ export function SpreadsheetEditor(props: {
         >
           <span role="status" class="max-sm:order-2 max-sm:w-full max-sm:py-1">
             {props.store.status() === 'offline'
-              ? 'Offline · reconnecting'
-              : 'Connecting…'}
+              ? t('spreadsheetEditor.reconnecting')
+              : t('spreadsheetEditor.connecting')}
           </span>
         </Show>
         <Show when={remoteCursors().length > 0}>
@@ -1425,21 +1471,21 @@ export function SpreadsheetEditor(props: {
               <>
                 <Show when={statistics().count > 1}>
                   <span>
-                    Count{' '}
+                    {t('spreadsheetEditor.summary-count')}{' '}
                     <strong class="font-medium text-ink">
-                      {statistics().count}
+                      {statistics().count.toLocaleString(formatLocale())}
                     </strong>
                   </span>
                 </Show>
                 <Show when={statistics().numericCount > 1}>
                   <span class="hidden sm:inline">
-                    Average{' '}
+                    {t('spreadsheetEditor.summary-average')}{' '}
                     <strong class="font-medium text-ink">
                       {statistics().average}
                     </strong>
                   </span>
                   <span>
-                    Sum{' '}
+                    {t('spreadsheetEditor.summary-sum')}{' '}
                     <strong class="font-medium text-ink">
                       {statistics().sum}
                     </strong>
@@ -1448,8 +1494,10 @@ export function SpreadsheetEditor(props: {
                 <Show when={statistics().count <= 1}>
                   <span class="hidden sm:inline">
                     {editable()
-                      ? 'Type to edit · Shift + click to select'
-                      : 'Select cells to explore'}
+                      ? t('spreadsheetEditor.editHint', {
+                          shortcut: t('spreadsheetEditor.shiftClick'),
+                        })
+                      : t('spreadsheetEditor.exploreHint')}
                   </span>
                 </Show>
               </>

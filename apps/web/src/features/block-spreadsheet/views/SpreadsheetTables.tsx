@@ -1,6 +1,7 @@
 import { fireAndForget } from '@core/util/fireAndForget';
 import { tableBounds } from '@macro-inc/spreadsheet/sheet-tables';
 import type { TableGridUi } from '../components/SpreadsheetGrid';
+import { tableTotalLabel } from '../components/spreadsheet-labels';
 import {
   TableColumnMenu,
   type TableColumnStructure,
@@ -80,7 +81,10 @@ export function tableGridUi(options: {
       );
     },
     mismatch: actions.mismatch,
-    totalLabel: actions.totalLabel,
+    totalLabel: (row, column) => {
+      const aggregate = actions.totalLabel(row, column);
+      return aggregate ? tableTotalLabel(aggregate) : undefined;
+    },
     columnNames: actions.columnNames,
     menuTable: actions.menuOpen,
   };

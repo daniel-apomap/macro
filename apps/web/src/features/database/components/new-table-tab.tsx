@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { createSignal } from 'solid-js';
 import { tableCreateMessage } from '../core/column-schema';
 import { isDatabaseNameTaken } from '../core/property-creation';
@@ -30,7 +31,7 @@ export function NewTableTab(props: {
     if (pending()) return;
     if (!name().trim()) return;
     if (duplicate()) {
-      setError('A table with this name already exists. Try another name.');
+      setError(t('databaseEditor.tableNameTaken'));
       return;
     }
     setPending(true);
@@ -53,13 +54,14 @@ export function NewTableTab(props: {
   return (
     <form
       class="flex h-6 shrink-0 items-center rounded-full bg-input px-3 ring-1 ring-inset ring-edge-muted not-touch:h-8"
-      aria-label="New table"
+      aria-label={t('databaseEditor.newTable')}
       onSubmit={submit}
       aria-busy={pending()}
     >
       <input
-        aria-label="Table name"
-        placeholder="Table name"
+        data-table-name
+        aria-label={t('databaseEditor.tableName')}
+        placeholder={t('databaseEditor.tableName')}
         class="w-32 min-w-0 bg-transparent text-xs font-medium text-ink outline-none placeholder:text-ink-placeholder"
         value={name()}
         maxLength={200}

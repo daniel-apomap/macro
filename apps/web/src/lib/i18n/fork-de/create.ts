@@ -1,0 +1,65 @@
+import type { PartialDictionary } from '../dictionary';
+
+export default {
+  couldNotCreateDocument: 'Das Dokument konnte nicht erstellt werden',
+  couldNotCreateSnippet: 'Der Textbaustein konnte nicht erstellt werden',
+  couldNotCreateCanvas: 'Die Canvas konnte nicht erstellt werden',
+  couldNotCreateCodeFile: 'Die Codedatei konnte nicht erstellt werden',
+  couldNotCreateProject: 'Das Projekt konnte nicht erstellt werden',
+  pickerCreating: 'Wird erstellt…',
+  newProject: 'Neues Projekt',
+  pickerCreateProjectNamed: 'Projekt „{{name}}“ erstellen',
+  taskTemplates: 'Vorlagen',
+  taskTemplateReset: 'Zurücksetzen',
+  taskTemplateUpdate: 'Vorlage aktualisieren',
+  taskTemplateNone: 'Keine Vorlage',
+  taskTemplateNew: 'Neue Vorlage',
+  taskTemplateEdit: 'Vorlage bearbeiten',
+  taskTemplateShareVisibility: 'Mit dem Team teilen',
+  taskTemplateSelected: 'Vorlage: {{name}}',
+  taskTemplateSwitchTitle: 'Vorlage wechseln?',
+  taskTemplateSwitchBody:
+    'Möchten Sie die aktuellen Felder, den Aufgabentitel und die Beschreibung ersetzen? Der Kontext, aus dem Sie die Aufgabe erstellen, bleibt erhalten.',
+  taskTemplateSwitch: 'Vorlage wechseln',
+  taskCreate: 'Aufgabe erstellen',
+  taskCreateMore: 'Weitere Aufgabe erstellen',
+  taskTemplatePickerTitle: 'Aufgabenvorlagen',
+  taskTemplateSearch: 'Vorlagen suchen',
+  taskTemplatePersonal: 'Persönlich',
+  taskTemplateTeam: 'Team',
+  taskTemplateEmpty: 'Noch keine Vorlagen',
+  taskTemplateNoMatches: 'Keine Vorlagen gefunden',
+  taskTemplateLoadError: 'Aufgabenvorlagen konnten nicht geladen werden.',
+  taskTemplateRetry: 'Erneut versuchen',
+  taskTemplateCreate: 'Vorlage erstellen',
+  taskTemplateSaveTitle: 'Aufgabenvorlage speichern',
+  taskTemplateEditTitle: 'Aufgabenvorlage bearbeiten',
+  taskTemplateName: 'Vorlagenname',
+  taskTemplateProperties: 'Eigenschaften',
+  taskTemplateRemoveProperty: 'Eigenschaft „{{name}}“ entfernen',
+  taskTemplateDescription: 'Vorlage für die Beschreibung',
+  taskTemplateMarkdownHint:
+    'Unterstützt Markdown, auch Überschriften und Checklisten.',
+  taskTemplateShareWithTeam: 'Mit „{{name}}“ teilen',
+  taskTemplateNamePlaceholder: 'Vorlagenname',
+  taskTemplateSave: 'Vorlage speichern',
+  taskTemplateSaving: 'Wird gespeichert…',
+  taskTemplateCancel: 'Abbrechen',
+  taskTemplateEditNamed: 'Vorlage „{{name}}“ bearbeiten',
+  taskTemplateDeleteNamed: 'Vorlage „{{name}}“ löschen',
+  taskTemplateDeleteTitle: '„{{name}}“ löschen?',
+  taskTemplateDeleteBody:
+    'Die Vorlage wird für alle gelöscht, die sie verwenden können. Bestehende Aufgaben bleiben unverändert.',
+  taskTemplateDelete: 'Vorlage löschen',
+  taskTemplateCreationConflict:
+    'Die Eingaben für die Vorlage wurden geändert. Prüfen Sie, ob der erste Speicherversuch erfolgreich war. Stellen Sie dann den ursprünglichen Entwurf wieder her oder beginnen Sie eine neue Vorlage.',
+  taskTemplateSaveError:
+    'Die Vorlage konnte nicht gespeichert werden. Versuchen Sie es erneut.',
+  taskTemplateDeleteError:
+    'Die Vorlage konnte nicht gelöscht werden. Versuchen Sie es erneut.',
+  taskTemplateConflict:
+    'Die Vorlage wurde geändert. Öffnen Sie sie vor dem Speichern erneut, um die aktuelle Version zu laden.',
+  taskTemplateSaved: 'Aufgabenvorlage gespeichert',
+  taskTemplateUnavailableProperties:
+    'Einige Eigenschaften der Vorlage sind nicht mehr verfügbar und wurden nicht übernommen.',
+} satisfies NonNullable<PartialDictionary['create']>;

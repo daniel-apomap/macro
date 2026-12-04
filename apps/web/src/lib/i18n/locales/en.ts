@@ -20,18 +20,24 @@ import computers from './en/computers';
 import create from './en/create';
 import crm from './en/crm';
 import databaseAnswers from './en/database-answers';
+import databaseEditor from './en/database-editor';
 import dictation from './en/dictation';
+import docxEditor from './en/docx-editor';
+import editorControls from './en/editor-controls';
 import emailThread from './en/email-thread';
 import emailViews from './en/email-views';
 import entityActions from './en/entity-actions';
 import entityIcons from './en/entity-icons';
+import formEditor from './en/form-editor';
 import githubConnect from './en/github-connect';
 import importJobs from './en/import-jobs';
+import markdownControls from './en/markdown-controls';
 import markdownEditor from './en/markdown-editor';
 import mobile from './en/mobile';
 import nav from './en/nav';
 import notificationsInbox from './en/notifications-inbox';
 import passwords from './en/passwords';
+import pdfEditor from './en/pdf-editor';
 import promptBlock from './en/prompt-block';
 import routineDrafts from './en/routine-drafts';
 import routineFilters from './en/routine-filters';
@@ -47,7 +53,11 @@ import settingsEmail from './en/settings-email';
 import settingsLanguage from './en/settings-language';
 import settingsNativeApp from './en/settings-native-app';
 import settingsNav from './en/settings-nav';
+import slidePanels from './en/slide-panels';
+import slideRibbon from './en/slide-ribbon';
+import slidesEditor from './en/slides-editor';
 import splitMenu from './en/split-menu';
+import spreadsheetEditor from './en/spreadsheet-editor';
 import subRoutines from './en/sub-routines';
 import suggestions from './en/suggestions';
 import tabs from './en/tabs';
@@ -58,6 +68,14 @@ import timeTracking from './en/time-tracking';
 import tutorials from './en/tutorials';
 import video from './en/video';
 import viewMenus from './en/view-menus';
+import workspaceAccount from './en/workspace-account';
+import workspaceAdmin from './en/workspace-admin';
+import workspaceComms from './en/workspace-comms';
+import workspaceDrive from './en/workspace-drive';
+import workspaceEditors from './en/workspace-editors';
+import workspaceHome from './en/workspace-home';
+import workspaceProfiles from './en/workspace-profiles';
+import workspaceTasks from './en/workspace-tasks';
 
 /**
  * English, the source catalog. Each namespace lives in its own file under
@@ -87,18 +105,24 @@ export default {
   create,
   crm,
   databaseAnswers,
+  databaseEditor,
   dictation,
+  docxEditor,
+  editorControls,
   emailThread,
   emailViews,
   entityActions,
   entityIcons,
+  formEditor,
   importJobs,
   suggestions,
   markdownEditor,
+  markdownControls,
   mobile,
   nav,
   notificationsInbox,
   passwords,
+  pdfEditor,
   promptBlock,
   routineDrafts,
   routineFilters,
@@ -114,7 +138,11 @@ export default {
   settingsNativeApp,
   settingsDownloads,
   settingsNav,
+  slidePanels,
+  slideRibbon,
+  slidesEditor,
   splitMenu,
+  spreadsheetEditor,
   subRoutines,
   tabs,
   taskDates,
@@ -124,4 +152,12 @@ export default {
   tutorials,
   video,
   viewMenus,
+  workspaceAccount,
+  workspaceAdmin,
+  workspaceComms,
+  workspaceDrive,
+  workspaceEditors,
+  workspaceHome,
+  workspaceProfiles,
+  workspaceTasks,
 };

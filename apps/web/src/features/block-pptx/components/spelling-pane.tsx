@@ -4,6 +4,7 @@
  * out like PowerPoint's; ends with "Spell check complete".
  */
 
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import X from '@icon/system/regular/x.svg';
 import { Button } from '@ui/components/Button';
@@ -21,13 +22,15 @@ export function SpellingPane(props: {
     <aside
       class="flex w-64 shrink-0 flex-col border-edge-muted border-l bg-panel"
       data-testid="pptx-spelling-pane"
-      aria-label="Spelling"
+      aria-label={t('slideRibbon.spelling')}
     >
       <div class="flex h-9 items-center justify-between border-edge-muted border-b px-3">
-        <span class="font-semibold text-ink text-sm">Spelling</span>
+        <span class="font-semibold text-ink text-sm">
+          {t('slideRibbon.spelling')}
+        </span>
         <Button
-          aria-label="Close"
-          tooltip="Close"
+          aria-label={t('common.close')}
+          tooltip={t('common.close')}
           size="icon-sm"
           variant="ghost"
           onClick={props.onClose}
@@ -43,20 +46,22 @@ export function SpellingPane(props: {
             data-testid="pptx-spelling-complete"
             role="status"
           >
-            <span>Spell check complete. You're good to go!</span>
+            <span>{t('slidePanels.spellCheckComplete')}</span>
             <Button
               size="sm"
               variant="primary"
               data-testid="pptx-spelling-ok"
               onClick={props.onClose}
             >
-              OK
+              {t('slidePanels.ok')}
             </Button>
           </div>
         }
       >
         <div class="flex min-h-0 flex-1 flex-col gap-2 p-3">
-          <span class="text-ink-muted text-xs">Not in Dictionary</span>
+          <span class="text-ink-muted text-xs">
+            {t('slidePanels.notInDictionary')}
+          </span>
           <div
             class="rounded-md border border-edge-muted bg-input px-2 py-1.5 font-medium text-ink text-sm"
             data-testid="pptx-spelling-word"
@@ -71,7 +76,7 @@ export function SpellingPane(props: {
               data-testid="pptx-spelling-ignore-once"
               onClick={() => fireAndForget(p.ignoreOnce(), 'pptx-spelling')}
             >
-              Ignore Once
+              {t('slidePanels.ignoreOnce')}
             </Button>
             <Button
               size="sm"
@@ -80,7 +85,7 @@ export function SpellingPane(props: {
               data-testid="pptx-spelling-ignore-all"
               onClick={() => fireAndForget(p.ignoreAll(), 'pptx-spelling')}
             >
-              Ignore All
+              {t('slidePanels.ignoreAll')}
             </Button>
             <Button
               size="sm"
@@ -89,15 +94,15 @@ export function SpellingPane(props: {
               data-testid="pptx-spelling-add"
               onClick={() => fireAndForget(p.add(), 'pptx-spelling')}
             >
-              Add
+              {t('common.add')}
             </Button>
           </div>
           <div class="mt-1 border-edge-muted border-t pt-2 text-ink-muted text-xs">
-            Suggestions
+            {t('slidePanels.suggestions')}
           </div>
           <div
             role="listbox"
-            aria-label="Suggestions"
+            aria-label={t('slidePanels.suggestions')}
             class="min-h-24 overflow-y-auto rounded-md border border-edge-muted bg-input p-1"
             data-testid="pptx-spelling-suggestions"
           >
@@ -105,7 +110,7 @@ export function SpellingPane(props: {
               each={p.suggestions()}
               fallback={
                 <div class="px-1.5 py-1 text-ink-muted text-xs italic">
-                  (no suggestions)
+                  {t('slidePanels.noSpellingSuggestions')}
                 </div>
               }
             >
@@ -139,7 +144,7 @@ export function SpellingPane(props: {
               data-testid="pptx-spelling-change"
               onClick={() => fireAndForget(p.change(), 'pptx-spelling')}
             >
-              Change
+              {t('slidePanels.change')}
             </Button>
             <Button
               size="sm"
@@ -148,11 +153,11 @@ export function SpellingPane(props: {
               data-testid="pptx-spelling-change-all"
               onClick={() => fireAndForget(p.changeAll(), 'pptx-spelling')}
             >
-              Change All
+              {t('slidePanels.changeAll')}
             </Button>
           </div>
           <div class="mt-auto border-edge-muted border-t pt-2 text-ink-muted text-xs">
-            English (United States)
+            {t('slidePanels.englishUS')}
           </div>
         </div>
       </Show>

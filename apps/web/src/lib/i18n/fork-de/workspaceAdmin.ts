@@ -1,0 +1,99 @@
+export default {
+  featuresDescription:
+    'Schalten Sie optionale Funktionen für alle in diesem Arbeitsbereich ein oder aus. Eine Änderung gilt für jede Person, sobald sie die App das nächste Mal öffnet oder neu lädt.',
+  featuresReload: 'Änderungen durch Neuladen anzeigen',
+  featuresReloadDescription:
+    'In allen geöffneten Fenstern bleiben die bisherigen Funktionen aktiv, bis die Fenster neu geladen werden.',
+  featuresLoading: 'Funktionen werden geladen …',
+  featuresLoadFailed:
+    'Die Funktionen des Arbeitsbereichs konnten nicht geladen werden',
+  featuresLoadFailedDescription:
+    'Bis die Funktionen geladen sind, gelten für alle die Standardeinstellungen dieser Version.',
+  featureChangeFailed: '„{{feature}}“ konnte nicht geändert werden',
+  featureDefaultOn:
+    'Für diesen Arbeitsbereich festgelegt. Standardmäßig aktiviert.',
+  featureDefaultOff:
+    'Für diesen Arbeitsbereich festgelegt. Standardmäßig deaktiviert.',
+  featureResetLabel: '„{{feature}}“ auf die Standardeinstellung zurücksetzen',
+  ganttLabel: 'Gantt-Zeitleiste',
+  ganttDescription:
+    'Aufgaben und Projekte anhand ihrer Termine auf einer Zeitleiste anzeigen.',
+  recentViewLabel: 'Ansicht „Zuletzt“',
+  recentViewDescription:
+    'Die Ansicht „Zuletzt“ hinzufügen. Dort sehen Sie, was Sie zuletzt geändert haben.',
+  documentHistoryLabel: 'Dokumentverlauf',
+  documentHistoryDescription:
+    'Frühere Versionen eines Markdown-Dokuments über das Menü in der Desktopansicht öffnen.',
+  carouselCreateLabel: 'Karussell für das Menü „Erstellen“',
+  carouselCreateDescription:
+    'Wählen Sie in einem Karussell statt in der detaillierten Liste aus, was Sie erstellen möchten.',
+  chatSectionsLabel: 'Chat-Abschnitte',
+  chatSectionsDescription:
+    'Die Chat-Seitenleiste in Favoriten, Direktnachrichten und Kanäle unterteilen.',
+  chatSectionResizeLabel: 'Chat-Abschnitte mit verstellbarer Größe',
+  chatSectionResizeDescription:
+    'Ändern Sie die Größe der Abschnitte in der Chat-Seitenleiste durch Ziehen, wenn die Abschnitte aktiviert sind.',
+  chatThreadsLabel: 'Tab „Threads“ im Chat',
+  chatThreadsDescription:
+    'Dem Chat einen Tab „Threads“ hinzufügen, der Threads nach Unterhaltung auflistet.',
+  taskStartDateLabel: 'Startdaten',
+  taskStartDateDescription:
+    'Ein Startdatum für Aufgaben und Projekte festlegen.',
+  taskTemplatesLabel: 'Aufgabenvorlagen',
+  taskTemplatesDescription:
+    'Beim Erstellen von Aufgaben persönliche Vorlagen und Teamvorlagen speichern und wiederverwenden.',
+  entityAppearanceLabel: 'Farben und Symbole',
+  entityAppearanceDescription:
+    'Markdown-Notizen, Projekte, gespeicherte Ansichten, Formulare und Datenbanken anpassen.',
+  activityFeedLabel: 'Aktivitätsfeed',
+  activityFeedDescription:
+    'Ihre letzten Aktivitäten und andere Aktivitäten anzeigen, auf die Sie Zugriff haben.',
+  tagTeamSharingLabel: 'Tags im Team teilen',
+  tagTeamSharingDescription:
+    'Ein persönliches Tag zu den Team-Tags verschieben oder mit einem vorhandenen Team-Tag zusammenführen.',
+  crmMergeLabel: 'Unternehmen im CRM zusammenführen',
+  crmMergeDescription:
+    'CRM-Admins und -Inhabern erlauben, doppelte Unternehmenseinträge zusammenzuführen.',
+  modelsDescription:
+    'Legen Sie fest, welche Modelle Beschäftigte mit dem KI-Agenten verwenden können und welches Modell für neue Chats voreingestellt ist.',
+  modelsLoading: 'KI-Modelle werden geladen …',
+  modelsLoadFailed:
+    'Die KI-Modelle des Arbeitsbereichs konnten nicht geladen werden',
+  modelsLoadFailedDescription: 'Die aktuelle Auswahl bleibt gültig.',
+  modelsNoPolicy: 'Beschäftigte können den KI-Agenten noch nicht verwenden',
+  modelsNoPolicyDescription:
+    'Aktivieren Sie unten mindestens ein Modell und speichern Sie, um den KI-Agenten freizuschalten.',
+  modelTokenContext: 'Kontext: {{size}} Tokens',
+  modelImageContext: 'Kann Bilder verarbeiten · Kontext: {{size}} Tokens',
+  modelAllowed: 'Für Beschäftigte freigeben',
+  modelAllowedLabel: '{{model}} für Beschäftigte freigeben',
+  modelDefault: 'Standardmodell',
+  modelDefaultLabel: 'Neue Chats starten mit',
+  modelDefaultDescription:
+    'Beschäftigte können zu jedem anderen freigegebenen Modell wechseln.',
+  modelDefaultPlaceholder: 'Aktivieren Sie zuerst ein Modell',
+  modelsSave: 'Speichern',
+  modelsSaving: 'Wird gespeichert …',
+  modelsSaved:
+    'Gespeichert. Die Änderung gilt innerhalb einer Minute für alle Beschäftigten.',
+  modelsSaveNeedsModel:
+    'Aktivieren Sie mindestens ein Modell, bevor Sie speichern.',
+  modelsSaveForbidden:
+    'Nur Team-Inhaber und Admins können diese Einstellung ändern.',
+  modelsSaveFailed:
+    'Die KI-Modelle konnten nicht gespeichert werden. Versuchen Sie es erneut.',
+  modelsSaveMissingAllowed: 'Geben Sie mindestens ein Modell frei.',
+  modelsSaveUnknownModel: 'Unbekanntes KI-Modell',
+  modelsSaveDuplicateModel: 'Ein KI-Modell wurde mehrfach ausgewählt.',
+  modelsSaveInvalidDefault: 'Das Standardmodell muss freigegeben sein.',
+  modelsSaveSettingsUnavailable:
+    'Die Einstellungen des Arbeitsbereichs sind nicht verfügbar.',
+  modelsSaveSessionUnavailable: 'Die Sitzung ist nicht verfügbar.',
+  modelsSaveNoSession: 'Sie sind nicht im Arbeitsbereich angemeldet.',
+  mistralLargeDescription:
+    'Das größte Modell von Mistral. Es analysiert die Anfrage vor der Antwort und eignet sich am besten für komplexe Aufgaben mit mehreren Schritten.',
+  deepSeekFlashDescription:
+    'Schnell und kostengünstig. Es antwortet ohne vorherigen Analyseschritt und eignet sich für alltägliche Fragen.',
+  glmFlashDescription:
+    'Ein schnelles Modell, das die Anfrage vor der Antwort kurz analysiert.',
+};

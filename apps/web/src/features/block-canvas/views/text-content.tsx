@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   StaticLexical,
   StaticMarkdownContext,
@@ -10,13 +11,13 @@ import { plainRichText, validCanvasText } from '../core/text-codec';
 import './text.css';
 
 export function CanvasTextContent(props: { content: RichText }) {
+  const unsupported = () => (
+    <span>{t('workspaceEditors.canvasUnsupportedText')}</span>
+  );
   return (
     <div class="canvas-lexical-text">
-      <ErrorBoundary fallback={<span>Unsupported text</span>}>
-        <Show
-          when={validCanvasText(props.content)}
-          fallback={<span>Unsupported text</span>}
-        >
+      <ErrorBoundary fallback={unsupported}>
+        <Show when={validCanvasText(props.content)} fallback={unsupported()}>
           <StaticLexical serializedState={props.content} />
         </Show>
       </ErrorBoundary>

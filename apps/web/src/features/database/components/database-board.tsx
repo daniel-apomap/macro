@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import OpenIcon from '@icon/system/regular/arrows-out-simple.svg';
 import CheckIcon from '@icon/system/regular/check.svg';
@@ -302,7 +303,9 @@ export function DatabaseBoard(props: DatabaseBoardProps) {
         }}
       >
         <KanbanBoard.Columns
-          aria-label={`Board grouped by ${props.groupColumn.name}`}
+          aria-label={t('databaseEditor.boardGroupedBy', {
+            name: props.groupColumn.name,
+          })}
           endColumn={
             props.canEdit && props.groupColumn.writable && props.onAddGroup
               ? () => (
@@ -323,7 +326,9 @@ export function DatabaseBoard(props: DatabaseBoardProps) {
                   groups={lanes()}
                   drafts={laneDrafts(group().key)}
                   canSetTitle={canSetTitle()}
-                  titlePlaceholder={titleField()?.name ?? 'Record title'}
+                  titlePlaceholder={
+                    titleField()?.name ?? t('databaseEditor.recordTitle')
+                  }
                   acceptsRecords={canMove()}
                   canMove={canMove()}
                   isSaving={isSaving}
@@ -415,8 +420,8 @@ function BoardLane(
         <KanbanHandle
           label={
             props.onLaneOrderChange
-              ? `Reorder ${props.group.label} lane`
-              : `${props.group.label} lane`
+              ? t('databaseEditor.reorderLane', { name: props.group.label })
+              : t('databaseEditor.namedLane', { name: props.group.label })
           }
           class="flex min-h-7 min-w-0 w-full items-center gap-2 rounded outline-none focus-visible:ring-2 focus-visible:ring-ink/50"
           onKeyDown={
@@ -463,11 +468,13 @@ function BoardLane(
         </KanbanHandle>
       </KanbanBoard.Header>
       <KanbanBoard.Cards
-        itemsLabel="records"
+        itemsLabel={t('databaseEditor.records')}
         empty={
           <Show when={!props.drafts.length}>
             <p class="px-2 py-6 text-center text-xs text-ink-extra-muted">
-              {props.acceptsRecords ? 'Drop a record here' : 'No records'}
+              {props.acceptsRecords
+                ? t('databaseEditor.dropRecordHere')
+                : t('databaseEditor.noRecords')}
             </p>
           </Show>
         }
@@ -499,12 +506,12 @@ function BoardLane(
                 ref={props.newButtonRef}
                 variant="ghost"
                 size="lg"
-                aria-label="New record"
+                aria-label={t('databaseEditor.newRecord')}
                 class="justify-start"
                 onClick={props.onStartDraft}
               >
                 <PlusIcon class="size-3.5" />
-                New
+                {t('databaseEditor.new')}
               </Button>
             </Show>
           </div>
@@ -641,7 +648,8 @@ function BoardCard(props: {
   const renderedTitle = (): JSX.Element => {
     const column = props.titleColumn;
     const value = column ? rowValue(props.row, column.id) : null;
-    if (!column || value === null || value === '') return 'Unnamed';
+    if (!column || value === null || value === '')
+      return t('databaseEditor.unnamedRecord');
     if (
       column.dataType === 'ENTITY' &&
       !column.isMultiSelect &&
@@ -684,7 +692,9 @@ function BoardCard(props: {
                 onClick={(event) => {
                   if (!isOnLink(event)) props.onOpen(props.row.rowId);
                 }}
-                aria-label={`Open ${title()}`}
+                aria-label={t('databaseEditor.openNamedRecord', {
+                  name: title(),
+                })}
               >
                 <span role="heading" aria-level={3}>
                   {renderedTitle()}
@@ -707,10 +717,17 @@ function BoardCard(props: {
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={`Open ${title()}`}
-                  tooltip={{ content: `Open ${title()}`, disabled: true }}
+                  aria-label={t('databaseEditor.openNamedRecord', {
+                    name: title(),
+                  })}
+                  tooltip={{
+                    content: t('databaseEditor.openNamedRecord', {
+                      name: title(),
+                    }),
+                    disabled: true,
+                  }}
                   class="touch:size-11"
-                  title="Open record details"
+                  title={t('databaseEditor.openRecordDetails')}
                   onClick={() => props.onOpen(props.row.rowId)}
                 >
                   <OpenIcon class="size-3.5" />
@@ -721,15 +738,19 @@ function BoardCard(props: {
                   <Dropdown.Trigger
                     variant="ghost"
                     size="icon-xs"
-                    aria-label={`Move ${title()}`}
+                    aria-label={t('databaseEditor.moveNamedRecord', {
+                      name: title(),
+                    })}
                     class="touch:size-11"
-                    title="Move to another group"
+                    title={t('databaseEditor.moveToAnotherGroup')}
                   >
                     <DotsIcon class="size-4" />
                   </Dropdown.Trigger>
                   <Dropdown.Content class="min-w-44">
                     <Dropdown.Group>
-                      <Dropdown.GroupLabel>Move to</Dropdown.GroupLabel>
+                      <Dropdown.GroupLabel>
+                        {t('databaseEditor.moveTo')}
+                      </Dropdown.GroupLabel>
                       <For each={props.groups}>
                         {(group) => (
                           <Dropdown.Item
@@ -757,14 +778,19 @@ function BoardCard(props: {
               </Show>
             </KanbanBoard.CardActions>
             <Show when={props.canEdit}>
-              <KanbanHandle label={`Drag ${title()}`}>
+              <KanbanHandle
+                label={t('databaseEditor.dragRecord', { name: title() })}
+              >
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={`Drag ${title()}`}
-                  tooltip={{ content: `Drag ${title()}`, disabled: true }}
+                  aria-label={t('databaseEditor.dragRecord', { name: title() })}
+                  tooltip={{
+                    content: t('databaseEditor.dragRecord', { name: title() }),
+                    disabled: true,
+                  }}
                   class="size-6 touch:size-11 touch-none text-ink-muted"
-                  title="Drag to another group, or use the Move menu"
+                  title={t('databaseEditor.dragOrMove')}
                   tabindex={-1}
                 >
                   <GripIcon class="size-4" />
@@ -884,9 +910,9 @@ function NewBoardCard(props: {
         <Show
           when={!props.saving}
           fallback={
-            <div role="status" aria-label="Saving new record">
+            <div role="status" aria-label={t('databaseEditor.savingNewRecord')}>
               <p class="break-words text-[13px] font-medium leading-5 text-ink opacity-70">
-                {props.title.trim() || 'Unnamed'}
+                {props.title.trim() || t('databaseEditor.unnamedRecord')}
               </p>
             </div>
           }
@@ -904,16 +930,18 @@ function NewBoardCard(props: {
                 }}
                 onBlur={() => props.onCancel(false)}
               >
-                Add record
+                {t('databaseEditor.addRecord')}
               </button>
             }
           >
             <textarea
               ref={props.ref}
               rows={1}
-              aria-label="New record title"
-              aria-description="Enter to add, Shift+Enter to add and open, Escape to cancel"
-              placeholder={`${props.titlePlaceholder}…`}
+              aria-label={t('databaseEditor.newRecordTitle')}
+              aria-description={t('databaseEditor.newRecordKeys')}
+              placeholder={t('databaseEditor.enterRecordTitle', {
+                name: props.titlePlaceholder,
+              })}
               value={props.title}
               maxlength={2000}
               class="block w-full resize-none bg-transparent text-[13px] font-medium leading-5 text-ink outline-none field-sizing-content placeholder:font-normal placeholder:text-ink-placeholder"

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { useSplitPanelOrThrow } from '@components/app/split-layout/layoutUtils';
 import { useBlockId } from '@core/block';
 import { toast } from '@core/component/Toast/Toast';
@@ -20,6 +21,7 @@ import { yieldToPage } from '../core/yield-to-page';
 import { createDraftActions } from '../primitives/create-draft-actions';
 import { createLocalSpreadsheetSource } from '../primitives/create-local-spreadsheet-source';
 import { createSpreadsheetStore } from '../primitives/create-spreadsheet-store';
+import { createSpreadsheetMessage } from '../primitives/spreadsheet-message';
 import { importWorkbookFile } from '../primitives/workbook-file-client';
 import { createSpreadsheetDocument } from '../queries/create-spreadsheet';
 import { saveSpreadsheetDraft } from '../queries/save-spreadsheet-draft';
@@ -53,7 +55,7 @@ export default function UploadedWorkbook() {
             <span>
               {query.error instanceof Error
                 ? query.error.message
-                : 'Unable to open this workbook.'}
+                : t('spreadsheetEditor.openWorkbookFailed')}
             </span>
             <Button
               variant="ghost"
@@ -62,7 +64,7 @@ export default function UploadedWorkbook() {
                 fireAndForget(query.refetch(), 'uploaded-workbook')
               }
             >
-              Try again
+              {t('common.tryAgain')}
             </Button>
           </div>
         </Show>
@@ -78,7 +80,7 @@ export default function UploadedWorkbook() {
 function UploadedWorkbookImport(props: { workbook: WorkbookFileData }) {
   const source = createLocalSpreadsheetSource();
   const [ready, setReady] = createSignal(false);
-  const [error, setError] = createSignal('');
+  const [error, setError] = createSpreadsheetMessage();
   let disposed = false;
   onCleanup(() => {
     disposed = true;
@@ -107,7 +109,7 @@ function UploadedWorkbookImport(props: { workbook: WorkbookFileData }) {
         setError(
           reason instanceof Error
             ? reason.message
-            : 'Unable to open this workbook.'
+            : () => t('spreadsheetEditor.openWorkbookFailed')
         );
     }
   );
@@ -155,28 +157,33 @@ function UploadedWorkbookPreview(props: {
         referredFrom: 'entity-actions-menu',
       }),
     onSaveFailure: () =>
-      toast.failure('Could not save spreadsheet', {
-        subtext: 'Your original file is unchanged. Try converting again.',
+      toast.failure(t('spreadsheetEditor.saveSpreadsheetFailed'), {
+        subtext: t('spreadsheetEditor.tryConvertingAgain'),
       }),
   });
   return (
     <div class="flex size-full min-h-0 flex-col">
       <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-edge-muted px-3 py-2 text-xs text-ink-muted">
-        <span>
-          Uploaded workbook · Convert to edit and collaborate. The original file
-          stays available.
-        </span>
+        <span>{t('spreadsheetEditor.uploadedWorkbookDescription')}</span>
         <Button
           size="sm"
           variant="primary"
           disabled={!!actions.pending()}
           onClick={() => fireAndForget(actions.edit(), 'uploaded-workbook')}
         >
-          {actions.pending() ? 'Saving…' : 'Edit in Macro'}
+          {t(
+            actions.pending()
+              ? 'spreadsheetEditor.saving'
+              : 'spreadsheetEditor.editInMacro'
+          )}
         </Button>
         <Show when={props.workbook.warnings.length}>
           <details class="w-full">
-            <summary>Import notes ({props.workbook.warnings.length})</summary>
+            <summary>
+              {t('spreadsheetEditor.importNotes', {
+                count: props.workbook.warnings.length,
+              })}
+            </summary>
             <ul class="list-disc pl-5 pt-2">
               <For each={props.workbook.warnings}>
                 {(warning) => <li>{warning}</li>}

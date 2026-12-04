@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import CopyIcon from '@icon/system/regular/copy.svg';
 import TrashIcon from '@icon/system/regular/trash-simple.svg';
@@ -25,7 +26,7 @@ type CreatedWebhook = { webhook: DatabaseWebhookResponse; token: string };
 
 function copy(text: string) {
   return navigator.clipboard.writeText(text).catch(() => {
-    toast.failure('Could not copy to the clipboard.');
+    toast.failure(t('databaseEditor.copyFailed'));
     return false as const;
   });
 }
@@ -75,7 +76,7 @@ export function WebhooksDialog(props: {
     if (props.databaseId !== databaseId || props.table.table.id !== tableId)
       return;
     result.match(setCreated, () =>
-      toast.failure('Could not create a webhook.')
+      toast.failure(t('databaseEditor.webhookCreateFailed'))
     );
   }
 
@@ -98,7 +99,7 @@ export function WebhooksDialog(props: {
       () => {
         if (created()?.webhook.id === webhook.id) setCreated(undefined);
       },
-      () => toast.failure('Could not delete this webhook.')
+      () => toast.failure(t('databaseEditor.webhookDeleteFailed'))
     );
   }
 
@@ -119,12 +120,12 @@ export function WebhooksDialog(props: {
           <div class="flex min-w-0 flex-col gap-4 p-5">
             <div>
               <Dialog.Title class="text-base font-semibold">
-                Webhooks
+                {t('databaseEditor.webhooks')}
               </Dialog.Title>
               <Dialog.Description class="mt-1 text-sm text-ink-muted">
-                POST JSON to a webhook URL to add a row to “
-                {props.table.table.name}”. Keys are column names; send an array
-                to add several rows.
+                {t('databaseEditor.webhookDescription', {
+                  name: props.table.table.name,
+                })}
               </Dialog.Description>
             </div>
             <Show when={created()}>
@@ -134,7 +135,7 @@ export function WebhooksDialog(props: {
                 return (
                   <div class="flex flex-col gap-3">
                     <label class="flex flex-col gap-1.5 text-sm">
-                      Webhook URL
+                      {t('databaseEditor.webhookUrl')}
                       <div class="flex gap-2">
                         <Input
                           readOnly
@@ -143,32 +144,31 @@ export function WebhooksDialog(props: {
                           onFocus={(event) => event.currentTarget.select()}
                         />
                         <CopyButton
-                          aria-label="Copy webhook URL"
-                          tooltip="Copy webhook URL"
+                          aria-label={t('databaseEditor.copyWebhookUrl')}
+                          tooltip={t('databaseEditor.copyWebhookUrl')}
                           variant="secondary"
                           onClick={() => copy(url())}
                           icon={<CopyIcon class="size-4" />}
                         >
-                          Copy
+                          {t('databaseEditor.copy')}
                         </CopyButton>
                       </div>
                     </label>
                     <p class="text-xs text-ink-muted">
-                      Copy it now; it won't be shown again. Anyone with this URL
-                      can add rows, writing as you.
+                      {t('databaseEditor.webhookKeepUrl')}
                     </p>
                     <div class="flex flex-col gap-1.5 text-sm">
                       <div class="flex items-center justify-between">
-                        Example
+                        {t('databaseEditor.example')}
                         <CopyButton
-                          aria-label="Copy example"
-                          tooltip="Copy example"
+                          aria-label={t('databaseEditor.copyExample')}
+                          tooltip={t('databaseEditor.copyExample')}
                           size="sm"
                           variant="ghost"
                           onClick={() => copy(curl())}
                           icon={<CopyIcon class="size-3.5" />}
                         >
-                          Copy
+                          {t('databaseEditor.copy')}
                         </CopyButton>
                       </div>
                       <pre class="max-h-56 overflow-auto rounded-md border border-edge-muted bg-canvas-base p-3 text-xs">
@@ -181,7 +181,7 @@ export function WebhooksDialog(props: {
             </Show>
             <Show when={failed()}>
               <p class="text-sm text-failure" role="alert">
-                Could not load this table's webhooks.
+                {t('databaseEditor.webhookLoadFailed')}
               </p>
             </Show>
             <Show when={webhooks()?.length}>
@@ -193,12 +193,15 @@ export function WebhooksDialog(props: {
                         {webhook.tokenPrefix}…
                       </span>
                       <span class="flex-1 text-xs text-ink-muted">
-                        Created{' '}
-                        {new Date(webhook.createdAt).toLocaleDateString()}
+                        {t('databaseEditor.webhookCreated', {
+                          date: new Date(webhook.createdAt).toLocaleDateString(
+                            formatLocale()
+                          ),
+                        })}
                       </span>
                       <Button
-                        aria-label="Delete webhook"
-                        tooltip="Delete webhook"
+                        aria-label={t('databaseEditor.deleteWebhook')}
+                        tooltip={t('databaseEditor.deleteWebhook')}
                         variant="ghost"
                         size="icon-sm"
                         onClick={() =>
@@ -219,7 +222,7 @@ export function WebhooksDialog(props: {
                 disabled={pending()}
                 onClick={props.onClose}
               >
-                Done
+                {t('viewMenus.done')}
               </Button>
               <Button
                 type="button"
@@ -227,7 +230,9 @@ export function WebhooksDialog(props: {
                 disabled={pending()}
                 onClick={() => fireAndForget(create(), 'database-webhooks')}
               >
-                {pending() ? 'Creating…' : 'Create webhook'}
+                {pending()
+                  ? t('databaseEditor.creating')
+                  : t('databaseEditor.createWebhook')}
               </Button>
             </div>
           </div>

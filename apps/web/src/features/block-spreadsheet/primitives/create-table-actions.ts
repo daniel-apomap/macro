@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { cellPlainText } from '@macro-inc/spreadsheet/cell-mentions';
 import {
   type CellSelection,
@@ -14,7 +15,6 @@ import {
   setTableTotalsRow,
   sheetTableLayouts,
   TABLE_TOTALS,
-  TABLE_TOTALS_LABELS,
   type TableColumnFilter,
   type TableColumnType,
   type TableTotalsFunction,
@@ -60,6 +60,10 @@ import type {
   TableOption,
 } from '../core/table-types';
 import type { SpreadsheetStore } from './create-spreadsheet-store';
+import {
+  createSpreadsheetMessage,
+  type SpreadsheetMessage,
+} from './spreadsheet-message';
 
 /** A new table on an empty cell: a header row and four blank rows. */
 const BLANK_TABLE = { rows: 5, columns: 4 };
@@ -72,11 +76,11 @@ export function createTableActions(options: {
   values: Accessor<SpreadsheetCalculation>;
   calculating: Accessor<boolean>;
   copyCells: (copies: CellCopy[]) => Promise<SpreadsheetCellEdits>;
-  setNotice: (message: string) => void;
+  setNotice: (message: SpreadsheetMessage) => void;
 }) {
   const { store } = options;
   const [dialog, setDialog] = createSignal<TableDialogState>();
-  const [error, setError] = createSignal<string>();
+  const [error, setError] = createSpreadsheetMessage();
   /** The table whose menu is open. */
   const [menuOpen, setMenuOpen] = createSignal<string>();
   const [groupView, setGroupView] = createSignal<TableGroupView>();
@@ -119,7 +123,7 @@ export function createTableActions(options: {
       options.setNotice(
         failure instanceof Error
           ? failure.message
-          : 'Unable to change the table.'
+          : () => t('spreadsheetEditor.changeTableFailed')
       );
       return false;
     }
@@ -201,14 +205,14 @@ export function createTableActions(options: {
 
   function openRename(name: string) {
     if (!options.canEdit() || !tableNamed(name)) return;
-    setError(undefined);
+    setError('');
     setDialog({ kind: 'rename', table: name, name });
   }
 
   function openRange(name: string) {
     const table = tableNamed(name);
     if (!options.canEdit() || !table) return;
-    setError(undefined);
+    setError('');
     setDialog({ kind: 'range', table: name, range: table.range });
   }
 
@@ -236,7 +240,9 @@ export function createTableActions(options: {
       setDialog(undefined);
     } catch (failure) {
       setError(
-        failure instanceof Error ? failure.message : 'Unable to save the table.'
+        failure instanceof Error
+          ? failure.message
+          : () => t('spreadsheetEditor.saveTableFailed')
       );
     }
   }
@@ -347,7 +353,7 @@ export function createTableActions(options: {
     const table = tableNamed(name);
     if (!table || !options.canEdit()) return;
     if (options.calculating()) {
-      options.setNotice('Wait for the sheet to finish calculating, then sort.');
+      options.setNotice(() => t('spreadsheetEditor.sortWaitForCalculation'));
       return;
     }
     const { left, right } = tableBounds(table);
@@ -373,9 +379,7 @@ export function createTableActions(options: {
       sheet.id !== store.activeSheetId() ||
       !options.canEdit()
     ) {
-      options.setNotice(
-        'The sheet changed while sorting. Sort the table again.'
-      );
+      options.setNotice(() => t('spreadsheetEditor.sortTableChanged'));
       return;
     }
     const metadata = store.activeSheet().metadata;
@@ -456,12 +460,14 @@ export function createTableActions(options: {
     );
     if (!typed) return;
     const address = formatCellAddress(row, column);
-    return columnTypeMismatch(
+    const mismatch = columnTypeMismatch(
       typed.type,
       store.cells()[address],
       options.values()[address],
       typed.choices
     );
+    if (!mismatch || typed.type === 'text') return;
+    return t(`spreadsheetEditor.mismatch-${typed.type}`);
   }
 
   /** The table whose total row holds a cell, and the cell's column name. */
@@ -472,33 +478,33 @@ export function createTableActions(options: {
     return { table, column: names[column - tableBounds(table).left] };
   };
 
-  /** The aggregate a total row cell shows, such as `Sum`. */
+  /** The aggregate a total row cell shows. */
   function totalLabel(row: number, column: number) {
     const total = totalAt(row, column);
     const value = store.cells()[formatCellAddress(row, column)]?.value;
     if (!total || !value?.startsWith('=')) return;
     const aggregate = totalsFunction(value, total.column, total.table.name);
-    return aggregate && TABLE_TOTALS_LABELS[aggregate];
+    return aggregate;
   }
 
   /** The aggregates the active total row cell offers. */
   const totalChoices = () => {
     const { anchor } = options.selection();
     return totalAt(anchor.row, anchor.column)
-      ? ['None', ...TABLE_TOTALS.map((key) => TABLE_TOTALS_LABELS[key])]
+      ? ['none' as const, ...TABLE_TOTALS]
       : undefined;
   };
 
-  /** Whether `label` was chosen for the active total cell. Percentages show
+  /** Whether `choice` was applied to the active total cell. Percentages show
    * as such; sums and the like take the column's number format. */
-  function pickTotal(label: string) {
+  function pickTotal(choice: string) {
     const { anchor } = options.selection();
     const total = totalAt(anchor.row, anchor.column);
     if (!total || !options.canEdit()) return false;
     const aggregate: TableTotalsFunction | undefined = TABLE_TOTALS.find(
-      (key) => TABLE_TOTALS_LABELS[key] === label
+      (key) => key === choice
     );
-    if (!aggregate && label !== 'None') return false;
+    if (!aggregate && choice !== 'none') return false;
     const above =
       store.cells()[
         formatCellAddress(tableDataRows(total.table).first, anchor.column)

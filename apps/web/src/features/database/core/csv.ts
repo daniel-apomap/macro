@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { DatabaseSchemaErrorCode } from '@service-storage/databases';
 import { err, ok, type Result } from 'neverthrow';
 import Papa from 'papaparse';
@@ -80,32 +81,24 @@ export function parseDatabaseCsv(
 
 export function databaseCsvMessage(failure: DatabaseCsvFailure): string {
   return match(failure)
-    .with(
-      { kind: 'too-large' },
-      () => `Choose a CSV smaller than ${MAX_CSV_BYTES / MEBIBYTE} MB.`
+    .with({ kind: 'too-large' }, () =>
+      t('databaseEditor.csvTooLarge', { max: MAX_CSV_BYTES / MEBIBYTE })
     )
-    .with(
-      { kind: 'malformed' },
-      ({ row, message }) => `CSV row ${row}: ${message}`
+    .with({ kind: 'malformed' }, ({ row, message }) =>
+      t('databaseEditor.csvMalformed', { row, message })
     )
-    .with({ kind: 'no-header' }, () => 'The CSV needs a header row.')
-    .with(
-      { kind: 'too-many-columns' },
-      () => `A CSV can contain up to ${MAX_CSV_COLUMNS} columns.`
+    .with({ kind: 'no-header' }, () => t('databaseEditor.csvNeedsHeader'))
+    .with({ kind: 'too-many-columns' }, () =>
+      t('databaseEditor.csvTooManyColumns', { max: MAX_CSV_COLUMNS })
     )
-    .with(
-      { kind: 'too-many-rows' },
-      () =>
-        `A CSV can contain up to ${MAX_CSV_ROWS.toLocaleString('en-US')} rows.`
+    .with({ kind: 'too-many-rows' }, () =>
+      t('databaseEditor.csvTooManyRows', { max: MAX_CSV_ROWS })
     )
-    .with(
-      { kind: 'long-column-name' },
-      ({ column }) =>
-        `Column ${column} has a name longer than ${MAX_COLUMN_NAME} characters.`
+    .with({ kind: 'long-column-name' }, ({ column }) =>
+      t('databaseEditor.csvColumnNameTooLong', { column, max: MAX_COLUMN_NAME })
     )
-    .with(
-      { kind: 'long-row' },
-      ({ row }) => `Row ${row} has more values than the header.`
+    .with({ kind: 'long-row' }, ({ row }) =>
+      t('databaseEditor.csvRowTooLong', { row })
     )
     .exhaustive();
 }
@@ -116,11 +109,10 @@ export function csvImportMessage(
 ): string {
   return match(errors[0])
     .with({ code: 'INVALID_SCHEMA' }, ({ message }) => message)
-    .with(
-      { code: 'NETWORK_ERROR' },
-      () => 'The CSV could not be sent. Check your connection and try again.'
+    .with({ code: 'NETWORK_ERROR' }, () =>
+      t('databaseEditor.csvImportNetworkFailed')
     )
-    .otherwise(() => 'Could not import the CSV. Please try again.');
+    .otherwise(() => t('databaseEditor.csvImportFailed'));
 }
 
 /** Papa Parse handles quoting, line endings, and formula-safe text exports. */

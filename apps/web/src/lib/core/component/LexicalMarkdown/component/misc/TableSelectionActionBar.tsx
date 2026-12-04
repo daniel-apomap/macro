@@ -4,6 +4,7 @@
  * menu for the clipboard and no format popup for table selections. On
  * desktop, merge/split live in the normal selection popup (FormatTools).
  */
+import { type PluralKey, type TranslationKey, t } from '@app/lib/i18n';
 import { ScopedPortal } from '@core/component/ScopedPortal';
 import { toast } from '@core/component/Toast/Toast';
 import {
@@ -175,7 +176,7 @@ export function TableSelectionActionBar() {
     const data = readSelectionData();
     if (!currentEditor || !data) return;
     if (!(await writeClipboardData(data))) {
-      toast.failure('Failed to cut cells');
+      toast.failure(t('markdownControls.cutCellsFailed'));
       return;
     }
     // Clear the selected cells via the same path as backspacing a table
@@ -190,7 +191,7 @@ export function TableSelectionActionBar() {
     const data = readSelectionData();
     if (!data) return;
     if (await writeClipboardData(data)) {
-      toast.success('Copied cells');
+      toast.success(t('markdownControls.cellsCopied'));
       // Dismiss the bar once the action is taken, like a normal menu.
       clearSelection();
     }
@@ -222,7 +223,7 @@ export function TableSelectionActionBar() {
     if (!currentEditor) return;
     const dataTransfer = await readClipboardAsDataTransfer();
     if (!dataTransfer) {
-      toast.failure('Nothing to paste');
+      toast.failure(t('markdownControls.nothingToPaste'));
       return;
     }
     currentEditor.update(() => {
@@ -236,7 +237,7 @@ export function TableSelectionActionBar() {
   });
 
   const barButton = (
-    label: string,
+    label: Exclude<TranslationKey, PluralKey>,
     icon: Component<ComponentProps<'svg'>>,
     onClick: () => void,
     danger?: boolean
@@ -245,14 +246,14 @@ export function TableSelectionActionBar() {
     return (
       <button
         type="button"
-        aria-label={label}
+        aria-label={t(label)}
         class="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm active:bg-accent/10"
         classList={{ 'text-failure': danger, 'text-ink-muted': !danger }}
         onPointerDown={(e) => e.preventDefault()}
         onClick={onClick}
       >
         <Icon class="size-4" />
-        {label}
+        {t(label)}
       </button>
     );
   };
@@ -282,20 +283,20 @@ export function TableSelectionActionBar() {
                 floatingOptions: { placement: 'top' },
               }}
             >
-              {barButton('Cut', ScissorsIcon, () =>
+              {barButton('markdownControls.cut', ScissorsIcon, () =>
                 fireAndForget(runCut(), 'markdown-table-actions')
               )}
-              {barButton('Copy', CopyIcon, () =>
+              {barButton('markdownControls.copy', CopyIcon, () =>
                 fireAndForget(runCopy(), 'markdown-table-actions')
               )}
-              {barButton('Paste', ClipboardIcon, () =>
+              {barButton('markdownControls.paste', ClipboardIcon, () =>
                 fireAndForget(runPaste(), 'markdown-table-actions')
               )}
               <Show when={isMultiCell()}>
-                {barButton('Merge', CornersInIcon, runMerge)}
+                {barButton('markdownControls.merge', CornersInIcon, runMerge)}
               </Show>
               <Show when={hasMergedCell()}>
-                {barButton('Split', CornersOutIcon, runSplit)}
+                {barButton('markdownControls.split', CornersOutIcon, runSplit)}
               </Show>
             </div>
           </Layer>

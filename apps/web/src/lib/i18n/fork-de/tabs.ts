@@ -1,0 +1,32 @@
+import type { PartialDictionary } from '../dictionary';
+
+export default {
+  tablist: 'Tabs',
+  newTab: 'Neuer Tab',
+  closeTab: 'Tab schließen',
+  nextTab: 'Nächster Tab',
+  previousTab: 'Vorheriger Tab',
+  goToTab: 'Zu Tab {{number}} wechseln',
+  goToLastTab: 'Zum letzten Tab wechseln',
+  viewTabNext: 'Nächster Tab',
+  viewTabPrevious: 'Vorheriger Tab',
+  viewTabGoTo: 'Zu {{label}} wechseln',
+  splitCount: {
+    one: '{{count}} Bereich',
+    other: '{{count}} Bereiche',
+  },
+  recordSections: 'Ansicht wechseln',
+  recordSection: 'Ansicht: {{section}}',
+  'record-overview': 'Übersicht',
+  'record-team': 'Team',
+  'record-emails': 'E-Mails',
+  'record-files': 'Dateien',
+  'record-tasks': 'Aufgaben',
+  'record-projects': 'Projekte',
+  'record-calls': 'Anrufe',
+  projectSections: 'Projektbereiche',
+  'project-overview': 'Übersicht',
+  'project-tasks': 'Aufgaben',
+  'project-time': 'Zeit',
+  projectFallbackName: 'Projekt',
+} satisfies NonNullable<PartialDictionary['tabs']>;

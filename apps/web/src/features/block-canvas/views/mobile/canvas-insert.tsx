@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { MobileDrawer } from '@components/app/mobile/MobileDrawer';
 import UploadSimple from '@icon/system/regular/upload-simple.svg';
 import { createSignal, ErrorBoundary, Show, Suspense } from 'solid-js';
@@ -34,7 +35,9 @@ function AssetPickerSheet(props: {
         <MobileDrawer.Content
           targetHeight={PICKER_HEIGHT}
           aria-label={
-            props.mode === 'reference' ? 'Insert reference' : 'Insert media'
+            props.mode === 'reference'
+              ? t('workspaceEditors.canvasInsertReference')
+              : t('workspaceEditors.canvasInsertMedia')
           }
         >
           <MobileDrawer.Handle />
@@ -48,14 +51,14 @@ function AssetPickerSheet(props: {
                       class="min-h-11 p-3 text-left text-ink-muted"
                       onClick={reset}
                     >
-                      Could not load files. Try again
+                      {t('workspaceEditors.canvasLoadFilesError')}
                     </button>
                   )}
                 >
                   <Suspense
                     fallback={
                       <p role="status" class="p-3 text-ink-muted">
-                        Loading files…
+                        {t('workspaceEditors.canvasLoadingFiles')}
                       </p>
                     }
                   >
@@ -74,7 +77,7 @@ function AssetPickerSheet(props: {
                           >
                             <UploadSimple class="size-4 shrink-0" />
                             <span class="min-w-0 flex-1 truncate">
-                              Upload media
+                              {t('workspaceEditors.canvasUploadMedia')}
                             </span>
                           </MobileDrawer.Item>
                         </div>

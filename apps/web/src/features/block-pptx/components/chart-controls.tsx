@@ -3,6 +3,7 @@
  * spreadsheet of categories and series), and the Chart Design tab.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import type {
   ChartGrouping,
   ChartOutline,
@@ -31,51 +32,74 @@ import { useRibbon } from './ribbon/ribbon';
 export interface ChartChoice {
   kind: EditableChartKind;
   grouping?: ChartGrouping;
-  label: string;
+  label: TranslationKey;
 }
 
-export const CHART_CHOICES: { group: string; choices: ChartChoice[] }[] = [
+export const CHART_CHOICES: {
+  group: TranslationKey;
+  choices: ChartChoice[];
+}[] = [
   {
-    group: 'Column',
+    group: 'slidePanels.columnChart',
     choices: [
-      { kind: 'column', grouping: 'clustered', label: 'Clustered column' },
-      { kind: 'column', grouping: 'stacked', label: 'Stacked column' },
+      {
+        kind: 'column',
+        grouping: 'clustered',
+        label: 'slidePanels.clusteredColumn',
+      },
+      {
+        kind: 'column',
+        grouping: 'stacked',
+        label: 'slidePanels.stackedColumn',
+      },
       {
         kind: 'column',
         grouping: 'percentStacked',
-        label: '100% stacked column',
+        label: 'slidePanels.percentStackedColumn',
       },
     ],
   },
   {
-    group: 'Bar',
+    group: 'slidePanels.barChart',
     choices: [
-      { kind: 'bar', grouping: 'clustered', label: 'Clustered bar' },
-      { kind: 'bar', grouping: 'stacked', label: 'Stacked bar' },
-      { kind: 'bar', grouping: 'percentStacked', label: '100% stacked bar' },
+      { kind: 'bar', grouping: 'clustered', label: 'slidePanels.clusteredBar' },
+      { kind: 'bar', grouping: 'stacked', label: 'slidePanels.stackedBar' },
+      {
+        kind: 'bar',
+        grouping: 'percentStacked',
+        label: 'slidePanels.percentStackedBar',
+      },
     ],
   },
   {
-    group: 'Line',
+    group: 'slidesEditor.line',
     choices: [
-      { kind: 'line', grouping: 'standard', label: 'Line' },
-      { kind: 'line', grouping: 'stacked', label: 'Stacked line' },
-      { kind: 'line', grouping: 'percentStacked', label: '100% stacked line' },
+      { kind: 'line', grouping: 'standard', label: 'slidesEditor.line' },
+      { kind: 'line', grouping: 'stacked', label: 'slidePanels.stackedLine' },
+      {
+        kind: 'line',
+        grouping: 'percentStacked',
+        label: 'slidePanels.percentStackedLine',
+      },
     ],
   },
   {
-    group: 'Area',
+    group: 'slidePanels.areaChart',
     choices: [
-      { kind: 'area', grouping: 'standard', label: 'Area' },
-      { kind: 'area', grouping: 'stacked', label: 'Stacked area' },
-      { kind: 'area', grouping: 'percentStacked', label: '100% stacked area' },
+      { kind: 'area', grouping: 'standard', label: 'slidePanels.areaChart' },
+      { kind: 'area', grouping: 'stacked', label: 'slidePanels.stackedArea' },
+      {
+        kind: 'area',
+        grouping: 'percentStacked',
+        label: 'slidePanels.percentStackedArea',
+      },
     ],
   },
   {
-    group: 'Pie',
+    group: 'slidePanels.pieChart',
     choices: [
-      { kind: 'pie', label: 'Pie' },
-      { kind: 'doughnut', label: 'Doughnut' },
+      { kind: 'pie', label: 'slidePanels.pieChart' },
+      { kind: 'doughnut', label: 'slidePanels.doughnutChart' },
     ],
   },
 ];
@@ -243,14 +267,14 @@ export function ChartGallery(props: {
       <For each={CHART_CHOICES}>
         {(group) => (
           <div>
-            <PopoverLabel>{group.group}</PopoverLabel>
+            <PopoverLabel>{t(group.group)}</PopoverLabel>
             <div class="flex gap-1 px-1">
               <For each={group.choices}>
                 {(choice) => (
                   <button
                     type="button"
-                    title={choice.label}
-                    aria-label={choice.label}
+                    title={t(choice.label)}
+                    aria-label={t(choice.label)}
                     data-testid={`pptx-chart-${choice.kind}-${choice.grouping ?? 'default'}`}
                     class="flex size-10 items-center justify-center rounded-md border border-edge-muted hover:border-accent hover:bg-ink/5"
                     classList={{
@@ -329,10 +353,23 @@ export function ChartDataEditor(props: {
     ];
   };
   const [grid, setGrid] = createSignal(initial());
-  const [error, setError] = createSignal<string>();
+  const [error, setError] = createSignal<{
+    value: string;
+    column: number;
+    seriesName: string;
+  }>();
   const [busy, setBusy] = createSignal(false);
   const rows = () => grid().length;
   const cols = () => grid()[0]?.length ?? 0;
+
+  const cellLabel = (r: number, c: number) => {
+    if (r === 0) return t('slidePanels.seriesName', { number: c });
+    if (c === 0) return t('slidePanels.numberedCategory', { number: r });
+    return t('slidePanels.chartDataCell', {
+      series: grid()[0][c] || t('slidePanels.numberedSeries', { number: c }),
+      category: grid()[r][0] || t('slidePanels.numberedRow', { number: r }),
+    });
+  };
 
   const setCell = (r: number, c: number, value: string) =>
     setGrid((g) =>
@@ -388,9 +425,7 @@ export function ChartDataEditor(props: {
       for (let r = 1; r < rows(); r++) {
         const v = parseNumber(g[r][c] ?? '');
         if (v === undefined) {
-          setError(
-            `"${g[r][c]}" in ${g[0][c] || `column ${c + 1}`} is not a number.`
-          );
+          setError({ value: g[r][c], column: c + 1, seriesName: g[0][c] });
           return;
         }
         values.push(v);
@@ -417,11 +452,11 @@ export function ChartDataEditor(props: {
         <div class="flex items-center justify-between">
           <h2 class="flex items-center gap-2 font-semibold text-ink text-sm">
             <TableIcon class="size-4" />
-            Edit chart data
+            {t('slidePanels.editChartData')}
           </h2>
           <Button
-            aria-label="Close"
-            tooltip="Close"
+            aria-label={t('common.close')}
+            tooltip={t('common.close')}
             size="icon-sm"
             variant="ghost"
             onClick={props.onClose}
@@ -431,9 +466,7 @@ export function ChartDataEditor(props: {
         </div>
         <Show when={chart() && !chart()!.editable}>
           <p class="rounded-md bg-ink/5 p-2 text-ink-muted text-xs">
-            This chart's data can't be changed here (combination charts and
-            scatter, bubble, stock, surface, and radar charts are not supported
-            yet).
+            {t('slidePanels.unsupportedChartData')}
           </p>
         </Show>
         <div class="max-h-[55vh] overflow-auto rounded-md border border-edge-muted">
@@ -463,13 +496,7 @@ export function ChartDataEditor(props: {
                               classList={{
                                 'text-right tabular-nums': r > 0 && c > 0,
                               }}
-                              aria-label={
-                                r === 0
-                                  ? `Series ${c} name`
-                                  : c === 0
-                                    ? `Category ${r}`
-                                    : `${grid()[0][c] || `Series ${c}`}, ${grid()[r][0] || `row ${r}`}`
-                              }
+                              aria-label={cellLabel(r, c)}
                               data-testid={`pptx-chart-cell-${r}-${c}`}
                               value={value()}
                               disabled={props.readonly}
@@ -503,7 +530,11 @@ export function ChartDataEditor(props: {
                         <button
                           type="button"
                           class="invisible flex size-7 items-center justify-center text-ink-muted hover:text-failure group-hover:visible"
-                          aria-label={`Remove ${grid()[r][0] || `row ${r}`}`}
+                          aria-label={t('slidePanels.removeChartItem', {
+                            name:
+                              grid()[r][0] ||
+                              t('slidePanels.numberedRow', { number: r }),
+                          })}
                           onClick={() => removeRow(r)}
                         >
                           <Trash class="size-3.5" />
@@ -522,10 +553,16 @@ export function ChartDataEditor(props: {
                         <button
                           type="button"
                           class="text-ink-muted text-xs hover:text-failure"
-                          aria-label={`Remove ${grid()[0][i + 1] || 'series'}`}
+                          aria-label={
+                            grid()[0][i + 1]
+                              ? t('slidePanels.removeChartItem', {
+                                  name: grid()[0][i + 1],
+                                })
+                              : t('slidePanels.removeSeries')
+                          }
                           onClick={() => removeSeries(i + 1)}
                         >
-                          Remove
+                          {t('slidePanels.remove')}
                         </button>
                       </Show>
                     </td>
@@ -536,7 +573,16 @@ export function ChartDataEditor(props: {
           </table>
         </div>
         <Show when={error()}>
-          <p class="text-failure text-xs">{error()}</p>
+          {(issue) => (
+            <p class="text-failure text-xs">
+              {t('slidePanels.invalidChartNumber', {
+                value: issue().value,
+                column:
+                  issue().seriesName ||
+                  t('slidePanels.numberedColumn', { number: issue().column }),
+              })}
+            </p>
+          )}
         </Show>
         <div class="flex items-center gap-2">
           <Button
@@ -546,7 +592,7 @@ export function ChartDataEditor(props: {
             onClick={addRow}
           >
             <Plus class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-            Category
+            {t('slidePanels.category')}
           </Button>
           <Button
             size="sm"
@@ -555,13 +601,13 @@ export function ChartDataEditor(props: {
             onClick={addSeries}
           >
             <Plus class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-            Series
+            {t('slidePanels.series')}
           </Button>
           <span class="flex-1 text-ink-muted text-xs">
-            Tip: paste cells from a spreadsheet.
+            {t('slidePanels.pasteChartDataTip')}
           </span>
           <Button size="sm" variant="ghost" onClick={props.onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             size="sm"
@@ -572,7 +618,7 @@ export function ChartDataEditor(props: {
             }
             onClick={() => fireAndForget(apply(), 'pptx-editor')}
           >
-            Apply
+            {t('slidesEditor.apply')}
           </Button>
         </div>
       </div>
@@ -580,12 +626,12 @@ export function ChartDataEditor(props: {
   );
 }
 
-const LEGEND_POSITIONS: [LegendPosition | 'none', string][] = [
-  ['none', 'None'],
-  ['right', 'Right'],
-  ['top', 'Top'],
-  ['left', 'Left'],
-  ['bottom', 'Bottom'],
+const LEGEND_POSITIONS: [LegendPosition | 'none', TranslationKey][] = [
+  ['none', 'slidesEditor.none'],
+  ['right', 'slidesEditor.right'],
+  ['top', 'slidesEditor.top'],
+  ['left', 'slidesEditor.left'],
+  ['bottom', 'slidesEditor.bottom'],
 ];
 
 /** The contextual Chart Design tab for the selected chart. */
@@ -605,28 +651,28 @@ export function ChartDesignTab(props: {
     const base = accents();
     const colorful = base.map(([slot]) => slot);
     const mono = base.map(([slot, css]) => ({
-      label: `Monochromatic ${slot.replace('accent', 'accent ')}`,
+      accent: slot.replace('accent', ''),
       colors: [1, 0.75, 0.5, 0.4, 0.6, 0.8].map((m, i) =>
         i < 3
           ? modulate(css.replace('#', ''), m)
           : modulate(css.replace('#', ''), m, 1 - m)
       ),
     }));
-    return [{ label: 'Colorful', colors: colorful }, ...mono];
+    return [{ accent: undefined, colors: colorful }, ...mono];
   };
   return (
     <>
-      <RibbonGroup label="Chart layouts">
+      <RibbonGroup label={t('slidePanels.chartLayouts')}>
         <RibbonPopover
-          label="Chart title"
-          text="Title"
-          icon={<span class="sr-only">Title</span>}
+          label={t('slidePanels.chartTitle')}
+          text={t('slidePanels.title')}
+          icon={<span class="sr-only">{t('slidePanels.title')}</span>}
           disabled={ro()}
         >
           {(close) => (
             <div class="flex w-56 flex-col gap-1">
               <PopoverItem
-                label="None"
+                label={t('slidesEditor.none')}
                 onClick={() => {
                   close();
                   fireAndForget(c.formatChart({ title: '' }), 'pptx-editor');
@@ -646,22 +692,22 @@ export function ChartDesignTab(props: {
               >
                 <input
                   name="title"
-                  aria-label="Chart title"
+                  aria-label={t('slidePanels.chartTitle')}
                   value={chart()?.title ?? 'Chart title'}
                   class="h-7 min-w-0 flex-1 rounded-md border border-edge-muted bg-input px-2 text-xs"
                   onKeyDown={(e) => e.stopPropagation()}
                 />
                 <Button size="xs" variant="secondary" type="submit">
-                  Set
+                  {t('slidePanels.set')}
                 </Button>
               </form>
             </div>
           )}
         </RibbonPopover>
         <RibbonPopover
-          label="Legend"
-          text="Legend"
-          icon={<span class="sr-only">Legend</span>}
+          label={t('slidePanels.legend')}
+          text={t('slidePanels.legend')}
+          icon={<span class="sr-only">{t('slidePanels.legend')}</span>}
           disabled={ro()}
         >
           {(close) => (
@@ -669,7 +715,7 @@ export function ChartDesignTab(props: {
               <For each={LEGEND_POSITIONS}>
                 {([pos, label]) => (
                   <PopoverItem
-                    label={label}
+                    label={t(label)}
                     active={(chart()?.legend ?? 'none') === pos}
                     onClick={() => {
                       close();
@@ -685,7 +731,7 @@ export function ChartDesignTab(props: {
           )}
         </RibbonPopover>
         <RibbonTextButton
-          aria-label="Data labels"
+          aria-label={t('slidePanels.dataLabels')}
           variant={chart()?.dataLabels ? 'primary' : 'ghost'}
           aria-pressed={!!chart()?.dataLabels}
           disabled={ro()}
@@ -696,13 +742,13 @@ export function ChartDesignTab(props: {
             )
           }
         >
-          Data labels
+          {t('slidePanels.dataLabels')}
         </RibbonTextButton>
       </RibbonGroup>
-      <RibbonGroup label="Chart styles">
+      <RibbonGroup label={t('slidePanels.chartStyles')}>
         <RibbonPopover
-          label="Change colors"
-          text="Colors"
+          label={t('slidePanels.changeColors')}
+          text={t('slidesEditor.colors')}
           icon={
             <span class="flex gap-px">
               <For each={accents().slice(0, 3)}>
@@ -753,7 +799,11 @@ export function ChartDesignTab(props: {
                         }}
                       </For>
                     </span>
-                    {p.label}
+                    {p.accent === undefined
+                      ? t('slidePanels.colorful')
+                      : t('slidePanels.monochromaticAccent', {
+                          number: p.accent,
+                        })}
                   </button>
                 )}
               </For>
@@ -761,22 +811,22 @@ export function ChartDesignTab(props: {
           )}
         </RibbonPopover>
       </RibbonGroup>
-      <RibbonGroup label="Data">
+      <RibbonGroup label={t('slidePanels.data')}>
         <RibbonTextButton
-          aria-label="Edit data"
+          aria-label={t('slidePanels.editData')}
           disabled={ro()}
           data-testid="pptx-chart-edit-data"
           onClick={props.onEditData}
         >
           <TableIcon />
-          Edit data
+          {t('slidePanels.editData')}
         </RibbonTextButton>
       </RibbonGroup>
-      <RibbonGroup label="Type">
+      <RibbonGroup label={t('slidePanels.type')}>
         <RibbonPopover
-          label="Change chart type"
-          text="Change chart type"
-          icon={<span class="sr-only">Change chart type</span>}
+          label={t('slidePanels.changeChartType')}
+          text={t('slidePanels.changeChartType')}
+          icon={<span class="sr-only">{t('slidePanels.changeChartType')}</span>}
           disabled={ro() || !chart()?.editable}
           testId="pptx-chart-type"
         >

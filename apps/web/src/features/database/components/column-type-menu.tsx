@@ -1,3 +1,4 @@
+import { type TranslationKey, t } from '@app/lib/i18n';
 import CaretRightIcon from '@icon/system/regular/caret-right.svg';
 import CheckIcon from '@icon/system/regular/check.svg';
 import DatabaseIcon from '@icon/system/regular/database.svg';
@@ -18,24 +19,67 @@ import {
 import type { DatabaseViewColumn } from '../core/database-view';
 import { PropertyIcon } from './property-icon';
 
-const types: { label: string; to: DatabaseColumnKind }[] = [
-  { label: 'Text', to: { type: 'text' } },
-  { label: 'Number', to: { type: 'number' } },
-  { label: 'Percentage', to: { type: 'percentage' } },
-  { label: 'Select', to: { type: 'select', multi: false } },
-  { label: 'Multi-select', to: { type: 'select', multi: true } },
-  { label: 'Date', to: { type: 'date' } },
-  { label: 'Time range', to: { type: 'date_range' } },
-  { label: 'Checkbox', to: { type: 'boolean' } },
-  { label: 'URL', to: { type: 'link' } },
-  { label: 'People', to: { type: 'entity', target: 'USER', multi: false } },
+type ColumnTypeLabelKey = Extract<
+  TranslationKey,
+  `databaseEditor.type${string}`
+>;
+
+const types: {
+  label: string;
+  labelKey: ColumnTypeLabelKey;
+  to: DatabaseColumnKind;
+}[] = [
+  { label: 'Text', labelKey: 'databaseEditor.typeText', to: { type: 'text' } },
+  {
+    label: 'Number',
+    labelKey: 'databaseEditor.typeNumber',
+    to: { type: 'number' },
+  },
+  {
+    label: 'Percentage',
+    labelKey: 'databaseEditor.typePercentage',
+    to: { type: 'percentage' },
+  },
+  {
+    label: 'Select',
+    labelKey: 'databaseEditor.typeSelect',
+    to: { type: 'select', multi: false },
+  },
+  {
+    label: 'Multi-select',
+    labelKey: 'databaseEditor.typeMultiSelect',
+    to: { type: 'select', multi: true },
+  },
+  { label: 'Date', labelKey: 'databaseEditor.typeDate', to: { type: 'date' } },
+  {
+    label: 'Time range',
+    labelKey: 'databaseEditor.typeTimeRange',
+    to: { type: 'date_range' },
+  },
+  {
+    label: 'Checkbox',
+    labelKey: 'databaseEditor.typeCheckbox',
+    to: { type: 'boolean' },
+  },
+  { label: 'URL', labelKey: 'databaseEditor.typeUrl', to: { type: 'link' } },
+  {
+    label: 'People',
+    labelKey: 'databaseEditor.typePeople',
+    to: { type: 'entity', target: 'USER', multi: false },
+  },
   {
     label: 'Documents',
+    labelKey: 'databaseEditor.typeDocuments',
     to: { type: 'entity', target: 'DOCUMENT', multi: false },
   },
-  { label: 'Tasks', to: { type: 'entity', target: 'TASK', multi: false } },
+  {
+    label: 'Tasks',
+    labelKey: 'databaseEditor.typeTasks',
+    to: { type: 'entity', target: 'TASK', multi: false },
+  },
   {
     label: 'Projects',
+    labelKey: 'databaseEditor.typeProjects',
     to: { type: 'entity', target: 'INITIATIVE', multi: false },
   },
 ];
@@ -46,6 +90,8 @@ export type DatabaseColumnConversionChoice = Omit<
   'columnName'
 > & {
   cast: Extract<DatabaseColumnCast, { verdict: 'checked' }>;
+  /** Localize the menu label, but keep the name suffix sent to the host. */
+  labelKey?: ColumnTypeLabelKey;
 };
 
 export type ColumnTypeMenuProps = {
@@ -104,10 +150,9 @@ export function createColumnTypeChoices(
   // Keep a multi-valued reference column represented by its current menu item.
   const menuTypes = () => {
     if (props.column.formula)
-      return [
-        { label: 'Number', to: { type: 'number' as const } },
-        { label: 'Percentage', to: { type: 'percentage' as const } },
-      ];
+      return types.filter(
+        ({ to }) => to.type === 'number' || to.type === 'percentage'
+      );
     return types.map((item) =>
       item.to.type === 'entity' &&
       props.column.dataType === 'ENTITY' &&
@@ -139,11 +184,15 @@ export function createColumnTypeChoices(
         tables: offeredTables(database.tables),
       }))
       .filter((database) => database.tables.length > 0);
-  const choose = (label: string, to: DatabaseColumnKind) => {
+  const choose = (
+    label: string,
+    to: DatabaseColumnKind,
+    labelKey?: ColumnTypeLabelKey
+  ) => {
     if (protectedType() || selected(to)) return;
     const cast = castOf(to);
     if (misfits(cast)) {
-      props.onConvertToNewColumn?.({ to, label, cast });
+      props.onConvertToNewColumn?.({ to, label, labelKey, cast });
       return;
     }
     const read = casts?.();
@@ -168,14 +217,16 @@ export function createColumnTypeChoices(
     /** Other databases with a table a relation can point at. */
     databases: () => (props.column.formula ? [] : offeredDatabases()),
     /** The column's type as the list names it; undefined for one it does not list. */
-    currentLabel: () =>
-      menuTypes().find((type) => selected(type.to))?.label ??
-      [
+    currentLabel: () => {
+      const current = menuTypes().find((type) => selected(type.to));
+      if (current) return t(current.labelKey);
+      return [
         ...(props.tables?.here ?? []),
         ...(props.tables?.elsewhere ?? []).flatMap(
           (database) => database.tables
         ),
-      ].find((table) => selected(relationTo(table)))?.name,
+      ].find((table) => selected(relationTo(table)))?.name;
+    },
   };
 }
 
@@ -185,7 +236,7 @@ export function castDescription(
 ): string | undefined {
   if (!misfits(cast)) return undefined;
 
-  return [cast.summary, 'Converts into a new column']
+  return [cast.summary, t('databaseEditor.convertsToNewColumn')]
     .filter((part) => !!part)
     .join(' · ');
 }
@@ -210,7 +261,9 @@ export function ColumnTypeMenu(props: ColumnTypeMenuProps) {
     <Dropdown.Sub open={open()} onOpenChange={setOpen}>
       <Dropdown.SubTrigger
         disabled={protectedType()}
-        title={protectedType() ? 'This column’s type is protected.' : undefined}
+        title={
+          protectedType() ? t('databaseEditor.columnTypeProtected') : undefined
+        }
       >
         <PropertyIcon
           type={props.column.dataType}
@@ -218,13 +271,15 @@ export function ColumnTypeMenu(props: ColumnTypeMenuProps) {
           relation={!!props.column.relation}
           percentage={!!props.column.percentage}
         />
-        <span class="flex-1">Change type</span>
+        <span class="flex-1">{t('databaseEditor.changeType')}</span>
         <CaretRightIcon class="size-3" />
       </Dropdown.SubTrigger>
       <Dropdown.SubContent class="w-60 max-h-[min(28rem,80vh)] overflow-y-auto">
         <Show when={checking()}>
           <Dropdown.Item disabled>
-            <span class="text-xs text-ink-muted">Checking values…</span>
+            <span class="text-xs text-ink-muted">
+              {t('databaseEditor.checkingValues')}
+            </span>
           </Dropdown.Item>
         </Show>
         <Show when={!checking()}>
@@ -232,7 +287,7 @@ export function ColumnTypeMenu(props: ColumnTypeMenuProps) {
             <For each={choices.types()}>
               {(type) => (
                 <TypeItem
-                  label={type.label}
+                  label={t(type.labelKey)}
                   cast={castOf(type.to)}
                   icon={
                     <PropertyIcon
@@ -242,7 +297,7 @@ export function ColumnTypeMenu(props: ColumnTypeMenuProps) {
                     />
                   }
                   selected={selected(type.to)}
-                  onSelect={() => choose(type.label, type.to)}
+                  onSelect={() => choose(type.label, type.to, type.labelKey)}
                 />
               )}
             </For>
@@ -256,7 +311,7 @@ export function ColumnTypeMenu(props: ColumnTypeMenuProps) {
                 >
                   <FunctionIcon class="size-3.5 shrink-0 text-ink-muted" />
                   <Dropdown.ItemLabel class="flex-1">
-                    Formula
+                    {t('databaseEditor.formula')}
                   </Dropdown.ItemLabel>
                 </Dropdown.Item>
               </Dropdown.Group>
@@ -264,13 +319,17 @@ export function ColumnTypeMenu(props: ColumnTypeMenuProps) {
           </Show>
           <Show when={choices.tablesHere().length}>
             <Dropdown.Group>
-              <Dropdown.GroupLabel>Related table</Dropdown.GroupLabel>
+              <Dropdown.GroupLabel>
+                {t('databaseEditor.relatedTable')}
+              </Dropdown.GroupLabel>
               <For each={choices.tablesHere()}>{relationItem}</For>
             </Dropdown.Group>
           </Show>
           <Show when={choices.databases().length}>
             <Dropdown.Group>
-              <Dropdown.GroupLabel>Other databases</Dropdown.GroupLabel>
+              <Dropdown.GroupLabel>
+                {t('databaseEditor.otherDatabases')}
+              </Dropdown.GroupLabel>
               <For each={choices.databases()}>
                 {(database) => (
                   <Dropdown.Sub>

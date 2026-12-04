@@ -3,6 +3,7 @@
  * slide, and the in-place animation preview.
  */
 
+import { t } from '@app/lib/i18n';
 import type {
   AnimationOutline,
   DeckOutline,
@@ -19,13 +20,13 @@ import X from '@icon/system/regular/x.svg';
 import { Button } from '@ui/components/Button';
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import type { PresentationEngine } from '../context/pptx-editor-context';
-import { clickNumbers, effectLabel } from '../core/animation-catalog';
+import { clickNumbers } from '../core/animation-catalog';
 import {
   buildTimeline,
   clickSteps,
   groupLength,
 } from '../core/animation-timeline';
-import { AnimationIcon } from './ribbon/animations-tab';
+import { AnimationIcon, localizedEffectLabel } from './ribbon/animations-tab';
 import type { RibbonEnv } from './ribbon/ribbon';
 import { ShowCanvas } from './show-canvas';
 
@@ -45,10 +46,13 @@ function findShape(
 /** What a pane row says the animation acts on. */
 function targetName(slide: SlideOutline, a: AnimationOutline): string {
   const shape = findShape(slide.shapes, a.shapeId);
-  const name = shape?.name ?? `Shape ${a.shapeId}`;
+  const name =
+    shape?.name ?? t('slidePanels.numberedShape', { number: a.shapeId });
   if (a.paragraph === undefined) return name;
   const text = shape?.paragraphs?.[a.paragraph]?.text.trim();
-  return text ? `${name}: ${text}` : `${name}: paragraph ${a.paragraph + 1}`;
+  return text
+    ? `${name}: ${text}`
+    : t('slidePanels.shapeParagraph', { name, number: a.paragraph + 1 });
 }
 
 export function AnimationPane(props: {
@@ -66,13 +70,15 @@ export function AnimationPane(props: {
     <aside
       class="flex w-72 shrink-0 flex-col border-edge-muted border-l bg-panel"
       data-testid="pptx-animation-pane"
-      aria-label="Animation pane"
+      aria-label={t('slideRibbon.animationPane')}
     >
       <div class="flex h-9 items-center justify-between border-edge-muted border-b px-3">
-        <span class="font-semibold text-ink text-sm">Animation Pane</span>
+        <span class="font-semibold text-ink text-sm">
+          {t('slideRibbon.animationPane')}
+        </span>
         <Button
-          aria-label="Close"
-          tooltip="Close"
+          aria-label={t('common.close')}
+          tooltip={t('common.close')}
           size="icon-sm"
           variant="ghost"
           onClick={props.onClose}
@@ -89,14 +95,14 @@ export function AnimationPane(props: {
           onClick={anim.preview}
         >
           <Play class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-          Play All
+          {t('slidePanels.playAll')}
         </Button>
         <div class="flex-1" />
         <Button
-          aria-label="Move earlier"
+          aria-label={t('slideRibbon.moveEarlier')}
           size="icon-sm"
           variant="ghost"
-          tooltip="Move Earlier"
+          tooltip={t('slideRibbon.moveEarlier')}
           disabled={ro() || (anim.picked() ?? 0) === 0}
           onClick={() => {
             const i = anim.picked();
@@ -110,10 +116,10 @@ export function AnimationPane(props: {
           <ArrowUp class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
         </Button>
         <Button
-          aria-label="Move later"
+          aria-label={t('slideRibbon.moveLater')}
           size="icon-sm"
           variant="ghost"
-          tooltip="Move Later"
+          tooltip={t('slideRibbon.moveLater')}
           disabled={
             ro() ||
             anim.picked() === undefined ||
@@ -136,8 +142,7 @@ export function AnimationPane(props: {
           when={animations().length > 0}
           fallback={
             <p class="p-3 text-ink-muted text-xs">
-              Select an object on the slide and pick an effect on the Animations
-              tab to animate it.
+              {t('slidePanels.noAnimations')}
             </p>
           }
         >
@@ -172,15 +177,20 @@ export function AnimationPane(props: {
                   </Show>
                 </span>
                 <AnimationIcon class={a.class} />
-                <span class="min-w-0 flex-1 truncate" title={effectLabel(a)}>
+                <span
+                  class="min-w-0 flex-1 truncate"
+                  title={localizedEffectLabel(a)}
+                >
                   {targetName(env.slide()!, a)}
                 </span>
-                <span class="shrink-0 text-ink-muted">{effectLabel(a)}</span>
+                <span class="shrink-0 text-ink-muted">
+                  {localizedEffectLabel(a)}
+                </span>
                 <Show when={!ro()}>
                   <button
                     type="button"
                     class="hidden rounded p-0.5 text-ink-muted hover:text-ink group-hover:block"
-                    aria-label="Remove animation"
+                    aria-label={t('slidePanels.removeAnimation')}
                     data-testid="pptx-animation-remove"
                     onClick={(e) => {
                       e.stopPropagation();

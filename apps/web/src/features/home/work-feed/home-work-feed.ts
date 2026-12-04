@@ -6,6 +6,7 @@ import {
 } from '@app/features/soup';
 import { withEntityNotifications } from '@app/features/soup/entity-notifications';
 import { useFeatureFlag } from '@app/lib/analytics/posthog';
+import { t } from '@app/lib/i18n';
 import { useGlobalNotificationSource } from '@components/app/GlobalAppState';
 import { enableSupportedSoupForeignEntities } from '@core/constant/featureFlags';
 import type { EntityData, WithNotification } from '@entity';
@@ -153,7 +154,7 @@ export function useWorkFeedHomeDataSource(
         : undefined,
     warning: () =>
       enabled() && feed.query.error && entities().items.length > 0
-        ? 'Home could not be refreshed.'
+        ? t('workspaceHome.refreshFailed')
         : undefined,
     loadMore: async () => {
       if (!hasMore()) return;

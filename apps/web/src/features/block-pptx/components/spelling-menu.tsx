@@ -3,6 +3,7 @@
  * Ignore All and Add to Dictionary, as in PowerPoint.
  */
 
+import { t } from '@app/lib/i18n';
 import { MenuItem, MenuSeparator } from '@core/component/ContextMenu';
 import { For, Show } from 'solid-js';
 
@@ -22,7 +23,9 @@ export function SpellingMenuItems(props: { menu: SpellingMenu }) {
     <>
       <For
         each={m().suggestions}
-        fallback={<MenuItem text="(No Spelling Suggestions)" disabled />}
+        fallback={
+          <MenuItem text={t('slidePanels.noSpellingSuggestions')} disabled />
+        }
       >
         {(s) => (
           <MenuItem
@@ -41,14 +44,18 @@ export function SpellingMenuItems(props: { menu: SpellingMenu }) {
       </For>
       <MenuItem
         text={
-          <span data-testid="pptx-spelling-menu-ignore-all">Ignore All</span>
+          <span data-testid="pptx-spelling-menu-ignore-all">
+            {t('slidePanels.ignoreAll')}
+          </span>
         }
         onClick={() => m().ignoreAll()}
       />
       <Show when={!m().readonly}>
         <MenuItem
           text={
-            <span data-testid="pptx-spelling-menu-add">Add to Dictionary</span>
+            <span data-testid="pptx-spelling-menu-add">
+              {t('slidePanels.addToDictionary')}
+            </span>
           }
           onClick={() => m().addToDictionary()}
         />

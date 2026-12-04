@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import EmptyStateNoFilterMatchGraphic from '@design/empty-state-no-filter-match.svg';
 import PlusIcon from '@icon/system/regular/plus.svg';
@@ -35,7 +36,7 @@ export function NewBoardGroup(props: {
         ? inferDatabaseNumber(entered)
         : undefined;
     if (props.column.dataType === 'SELECT_NUMBER' && number === undefined) {
-      setError('Enter a valid number for this group.');
+      setError(t('databaseEditor.enterGroupNumber'));
       return;
     }
     const label = number === undefined ? entered : String(number);
@@ -45,7 +46,7 @@ export function NewBoardGroup(props: {
         props.column.options.map((option) => option.label)
       )
     ) {
-      setError('A group with this name already exists.');
+      setError(t('databaseEditor.groupNameTaken'));
       return;
     }
     setPending(true);
@@ -61,7 +62,7 @@ export function NewBoardGroup(props: {
     );
   }
   return (
-    <KanbanBoard.ColumnPlaceholder aria-label="New group">
+    <KanbanBoard.ColumnPlaceholder aria-label={t('databaseEditor.newGroup')}>
       <div aria-hidden="true" class="h-20 w-32 shrink-0 text-ink-extra-muted">
         <EmptyStateNoFilterMatchGraphic class="size-full" />
       </div>
@@ -69,7 +70,9 @@ export function NewBoardGroup(props: {
         when={adding()}
         fallback={
           <>
-            <h2 class="text-sm font-medium">Create a group</h2>
+            <h2 class="text-sm font-medium">
+              {t('databaseEditor.createGroup')}
+            </h2>
             <Button
               size="sm"
               variant="secondary"
@@ -81,7 +84,7 @@ export function NewBoardGroup(props: {
               }}
             >
               <PlusIcon class="size-3.5" />
-              New group
+              {t('databaseEditor.newGroup')}
             </Button>
           </>
         }
@@ -91,17 +94,17 @@ export function NewBoardGroup(props: {
           onSubmit={(event) => fireAndForget(save(event), 'database')}
         >
           <p class="mb-2 block text-xs font-medium text-ink-muted">
-            New {props.column.name.toLowerCase()} group
+            {t('databaseEditor.newGroupFor', { name: props.column.name })}
           </p>
           <input
             ref={input}
             value={draft()}
             maxlength={200}
-            aria-label="New group name"
+            aria-label={t('databaseEditor.newGroupName')}
             placeholder={
               props.column.dataType === 'SELECT_NUMBER'
-                ? 'Enter a number…'
-                : 'Group name…'
+                ? t('databaseEditor.enterNumber')
+                : t('databaseEditor.groupNamePlaceholder')
             }
             readOnly={pending()}
             class="w-full rounded-md border border-edge-muted bg-input px-2.5 py-2 text-xs outline-none focus:border-ink/50"
@@ -128,7 +131,7 @@ export function NewBoardGroup(props: {
               disabled={pending()}
               onClick={cancel}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               size="sm"
@@ -136,7 +139,9 @@ export function NewBoardGroup(props: {
               variant="primary"
               disabled={pending() || !draft().trim()}
             >
-              {pending() ? 'Adding…' : 'Add group'}
+              {pending()
+                ? t('databaseEditor.adding')
+                : t('databaseEditor.addGroup')}
             </Button>
           </div>
         </form>

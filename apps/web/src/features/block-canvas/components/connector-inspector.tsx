@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { ConnectorStyle } from '@macro-inc/graphics';
 import { For } from 'solid-js';
 import {
@@ -13,16 +14,16 @@ export function ConnectorInspector(props: {
   onChange: (patch: Partial<ConnectorStyle>) => void;
 }) {
   return (
-    <InspectorSection title="Connection">
-      <InspectorField label="Route">
+    <InspectorSection title={t('workspaceEditors.canvasConnection')}>
+      <InspectorField label={t('workspaceEditors.canvasRoute')}>
         <InspectorSelect
-          label="Connector route"
+          label={t('workspaceEditors.canvasConnectorRoute')}
           value={props.value.route}
           renderIcon={(route) => <ConnectorRouteIcon route={route} />}
           options={[
-            { value: 'straight', label: 'Straight' },
-            { value: 'stepped', label: 'Elbow' },
-            { value: 'smooth', label: 'Smooth' },
+            { value: 'straight', label: t('workspaceEditors.canvasStraight') },
+            { value: 'stepped', label: t('workspaceEditors.canvasElbow') },
+            { value: 'smooth', label: t('workspaceEditors.canvasSmooth') },
           ]}
           onChange={(route) => props.onChange({ route })}
         />
@@ -30,13 +31,19 @@ export function ConnectorInspector(props: {
       <div class="grid grid-cols-2 gap-2">
         <For each={['startHead', 'endHead'] as const}>
           {(key) => (
-            <InspectorField label={key === 'startHead' ? 'Start' : 'End'}>
+            <InspectorField
+              label={t(
+                key === 'startHead'
+                  ? 'workspaceEditors.canvasStart'
+                  : 'workspaceEditors.canvasEnd'
+              )}
+            >
               <InspectorSelect
-                label={
+                label={t(
                   key === 'startHead'
-                    ? 'Connector start style'
-                    : 'Connector end style'
-                }
+                    ? 'workspaceEditors.canvasConnectorStartStyle'
+                    : 'workspaceEditors.canvasConnectorEndStyle'
+                )}
                 value={props.value[key]}
                 renderIcon={(head) => (
                   <ConnectorEndpointIcon
@@ -45,11 +52,17 @@ export function ConnectorInspector(props: {
                   />
                 )}
                 options={[
-                  { value: 'none', label: 'None' },
-                  { value: 'arrow', label: 'Arrow' },
-                  { value: 'arrow-filled', label: 'Filled arrow' },
-                  { value: 'circle', label: 'Dot' },
-                  { value: 'circle-small', label: 'Small dot' },
+                  { value: 'none', label: t('workspaceEditors.canvasNone') },
+                  { value: 'arrow', label: t('workspaceEditors.canvasArrow') },
+                  {
+                    value: 'arrow-filled',
+                    label: t('workspaceEditors.canvasFilledArrow'),
+                  },
+                  { value: 'circle', label: t('workspaceEditors.canvasDot') },
+                  {
+                    value: 'circle-small',
+                    label: t('workspaceEditors.canvasSmallDot'),
+                  },
                 ]}
                 onChange={(value) => props.onChange({ [key]: value })}
               />

@@ -13,6 +13,7 @@ import {
   withEntityNotifications,
 } from '@app/features/soup/entity-notifications';
 import { useFeatureFlag } from '@app/lib/analytics/posthog';
+import { t } from '@app/lib/i18n';
 import { useGlobalNotificationSource } from '@components/app/GlobalAppState';
 import {
   enableInboxNotifiedSort,
@@ -477,9 +478,9 @@ function useSoupHomeDataSource(
     warning: () => {
       if (usesServiceSearch() || (shownEntities().length === 0 && !hasMore()))
         return undefined;
-      if (query.error) return 'Notifications could not be refreshed.';
+      if (query.error) return t('workspaceHome.refreshNotificationsFailed');
       if (mergeRecents() && recentQuery.error)
-        return 'Recent activity could not be refreshed.';
+        return t('workspaceHome.refreshActivityFailed');
       return undefined;
     },
     hasMore,

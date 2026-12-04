@@ -3,6 +3,7 @@
  * way PowerPoint's font boxes work.
  */
 
+import { t } from '@app/lib/i18n';
 import CaretDown from '@icon/system/regular/caret-down.svg';
 import { Popover } from '@kobalte/core/popover';
 import { createMemo, createSignal, For, Show } from 'solid-js';
@@ -113,7 +114,7 @@ function Combo(props: {
         <button
           type="button"
           tabIndex={-1}
-          aria-label={`${props.label} list`}
+          aria-label={t('slidesEditor.optionsList', { label: props.label })}
           disabled={props.disabled}
           class="flex h-full items-center px-0.5 text-ink-muted hover:text-ink"
           onMouseDown={(e) => e.preventDefault()}
@@ -170,7 +171,7 @@ export function FontPicker(props: {
   );
   return (
     <Combo
-      label="Font"
+      label={t('slidesEditor.font')}
       testId="pptx-font-family"
       value={shown()}
       width="7.5rem"
@@ -184,20 +185,22 @@ export function FontPicker(props: {
           <div class="w-60">
             <Show when={props.themeFonts && !filter}>
               <div class="px-2 pt-1 pb-0.5 text-ink-muted text-xs">
-                Theme fonts
+                {t('slidesEditor.themeFonts')}
               </div>
               {item('+mj-lt', props.themeFonts!.major, close)}
               {item('+mn-lt', props.themeFonts!.minor, close)}
             </Show>
             <Show when={(props.recent ?? []).filter(match).length > 0}>
               <div class="px-2 pt-1 pb-0.5 text-ink-muted text-xs">
-                Recently used
+                {t('slidesEditor.recentlyUsed')}
               </div>
               <For each={(props.recent ?? []).filter(match)}>
                 {(f) => item(f, f, close)}
               </For>
             </Show>
-            <div class="px-2 pt-1 pb-0.5 text-ink-muted text-xs">All fonts</div>
+            <div class="px-2 pt-1 pb-0.5 text-ink-muted text-xs">
+              {t('slidesEditor.allFonts')}
+            </div>
             <For each={common}>{(f) => item(f, f, close)}</For>
           </div>
         );
@@ -217,7 +220,7 @@ export function FontSizePicker(props: {
   );
   return (
     <Combo
-      label="Font size"
+      label={t('slidesEditor.fontSize')}
       testId="pptx-font-size"
       value={shown()}
       width="2.25rem"

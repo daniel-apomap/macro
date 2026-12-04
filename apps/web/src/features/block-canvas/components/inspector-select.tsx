@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { Select } from '@ui';
 import { inputClasses } from '@ui/components/Input';
 import type { JSX } from 'solid-js';
@@ -24,7 +25,7 @@ export function InspectorSelect<T extends string>(props: {
       }
       optionValue="value"
       optionTextValue="label"
-      placeholder="Mixed"
+      placeholder={t('workspaceEditors.canvasMixed')}
       onChange={(option) => option && props.onChange(option.value)}
       itemComponent={(item) => (
         <Select.Item item={item.item} class="text-xs">

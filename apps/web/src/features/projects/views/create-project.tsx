@@ -121,7 +121,7 @@ export function CreateProject(props: {
   return (
     <form
       class="h-full min-h-0"
-      aria-label="New project"
+      aria-label={t('create.newProject')}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
@@ -145,8 +145,8 @@ export function CreateProject(props: {
               <Button
                 variant="ghost"
                 tabIndex={-1}
-                aria-label="Continue editing in split"
-                tooltip="Continue editing in split"
+                aria-label={t('workspaceDrive.expandFolderDraft')}
+                tooltip={t('workspaceDrive.expandFolderDraft')}
                 size="icon-md"
                 disabled={composer.pending()}
                 onClick={() => props.onContinueInSplit?.(composer.snapshot())}
@@ -158,7 +158,7 @@ export function CreateProject(props: {
           <Show when={composer.edited()}>
             <Button
               tabIndex={-1}
-              tooltip="Clear Draft"
+              tooltip={t('workspaceDrive.clearDraft')}
               size="xs"
               variant="secondary"
               disabled={composer.pending()}
@@ -168,14 +168,14 @@ export function CreateProject(props: {
                 titleInput?.focus();
               }}
             >
-              Clear Draft
+              {t('workspaceDrive.clearDraft')}
             </Button>
           </Show>
           <Button
             variant="ghost"
             tabIndex={-1}
-            aria-label="Close"
-            tooltip="Close"
+            aria-label={t('common.close')}
+            tooltip={t('common.close')}
             size="icon-md"
             disabled={composer.pending()}
             onClick={props.onClose}
@@ -188,9 +188,9 @@ export function CreateProject(props: {
             <input
               ref={titleInput}
               autofocus
-              aria-label="Project name"
+              aria-label={t('workspaceTasks.projectName')}
               {...{ [PROJECT_NAME_ATTRIBUTE]: '' }}
-              placeholder="Project name"
+              placeholder={t('workspaceTasks.projectName')}
               class="ph-no-capture w-full min-w-0 text-xl/7 font-medium outline-none bg-transparent placeholder:text-ink-placeholder"
               value={composer.name()}
               required
@@ -245,13 +245,12 @@ export function CreateProject(props: {
             </EntityComposer.Properties>
             <Show when={definitions.loading()}>
               <p role="status" class="text-xs text-ink-muted">
-                Loading properties…
+                {t('workspaceTasks.loadingProperties')}
               </p>
             </Show>
             <Show when={definitions.error()}>
               <p role="status" class="text-xs text-ink-muted">
-                Properties are unavailable. You can set them after creating the
-                project.
+                {t('workspaceTasks.projectPropertiesUnavailable')}
               </p>
             </Show>
           </div>
@@ -272,7 +271,7 @@ export function CreateProject(props: {
             checked={composer.shareWithTeam()}
             disabled={composer.pending()}
             onChange={composer.setShareWithTeam}
-            label="Share with my team"
+            label={t('workspaceTasks.shareWithMyTeam')}
             labelClass="text-xs text-ink-muted font-normal whitespace-nowrap"
           />
           <EntityComposer.Submit
@@ -283,7 +282,7 @@ export function CreateProject(props: {
             hasContent={Boolean(composer.name().trim())}
             disabled={composer.pending() || !composer.name().trim()}
           >
-            Create Project
+            {t('workspaceTasks.projectCreate')}
           </EntityComposer.Submit>
         </EntityComposer.Footer>
       </EntityComposer.Root>

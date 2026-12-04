@@ -1,4 +1,5 @@
 import { useGantt } from '@app/components/gantt/gantt-context';
+import { t } from '@app/lib/i18n';
 import { isMobile } from '@core/mobile/isMobile';
 import ArrowSquareOutIcon from '@icon/system/regular/arrow-square-out.svg';
 import CalendarIcon from '@icon/system/regular/calendar-blank.svg';
@@ -194,7 +195,7 @@ export function TimelineContextMenu(props: {
                 <MenuItem
                   closeOnSelect
                   icon={PlusIcon}
-                  text="New record here"
+                  text={t('databaseEditor.newRecordHere')}
                   onClick={() =>
                     later(() =>
                       props.onCreateAt(
@@ -258,9 +259,9 @@ function RecordItems(props: {
   );
   return (
     <>
-      {item('open', 'Open record', ArrowSquareOutIcon, false)}
-      {item('edit-range', 'Edit time range…', CalendarIcon)}
-      {item('rename', 'Rename', PencilIcon)}
+      {item('open', t('databaseEditor.openRecord'), ArrowSquareOutIcon, false)}
+      {item('edit-range', t('databaseEditor.editTimeRange'), CalendarIcon)}
+      {item('rename', t('common.rename'), PencilIcon)}
       <Show when={has('move') && props.menu.groups.length}>
         <Show
           when={!isMobile()}
@@ -269,7 +270,7 @@ function RecordItems(props: {
               <MenuSeparator />
               <MenuGroup>
                 <ContextMenu.GroupLabel class="px-2 py-1 text-xs text-ink-muted">
-                  Move to group
+                  {t('databaseEditor.moveToGroup')}
                 </ContextMenu.GroupLabel>
                 {groups()}
               </MenuGroup>
@@ -278,22 +279,25 @@ function RecordItems(props: {
           }
         >
           <ContextMenu.Sub>
-            <SubTrigger text="Move to group" icon={FolderIcon} />
+            <SubTrigger
+              text={t('databaseEditor.moveToGroup')}
+              icon={FolderIcon}
+            />
             <ContextMenuContent submenu class="max-h-80 min-w-44">
               {groups()}
             </ContextMenuContent>
           </ContextMenu.Sub>
         </Show>
       </Show>
-      {item('add-dates', 'Add dates', CalendarPlusIcon)}
-      {item('remove-dates', 'Remove dates', CalendarXIcon)}
-      {item('duplicate', 'Duplicate', CopyIcon)}
+      {item('add-dates', t('databaseEditor.addDates'), CalendarPlusIcon)}
+      {item('remove-dates', t('databaseEditor.removeDates'), CalendarXIcon)}
+      {item('duplicate', t('entityActions.duplicate'), CopyIcon)}
       <Show when={has('delete')}>
         <MenuSeparator />
         <MenuItem
           closeOnSelect
           icon={TrashIcon}
-          text="Delete record"
+          text={t('databaseEditor.deleteRecord')}
           class="text-failure"
           disabled={props.menu.pending}
           onClick={() => props.onAction('delete')}

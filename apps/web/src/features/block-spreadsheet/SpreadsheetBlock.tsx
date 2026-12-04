@@ -1,5 +1,6 @@
 import { ChatWithAgentButton } from '@app/features/chat/ChatWithAgentButton';
 import { useBlockEntityCommands } from '@app/features/next-soup/actions';
+import { t } from '@app/lib/i18n';
 import { HeaderActionGroup } from '@components/app/HeaderActionGroup';
 import { SplitHeaderRight } from '@components/app/split-layout/components/SplitHeader';
 import {
@@ -154,10 +155,12 @@ function SpreadsheetBlockContent(props: { share?: string }) {
               <>
                 <SplitHeaderRight>
                   <div class="order-[999] flex items-center">
-                    <HeaderActionGroup label="Spreadsheet actions">
+                    <HeaderActionGroup
+                      label={t('spreadsheetEditor.spreadsheetActions')}
+                    >
                       <ChatWithAgentButton
                         grouped
-                        label="Ask Macro"
+                        label={t('entityActions.askMacro')}
                         disabled={!store.ready()}
                         entity={{
                           type: 'document',

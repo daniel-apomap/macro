@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { EntityIcon } from '@core/component/EntityIcon';
 import { openDocument } from '@core/component/LexicalMarkdown/component/core/BlockLink';
 import { toast } from '@core/component/Toast/Toast';
@@ -108,7 +109,11 @@ export function DocumentDatabase(props: {
         dismissStyle: 'icon',
         actionLayout: 'inline',
         actions: [
-          { label: 'Undo', icon: ArrowCounterClockwise, onClick: revert },
+          {
+            label: t('entityActions.undo'),
+            icon: ArrowCounterClockwise,
+            onClick: revert,
+          },
         ],
       }),
   });
@@ -117,7 +122,7 @@ export function DocumentDatabase(props: {
     <Card
       variant="raised"
       role="region"
-      aria-label={`Database: ${name()}`}
+      aria-label={t('databaseEditor.namedDatabase', { name: name() })}
       contentEditable={false}
       data-lexical-interactive
       class="@container/database my-2 overflow-hidden"
@@ -165,13 +170,17 @@ export function DocumentDatabase(props: {
           />
         </div>
         <Show when={detail.isSuccess && !canEdit()}>
-          <span class="text-xs text-ink-muted">Read only</span>
+          <span class="text-xs text-ink-muted">
+            {t('databaseEditor.readOnly')}
+          </span>
         </Show>
         <Button variant="ghost" size="sm" onClick={() => open()}>
-          <ArrowSquareOut class="size-3.5" /> Open
+          <ArrowSquareOut class="size-3.5" /> {t('entityActions.open')}
         </Button>
         <Button variant="ghost" size="sm" onClick={props.onToggle}>
-          {props.collapsed ? 'Expand' : 'Collapse'}
+          {props.collapsed
+            ? t('databaseEditor.expand')
+            : t('databaseEditor.collapse')}
         </Button>
       </div>
       <Show when={!props.collapsed}>
@@ -181,8 +190,7 @@ export function DocumentDatabase(props: {
             <Show when={detail.isError} fallback={<DatabaseGridSkeleton />}>
               <div class="px-3 py-5 text-sm text-ink-muted">
                 <p role="alert">
-                  This database is unavailable. It may have been deleted or you
-                  may not have access.
+                  {t('databaseEditor.embeddedDatabaseUnavailable')}
                 </p>
                 <Button
                   variant="ghost"
@@ -191,7 +199,7 @@ export function DocumentDatabase(props: {
                     fireAndForget(detail.refetch(), 'database-view')
                   }
                 >
-                  Retry
+                  {t('common.retry')}
                 </Button>
               </div>
             </Show>
@@ -201,8 +209,7 @@ export function DocumentDatabase(props: {
             when={table()}
             fallback={
               <p role="alert" class="px-3 py-5 text-sm text-ink-muted">
-                This table no longer exists. Open the database to choose another
-                table.
+                {t('databaseEditor.embeddedTableUnavailable')}
               </p>
             }
           >
@@ -226,7 +233,7 @@ export function DocumentDatabase(props: {
                         }
                         canCreateRecord={!!recordActions()}
                         creating={recordActions()?.pending()}
-                        createRecordLabel="New row"
+                        createRecordLabel={t('databaseEditor.newRow')}
                         selection={
                           <>
                             <Tooltip
@@ -234,7 +241,7 @@ export function DocumentDatabase(props: {
                               class="min-w-0 max-w-40"
                             >
                               <ViewSelect
-                                label="Database table"
+                                label={t('databaseEditor.databaseTable')}
                                 class="min-w-0 max-w-40"
                                 value={shown().table.id}
                                 options={tables().map(({ table }) => ({
@@ -252,20 +259,27 @@ export function DocumentDatabase(props: {
                             </Tooltip>
                             <Show when={shown().views.length}>
                               <Tooltip
-                                label={currentView().name}
+                                label={
+                                  currentView().id === shown().table.id
+                                    ? t('databaseEditor.allRecords')
+                                    : currentView().name
+                                }
                                 class="min-w-0 max-w-40"
                               >
                                 <ViewSelect
-                                  label="Database view"
+                                  label={t('databaseEditor.databaseView')}
                                   class="min-w-0 max-w-40"
                                   value={currentView().id}
                                   options={[
-                                    allRecordsView(shown().table),
-                                    ...shown().views,
-                                  ].map((view) => ({
-                                    value: view.id,
-                                    label: view.name,
-                                  }))}
+                                    {
+                                      value: shown().table.id,
+                                      label: t('databaseEditor.allRecords'),
+                                    },
+                                    ...shown().views.map((view) => ({
+                                      value: view.id,
+                                      label: view.name,
+                                    })),
+                                  ]}
                                   onChange={(viewId) =>
                                     selectLocation({
                                       ...location(),

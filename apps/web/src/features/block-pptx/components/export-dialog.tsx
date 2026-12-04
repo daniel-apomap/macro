@@ -4,6 +4,7 @@
  * downloads as a picture; several download as a zip of `SlideN` pictures.
  */
 
+import { t } from '@app/lib/i18n';
 import type { DeckOutline } from '@core/pptx-engine/types';
 import { fireAndForget } from '@core/util/fireAndForget';
 import X from '@icon/system/regular/x.svg';
@@ -106,7 +107,7 @@ export function ExportDialog(props: {
       }
       props.onClose();
     } catch {
-      props.notifyError('The slides could not be exported.');
+      props.notifyError(t('slidesEditor.exportSlidesError'));
       setProgress(undefined);
     }
   };
@@ -114,14 +115,17 @@ export function ExportDialog(props: {
   return (
     <Dialog
       open
+      aria-label={t('slidesEditor.exportPictures')}
       onOpenChange={(open) => !open && props.onClose()}
       class="w-[min(420px,94vw)]"
     >
       <div class="relative flex flex-col gap-4 p-4" data-testid="pptx-export">
-        <h2 class="font-semibold text-ink text-sm">Export as pictures</h2>
+        <h2 class="font-semibold text-ink text-sm">
+          {t('slidesEditor.exportPictures')}
+        </h2>
         <fieldset class="flex flex-col gap-1.5">
           <legend class="mb-1.5 font-medium text-ink-muted text-xs">
-            File type
+            {t('slidesEditor.fileType')}
           </legend>
           <Choice
             name="pptx-export-format"
@@ -140,18 +144,20 @@ export function ExportDialog(props: {
         </fieldset>
         <fieldset class="flex flex-col gap-1.5">
           <legend class="mb-1.5 font-medium text-ink-muted text-xs">
-            Slides
+            {t('slidesEditor.slides')}
           </legend>
           <Choice
             name="pptx-export-scope"
-            label="Just this one"
+            label={t('slidesEditor.justThisSlide')}
             checked={scope() === 'current'}
             testId="pptx-export-current"
             onSelect={() => setScope('current')}
           />
           <Choice
             name="pptx-export-scope"
-            label={`Selected slides (${props.selected.length})`}
+            label={t('slidesEditor.exportSelected', {
+              count: props.selected.length,
+            })}
             checked={scope() === 'selected'}
             disabled={props.selected.length < 2}
             testId="pptx-export-selected"
@@ -159,14 +165,16 @@ export function ExportDialog(props: {
           />
           <Choice
             name="pptx-export-scope"
-            label={`All slides (${props.deck.slides.length})`}
+            label={t('slidesEditor.exportAll', {
+              count: props.deck.slides.length,
+            })}
             checked={scope() === 'all'}
             testId="pptx-export-all"
             onSelect={() => setScope('all')}
           />
         </fieldset>
         <label class="flex items-center justify-between gap-2 text-ink-muted text-xs">
-          Size
+          {t('slidesEditor.size')}
           <select
             class="h-7 rounded-md border border-edge-muted bg-input px-1 text-ink text-xs"
             data-testid="pptx-export-width"
@@ -185,12 +193,15 @@ export function ExportDialog(props: {
                 class="mr-auto text-ink-muted text-xs"
                 data-testid="pptx-export-progress"
               >
-                Exporting {p()[0]} of {p()[1]}…
+                {t('slidesEditor.exportProgress', {
+                  current: p()[0],
+                  total: p()[1],
+                })}
               </span>
             )}
           </Show>
           <Button size="sm" variant="ghost" onClick={props.onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             size="sm"
@@ -199,12 +210,12 @@ export function ExportDialog(props: {
             disabled={!!progress() || indexes().length === 0}
             onClick={() => fireAndForget(run(), 'pptx-export')}
           >
-            Export
+            {t('slidesEditor.export')}
           </Button>
         </div>
         <Button
-          aria-label="Close"
-          tooltip="Close"
+          aria-label={t('common.close')}
+          tooltip={t('common.close')}
           size="icon-sm"
           variant="ghost"
           class="absolute top-3 right-3"

@@ -181,6 +181,8 @@ async function accept(targets: string[]) {
     const translating = languages.filter((language) =>
       isTranslated(translations.get(language)?.get(key))
     );
+    // No translation was made from this English yet.
+    if (translating.length === 0) continue;
     const madeFrom = new Map(
       translating.map((language) => [
         language,

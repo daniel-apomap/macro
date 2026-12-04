@@ -5,6 +5,7 @@ import {
   type FacetOption,
   NIL_UUID,
 } from '@app/features/soup/filters';
+import { t } from '@app/lib/i18n';
 import {
   type EntityData,
   isGithubPrEntity,
@@ -74,7 +75,9 @@ function readOption(
 const typeOptions: Record<HomeTypeFilter, HomeFacetOption> = {
   documents: {
     id: 'documents',
-    label: 'Documents',
+    get label() {
+      return t('nav.documents');
+    },
     clause: {
       df: clause.not(clause.eq('subType', 'task')),
     },
@@ -82,19 +85,25 @@ const typeOptions: Record<HomeTypeFilter, HomeFacetOption> = {
   },
   tasks: {
     id: 'tasks',
-    label: 'Tasks',
+    get label() {
+      return t('nav.tasks');
+    },
     clause: { df: clause.eq('subType', 'task') },
     predicate: isTaskEntity,
   },
   email: {
     id: 'email',
-    label: 'Email',
+    get label() {
+      return t('nav.email');
+    },
     clause: { ef: clause.not(clause.eq('threadId', NIL_UUID)) },
     predicate: (entity) => entity.type === 'email',
   },
   channels: {
     id: 'channels',
-    label: 'Channels',
+    get label() {
+      return t('nav.channels');
+    },
     clause: {
       chanf: clause.not(clause.eq('channelId', NIL_UUID)),
       cthf: clause.not(clause.eq('channelThreadId', NIL_UUID)),
@@ -106,7 +115,9 @@ const typeOptions: Record<HomeTypeFilter, HomeFacetOption> = {
   },
   agents: {
     id: 'agents',
-    label: 'Agents',
+    get label() {
+      return t('nav.agents');
+    },
     clause: {
       cf: clause.not(clause.eq('chatId', NIL_UUID)),
       asf: clause.not(clause.eq('agentSessionId', NIL_UUID)),
@@ -116,13 +127,17 @@ const typeOptions: Record<HomeTypeFilter, HomeFacetOption> = {
   },
   folders: {
     id: 'folders',
-    label: 'Folders',
+    get label() {
+      return t('viewMenus.folders');
+    },
     clause: { pf: clause.not(clause.eq('folderId', NIL_UUID)) },
     predicate: (entity) => entity.type === 'project',
   },
   initiatives: {
     id: 'initiatives',
-    label: 'Projects',
+    get label() {
+      return t('viewMenus.projects');
+    },
     clause: { if: clause.eq('includeInitiatives', true) },
     predicate: (entity) => entity.type === 'initiative',
   },
@@ -136,7 +151,9 @@ const typeOptions: Record<HomeTypeFilter, HomeFacetOption> = {
   },
   calendar: {
     id: 'calendar',
-    label: 'Calendar',
+    get label() {
+      return t('nav.calendar');
+    },
     clause: {
       calf: clause.not(clause.eq('calendarEventId', NIL_UUID)),
     },

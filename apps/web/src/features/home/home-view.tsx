@@ -3,6 +3,7 @@ import { SidebarCreateHeader } from '@app/components/view-shell/SidebarCreateBut
 import { useInlinePreviewLayout } from '@app/components/view-shell/use-inline-preview-layout';
 import { calendarSearch } from '@app/features/calendar-view/calendar-url';
 import { ViewTour } from '@app/features/tours/ViewTour';
+import { t } from '@app/lib/i18n';
 import { createSearchParams, SplitRouter } from '@app/lib/split-router';
 import { TraceFlow } from '@app/observability/flow';
 import { homeCalendarRoute } from '@app/routes/routes';
@@ -16,7 +17,7 @@ import { StaticMarkdownContext } from '@core/component/LexicalMarkdown/component
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { lazyNamed } from '@core/util/lazyNamed';
 import { ListEntityMetadataQueryProvider } from '@entity';
-import { onMount, Show } from 'solid-js';
+import { createEffect, Show } from 'solid-js';
 import { HomeChatStart } from './components/HomeChatStart';
 import { HomeList } from './components/HomeList';
 import { HomeListLayout } from './components/HomeListLayout';
@@ -112,9 +113,11 @@ function HomeViewRoot() {
   };
 
   // The touch nav item calls this "Notifications".
-  onMount(() =>
-    panel.handle.setDisplayName(isTouchDevice() ? 'Notifications' : 'Home')
-  );
+  createEffect(() => {
+    panel.handle.setDisplayName(
+      t(isTouchDevice() ? 'nav.notifications' : 'nav.home')
+    );
+  });
 
   return (
     <ListEntityMetadataQueryProvider>
@@ -138,7 +141,7 @@ function HomeViewRoot() {
                   fallback={() => (
                     <Show when={isTouchDevice()} fallback={<HomeChatStart />}>
                       <div class="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-ink-muted">
-                        Select a notification to open it here.
+                        {t('workspaceHome.selectNotification')}
                       </div>
                     </Show>
                   )}
@@ -163,8 +166,8 @@ export function HomePendingView() {
     <div class="flex size-full min-h-0 flex-col">
       <Show when={!isTouchDevice()}>
         <SidebarCreateHeader
-          title="Home"
-          label="New chat"
+          title={t('nav.home')}
+          label={t('workspaceHome.newChat')}
           onCreate={() => {}}
         />
       </Show>

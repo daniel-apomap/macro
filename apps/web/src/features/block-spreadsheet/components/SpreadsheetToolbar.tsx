@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import ArrowBendDownRight from '@icon/system/regular/arrow-bend-down-right.svg';
 import ArrowClockwise from '@icon/system/regular/arrow-clockwise.svg';
 import ArrowCounterClockwise from '@icon/system/regular/arrow-counter-clockwise.svg';
@@ -72,15 +73,15 @@ function FontSizeControl(props: SpreadsheetToolbarProps) {
     <div class="flex shrink-0 items-center gap-0.5">
       <ToolbarButton
         size="icon-sm"
-        aria-label="Decrease font size"
+        aria-label={t('spreadsheetEditor.decreaseFontSize')}
         disabled={props.readonly || size() <= 8}
         onClick={() => setSize(size() - 1)}
       >
         <Minus class="size-[18px]" />
       </ToolbarButton>
       <input
-        aria-label="Font size"
-        title="Font size"
+        aria-label={t('spreadsheetEditor.fontSize')}
+        title={t('spreadsheetEditor.fontSize')}
         inputmode="numeric"
         type="number"
         min={8}
@@ -109,7 +110,7 @@ function FontSizeControl(props: SpreadsheetToolbarProps) {
       />
       <ToolbarButton
         size="icon-sm"
-        aria-label="Increase font size"
+        aria-label={t('spreadsheetEditor.increaseFontSize')}
         disabled={props.readonly || size() >= 36}
         onClick={() => setSize(size() + 1)}
       >
@@ -124,8 +125,11 @@ function TextStyleControls(props: SpreadsheetToolbarProps) {
     <>
       <ToolbarButton
         size="icon-sm"
-        aria-label="Bold"
-        tooltip="Bold (⌘/Ctrl B)"
+        aria-label={t('spreadsheetEditor.bold')}
+        tooltip={t('spreadsheetEditor.withShortcut', {
+          label: t('spreadsheetEditor.bold'),
+          shortcut: '⌘/Ctrl B',
+        })}
         aria-pressed={!!props.cell?.bold}
         variant={props.cell?.bold ? 'primary' : 'ghost'}
         disabled={props.readonly}
@@ -135,8 +139,11 @@ function TextStyleControls(props: SpreadsheetToolbarProps) {
       </ToolbarButton>
       <ToolbarButton
         size="icon-sm"
-        aria-label="Italic"
-        tooltip="Italic (⌘/Ctrl I)"
+        aria-label={t('spreadsheetEditor.italic')}
+        tooltip={t('spreadsheetEditor.withShortcut', {
+          label: t('spreadsheetEditor.italic'),
+          shortcut: '⌘/Ctrl I',
+        })}
         aria-pressed={!!props.cell?.italic}
         variant={props.cell?.italic ? 'primary' : 'ghost'}
         disabled={props.readonly}
@@ -146,7 +153,7 @@ function TextStyleControls(props: SpreadsheetToolbarProps) {
       </ToolbarButton>
       <ToolbarButton
         size="icon-sm"
-        aria-label="Strikethrough"
+        aria-label={t('spreadsheetEditor.strikethrough')}
         aria-pressed={!!props.cell?.strikethrough}
         variant={props.cell?.strikethrough ? 'primary' : 'ghost'}
         disabled={props.readonly}
@@ -158,8 +165,11 @@ function TextStyleControls(props: SpreadsheetToolbarProps) {
       </ToolbarButton>
       <ToolbarButton
         size="icon-sm"
-        aria-label="Underline"
-        tooltip="Underline (⌘/Ctrl U)"
+        aria-label={t('spreadsheetEditor.underline')}
+        tooltip={t('spreadsheetEditor.withShortcut', {
+          label: t('spreadsheetEditor.underline'),
+          shortcut: '⌘/Ctrl U',
+        })}
         aria-pressed={!!props.cell?.underline}
         variant={props.cell?.underline ? 'primary' : 'ghost'}
         disabled={props.readonly}
@@ -180,13 +190,16 @@ export function SpreadsheetToolbar(props: SpreadsheetToolbarProps) {
     <div class="shrink-0 border-b border-edge-muted">
       <div
         role="toolbar"
-        aria-label="Spreadsheet formatting"
+        aria-label={t('spreadsheetEditor.formattingToolbar')}
         class="flex h-10 min-w-0 shrink-0 items-center gap-0.5 overflow-x-auto overscroll-x-contain px-3 touch:h-[48px] touch:touch-pan-x touch:px-1"
       >
         <ToolbarButton
           size="icon-sm"
-          aria-label="Undo"
-          tooltip="Undo (⌘/Ctrl Z)"
+          aria-label={t('spreadsheetEditor.undo')}
+          tooltip={t('spreadsheetEditor.withShortcut', {
+            label: t('spreadsheetEditor.undo'),
+            shortcut: '⌘/Ctrl Z',
+          })}
           disabled={props.readonly || !props.canUndo}
           onClick={() => props.onCommand('undo')}
         >
@@ -194,8 +207,11 @@ export function SpreadsheetToolbar(props: SpreadsheetToolbarProps) {
         </ToolbarButton>
         <ToolbarButton
           size="icon-sm"
-          aria-label="Redo"
-          tooltip="Redo (⌘/Ctrl Shift Z)"
+          aria-label={t('spreadsheetEditor.redo')}
+          tooltip={t('spreadsheetEditor.withShortcut', {
+            label: t('spreadsheetEditor.redo'),
+            shortcut: '⌘/Ctrl Shift Z',
+          })}
           disabled={props.readonly || !props.canRedo}
           onClick={() => props.onCommand('redo')}
         >
@@ -208,7 +224,7 @@ export function SpreadsheetToolbar(props: SpreadsheetToolbarProps) {
         <Divider />
         <ToolbarButton
           size="icon-sm"
-          aria-label="Format as currency"
+          aria-label={t('spreadsheetEditor.formatCurrency')}
           disabled={props.readonly}
           onClick={() => props.onStyle({ format: 'currency' })}
         >
@@ -216,7 +232,7 @@ export function SpreadsheetToolbar(props: SpreadsheetToolbarProps) {
         </ToolbarButton>
         <ToolbarButton
           size="icon-sm"
-          aria-label="Format as percent"
+          aria-label={t('spreadsheetEditor.formatPercent')}
           disabled={props.readonly}
           onClick={() => props.onStyle({ format: 'percent' })}
         >
@@ -224,7 +240,7 @@ export function SpreadsheetToolbar(props: SpreadsheetToolbarProps) {
         </ToolbarButton>
         <ToolbarButton
           size="icon-sm"
-          aria-label="Decrease decimal places"
+          aria-label={t('spreadsheetEditor.decreaseDecimals')}
           disabled={props.readonly || decimals() === 0}
           onClick={() => props.onStyle({ decimals: decimals() - 1 })}
         >
@@ -234,7 +250,7 @@ export function SpreadsheetToolbar(props: SpreadsheetToolbarProps) {
         </ToolbarButton>
         <ToolbarButton
           size="icon-sm"
-          aria-label="Increase decimal places"
+          aria-label={t('spreadsheetEditor.increaseDecimals')}
           disabled={props.readonly || decimals() === 10}
           onClick={() => props.onStyle({ decimals: decimals() + 1 })}
         >
@@ -255,7 +271,7 @@ export function SpreadsheetToolbar(props: SpreadsheetToolbarProps) {
         <AlignmentMenu {...props} />
         <ToolbarButton
           size="icon-sm"
-          aria-label="Decrease indent"
+          aria-label={t('spreadsheetEditor.decreaseIndent')}
           disabled={props.readonly}
           onClick={() => {
             props.onCommand('indent-decrease');
@@ -266,7 +282,7 @@ export function SpreadsheetToolbar(props: SpreadsheetToolbarProps) {
         </ToolbarButton>
         <ToolbarButton
           size="icon-sm"
-          aria-label="Increase indent"
+          aria-label={t('spreadsheetEditor.increaseIndent')}
           disabled={props.readonly}
           onClick={() => {
             props.onCommand('indent-increase');
@@ -278,7 +294,7 @@ export function SpreadsheetToolbar(props: SpreadsheetToolbarProps) {
         <VerticalAlignmentMenu {...props} />
         <ToolbarButton
           size="icon-sm"
-          aria-label="Wrap text"
+          aria-label={t('spreadsheetEditor.wrapText')}
           aria-pressed={!!props.cell?.wrap}
           variant={props.cell?.wrap ? 'primary' : 'ghost'}
           disabled={props.readonly}
@@ -292,8 +308,11 @@ export function SpreadsheetToolbar(props: SpreadsheetToolbarProps) {
         <InsertMenu {...props} />
         <ToolbarButton
           size="icon-sm"
-          aria-label="Find and replace"
-          tooltip="Find and replace (⌘/Ctrl F)"
+          aria-label={t('spreadsheetEditor.findAndReplace')}
+          tooltip={t('spreadsheetEditor.withShortcut', {
+            label: t('spreadsheetEditor.findAndReplace'),
+            shortcut: '⌘/Ctrl F',
+          })}
           onClick={() => props.onCommand('find')}
         >
           <MagnifyingGlass class="size-[18px]" />
@@ -306,15 +325,18 @@ export function SpreadsheetToolbar(props: SpreadsheetToolbarProps) {
             class="shrink-0 h-7 gap-1.5 px-2 text-[13px] touch:min-h-[44px]"
             disabled={!props.canComment}
             onClick={() => props.onComment?.()}
-            tooltip="Comment on selected cells (⌘/Ctrl Alt M)"
+            tooltip={t('spreadsheetEditor.withShortcut', {
+              label: t('spreadsheetEditor.commentOnSelection'),
+              shortcut: '⌘/Ctrl Alt M',
+            })}
           >
             <CommentIcon class="size-[18px]" />
-            Comment
+            {t('spreadsheetEditor.comment')}
           </Button>
         </Show>
         <Show when={props.readonly}>
           <span class="ml-auto shrink-0 px-2 text-[10px] text-ink-muted">
-            View only
+            {t('spreadsheetEditor.viewOnly')}
           </span>
         </Show>
       </div>
@@ -356,9 +378,12 @@ export function FormulaBar(props: {
     () => props.readonly || !props.editing
   );
   return (
-    <div class="flex h-7 shrink-0 items-center border-b border-edge-muted font-sans text-[13px] touch:h-[44px]">
+    <div
+      data-spreadsheet-formula-bar
+      class="flex h-7 shrink-0 items-center border-b border-edge-muted font-sans text-[13px] touch:h-[44px]"
+    >
       <input
-        aria-label="Go to cell"
+        aria-label={t('spreadsheetEditor.goToCell')}
         class="h-full w-24 shrink-0 border-r border-edge-muted bg-transparent px-3 font-sans text-ink outline-none focus:bg-accent-bg touch:w-18 touch:px-2 touch:text-[max(16px,1rem)]"
         autocapitalize="off"
         autocorrect="off"
@@ -385,7 +410,7 @@ export function FormulaBar(props: {
       <FunctionIcon class="mx-2 size-3.5 shrink-0 text-ink-subtle" />
       <FormulaInput
         mentions={props.mentions}
-        label="Formula bar"
+        label={t('spreadsheetEditor.formulaBar')}
         complete={props.complete}
         tableReferences={props.tableReferences}
         selectionRequest={props.selectionRequest}
@@ -394,8 +419,8 @@ export function FormulaBar(props: {
         onSelectionChange={props.onSelectionChange}
         placeholder={
           props.readonly
-            ? 'Select a cell to inspect its value'
-            : 'Enter a value or formula, like =SUM(A1:A10)'
+            ? t('spreadsheetEditor.inspectCell')
+            : t('spreadsheetEditor.enterFormula', { example: '=SUM(A1:A10)' })
         }
         readonly={props.readonly}
         class="h-full min-w-0 flex-1 resize-none overflow-hidden bg-transparent py-1 pr-3 font-sans text-[13px] leading-[18px] text-ink outline-none placeholder:text-ink-placeholder touch:py-[12px] touch:pr-1 touch:text-[max(16px,1rem)] touch:leading-[20px]"
@@ -427,8 +452,8 @@ export function FormulaBar(props: {
         >
           <Button
             variant="ghost"
-            aria-label="Cancel edit"
-            tooltip="Cancel edit"
+            aria-label={t('spreadsheetEditor.cancelEdit')}
+            tooltip={t('spreadsheetEditor.cancelEdit')}
             {...cancelPress}
             size="icon-sm"
             class="size-[44px]"
@@ -436,8 +461,8 @@ export function FormulaBar(props: {
             <X class="size-5" />
           </Button>
           <Button
-            aria-label="Apply edit"
-            tooltip="Apply edit"
+            aria-label={t('spreadsheetEditor.applyEdit')}
+            tooltip={t('spreadsheetEditor.applyEdit')}
             {...commitPress}
             size="icon-sm"
             variant="primary"

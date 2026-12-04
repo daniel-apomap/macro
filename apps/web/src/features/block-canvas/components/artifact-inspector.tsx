@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   ARTIFACT_HTML_MAX_LENGTH,
   type ArtifactContent,
@@ -16,11 +17,11 @@ export function ArtifactInspector(props: {
   onPresent: () => void;
 }) {
   return (
-    <InspectorSection title="Artifact">
-      <InspectorField label="Title">
+    <InspectorSection title={t('workspaceEditors.canvasArtifact')}>
+      <InspectorField label={t('workspaceEditors.canvasTitle')}>
         <Input
           size="sm"
-          aria-label="Artifact title"
+          aria-label={t('workspaceEditors.canvasArtifactTitle')}
           value={props.item.geometry.title}
           onChange={(event) =>
             props.onChange({ title: event.currentTarget.value })
@@ -30,7 +31,7 @@ export function ArtifactInspector(props: {
       <InspectorField label="HTML">
         <textarea
           class="h-48 w-full resize-y rounded border border-edge-muted bg-panel px-2 py-1 font-mono text-xs text-ink outline-none focus:border-edge-focus"
-          aria-label="Artifact HTML"
+          aria-label={t('workspaceEditors.canvasArtifactHtml')}
           spellcheck={false}
           maxLength={ARTIFACT_HTML_MAX_LENGTH}
           value={props.item.geometry.html}
@@ -40,9 +41,14 @@ export function ArtifactInspector(props: {
         />
       </InspectorField>
       <Button variant="ghost" size="sm" onClick={props.onPresent}>
-        Present
+        {t('workspaceEditors.canvasPresent')}
       </Button>
-      <InspectorField label={`Presented ${props.position} of ${props.count}`}>
+      <InspectorField
+        label={t('workspaceEditors.canvasPresentationPosition', {
+          position: props.position,
+          total: props.count,
+        })}
+      >
         <div class="flex gap-1">
           <Button
             variant="ghost"
@@ -50,7 +56,7 @@ export function ArtifactInspector(props: {
             disabled={props.position <= 1}
             onClick={() => props.onMove(-1)}
           >
-            Earlier
+            {t('workspaceEditors.canvasPresentEarlier')}
           </Button>
           <Button
             variant="ghost"
@@ -58,7 +64,7 @@ export function ArtifactInspector(props: {
             disabled={props.position >= props.count}
             onClick={() => props.onMove(1)}
           >
-            Later
+            {t('workspaceEditors.canvasPresentLater')}
           </Button>
         </div>
       </InspectorField>

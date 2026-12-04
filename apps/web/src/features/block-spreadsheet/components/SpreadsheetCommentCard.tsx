@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { StaticMarkdownContext } from '@core/component/LexicalMarkdown/component/core/StaticMarkdown';
 import { floatWithElement } from '@core/component/LexicalMarkdown/directive/floatWithElement';
 import { ScopedPortal } from '@core/component/ScopedPortal';
@@ -21,7 +22,7 @@ export function SpreadsheetCommentCard(props: {
     <ScopedPortal>
       <div
         role="dialog"
-        aria-label={`Comments on ${props.label}`}
+        aria-label={t('spreadsheetEditor.commentsOn', { label: props.label })}
         class="menu-surface absolute z-modal w-88 max-w-[calc(100vw-24px)]"
         use:floatWithElement={{
           element: () => props.element,
@@ -45,7 +46,7 @@ export function SpreadsheetCommentCard(props: {
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Close cell comment"
+            aria-label={t('spreadsheetEditor.closeCellComment')}
             onClick={props.onClose}
           >
             <XIcon class="size-4" />

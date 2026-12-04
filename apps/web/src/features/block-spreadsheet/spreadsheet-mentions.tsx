@@ -1,5 +1,6 @@
 import { CellMentionEditor } from '@app/components/cell-text-editor/CellMentionEditor';
 import type { CellTextEditorProps } from '@app/components/cell-text-editor/types';
+import { formatLocale, t } from '@app/lib/i18n';
 import {
   type MacroMentionLinkResolver,
   useMacroMentionLinkResolver,
@@ -10,17 +11,14 @@ import { MentionsMenu } from '@core/component/LexicalMarkdown/component/menu/Men
 import { getBlockNameFromEntity } from '@core/component/LexicalMarkdown/component/menu/MentionsMenu/utils/entityUtils';
 import { parseMacroAppUrl } from '@core/component/LexicalMarkdown/plugins/text-paste/textPastePlugin';
 import type { MentionItem } from '@core/component/LexicalMarkdown/utils/mentionsUtils';
-import {
-  formatRelativeDay,
-  formatTooltipDate,
-  parseMentionDate,
-} from '@core/util/dateParser';
+import { parseMentionDate } from '@core/util/dateParser';
 import ClockIcon from '@icon/system/regular/clock.svg';
 import {
   type CellDateMention,
   cellTextParts,
   encodeCellMention,
 } from '@macro-inc/spreadsheet/cell-mentions';
+import { differenceInCalendarDays } from 'date-fns';
 import { For, Suspense } from 'solid-js';
 import type { SpreadsheetMentions } from './context/spreadsheet-mentions';
 import { SpreadsheetCellLinks } from './spreadsheet-cell-links';
@@ -74,17 +72,42 @@ function fromItem(item: MentionItem): string | undefined {
  */
 function CellDateChip(props: CellDateMention) {
   const date = () => parseMentionDate(props.date);
+  const difference = () => differenceInCalendarDays(date(), new Date());
+  const label = () => {
+    const days = difference();
+    const locale = formatLocale();
+    if (Math.abs(days) <= 2) {
+      const relative = new Intl.RelativeTimeFormat(locale, {
+        numeric: 'auto',
+      }).format(days, 'day');
+      return relative[0].toLocaleUpperCase(locale) + relative.slice(1);
+    }
+    return date().toLocaleDateString(locale, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      ...(days < 0 || days > 30 ? { year: 'numeric' } : {}),
+    });
+  };
+  const tooltip = () => {
+    const value = date();
+    if (Number.isNaN(value.getTime())) return props.date;
+    return new Intl.DateTimeFormat(formatLocale(), {
+      dateStyle: 'full',
+      ...(Math.abs(difference()) <= 5 && { timeStyle: 'short' }),
+    }).format(value);
+  };
   return (
     <span
       data-spreadsheet-mention
       data-date={props.date}
       class="inline-block max-w-full align-bottom truncate rounded-md bg-accent/8 p-0.5 text-accent"
-      title={formatTooltipDate(date())}
+      title={tooltip()}
     >
       <span class="relative top-[0.125em] mx-0.5 inline-flex size-[1em]">
         <ClockIcon class="size-full" />
       </span>
-      {formatRelativeDay(date())}
+      {label()}
     </span>
   );
 }
@@ -108,7 +131,7 @@ function CellMentions(props: { value: string }) {
               fallback={
                 mention.type === 'user'
                   ? mention.email
-                  : mention.documentName || 'Linked item'
+                  : mention.documentName || t('spreadsheetEditor.linkedItem')
               }
             >
               {mention.type === 'user' ? (

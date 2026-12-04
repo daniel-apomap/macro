@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import CaretRightIcon from '@icon/system/regular/caret-right.svg';
 import CheckIcon from '@icon/system/regular/check.svg';
 import { Dropdown } from '@ui/components/Dropdown';
@@ -15,7 +16,9 @@ export function BoardCardTitlePicker<Layout extends { title: string }>(props: {
   return (
     <Dropdown.Sub>
       <Dropdown.SubTrigger>
-        <span class="truncate">{props.label ?? 'Card title'}</span>
+        <span class="truncate">
+          {props.label ?? t('databaseEditor.cardTitle')}
+        </span>
         <CaretRightIcon class="size-3 shrink-0 text-ink-extra-muted" />
       </Dropdown.SubTrigger>
       <Dropdown.SubContent class="max-h-80 min-w-44 overflow-y-auto">

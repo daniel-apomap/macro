@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { createSignal, onCleanup } from 'solid-js';
 import type {
@@ -9,11 +10,24 @@ import { isCompleteCode, RESEND_AFTER_SECONDS } from '../core/email-code';
 
 export type LoginStep = 'choose' | 'email' | 'verify';
 
+type VerifyFailure = Exclude<VerifyCodeResult['t'], 'verified'>;
+
 const VERIFY_ERRORS = {
-  'invalid-code': 'Invalid code.',
-  'rate-limited': 'Too many attempts. Wait a minute, then try again.',
-  failed: 'Unable to perform verification.',
-} satisfies Record<Exclude<VerifyCodeResult['t'], 'verified'>, string>;
+  'invalid-code': {
+    english: 'Invalid code.',
+    key: 'workspaceAccount.invalidCode',
+  },
+  'rate-limited': {
+    english: 'Too many attempts. Wait a minute, then try again.',
+    key: 'workspaceAccount.tooManyAttempts',
+  },
+  failed: {
+    english: 'Unable to perform verification.',
+    key: 'workspaceAccount.verifyCodeFailed',
+  },
+} as const satisfies Record<VerifyFailure, { english: string; key: string }>;
+
+type SendError = { message: string; kind: 'fallback' | 'send' };
 
 type EmailLoginCapabilities = Pick<
   AuthContext,
@@ -49,12 +63,14 @@ export function createEmailLogin(
   const [password, setPassword] = createSignal('');
   const [passwordRequired, setPasswordRequired] = createSignal(false);
   const [sending, setSending] = createSignal(false);
-  const [sendError, setSendError] = createSignal<string | undefined>(
+  const [sendError, setSendError] = createSignal<SendError | undefined>(
     options.fallbackNotice
+      ? { kind: 'fallback', message: options.fallbackNotice }
+      : undefined
   );
   const [code, setCode] = createSignal('');
   const [verifying, setVerifying] = createSignal(false);
-  const [verifyError, setVerifyError] = createSignal<string>();
+  const [verifyError, setVerifyError] = createSignal<VerifyFailure>();
   const [resendIn, setResendIn] = createSignal(0);
 
   let attempt = 0;
@@ -104,7 +120,7 @@ export function createEmailLogin(
         setVerifying(false);
         // A rejected code must not spend another attempt on Verify.
         if (result.t === 'invalid-code') setCode('');
-        setVerifyError(VERIFY_ERRORS[result.t]);
+        setVerifyError(result.t);
         return;
       }
       // The one-time code is consumed even if local session cleanup fails.
@@ -152,7 +168,7 @@ export function createEmailLogin(
         case 'redirected':
           return false;
         case 'failed':
-          setSendError(result.message);
+          setSendError({ kind: 'send', message: result.message });
           return false;
       }
     } finally {
@@ -174,11 +190,23 @@ export function createEmailLogin(
     setPassword,
     passwordRequired,
     sending,
-    sendError,
+    sendError: () => {
+      const error = sendError();
+      if (!error) return undefined;
+      if (import.meta.env.MODE !== 'selfhost') return error.message;
+      return error.kind === 'send'
+        ? t('workspaceAccount.sendCodeFailed')
+        : t('workspaceAccount.signInFailed');
+    },
     code,
     setCode,
     verifying,
-    verifyError,
+    verifyError: () => {
+      const failure = verifyError();
+      if (!failure) return undefined;
+      const error = VERIFY_ERRORS[failure];
+      return import.meta.env.MODE === 'selfhost' ? t(error.key) : error.english;
+    },
     resendIn,
     canVerify: () => isCompleteCode(code()) && !verifying(),
     chooseEmail: () => {

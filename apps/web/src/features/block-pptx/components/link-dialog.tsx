@@ -5,6 +5,7 @@
  * the text to display and a ScreenTip.
  */
 
+import { t } from '@app/lib/i18n';
 import type { DeckOutline } from '@core/pptx-engine/types';
 import At from '@icon/system/regular/at.svg';
 import Globe from '@icon/system/regular/globe.svg';
@@ -38,9 +39,27 @@ import { BitmapCanvas } from './bitmap-canvas';
 const PREVIEW_WIDTH = 176;
 
 const TABS: { kind: LinkKind; label: string; icon: JSX.Element }[] = [
-  { kind: 'web', label: 'Web Page or File', icon: <Globe /> },
-  { kind: 'place', label: 'Place in This Document', icon: <Presentation /> },
-  { kind: 'email', label: 'E-mail Address', icon: <At /> },
+  {
+    kind: 'web',
+    get label() {
+      return t('slidesEditor.webOrFile');
+    },
+    icon: <Globe />,
+  },
+  {
+    kind: 'place',
+    get label() {
+      return t('slidesEditor.documentLocation');
+    },
+    icon: <Presentation />,
+  },
+  {
+    kind: 'email',
+    get label() {
+      return t('slidesEditor.emailAddress');
+    },
+    icon: <At />,
+  },
 ];
 
 function Field(props: { label: string; children: JSX.Element }) {
@@ -141,10 +160,13 @@ export function LinkDialog(props: {
 
   let addressInput: HTMLInputElement | undefined;
   onMount(() => queueMicrotask(() => addressInput?.focus()));
+  const title = () =>
+    t(editing ? 'slidesEditor.editLink' : 'slidesEditor.insertLink');
 
   return (
     <Dialog
       open
+      aria-label={title()}
       onOpenChange={(open) => !open && props.onClose()}
       class="w-[min(620px,94vw)]"
     >
@@ -153,18 +175,16 @@ export function LinkDialog(props: {
         data-testid="pptx-link-dialog"
         onSubmit={submit}
       >
-        <h2 class="font-semibold text-ink text-sm">
-          {editing ? 'Edit Link' : 'Insert Link'}
-        </h2>
+        <h2 class="font-semibold text-ink text-sm">{title()}</h2>
         <div class="grid grid-cols-2 gap-3">
-          <Field label="Text to display">
+          <Field label={t('slidesEditor.displayText')}>
             <Input
               size="sm"
               class="text-sm"
               data-testid="pptx-link-text"
               disabled={!props.target.canSetText}
               placeholder={
-                props.target.canSetText ? '' : '<< Selection in document >>'
+                props.target.canSetText ? '' : t('slidesEditor.linkSelection')
               }
               value={props.target.canSetText ? text() : ''}
               onInput={(e) => {
@@ -173,12 +193,12 @@ export function LinkDialog(props: {
               }}
             />
           </Field>
-          <Field label="ScreenTip">
+          <Field label={t('slidesEditor.screenTip')}>
             <Input
               size="sm"
               class="text-sm"
               data-testid="pptx-link-tip"
-              placeholder="Shown when pointing at the link"
+              placeholder={t('slidesEditor.screenTipPlaceholder')}
               value={tip()}
               onInput={(e) => setTip(e.currentTarget.value)}
             />
@@ -188,9 +208,11 @@ export function LinkDialog(props: {
           <div
             class="flex w-44 shrink-0 flex-col gap-1"
             role="tablist"
-            aria-label="Link to"
+            aria-label={t('slidesEditor.linkTo')}
           >
-            <span class="mb-1 font-medium text-ink-muted text-xs">Link to</span>
+            <span class="mb-1 font-medium text-ink-muted text-xs">
+              {t('slidesEditor.linkTo')}
+            </span>
             <For each={TABS}>
               {(tab) => (
                 <button
@@ -212,7 +234,7 @@ export function LinkDialog(props: {
           </div>
           <div class="flex min-w-0 flex-1 flex-col gap-3">
             <Show when={kind() === 'web'}>
-              <Field label="Address">
+              <Field label={t('slidesEditor.address')}>
                 <Input
                   ref={addressInput}
                   size="sm"
@@ -228,8 +250,7 @@ export function LinkDialog(props: {
                 />
               </Field>
               <p class="text-ink-muted text-xs">
-                Web addresses open in a new tab when the link is clicked in a
-                slide show, or Ctrl+clicked while editing.
+                {t('slidesEditor.webLinkHelp')}
               </p>
             </Show>
             <Show when={kind() === 'place'}>
@@ -237,11 +258,11 @@ export function LinkDialog(props: {
                 <div
                   class="flex max-h-72 min-w-0 flex-1 flex-col overflow-y-auto rounded-md border border-edge-muted p-1"
                   role="listbox"
-                  aria-label="Place in this document"
+                  aria-label={t('slidesEditor.documentLocation')}
                   data-testid="pptx-link-places"
                 >
                   <span class="px-2 py-1 font-medium text-ink-muted text-xs">
-                    Slide show jumps
+                    {t('slidesEditor.slideShowJumps')}
                   </span>
                   <For each={JUMPS}>
                     {(jump) => (
@@ -254,12 +275,19 @@ export function LinkDialog(props: {
                     )}
                   </For>
                   <span class="mt-1 px-2 py-1 font-medium text-ink-muted text-xs">
-                    Slide titles
+                    {t('slidesEditor.slideTitles')}
                   </span>
                   <For each={props.deck.slides}>
                     {(slide, i) => (
                       <Place
-                        label={`${i() + 1}. ${slideTitle(props.deck, slide.id) || `Slide ${i() + 1}`}`}
+                        label={t('slidesEditor.numberedLinkChoice', {
+                          number: i() + 1,
+                          title:
+                            slideTitle(props.deck, slide.id) ||
+                            t('slidesEditor.slideNumbered', {
+                              number: i() + 1,
+                            }),
+                        })}
                         selected={place() === `#slide=${slide.id}`}
                         testId={`pptx-link-place-slide-${i() + 1}`}
                         onSelect={() => setPlace(`#slide=${slide.id}`)}
@@ -268,7 +296,9 @@ export function LinkDialog(props: {
                   </For>
                 </div>
                 <div class="flex shrink-0 flex-col gap-1">
-                  <span class="text-ink-muted text-xs">Slide preview</span>
+                  <span class="text-ink-muted text-xs">
+                    {t('slidesEditor.slidePreview')}
+                  </span>
                   <Show when={(previewIndex() ?? -1) >= 0}>
                     <SlidePreview
                       engine={props.engine}
@@ -280,7 +310,7 @@ export function LinkDialog(props: {
               </div>
             </Show>
             <Show when={kind() === 'email'}>
-              <Field label="E-mail address">
+              <Field label={t('slidesEditor.emailAddress')}>
                 <Input
                   size="sm"
                   class="text-sm"
@@ -294,7 +324,7 @@ export function LinkDialog(props: {
                   }}
                 />
               </Field>
-              <Field label="Subject">
+              <Field label={t('slidesEditor.subject')}>
                 <Input
                   size="sm"
                   class="text-sm"
@@ -317,12 +347,12 @@ export function LinkDialog(props: {
                 props.onClose();
               }}
             >
-              Remove Link
+              {t('slidesEditor.removeLink')}
             </Button>
           </Show>
           <div class="flex-1" />
           <Button size="sm" variant="ghost" onClick={props.onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             size="sm"
@@ -331,12 +361,12 @@ export function LinkDialog(props: {
             data-testid="pptx-link-ok"
             disabled={!link()}
           >
-            OK
+            {t('slidePanels.ok')}
           </Button>
         </div>
         <Button
-          aria-label="Close"
-          tooltip="Close"
+          aria-label={t('common.close')}
+          tooltip={t('common.close')}
           size="icon-sm"
           variant="ghost"
           class="absolute top-3 right-3"

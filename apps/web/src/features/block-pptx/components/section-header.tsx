@@ -6,6 +6,7 @@
  * header.
  */
 
+import { t } from '@app/lib/i18n';
 import { MenuItem, MenuSeparator } from '@core/component/ContextMenu';
 import CaretRight from '@icon/system/fill/caret-right-fill.svg';
 import ArrowDown from '@icon/system/regular/arrow-down.svg';
@@ -59,7 +60,10 @@ function SectionHeader(props: {
       data-testid="pptx-section-header"
       data-section-id={id()}
       aria-expanded={!collapsed()}
-      title={`${name()} (${count()} slide${count() === 1 ? '' : 's'})`}
+      title={t('slidesEditor.sectionSlideCount', {
+        name: name(),
+        count: count(),
+      })}
       class="relative flex min-w-0 select-none items-center gap-1 rounded-sm"
       classList={{
         'h-6 px-0.5 text-xs': !props.grid,
@@ -103,7 +107,12 @@ function SectionHeader(props: {
       <button
         type="button"
         data-testid="pptx-section-toggle"
-        aria-label={`${collapsed() ? 'Expand' : 'Collapse'} section ${name()}`}
+        aria-label={t(
+          collapsed()
+            ? 'slidesEditor.expandSection'
+            : 'slidesEditor.collapseSection',
+          { name: name() }
+        )}
         aria-expanded={!collapsed()}
         class="flex size-4 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-ink/10 hover:text-ink"
         onClick={(e) => {
@@ -132,7 +141,7 @@ function SectionHeader(props: {
           ref={(el) => setTimeout(() => claimFocus(el), 0)}
           type="text"
           data-testid="pptx-section-rename"
-          aria-label="Section name"
+          aria-label={t('slidesEditor.sectionName')}
           value={name()}
           class="h-5 min-w-0 flex-1 rounded-sm border border-accent bg-input px-1 text-ink outline-none"
           onClick={(e) => e.stopPropagation()}
@@ -197,43 +206,43 @@ export function SectionMenuItems(props: {
   return (
     <>
       <MenuItem
-        text="Rename Section"
+        text={t('slidesEditor.renameSection')}
         icon={PencilSimple}
         disabled={ro()}
         onClick={() => s.startRename(props.id)}
       />
       <MenuItem
-        text="Remove Section"
+        text={t('slidesEditor.removeSection')}
         disabled={ro()}
         onClick={() => s.remove(props.id)}
       />
       <MenuItem
-        text="Remove Section & Slides"
+        text={t('slidesEditor.removeSectionSlides')}
         icon={Trash}
         disabled={ro() || s.holdsEverySlide(props.id)}
         onClick={() => s.remove(props.id, true)}
       />
       <MenuItem
-        text="Remove All Sections"
+        text={t('slidesEditor.removeAllSections')}
         disabled={ro()}
         onClick={s.removeAll}
       />
       <MenuSeparator />
       <MenuItem
-        text="Move Section Up"
+        text={t('slidesEditor.moveSectionUp')}
         icon={ArrowUp}
         disabled={ro() || !s.canMove(props.id, -1)}
         onClick={() => s.move(props.id, -1)}
       />
       <MenuItem
-        text="Move Section Down"
+        text={t('slidesEditor.moveSectionDown')}
         icon={ArrowDown}
         disabled={ro() || !s.canMove(props.id, 1)}
         onClick={() => s.move(props.id, 1)}
       />
       <MenuSeparator />
-      <MenuItem text="Collapse All" onClick={s.collapseAll} />
-      <MenuItem text="Expand All" onClick={s.expandAll} />
+      <MenuItem text={t('slidesEditor.collapseAll')} onClick={s.collapseAll} />
+      <MenuItem text={t('slidesEditor.expandAll')} onClick={s.expandAll} />
     </>
   );
 }

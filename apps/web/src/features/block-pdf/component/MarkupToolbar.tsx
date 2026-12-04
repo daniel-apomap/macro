@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { useOwnedCommentPlaceableSelector } from '@block-pdf/signal/permissions';
 import { isThreadPlaceable } from '@block-pdf/store/comments/freeComments';
 import ChatTeardrop from '@icon/system/regular/chat-teardrop.svg';
@@ -35,8 +36,8 @@ export function MarkupToolbar() {
       <div class="flex flex-row items-center">
         <Show when={canEdit()}>
           <Button
-            aria-label="Text Box"
-            tooltip="Text Box"
+            aria-label={t('pdfEditor.textBox')}
+            tooltip={t('pdfEditor.textBox')}
             size="icon-sm"
             variant="ghost"
             onClick={() => {
@@ -48,8 +49,8 @@ export function MarkupToolbar() {
             <Textbox class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
           </Button>
           <Button
-            aria-label="Signature"
-            tooltip="Signature"
+            aria-label={t('pdfEditor.signature')}
+            tooltip={t('pdfEditor.signature')}
             size="icon-sm"
             variant="ghost"
             onClick={() =>
@@ -60,8 +61,8 @@ export function MarkupToolbar() {
           </Button>
         </Show>
         <Button
-          aria-label="Comment"
-          tooltip="Comment"
+          aria-label={t('pdfEditor.comment')}
+          tooltip={t('pdfEditor.comment')}
           size="icon-sm"
           variant="ghost"
           onClick={() => {
@@ -86,7 +87,8 @@ export function MarkupToolbar() {
               <Button
                 size="icon-sm"
                 variant="danger"
-                tooltip="Delete"
+                aria-label={t('common.delete')}
+                tooltip={t('common.delete')}
                 onClick={() => {
                   const activePlaceableIndex_ = pdf.markup.activeId();
                   if (activePlaceableIndex_ == null) return;
@@ -101,7 +103,8 @@ export function MarkupToolbar() {
           <Button
             size="icon-sm"
             variant="danger"
-            tooltip="Cancel"
+            aria-label={t('common.cancel')}
+            tooltip={t('common.cancel')}
             onClick={() => {
               pdf.markup.commands.cancelPlacement();
             }}

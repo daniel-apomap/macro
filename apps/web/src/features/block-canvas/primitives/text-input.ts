@@ -1,4 +1,5 @@
 import { screenToWorld, textTargetAt } from '@macro-inc/graphics';
+import { CANVAS_SURFACE_SELECTOR } from '../constants';
 import type { CanvasState } from './create-canvas-state';
 /** Canvas text gestures stay separate from geometric drawing and pointer capture. */
 export function attachTextInput(root: HTMLElement, state: CanvasState) {
@@ -33,8 +34,7 @@ export function attachTextInput(root: HTMLElement, state: CanvasState) {
   // lands beside the pen must not take the press over. The other way round, the
   // pen takes it from a palm that was already resting.
   const heldByPenOrMouse = () => origin !== undefined && !origin.touch;
-  const canvas = () =>
-    root.querySelector<HTMLElement>('[aria-label="Graphics canvas"]');
+  const canvas = () => root.querySelector<HTMLElement>(CANVAS_SURFACE_SELECTOR);
   const point = (x: number, y: number) => {
     const rect = canvas()!.getBoundingClientRect();
     return screenToWorld(state.editor.getCamera(), {
@@ -64,7 +64,7 @@ export function attachTextInput(root: HTMLElement, state: CanvasState) {
     if (
       !(target instanceof Element) ||
       target.closest(
-        '[data-canvas-document], [data-canvas-artifact], [data-canvas-text-editor], [aria-label="Text style"]'
+        '[data-canvas-document], [data-canvas-artifact], [data-canvas-text-editor], [data-text-style-trigger]'
       )
     )
       return;
@@ -79,7 +79,7 @@ export function attachTextInput(root: HTMLElement, state: CanvasState) {
       !event.shiftKey &&
       !event.altKey &&
       state.tool() === 'select' &&
-      target.closest('[aria-label="Graphics canvas"]') &&
+      target.closest(CANVAS_SURFACE_SELECTOR) &&
       !target.closest('[data-graphics-handle], [data-graphics-connector-end]')
     ) {
       const double =
@@ -108,7 +108,7 @@ export function attachTextInput(root: HTMLElement, state: CanvasState) {
       space ||
       event.button !== 0 ||
       state.tool() !== 'text' ||
-      !target.closest('[aria-label="Graphics canvas"]')
+      !target.closest(CANVAS_SURFACE_SELECTOR)
     )
       return;
     event.preventDefault();
@@ -166,7 +166,7 @@ export function attachTextInput(root: HTMLElement, state: CanvasState) {
       event.target.closest(
         '[data-canvas-document], [data-canvas-artifact], [data-canvas-text-editor], [data-graphics-connector-end]'
       ) ||
-      !event.target.closest('[aria-label="Graphics canvas"]')
+      !event.target.closest(CANVAS_SURFACE_SELECTOR)
     )
       return;
     if (state.tool() !== 'select' && state.tool() !== 'text') return;

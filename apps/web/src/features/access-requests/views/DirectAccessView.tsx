@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { OwnerLabel } from '@entity/owner/owner-display';
 import { Button } from '@ui';
@@ -28,7 +29,7 @@ export function DirectAccessView(props: {
           <OwnerLabel ownerId={grant.userId} />
           <div class="flex items-center gap-2">
             <AccessLevelSelect
-              label="Person's access level"
+              label={t('workspaceDrive.sharePersonAccess')}
               value={grant.accessLevel}
               levels={[
                 'view',
@@ -50,7 +51,7 @@ export function DirectAccessView(props: {
                   fireAndForget(change(grant.userId, null), 'access-requests')
                 }
               >
-                Remove access
+                {t('workspaceDrive.shareRemoveAccess')}
               </Button>
             </Show>
           </div>

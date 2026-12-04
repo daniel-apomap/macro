@@ -8,6 +8,7 @@
  */
 
 import { analytics } from '@app/lib/analytics';
+import { t } from '@app/lib/i18n';
 import { groupPickedFolderFiles } from '@core/client/folderUploadPaths';
 import {
   DirectoryFileCountExceededError,
@@ -173,6 +174,7 @@ class UnsupportedFileTypeError extends Error {
 }
 
 class UploadError extends Error {
+  public readonly fileName: string;
   public readonly originalError?: Error | string;
 
   constructor(
@@ -184,6 +186,7 @@ class UploadError extends Error {
     const message = `Upload failed: ${fileName}`;
     super(message);
 
+    this.fileName = fileName;
     this.originalError = originalError;
 
     console.error(
@@ -389,7 +392,7 @@ export async function uploadFiles(
     .filter((result) => !result.pending);
 
   successfulUploads.forEach((result) => {
-    toast.success(`Uploaded ${result.name}`);
+    toast.success(t('workspaceDrive.uploaded', { name: result.name }));
   });
 
   const failedUploads = uploadResults.filter((result) => result.failed);
@@ -420,22 +423,67 @@ function handleUploadError(error: Error): void {
     const { maxLength } = nameTooLong;
     toast.failure(
       maxLength != null
-        ? `Name too long (max ${maxLength} characters)`
-        : 'Name too long'
+        ? t('workspaceDrive.uploadNameTooLongLimit', { count: maxLength })
+        : t('workspaceDrive.uploadNameTooLong')
     );
     return;
   }
-  if (
-    error instanceof UploadError ||
-    error instanceof FileSizeExceededError ||
-    error instanceof UnsupportedFileTypeError ||
-    error instanceof DirectoryFileCountExceededError ||
-    error instanceof DirectoryFileSizeExceededError
-  ) {
-    toast.failure(error.toString());
-  } else {
-    toast.failure('Upload failed. Please try again.');
+  if (error instanceof UploadError) {
+    toast.failure(t('workspaceDrive.uploadFailed', { name: error.fileName }));
+    return;
   }
+  if (error instanceof FileSizeExceededError) {
+    toast.failure(
+      t('workspaceDrive.fileSizeLimit', {
+        name: error.fileName,
+        limit: humanFileSize(error.limit),
+      })
+    );
+    return;
+  }
+  if (error instanceof UnsupportedFileTypeError) {
+    toast.failure(
+      t('workspaceDrive.unsupportedFileType', {
+        name: error.fileName,
+        type: error.fileType,
+      })
+    );
+    return;
+  }
+  if (error instanceof DirectoryFileCountExceededError) {
+    const { directoryName: name, count, limit } = error;
+    if (count) {
+      toast.failure(
+        name
+          ? t('workspaceDrive.namedFolderFileCountExceeded', {
+              name,
+              count,
+              limit,
+            })
+          : t('workspaceDrive.folderFileCountExceeded', { count, limit })
+      );
+    } else {
+      toast.failure(
+        name
+          ? t('workspaceDrive.namedFolderFileCountLimit', {
+              name,
+              count: limit,
+            })
+          : t('workspaceDrive.folderFileCountLimit', { count: limit })
+      );
+    }
+    return;
+  }
+  if (error instanceof DirectoryFileSizeExceededError) {
+    toast.failure(
+      t('workspaceDrive.folderSizeLimit', {
+        name: error.directoryName,
+        limit: humanFileSize(error.limit),
+      })
+    );
+    return;
+  }
+  toast.failure(t('workspaceDrive.uploadTryAgain'));
 }
 
 function mapFileEntriesToFiles(

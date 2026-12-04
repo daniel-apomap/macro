@@ -3,7 +3,6 @@ import type { FormColumnKind } from './form-model';
 import {
   hasOptions,
   QUESTION_TYPE_CHOICES,
-  questionTypeLabel,
   questionTypeOf,
   resolvedWidget,
   sameColumnKind,
@@ -55,21 +54,18 @@ describe('questionTypeOf', () => {
     ).toBe('relation');
   });
 
-  it('names kinds only an existing table has', () => {
-    expect(questionTypeLabel({ type: 'tag' }, null)).toBe('Tags');
+  it('maps kinds only an existing table has', () => {
+    expect(questionTypeOf({ type: 'tag' }, null)).toBe('tags');
+    expect(questionTypeOf({ type: 'select_number', multi: false }, null)).toBe(
+      'number-dropdown'
+    );
     expect(
-      questionTypeLabel({ type: 'select_number', multi: false }, null)
-    ).toBe('Number dropdown');
+      questionTypeOf({ type: 'entity', target: 'USER', multi: true }, null)
+    ).toBe('entity');
     expect(
-      questionTypeLabel({ type: 'entity', target: 'USER', multi: true }, null)
-    ).toBe('Persons');
-    expect(
-      questionTypeLabel(
-        { type: 'entity', target: 'PROJECT', multi: false },
-        null
-      )
-    ).toBe('Project');
-    expect(questionTypeLabel({ type: 'boolean' }, null)).toBe('Checkbox');
+      questionTypeOf({ type: 'entity', target: 'PROJECT', multi: false }, null)
+    ).toBe('entity');
+    expect(questionTypeOf({ type: 'boolean' }, null)).toBe('checkbox');
   });
 });
 

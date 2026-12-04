@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   createEffect,
   createMemo,
@@ -114,7 +115,7 @@ export function ArtifactFrame(props: {
         when={!navigatedAway()}
         fallback={
           <div class="grid size-full place-items-center p-4 text-center text-xs text-ink-muted">
-            This artifact tried to leave its page and was stopped.
+            {t('workspaceEditors.canvasArtifactNavigationBlocked')}
           </div>
         }
       >

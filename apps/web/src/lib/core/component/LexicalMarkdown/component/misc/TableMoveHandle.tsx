@@ -1,3 +1,4 @@
+import { type PluralKey, type TranslationKey, t } from '@app/lib/i18n';
 import { ScopedPortal } from '@core/component/ScopedPortal';
 import clickOutside from '@core/directive/clickOutside';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
@@ -61,7 +62,7 @@ false && floatWithElement;
 const DRAG_THRESHOLD_PX = 4;
 
 type MenuItem = {
-  label: string;
+  label: Exclude<TranslationKey, PluralKey>;
   icon: Component<ComponentProps<'svg'>>;
   action: (cell: TableCellNode) => void;
 };
@@ -69,22 +70,22 @@ type MenuItem = {
 // 2×2 grid: column inserts side by side on top, row inserts below.
 const INSERT_ITEMS: MenuItem[] = [
   {
-    label: 'Insert column left',
+    label: 'markdownControls.insertColumnLeft',
     icon: ColumnsPlusLeftIcon,
     action: () => $insertTableColumnAtSelection(false),
   },
   {
-    label: 'Insert column right',
+    label: 'markdownControls.insertColumnRight',
     icon: ColumnsPlusRightIcon,
     action: () => $insertTableColumnAtSelection(true),
   },
   {
-    label: 'Insert row below',
+    label: 'markdownControls.insertRowBelow',
     icon: RowsPlusBottomIcon,
     action: () => $insertTableRowAtSelection(true),
   },
   {
-    label: 'Insert row above',
+    label: 'markdownControls.insertRowAbove',
     icon: RowsPlusTopIcon,
     action: () => $insertTableRowAtSelection(false),
   },
@@ -93,12 +94,12 @@ const INSERT_ITEMS: MenuItem[] = [
 // Bottom row: delete the row/column the selection is in.
 const DELETE_ITEMS: MenuItem[] = [
   {
-    label: 'Delete row',
+    label: 'markdownControls.deleteRow',
     icon: RowsIcon,
     action: () => $deleteTableRowAtSelection(),
   },
   {
-    label: 'Delete column',
+    label: 'markdownControls.deleteColumn',
     icon: ColumnsIcon,
     action: () => $deleteTableColumnAtSelection(),
   },
@@ -438,8 +439,8 @@ export function TableMoveHandle() {
   const menuItemButton = (item: MenuItem, danger?: boolean) => (
     <button
       type="button"
-      aria-label={item.label}
-      title={item.label}
+      aria-label={t(item.label)}
+      title={t(item.label)}
       class="flex items-center justify-center rounded-md py-2 ring-1 ring-edge active:bg-accent/10"
       classList={{ 'text-failure': danger, 'text-ink-muted': !danger }}
       onClick={() => runMenuAction(item.action)}
@@ -542,7 +543,7 @@ export function TableMoveHandle() {
             <button
               ref={setHandleElem}
               type="button"
-              aria-label="Move cells"
+              aria-label={t('markdownControls.moveCells')}
               class="fixed z-20 flex size-6 -translate-x-[calc(100%-3px)] -translate-y-[3px] items-center justify-center rounded-full border border-edge bg-surface text-ink-muted shadow-sm touch-none"
               classList={{
                 'cursor-grab': !dragging(),
@@ -559,8 +560,8 @@ export function TableMoveHandle() {
               {(corner) => (
                 <button
                   type="button"
-                  aria-label="Delete table"
-                  title="Delete table"
+                  aria-label={t('markdownControls.deleteTable')}
+                  title={t('markdownControls.deleteTable')}
                   class="fixed z-20 flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-edge bg-surface text-failure shadow-sm active:border-failure active:bg-failure active:text-surface"
                   style={{ left: `${corner().x}px`, top: `${corner().y}px` }}
                   onPointerDown={(e) => e.preventDefault()}
@@ -596,13 +597,15 @@ export function TableMoveHandle() {
                 <Show when={anchorCellMerged()}>
                   <button
                     type="button"
-                    aria-label="Split cell"
-                    title="Split cell"
+                    aria-label={t('markdownControls.splitCell')}
+                    title={t('markdownControls.splitCell')}
                     class="col-span-2 flex items-center justify-center gap-1.5 rounded-md py-2 ring-1 ring-edge active:bg-accent/10 text-ink-muted"
                     onClick={() => runMenuAction(() => $unmergeCell())}
                   >
                     <CornersOutIcon class="size-4" />
-                    <span class="text-xs">Split cell</span>
+                    <span class="text-xs">
+                      {t('markdownControls.splitCell')}
+                    </span>
                   </button>
                 </Show>
               </div>

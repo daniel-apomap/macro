@@ -5,6 +5,7 @@
  * crop), both reading the selection's current values from the outline.
  */
 
+import { t } from '@app/lib/i18n';
 import type {
   EffectsOutline,
   PictureRecolor,
@@ -257,12 +258,14 @@ function ShadowGroup(props: EffectGroupProps) {
   const shadow = () => props.effects?.shadow;
   const presetLabel = () => {
     const s = shadow();
-    if (!s) return 'No Shadow';
-    return (s.preset && shadowPreset(s.preset)?.label) || 'Custom';
+    if (!s) return t('slidesEditor.noShadow');
+    return (
+      (s.preset && shadowPreset(s.preset)?.label) || t('slidesEditor.custom')
+    );
   };
   return (
-    <Group title="Shadow" testId="pptx-pane-shadow" open>
-      <Row label="Presets">
+    <Group title={t('slidesEditor.shadow')} testId="pptx-pane-shadow" open>
+      <Row label={t('slidesEditor.presets')}>
         <PresetsButton
           label={presetLabel()}
           testId="pptx-pane-shadow-presets"
@@ -280,9 +283,9 @@ function ShadowGroup(props: EffectGroupProps) {
           )}
         </PresetsButton>
       </Row>
-      <Row label="Color">
+      <Row label={t('slidesEditor.color')}>
         <ColorButton
-          label="Shadow color"
+          label={t('slidesEditor.shadowColor')}
           value={shadow()?.color}
           colors={props.colors}
           disabled={props.readonly}
@@ -293,7 +296,7 @@ function ShadowGroup(props: EffectGroupProps) {
         />
       </Row>
       <SliderField
-        label="Transparency"
+        label={t('slidesEditor.transparency')}
         unit="%"
         min={0}
         max={100}
@@ -303,7 +306,7 @@ function ShadowGroup(props: EffectGroupProps) {
         onApply={(v, g) => props.set({ shadow: { transparency: v / 100 } }, g)}
       />
       <SliderField
-        label="Size"
+        label={t('slidesEditor.size')}
         unit="%"
         min={1}
         max={200}
@@ -313,7 +316,7 @@ function ShadowGroup(props: EffectGroupProps) {
         onApply={(v, g) => props.set({ shadow: { sizePct: v } }, g)}
       />
       <SliderField
-        label="Blur"
+        label={t('slidesEditor.blur')}
         unit="pt"
         min={0}
         max={100}
@@ -323,7 +326,7 @@ function ShadowGroup(props: EffectGroupProps) {
         onApply={(v, g) => props.set({ shadow: { blurPt: v } }, g)}
       />
       <SliderField
-        label="Angle"
+        label={t('slidesEditor.angle')}
         unit="°"
         min={0}
         max={359}
@@ -333,7 +336,7 @@ function ShadowGroup(props: EffectGroupProps) {
         onApply={(v, g) => props.set({ shadow: { angleDeg: v } }, g)}
       />
       <SliderField
-        label="Distance"
+        label={t('slidesEditor.distance')}
         unit="pt"
         min={0}
         max={200}
@@ -351,10 +354,14 @@ function ReflectionGroup(props: EffectGroupProps) {
   const accent = () =>
     swatchCss('accent1', props.colors.themeColors) ?? '#4472C4';
   return (
-    <Group title="Reflection" testId="pptx-pane-reflection">
-      <Row label="Presets">
+    <Group title={t('slidesEditor.reflection')} testId="pptx-pane-reflection">
+      <Row label={t('slidesEditor.presets')}>
         <PresetsButton
-          label={reflection() ? 'Reflection' : 'No Reflection'}
+          label={t(
+            reflection()
+              ? 'slidesEditor.reflection'
+              : 'slidesEditor.noReflection'
+          )}
           testId="pptx-pane-reflection-presets"
           disabled={props.readonly}
         >
@@ -372,7 +379,7 @@ function ReflectionGroup(props: EffectGroupProps) {
         </PresetsButton>
       </Row>
       <SliderField
-        label="Transparency"
+        label={t('slidesEditor.transparency')}
         unit="%"
         min={0}
         max={100}
@@ -384,7 +391,7 @@ function ReflectionGroup(props: EffectGroupProps) {
         }
       />
       <SliderField
-        label="Size"
+        label={t('slidesEditor.size')}
         unit="%"
         min={1}
         max={100}
@@ -394,7 +401,7 @@ function ReflectionGroup(props: EffectGroupProps) {
         onApply={(v, g) => props.set({ reflection: { sizePct: v } }, g)}
       />
       <SliderField
-        label="Distance"
+        label={t('slidesEditor.distance')}
         unit="pt"
         min={0}
         max={100}
@@ -404,7 +411,7 @@ function ReflectionGroup(props: EffectGroupProps) {
         onApply={(v, g) => props.set({ reflection: { distancePt: v } }, g)}
       />
       <SliderField
-        label="Blur"
+        label={t('slidesEditor.blur')}
         unit="pt"
         min={0}
         max={100}
@@ -420,10 +427,14 @@ function ReflectionGroup(props: EffectGroupProps) {
 function GlowGroup(props: EffectGroupProps) {
   const glow = () => props.effects?.glow;
   return (
-    <Group title="Glow" testId="pptx-pane-glow">
-      <Row label="Presets">
+    <Group title={t('slidesEditor.glow')} testId="pptx-pane-glow">
+      <Row label={t('slidesEditor.presets')}>
         <PresetsButton
-          label={glow() ? `${glow()?.sizePt} pt glow` : 'No Glow'}
+          label={
+            glow()
+              ? t('slidesEditor.glowPoints', { size: glow()?.sizePt ?? 0 })
+              : t('slidesEditor.noGlow')
+          }
           testId="pptx-pane-glow-presets"
           disabled={props.readonly}
         >
@@ -440,9 +451,9 @@ function GlowGroup(props: EffectGroupProps) {
           )}
         </PresetsButton>
       </Row>
-      <Row label="Color">
+      <Row label={t('slidesEditor.color')}>
         <ColorButton
-          label="Glow color"
+          label={t('slidesEditor.glowColor')}
           value={glow()?.color}
           colors={props.colors}
           disabled={props.readonly}
@@ -453,7 +464,7 @@ function GlowGroup(props: EffectGroupProps) {
         />
       </Row>
       <SliderField
-        label="Size"
+        label={t('slidesEditor.size')}
         unit="pt"
         min={0}
         max={150}
@@ -463,7 +474,7 @@ function GlowGroup(props: EffectGroupProps) {
         onApply={(v, g) => props.set({ glow: { sizePt: v } }, g)}
       />
       <SliderField
-        label="Transparency"
+        label={t('slidesEditor.transparency')}
         unit="%"
         min={0}
         max={100}
@@ -481,10 +492,16 @@ function SoftEdgeGroup(props: EffectGroupProps) {
   const accent = () =>
     swatchCss('accent1', props.colors.themeColors) ?? '#4472C4';
   return (
-    <Group title="Soft Edges" testId="pptx-pane-soft-edges">
-      <Row label="Presets">
+    <Group title={t('slidesEditor.softEdges')} testId="pptx-pane-soft-edges">
+      <Row label={t('slidesEditor.presets')}>
         <PresetsButton
-          label={softEdge() ? `${softEdge()?.sizePt} Point` : 'No Soft Edges'}
+          label={
+            softEdge()
+              ? t('slidesEditor.softEdgePoints', {
+                  size: softEdge()?.sizePt ?? 0,
+                })
+              : t('slidesEditor.noSoftEdges')
+          }
           testId="pptx-pane-soft-edge-presets"
           disabled={props.readonly}
         >
@@ -504,7 +521,7 @@ function SoftEdgeGroup(props: EffectGroupProps) {
         </PresetsButton>
       </Row>
       <SliderField
-        label="Size"
+        label={t('slidesEditor.size')}
         unit="pt"
         min={0}
         max={100}
@@ -572,13 +589,17 @@ export function PicturePaneSections(props: { env: RibbonEnv }) {
         when={picture()}
         fallback={
           <p class="p-3 text-ink-muted text-xs">
-            Select a picture to adjust it.
+            {t('slidesEditor.selectPictureToAdjust')}
           </p>
         }
       >
-        <Group title="Picture Corrections" testId="pptx-pane-corrections" open>
+        <Group
+          title={t('slidesEditor.pictureCorrections')}
+          testId="pptx-pane-corrections"
+          open
+        >
           <SliderField
-            label="Brightness"
+            label={t('slidesEditor.brightness')}
             unit="%"
             min={-100}
             max={100}
@@ -588,7 +609,7 @@ export function PicturePaneSections(props: { env: RibbonEnv }) {
             onApply={(v, g) => c.formatPicture({ brightness: v / 100 }, g)}
           />
           <SliderField
-            label="Contrast"
+            label={t('slidesEditor.contrast')}
             unit="%"
             min={-100}
             max={100}
@@ -610,14 +631,18 @@ export function PicturePaneSections(props: { env: RibbonEnv }) {
                 )
               }
             >
-              Reset
+              {t('slidesEditor.reset')}
             </Button>
           </div>
         </Group>
-        <Group title="Picture Color" testId="pptx-pane-color" open>
-          <Row label="Recolor">
+        <Group
+          title={t('slidesEditor.pictureColor')}
+          testId="pptx-pane-color"
+          open
+        >
+          <Row label={t('slidesEditor.recolor')}>
             <select
-              aria-label="Recolor"
+              aria-label={t('slidesEditor.recolor')}
               data-testid="pptx-pane-recolor"
               class="h-7 max-w-40 rounded-md border border-edge-muted bg-input px-1 text-ink text-xs"
               disabled={ro()}
@@ -643,12 +668,12 @@ export function PicturePaneSections(props: { env: RibbonEnv }) {
           </Row>
         </Group>
         <Group
-          title="Picture Transparency"
+          title={t('slidesEditor.pictureTransparency')}
           testId="pptx-pane-transparency-group"
           open
         >
           <SliderField
-            label="Transparency"
+            label={t('slidesEditor.transparency')}
             unit="%"
             min={0}
             max={100}
@@ -658,24 +683,22 @@ export function PicturePaneSections(props: { env: RibbonEnv }) {
             onApply={(v, g) => c.formatPicture({ transparency: v / 100 }, g)}
           />
         </Group>
-        <Group title="Crop" testId="pptx-pane-crop" open>
-          <p class="text-ink-muted text-xs">
-            Percent of the picture cut off each side (negative adds space).
-          </p>
+        <Group title={t('slidesEditor.crop')} testId="pptx-pane-crop" open>
+          <p class="text-ink-muted text-xs">{t('slidesEditor.cropHelp')}</p>
           <For
             each={
               [
-                ['Left', 'left'],
-                ['Top', 'top'],
-                ['Right', 'right'],
-                ['Bottom', 'bottom'],
+                ['slidesEditor.left', 'slidesEditor.cropLeft', 'left'],
+                ['slidesEditor.top', 'slidesEditor.cropTop', 'top'],
+                ['slidesEditor.right', 'slidesEditor.cropRight', 'right'],
+                ['slidesEditor.bottom', 'slidesEditor.cropBottom', 'bottom'],
               ] as const
             }
           >
-            {([label, edge]) => (
-              <Row label={label}>
+            {([label, field, edge]) => (
+              <Row label={t(label)}>
                 <NumberField
-                  label={`Crop ${label.toLowerCase()}`}
+                  label={t(field)}
                   unit="%"
                   value={pct(crop()[edge])}
                   min={-500}
@@ -702,7 +725,7 @@ export function PicturePaneSections(props: { env: RibbonEnv }) {
                 fireAndForget(c.fitPictures('fill'), 'pptx-editor')
               }
             >
-              Fill
+              {t('slidesEditor.fill')}
             </Button>
             <Button
               size="sm"
@@ -710,7 +733,7 @@ export function PicturePaneSections(props: { env: RibbonEnv }) {
               disabled={ro()}
               onClick={() => fireAndForget(c.fitPictures('fit'), 'pptx-editor')}
             >
-              Fit
+              {t('slidesEditor.fit')}
             </Button>
           </div>
         </Group>
@@ -722,7 +745,7 @@ export function PicturePaneSections(props: { env: RibbonEnv }) {
             data-testid="pptx-pane-picture-reset"
             onClick={() => fireAndForget(c.resetPictures(true), 'pptx-editor')}
           >
-            Reset Picture & Size
+            {t('slidesEditor.resetPictureSize')}
           </Button>
         </div>
       </Show>

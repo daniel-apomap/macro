@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import GripIcon from '@icon/system/regular/dots-six-vertical.svg';
 import PlusIcon from '@icon/system/regular/plus.svg';
 import XIcon from '@icon/system/regular/x.svg';
@@ -78,9 +79,9 @@ export function SortPanel(props: {
                   <button
                     type="button"
                     data-sort-handle
-                    aria-label="Reorder sort"
+                    aria-label={t('databaseEditor.reorderSort')}
                     aria-keyshortcuts="ArrowUp ArrowDown"
-                    title="Drag to reorder"
+                    title={t('databaseEditor.dragToReorder')}
                     disabled={sort().length < 2}
                     onMouseDown={item.onMouseDown}
                     onKeyDown={(event) => {
@@ -98,7 +99,7 @@ export function SortPanel(props: {
                     <GripIcon class="size-3.5" />
                   </button>
                   <ViewSelect
-                    label="Sort property"
+                    label={t('databaseEditor.sortProperty')}
                     value={key().column}
                     options={props.columns
                       .filter(
@@ -114,12 +115,18 @@ export function SortPanel(props: {
                     onChange={(column) => changeKey(key().column, { column })}
                   />
                   <ViewSelect
-                    label="Sort direction"
+                    label={t('databaseEditor.sortDirection')}
                     value={key().direction}
                     class="w-28"
                     options={[
-                      { value: 'ascending', label: 'Ascending' },
-                      { value: 'descending', label: 'Descending' },
+                      {
+                        value: 'ascending',
+                        label: t('databaseEditor.ascending'),
+                      },
+                      {
+                        value: 'descending',
+                        label: t('databaseEditor.descending'),
+                      },
                     ]}
                     onChange={(direction) =>
                       changeKey(key().column, { direction })
@@ -127,8 +134,11 @@ export function SortPanel(props: {
                   />
                   <Button
                     variant="ghost"
-                    aria-label="Remove sort"
-                    tooltip={{ content: 'Remove sort', disabled: true }}
+                    aria-label={t('databaseEditor.removeSort')}
+                    tooltip={{
+                      content: t('databaseEditor.removeSort'),
+                      disabled: true,
+                    }}
                     size="icon-sm"
                     onClick={() =>
                       setSort(withSort(sort(), key().column, null))
@@ -177,7 +187,7 @@ export function SortPanel(props: {
             setSort([...sort(), { column: column.id, direction: 'ascending' }]);
         }}
       >
-        <PlusIcon class="size-3.5" /> Add sort
+        <PlusIcon class="size-3.5" /> {t('databaseEditor.addSort')}
       </Button>
     </div>
   );

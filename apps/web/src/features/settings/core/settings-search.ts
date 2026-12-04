@@ -1,3 +1,4 @@
+import { type PluralKey, type TranslationKey, t } from '@app/lib/i18n';
 import type { SettingsTab } from '@core/constant/SettingsState';
 import type {
   SettingsTabGroup,
@@ -12,6 +13,7 @@ import { settingsTarget } from './settings-target';
 type Setting = {
   tab: SettingsTab;
   title: string;
+  selfhostTitle?: Exclude<TranslationKey, PluralKey>;
   target?: string;
   keywords: string;
   /** Listed only with `enable-macro-computers` on. */
@@ -28,7 +30,7 @@ export type SettingsSearchResult = Setting & {
   group: string;
 };
 
-// Targets are the visible SettingsSection/SettingsRow labels, not DOM selectors.
+// Targets use the original SettingsSection/SettingsRow labels, even if translated.
 // Keep individual controls here so finding a setting doesn't require its page name.
 const SETTINGS: Setting[] = [
   {
@@ -131,18 +133,21 @@ const SETTINGS: Setting[] = [
   {
     tab: 'Account',
     title: 'Profile picture',
+    selfhostTitle: 'workspaceAccount.profilePicture',
     target: 'Profile',
     keywords: 'avatar photo image',
   },
   {
     tab: 'Account',
     title: 'Name and email address',
+    selfhostTitle: 'workspaceAccount.nameAndEmail',
     target: 'Profile',
     keywords: 'first last profile account',
   },
   {
     tab: 'Account',
     title: 'Delete account',
+    selfhostTitle: 'workspaceAccount.deleteAccount',
     target: 'Delete account',
     keywords: 'remove close deletion',
   },
@@ -476,6 +481,14 @@ export function searchSettings(
         (options.whatsappLinked !== false || !setting.whatsappLinked)
     ).map((setting) => ({
       ...setting,
+      title:
+        import.meta.env.MODE === 'selfhost' && setting.selfhostTitle
+          ? t(setting.selfhostTitle)
+          : setting.title,
+      keywords:
+        import.meta.env.MODE === 'selfhost' && setting.selfhostTitle
+          ? `${setting.keywords} ${setting.title}`
+          : setting.keywords,
       target: settingsTarget(setting.target),
       id: `${page.tab}:${setting.title}`,
       page,

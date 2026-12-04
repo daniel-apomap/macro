@@ -5,6 +5,7 @@ export function FormInput(props: {
   id: string;
   type?: string;
   placeholder?: string;
+  'aria-label'?: string;
   required?: boolean;
   value: string;
   autoFocus?: boolean;
@@ -34,6 +35,7 @@ export function FormInput(props: {
       name={props.id}
       type={props.type ?? 'text'}
       placeholder={props.placeholder}
+      aria-label={props['aria-label']}
       value={props.value}
       required={props.required ?? true}
       autocomplete={props.id}

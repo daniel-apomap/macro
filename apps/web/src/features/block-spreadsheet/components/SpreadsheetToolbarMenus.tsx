@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import AlignMiddle from '@icon/system/regular/align-center-vertical-simple.svg';
 import CaretRight from '@icon/system/regular/caret-right.svg';
 import Check from '@icon/system/regular/check.svg';
@@ -9,7 +10,15 @@ import TextAlignCenter from '@icon/system/regular/text-align-center.svg';
 import TextAlignLeft from '@icon/system/regular/text-align-left.svg';
 import TextAlignRight from '@icon/system/regular/text-align-right.svg';
 import { Dropdown } from '@ui/components/Dropdown';
-import { For, type JSX, Match, type ParentProps, Show, Switch } from 'solid-js';
+import {
+  createMemo,
+  For,
+  type JSX,
+  Match,
+  type ParentProps,
+  Show,
+  Switch,
+} from 'solid-js';
 import {
   SPREADSHEET_DATE_FORMATS,
   SPREADSHEET_FUNCTIONS,
@@ -98,12 +107,19 @@ function Choice(
 }
 
 export function ZoomMenu(props: SpreadsheetToolbarProps) {
+  const percent = createMemo(
+    () => new Intl.NumberFormat(formatLocale(), { style: 'percent' })
+  );
   return (
     <ToolbarMenu
       onRestoreFocus={props.onRestoreFocus}
-      label="Zoom"
+      label={t('spreadsheetEditor.zoom')}
       narrow
-      trigger={<span class="w-12 text-center tabular-nums">{props.zoom}%</span>}
+      trigger={
+        <span class="w-12 text-center tabular-nums">
+          {percent().format(props.zoom / 100)}
+        </span>
+      }
     >
       <For each={SPREADSHEET_ZOOM_LEVELS}>
         {(zoom) => (
@@ -111,7 +127,7 @@ export function ZoomMenu(props: SpreadsheetToolbarProps) {
             selected={props.zoom === zoom}
             onSelect={() => props.onZoom(zoom)}
           >
-            {zoom}%
+            {percent().format(zoom / 100)}
           </Choice>
         )}
       </For>
@@ -127,7 +143,7 @@ function DateFormatsMenu(props: SpreadsheetToolbarProps) {
         class="h-8 gap-2 touch:h-auto touch:min-h-[44px]"
       >
         <span class="size-3.5 shrink-0" />
-        <span class="flex-1">Date formats</span>
+        <span class="flex-1">{t('spreadsheetEditor.dateFormats')}</span>
         <CaretRight class="size-3.5 shrink-0" />
       </Dropdown.SubTrigger>
       <Dropdown.SubContent class="max-w-[calc(100vw-1rem)] text-sm text-ink touch:text-[max(14px,0.875rem)]">
@@ -157,7 +173,7 @@ function DateFormatsMenu(props: SpreadsheetToolbarProps) {
             disabled={props.readonly}
             onSelect={() => props.onCommand('custom-date-format')}
           >
-            Custom date and time…
+            {t('spreadsheetEditor.customDateTime')}
           </Choice>
         </Dropdown.Group>
       </Dropdown.SubContent>
@@ -169,7 +185,7 @@ export function NumberFormatMenu(props: SpreadsheetToolbarProps) {
   return (
     <ToolbarMenu
       onRestoreFocus={props.onRestoreFocus}
-      label="Number format"
+      label={t('spreadsheetEditor.numberFormat')}
       disabled={props.readonly}
       trigger={<span class="text-[13px]">123</span>}
     >
@@ -182,7 +198,7 @@ export function NumberFormatMenu(props: SpreadsheetToolbarProps) {
               description={format.example}
               onSelect={() => props.onStyle({ format: format.value })}
             >
-              {format.label}
+              {t(`spreadsheetEditor.format-${format.value}`)}
             </Choice>
             <Show when={format.value === 'date'}>
               <DateFormatsMenu {...props} />
@@ -195,21 +211,20 @@ export function NumberFormatMenu(props: SpreadsheetToolbarProps) {
 }
 
 const FONT_FAMILIES = [
-  { value: 'sans', label: 'Sans serif', font: 'var(--font-sans)' },
-  { value: 'serif', label: 'Serif', font: 'Georgia, serif' },
-  { value: 'mono', label: 'Monospace', font: 'var(--font-mono)' },
+  { value: 'sans', font: 'var(--font-sans)' },
+  { value: 'serif', font: 'Georgia, serif' },
+  { value: 'mono', font: 'var(--font-mono)' },
 ] as const;
 
 export function FontFamilyMenu(props: SpreadsheetToolbarProps) {
   return (
     <ToolbarMenu
       onRestoreFocus={props.onRestoreFocus}
-      label="Font family"
+      label={t('spreadsheetEditor.fontFamily')}
       disabled={props.readonly}
       trigger={
         <span class="w-20 text-left">
-          {FONT_FAMILIES.find((font) => font.value === props.cell?.fontFamily)
-            ?.label ?? 'Sans serif'}
+          {t(`spreadsheetEditor.font-${props.cell?.fontFamily || 'sans'}`)}
         </span>
       }
     >
@@ -220,7 +235,9 @@ export function FontFamilyMenu(props: SpreadsheetToolbarProps) {
             selected={(props.cell?.fontFamily ?? 'sans') === font.value}
             onSelect={() => props.onStyle({ fontFamily: font.value })}
           >
-            <span style={{ 'font-family': font.font }}>{font.label}</span>
+            <span style={{ 'font-family': font.font }}>
+              {t(`spreadsheetEditor.font-${font.value}`)}
+            </span>
           </Choice>
         )}
       </For>
@@ -254,7 +271,11 @@ export function CellColorMenu(
   props: SpreadsheetToolbarProps & { kind: 'textColor' | 'fillColor' }
 ) {
   const label = () =>
-    props.kind === 'textColor' ? 'Text color' : 'Fill color';
+    t(
+      props.kind === 'textColor'
+        ? 'spreadsheetEditor.textColor'
+        : 'spreadsheetEditor.fillColor'
+    );
   return (
     <ToolbarMenu
       onRestoreFocus={props.onRestoreFocus}
@@ -286,7 +307,11 @@ export function CellColorMenu(
         selected={!props.cell?.[props.kind]}
         onSelect={() => props.onStyle({ [props.kind]: '' })}
       >
-        {props.kind === 'textColor' ? 'Automatic' : 'No fill'}
+        {t(
+          props.kind === 'textColor'
+            ? 'spreadsheetEditor.format-general'
+            : 'spreadsheetEditor.noFill'
+        )}
       </Choice>
       <div class="grid grid-cols-6 gap-1 p-2 touch:grid-cols-5">
         <For each={CELL_COLORS}>
@@ -294,9 +319,9 @@ export function CellColorMenu(
             <Dropdown.Item
               disabled={props.readonly}
               closeOnSelect
-              aria-label={`${label()}: ${color.name}`}
-              title={color.name}
-              textValue={color.name}
+              aria-label={`${label()}: ${t(`spreadsheetEditor.color-${color.name}`)}`}
+              title={t(`spreadsheetEditor.color-${color.name}`)}
+              textValue={t(`spreadsheetEditor.color-${color.name}`)}
               onSelect={() => props.onStyle({ [props.kind]: color.value })}
               class="size-6 touch:size-[44px] justify-center rounded-sm border border-edge-muted p-0 data-highlighted:ring-2 data-highlighted:ring-accent"
               style={{ 'background-color': color.value }}
@@ -316,7 +341,7 @@ export function BorderMenu(props: SpreadsheetToolbarProps) {
   return (
     <ToolbarMenu
       onRestoreFocus={props.onRestoreFocus}
-      label="Borders"
+      label={t('spreadsheetEditor.borders')}
       disabled={props.readonly}
       trigger={<Table class="size-[18px]" />}
     >
@@ -324,43 +349,43 @@ export function BorderMenu(props: SpreadsheetToolbarProps) {
         disabled={props.readonly}
         onSelect={() => props.onCommand('border-all')}
       >
-        All borders
+        {t('spreadsheetEditor.allBorders')}
       </Choice>
       <Choice
         disabled={props.readonly}
         onSelect={() => props.onCommand('border-outer')}
       >
-        Outer borders
+        {t('spreadsheetEditor.outerBorders')}
       </Choice>
       <Choice
         disabled={props.readonly}
         onSelect={() => props.onStyle({ borderBottom: true })}
       >
-        Bottom border
+        {t('spreadsheetEditor.bottomBorder')}
       </Choice>
       <Choice
         disabled={props.readonly}
         onSelect={() => props.onStyle({ borderTop: true })}
       >
-        Top border
+        {t('spreadsheetEditor.topBorder')}
       </Choice>
       <Choice
         disabled={props.readonly}
         onSelect={() => props.onStyle({ borderLeft: true })}
       >
-        Left border
+        {t('spreadsheetEditor.leftBorder')}
       </Choice>
       <Choice
         disabled={props.readonly}
         onSelect={() => props.onStyle({ borderRight: true })}
       >
-        Right border
+        {t('spreadsheetEditor.rightBorder')}
       </Choice>
       <Choice
         disabled={props.readonly}
         onSelect={() => props.onCommand('border-none')}
       >
-        Clear borders
+        {t('spreadsheetEditor.clearBorders')}
       </Choice>
     </ToolbarMenu>
   );
@@ -370,7 +395,7 @@ export function AlignmentMenu(props: SpreadsheetToolbarProps) {
   return (
     <ToolbarMenu
       onRestoreFocus={props.onRestoreFocus}
-      label="Horizontal alignment"
+      label={t('spreadsheetEditor.horizontalAlignment')}
       disabled={props.readonly}
       trigger={
         <Switch fallback={<TextAlignLeft class="size-[18px]" />}>
@@ -390,9 +415,11 @@ export function AlignmentMenu(props: SpreadsheetToolbarProps) {
             selected={(props.cell?.horizontalAlign ?? 'auto') === align}
             onSelect={() => props.onStyle({ horizontalAlign: align })}
           >
-            {align === 'auto'
-              ? 'Automatic'
-              : align[0].toUpperCase() + align.slice(1)}
+            {t(
+              align === 'auto'
+                ? 'spreadsheetEditor.format-general'
+                : `spreadsheetEditor.align-${align}`
+            )}
           </Choice>
         )}
       </For>
@@ -404,7 +431,7 @@ export function VerticalAlignmentMenu(props: SpreadsheetToolbarProps) {
   return (
     <ToolbarMenu
       onRestoreFocus={props.onRestoreFocus}
-      label="Vertical alignment"
+      label={t('spreadsheetEditor.verticalAlignment')}
       disabled={props.readonly}
       trigger={<AlignMiddle class="size-[18px]" />}
     >
@@ -415,7 +442,7 @@ export function VerticalAlignmentMenu(props: SpreadsheetToolbarProps) {
             selected={(props.cell?.verticalAlign ?? 'middle') === align}
             onSelect={() => props.onStyle({ verticalAlign: align })}
           >
-            {align[0].toUpperCase() + align.slice(1)}
+            {t(`spreadsheetEditor.align-${align}`)}
           </Choice>
         )}
       </For>
@@ -427,7 +454,7 @@ export function FunctionMenu(props: SpreadsheetToolbarProps) {
   return (
     <ToolbarMenu
       onRestoreFocus={props.onRestoreFocus}
-      label="Functions"
+      label={t('spreadsheetEditor.functions')}
       disabled={props.readonly}
       trigger={<Sigma class="size-[18px]" />}
     >
@@ -435,7 +462,7 @@ export function FunctionMenu(props: SpreadsheetToolbarProps) {
         {(item) => (
           <Choice
             disabled={props.readonly}
-            description={item.description}
+            description={t(`spreadsheetEditor.function-${item.name}`)}
             onSelect={() => props.onCommand(item.command)}
           >
             {item.name}

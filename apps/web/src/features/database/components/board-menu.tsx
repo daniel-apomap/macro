@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import CaretRightIcon from '@icon/system/regular/caret-right.svg';
 import CheckIcon from '@icon/system/regular/check.svg';
 import DotsIcon from '@icon/system/regular/dots-three.svg';
@@ -23,8 +24,8 @@ export function BoardMenu(props: BoardMenuItemProps) {
   return (
     <Dropdown>
       <Dropdown.Trigger
-        aria-label="Board menu"
-        tooltip="Board menu"
+        aria-label={t('databaseEditor.boardMenu')}
+        tooltip={t('databaseEditor.boardMenu')}
         variant="ghost"
         size="icon-md"
       >
@@ -59,7 +60,7 @@ function Submenu(props: { label: string; children: JSX.Element }) {
 
 function GroupByItem(props: BoardMenuItemProps) {
   return (
-    <Submenu label="Group by">
+    <Submenu label={t('databaseEditor.groupBy')}>
       <Dropdown.RadioGroup
         value={props.layout.groupBy}
         onChange={(groupBy) =>
@@ -84,7 +85,7 @@ function GroupByItem(props: BoardMenuItemProps) {
 function CardFieldsItem(props: BoardMenuItemProps) {
   return (
     <ShownFieldsPicker
-      label="Card fields"
+      label={t('databaseEditor.cardFields')}
       columns={props.columns.filter(
         (column) => column.id !== props.layout.groupBy
       )}
@@ -104,7 +105,7 @@ function HideEmptyLanesItem(props: BoardMenuItemProps) {
       }
       closeOnSelect={false}
     >
-      <span class="flex-1">Hide empty lanes</span>
+      <span class="flex-1">{t('databaseEditor.hideEmptyLanes')}</span>
       <Dropdown.ItemIndicator>
         <CheckIcon class="size-3.5" />
       </Dropdown.ItemIndicator>
@@ -123,7 +124,7 @@ function HiddenLanesItem(props: BoardMenuItemProps) {
   return (
     <Show when={hidden()}>
       {(shown) => (
-        <Submenu label="Hidden lanes">
+        <Submenu label={t('databaseEditor.hiddenLanes')}>
           <For each={shown().lanes}>
             {(lane) => (
               <Dropdown.Item
@@ -132,7 +133,9 @@ function HiddenLanesItem(props: BoardMenuItemProps) {
                 }
               >
                 <span class="truncate">
-                  Show {laneLabel(shown().column, lane.key)}
+                  {t('databaseEditor.showLane', {
+                    name: laneLabel(shown().column, lane.key),
+                  })}
                 </span>
               </Dropdown.Item>
             )}

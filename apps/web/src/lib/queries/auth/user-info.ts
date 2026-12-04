@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { syncPushRegistrations } from '@core/auth/push-registration-lifecycle';
 import { toast } from '@core/component/Toast/Toast';
 import {
@@ -112,10 +113,16 @@ export function invalidateAllAfterLogin() {
       await span.span('auth.reset_account_sources', resetQueryAccountSession);
       const invalidated = cacheSession.ready
         .catch((error: unknown) => {
-          toast.failure('Sign-in could not finish', {
-            subtext:
-              'Local storage cleanup failed. Your queued changes are preserved. Try signing in again.',
-          });
+          if (import.meta.env.MODE === 'selfhost') {
+            toast.failure(t('workspaceAccount.signInCouldNotFinish'), {
+              subtext: t('workspaceAccount.signInCleanupFailed'),
+            });
+          } else {
+            toast.failure('Sign-in could not finish', {
+              subtext:
+                'Local storage cleanup failed. Your queued changes are preserved. Try signing in again.',
+            });
+          }
           throw error;
         })
         .then(() => {
