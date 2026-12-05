@@ -42,9 +42,6 @@ const editor = vi.hoisted(() => ({
   lexical: undefined as LexicalEditor | undefined,
   text: '',
   clear: vi.fn(),
-  setMarkdown: vi.fn((value: string) => {
-    editor.text = value;
-  }),
   enter: undefined as ((init?: KeyboardEventInit) => boolean) | undefined,
   change: undefined as ((markdown: string) => void) | undefined,
 }));
@@ -84,8 +81,6 @@ vi.mock(
         controls: {
           clear: editor.clear,
           focus: vi.fn(),
-          getMarkdown: () => editor.text,
-          setMarkdown: editor.setMarkdown,
         },
         lexical: editor.lexical,
       };
@@ -95,9 +90,9 @@ vi.mock(
 );
 
 vi.mock('@core/component/LexicalMarkdown/builder/MarkdownShell', () => ({
-  MarkdownShell: (props: { disabled?: boolean; initialValue?: string }) => (
+  MarkdownShell: (props: { disabled?: boolean; value?: string }) => (
     <div data-testid="agent-input-editor" data-disabled={props.disabled}>
-      {props.initialValue}
+      {props.value}
       {/* Decorators portal their popups (the paste viewer) out of the editor. */}
       <Portal>
         <pre data-testid="portaled-text">Pasted text</pre>
@@ -147,7 +142,6 @@ beforeEach(() => {
   );
   editor.text = '';
   editor.clear.mockClear();
-  editor.setMarkdown.mockClear();
   editor.enter = undefined;
   editor.change = undefined;
   vi.mocked(isTouchDevice).mockReturnValue(false);

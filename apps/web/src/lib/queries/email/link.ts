@@ -47,7 +47,7 @@ function inboxHealthQueryOptions(account: QueryAccount | undefined) {
       assertQueryAccount(account);
       return null;
     },
-    enabled: !!account,
+    enabled: !!account && import.meta.env.MODE !== 'selfhost',
     staleTime: HEALTH_PROBE_STALE_TIME,
     refetchOnWindowFocus: true,
     retry: false,
@@ -76,7 +76,7 @@ export function emailLinksQueryOptions(
       assertQueryAccount(account);
       return links;
     },
-    enabled: !!account && enabled,
+    enabled: !!account && enabled && import.meta.env.MODE !== 'selfhost',
     staleTime: LINK_STALE_TIME,
     refetchOnWindowFocus: 'always' as const,
   };

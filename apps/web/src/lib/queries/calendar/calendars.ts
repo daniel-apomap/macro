@@ -62,7 +62,10 @@ export function useVisibleCalendarsQuery(
   >(() => {
     const host = cacheHost();
     const account = userId();
-    const enabled = account !== undefined && options?.().enabled !== false;
+    const enabled =
+      account !== undefined &&
+      options?.().enabled !== false &&
+      import.meta.env.MODE !== 'selfhost';
     return host
       ? cachedVisibleCalendarsQueryOptions(host, account, enabled)
       : visibleCalendarsQueryOptions(account, enabled);

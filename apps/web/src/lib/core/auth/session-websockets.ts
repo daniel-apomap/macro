@@ -39,16 +39,20 @@ export function useSessionWebsockets() {
         activation.setAttr('outcome', 'activated');
         const stopGatewayTrace =
           connectionGatewaySessionTelemetry.activate(activation);
-        const stopStorageTrace = storageSessionTelemetry.activate(activation);
+        // The private upload path finishes conversions in its PUT, not an AWS job.
+        const stopStorageTrace =
+          import.meta.env.MODE !== 'selfhost'
+            ? storageSessionTelemetry.activate(activation)
+            : undefined;
         fireAndForget(
           finishActivationSpan(activation, id),
           'session-websockets'
         );
         ws.reconnect();
-        storageWS.reconnect();
+        if (stopStorageTrace) storageWS.reconnect();
         onCleanup(() => {
           stopGatewayTrace();
-          stopStorageTrace();
+          stopStorageTrace?.();
           ws.close();
           storageWS.close();
           // Never send a previous account's queued presence after another login.

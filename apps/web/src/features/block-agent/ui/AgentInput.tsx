@@ -41,14 +41,7 @@ import { fireAndForget } from '@core/util/fireAndForget';
 import { handleFileFolderDrop } from '@core/util/upload';
 import { $insertReferencedPaste } from '@macro-inc/lexical-core';
 import { Button, ComposerSurface, SendButton } from '@ui';
-import {
-  createEffect,
-  createSignal,
-  type JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from 'solid-js';
+import { createSignal, type JSX, onCleanup, onMount, Show } from 'solid-js';
 import { AgentComposerAddMenu } from './AgentComposerAddMenu';
 import { openComposerTypeahead } from './open-composer-typeahead';
 
@@ -279,13 +272,6 @@ export function AgentInput(props: AgentInputProps) {
     editor: () => editor.lexical,
     enabled: () => !props.disabled && !props.readOnly && !dictation.active(),
   });
-  // A parent can restore or clear the draft after the editor has mounted.
-  createEffect(() => {
-    const next = markdown();
-    if (next !== editor.controls.getMarkdown())
-      editor.controls.setMarkdown(next);
-  });
-
   const { isCompact, hasMultilineContent } = createComposerLayout(
     editor.buildHandle().lexical,
     {
@@ -410,7 +396,7 @@ export function AgentInput(props: AgentInputProps) {
                   <ComposerEditor
                     config={editor}
                     onConnect={itemDrop.onConnect}
-                    initialValue={markdown()}
+                    value={markdown()}
                     disabled={props.readOnly}
                     placeholder={
                       props.placeholder ??

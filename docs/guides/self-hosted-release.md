@@ -33,7 +33,7 @@ into the fork is in the [upgrade runbook](../../infra/k8s/self-host/upgrade/READ
 - **Agents**: `git -c core.autocrlf=false archive HEAD | docker build --build-arg CARGO_BUILD_JOBS=<n> -f infra/k8s/self-host/agents/harness.Dockerfile -t workspace-agents:<sha> -`.
 - **Static files, link previews, image proxy**: `git -c core.autocrlf=false archive HEAD | docker build -f infra/k8s/self-host/web/service.Dockerfile --build-arg SERVICE=<static_file_service|unfurl_service|image_proxy_service> -t <workspace-static-files|workspace-unfurl|workspace-image-proxy>:<sha> -`.
 - **Room service and Lexical**: `sh infra/k8s/self-host/web/package-documents.sh`.
-- **Web**: in a Linux container with Rust 1.94, wasm-pack 0.14, just ≥ 1.43
+- **Web**: in a Linux container with `llvm-objcopy`, Rust 1.94, wasm-pack 0.14, just ≥ 1.43
   and bun 1.4.5: `bun install --frozen-lockfile`, then in `apps/web`
   `just build-wasm && just bundle selfhost`. Give the build a `git` that
   answers `rev-parse` so the app shows its version. Package `apps/web/dist`

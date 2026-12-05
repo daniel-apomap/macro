@@ -123,7 +123,7 @@ function gtmInviteOfferQueryOptions(enabled: boolean) {
     queryKey: gtmInviteKeys.offer.queryKey,
     queryFn: async () =>
       await throwOnErr(() => authServiceClient.getGtmInviteOffer()),
-    enabled,
+    enabled: enabled && import.meta.env.MODE !== 'selfhost',
     staleTime: OFFER_STALE_TIME_MS,
   });
 }

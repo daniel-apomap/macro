@@ -26,7 +26,7 @@ function aiBillingSummaryQueryOptions(enabled: boolean) {
     staleTime: AI_BILLING_SUMMARY_STALE_TIME,
     throwOnError: false,
     retry: 1,
-    enabled,
+    enabled: enabled && import.meta.env.MODE !== 'selfhost',
   };
 }
 

@@ -1,4 +1,4 @@
-import { exec, execSync } from 'node:child_process';
+import { exec, execFileSync, execSync } from 'node:child_process';
 import { unwatchFile, watchFile } from 'node:fs';
 import { resolve } from 'node:path';
 import tailwind from '@tailwindcss/vite';
@@ -561,11 +561,28 @@ function startupChunks(
  * through the `development` condition: vite-plugin-wasm streams and compiles it
  * off the main thread (htmlPreloads starts its download with the HTML).
  */
-function loroAsyncWasm(): Plugin {
+function loroAsyncWasm(selfhost: boolean): Plugin {
   return {
     name: 'loro-async-wasm',
     apply: 'build',
     enforce: 'pre',
+    load(id) {
+      if (!selfhost || !id.endsWith('/loro-crdt/bundler/loro_wasm_bg.wasm?url'))
+        return;
+      // The pinned module points DevTools at a CDN. Strip only that metadata,
+      // before Vite hashes the asset, leaving the installed dependency intact.
+      const source = execFileSync(
+        'llvm-objcopy',
+        ['--remove-section=sourceMappingURL', id.slice(0, -4), '-'],
+        { maxBuffer: 32 * 1024 * 1024 }
+      );
+      const ref = this.emitFile({
+        type: 'asset',
+        name: 'loro_wasm_bg.wasm',
+        source,
+      });
+      return `export default import.meta.ROLLUP_FILE_URL_${ref};`;
+    },
     resolveId(source, importer, options) {
       if (source !== 'loro-crdt') return null;
       return this.resolve('loro-crdt/bundler', importer, {
@@ -683,15 +700,27 @@ export const createAppViteConfig = (): UserConfigFn => {
         pureGeneratedZodSchemas(),
         solid(),
         wasm(),
-        loroAsyncWasm(),
+        loroAsyncWasm(ENV_MODE === 'selfhost'),
         htmlPreloads(),
         ENV_MODE === 'selfhost' && selfhostBackgroundAssets(),
         // Only hosted builds need a second connection for the API. A "/" URL
         // in a preconnect tag is treated as a file by Vite's HTML bundler.
-        ENV_MODE !== 'selfhost' && {
-          name: 'hosted-gateway-preconnect',
+        {
+          name: 'app-origin-policy',
           transformIndexHtml(_html, ctx) {
             if (ctx.path !== '/index.html' && ctx.path !== '/') return;
+            if (ENV_MODE === 'selfhost') {
+              return [
+                {
+                  tag: 'meta',
+                  attrs: {
+                    'http-equiv': 'Content-Security-Policy',
+                    content: 'upgrade-insecure-requests',
+                  },
+                  injectTo: 'head-prepend',
+                },
+              ];
+            }
             return [
               {
                 tag: 'link',

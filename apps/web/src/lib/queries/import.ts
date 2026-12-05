@@ -91,6 +91,7 @@ export function useImportQuery() {
 function importRunsQueryOptions() {
   return queryOptions({
     ...importStateQueryOptions(),
+    enabled: import.meta.env.MODE !== 'selfhost',
     refetchInterval: (query) =>
       anythingInFlight(query.state.data) ? 3_000 : false,
   });

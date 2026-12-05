@@ -77,6 +77,7 @@ function keepNewest(
 export function currentSystemStatusQueryOptions() {
   return queryOptions({
     queryKey: systemStatusKeys.current.queryKey,
+    enabled: import.meta.env.MODE !== 'selfhost',
     queryFn: async () => {
       const fetched = await throwOnErr(() =>
         authServiceClient.getSystemStatus()

@@ -17,8 +17,10 @@ to it.
 - Add the pod to the installation's database egress policy. Create a
   non-owner login and apply [`gateway-grants.sql`](gateway-grants.sql)
   (`psql -X -v gateway_role=<login>`): channel membership, active stream
-  reads, tracking and seen times, and frecency aggregation. No message
-  access, API-key lookup or auth database access.
+  reads, tracking and seen times, frecency aggregation, and the access checks
+  for database and standalone agent session subscriptions. Reapply the grants
+  when upgrading a Channels-only installation. The gateway cannot read cell
+  values, message bodies, API keys or the auth database.
 
 `workspace-connection-gateway-config`:
 

@@ -1,6 +1,6 @@
 /**
- * Every browser run of database SQL or a view, and every ops batch, as one
- * collapsed console group and one span tree.
+ * Trace every database read and ops batch. In development, also show the
+ * statement and row details in a collapsed console group.
  */
 
 import { type Span, Telemetry } from '@macro-inc/observability';
@@ -322,14 +322,16 @@ export function traceDatabaseSqlRun<
       'database_sql.fold_ms',
       steps.reduce((total, step) => total + (step.foldMilliseconds ?? 0), 0)
     );
-    console.groupCollapsed(
-      runHeadline(subject, outcome, steps.length, milliseconds)
-    );
-    logSubject(subject, catalog);
-    for (const step of steps) logStep(step, tableNames);
-    console.log('error' in outcome ? 'error' : 'outcome', detail);
-    console.log(`total ${Math.round(milliseconds)}ms`);
-    console.groupEnd();
+    if (import.meta.env.DEV) {
+      console.groupCollapsed(
+        runHeadline(subject, outcome, steps.length, milliseconds)
+      );
+      logSubject(subject, catalog);
+      for (const step of steps) logStep(step, tableNames);
+      console.log('error' in outcome ? 'error' : 'outcome', detail);
+      console.log(`total ${Math.round(milliseconds)}ms`);
+      console.groupEnd();
+    }
     runSpan.end();
   };
   return runSpan
@@ -404,14 +406,16 @@ export function traceDatabaseOps<Value, Failure>(
   span.setAttr('database_sql.op_count', ops.length);
   span.setAttr('database_sql.op_kinds', kinds.join(','));
   const log = (ended: 'applied' | 'refused', answer: unknown) => {
-    const milliseconds = Math.round(performance.now() - started);
-    console.groupCollapsed(
-      `${PREFIX} ops ×${ops.length} (${kinds.join(', ')}) · ${ended} · ${milliseconds}ms`
-    );
-    console.log('database', databaseId);
-    console.log('ops', ops);
-    console.log(ended === 'applied' ? 'results' : 'error', answer);
-    console.groupEnd();
+    if (import.meta.env.DEV) {
+      const milliseconds = Math.round(performance.now() - started);
+      console.groupCollapsed(
+        `${PREFIX} ops ×${ops.length} (${kinds.join(', ')}) · ${ended} · ${milliseconds}ms`
+      );
+      console.log('database', databaseId);
+      console.log('ops', ops);
+      console.log(ended === 'applied' ? 'results' : 'error', answer);
+      console.groupEnd();
+    }
     span.end();
   };
   return span

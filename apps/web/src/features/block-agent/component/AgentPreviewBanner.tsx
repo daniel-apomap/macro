@@ -5,6 +5,8 @@ import { useAgentSession } from '../context/AgentSessionContext';
 
 /** Persistent session preview state, independent of transcript/tool-call rendering. */
 export function AgentPreviewBanner() {
+  // The self-hosted harness has no public preview listener.
+  if (import.meta.env.MODE === 'selfhost') return null;
   const { sessionId, session } = useAgentSession();
   const userId = useUserId();
   const preview = useAgentPreview(sessionId);

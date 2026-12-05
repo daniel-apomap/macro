@@ -1,4 +1,5 @@
 import '@app/index.css';
+import { GridCell } from '@app/features/database/components/grid-cell';
 import { MobileSettingsProvider } from '@app/features/settings/context/mobile-settings';
 import { AnalyticsContextProvider } from '@app/lib/analytics/analytics-context';
 import { PosthogProvider } from '@app/lib/analytics/posthog';
@@ -12,6 +13,7 @@ import { EntityProvider } from '@entity';
 import { staticChannelDirectory } from '@queries/channel/directory';
 import { MemoryRouter, Route } from '@solidjs/router';
 import { QueryClient, QueryClientProvider } from '@tanstack/solid-query';
+import { createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { AgentInput } from '../ui/AgentInput';
 
@@ -36,10 +38,27 @@ const QUICK_ACCESS: QuickAccessContextValue = {
 
 /** The composer an agent session block mounts. */
 function Fixture() {
+  const [draft, setDraft] = createSignal('');
   return (
     <main class="flex min-h-screen flex-col justify-end bg-page p-4 text-ink">
       <div class="mx-auto w-full max-w-2xl">
+        <GridCell
+          column={{
+            id: 'notes',
+            name: 'Notes',
+            dataType: 'STRING',
+            options: [],
+            isMultiSelect: false,
+            writable: true,
+          }}
+          value="Original note"
+          canEdit
+          onWrite={async () => true}
+          onAddOption={async () => true}
+        />
         <AgentInput
+          draft={draft()}
+          onDraftChange={setDraft}
           onSend={() => {}}
           onAttachFiles={() => {}}
           commands={() => []}

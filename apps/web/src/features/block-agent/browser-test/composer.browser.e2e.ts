@@ -1,5 +1,23 @@
 import { expect, test } from '@playwright/test';
 
+test('typing after leaving a database cell stays in the agent draft', async ({
+  page,
+}) => {
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort());
+  await page.goto('/composer.html');
+  const cell = page.getByRole('button', { name: 'Notes: Original note' });
+  const composer = page.locator(
+    '[data-markdown-editable][contenteditable=true]'
+  );
+  await cell.click();
+  await expect(page.getByRole('textbox', { name: 'Edit Notes' })).toBeFocused();
+  await composer.click();
+  await page.keyboard.type('Add two rows');
+  await expect(composer).toHaveText('Add two rows');
+  await expect(composer).toBeFocused();
+  await expect(cell).toHaveText('Original note');
+});
+
 test('the session composer plus button lists connections and opens their settings', async ({
   page,
 }) => {

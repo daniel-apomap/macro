@@ -5,6 +5,10 @@ table and view toolbars, field menus, filter and sort panels, and the same
 controls on a phone. Table, view, column and record names and literal filter
 values stay as entered.
 
+With an agent open beside a database, select a cell, click the agent's message
+field, and ask it to add a record. Typing belongs to the message field. The
+record should appear in the open table without reloading if it matches the view.
+
 Choose **Create → Database** to create a database and its first table with a Name
 column. **C → L** opens a new database with the normal static split-header title;
 opening or creating it does not start renaming or move focus into a cell.
@@ -768,7 +772,7 @@ the question composer. Verify Automatic completes with live results; repeat with
 explicit source and an aggregate using an AS alias. Verify a failed repair keeps the
 previous saved answer. Each endpoint request has a 90-second deadline. In DevTools,
 `[database-query]` summaries separate generation, catalog loading, and browser reads;
-`[database-sql]` shows row fetches and engine time. Backend spans record source mode,
+development builds also log row fetches and engine time under `[database-sql]`. Backend spans record source mode,
 model, tool count, discovery and formatting durations, and whether formatting fell
 back to another model call. If matching sources are
 ambiguous, the assistant asks for clarification. Type to search the

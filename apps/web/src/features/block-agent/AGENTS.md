@@ -4,6 +4,8 @@
 
 `ui/AgentInput.tsx` is the standalone session composer. The host owns uploaded
 attachments and sends; library context stays in the draft as mention nodes.
+Pass the draft as `ComposerEditor.value`; a second effect that imports Markdown
+can overwrite the live selection before the editor reports a keystroke.
 
 Use `@core/component/AI/primitives/create-composer-item-drop` on the visible
 composer surface for app-item drops. Keep native file uploads on their existing

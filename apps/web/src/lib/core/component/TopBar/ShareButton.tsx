@@ -989,8 +989,11 @@ export function ShareModal(props: ShareModalProps) {
   // A block can open Share for another entity it shows. Only reuse the
   // enclosing block's permissions when the dialog is sharing that same entity.
   const enclosingBlockId = useMaybeBlockId();
+  const [blockPermissions, blockActions] = isInBlock()
+    ? permissionsBlockResource
+    : [];
   const isBlockContext = () =>
-    !!enclosingBlockId &&
+    !!blockPermissions &&
     enclosingBlockId === props.id &&
     props.itemType !== 'email' &&
     props.itemType !== 'agent_session' &&
@@ -1015,7 +1018,7 @@ export function ShareModal(props: ShareModalProps) {
     )
       return undefined;
     if (isBlockContext()) {
-      const result = permissionsBlockResource[0].latest;
+      const result = blockPermissions?.latest;
       return result && !result.isErr() ? result.value : undefined;
     }
     return fallbackPermissionsQuery.isPending
@@ -1024,12 +1027,11 @@ export function ShareModal(props: ShareModalProps) {
   };
   const permissionsLoading = () =>
     isBlockContext()
-      ? permissionsBlockResource[0].loading &&
-        !permissionsBlockResource[0].latest
+      ? !!blockPermissions?.loading && !blockPermissions.latest
       : fallbackPermissionsQuery.isLoading;
   const refetch = async () => {
     if (isBlockContext()) {
-      await permissionsBlockResource[1].refetch();
+      await blockActions?.refetch();
       return;
     }
     // A change made while the first read is in flight must not settle on
@@ -1914,6 +1916,8 @@ export function ShareTrigger(props: {
 }) {
   const isAuthenticated = useIsAuthenticated();
   const inBlock = isInBlock();
+  // The hover handler runs outside the Solid owner that resolves block resources.
+  const permissions = inBlock ? permissionsBlockResource[0] : undefined;
   const contextualBlockType =
     props.blockType === undefined
       ? inBlock
@@ -1950,8 +1954,8 @@ export function ShareTrigger(props: {
   // opens it with its roster instead of waiting on the network.
   const warmShareDialog = () => {
     if (!isAuthenticated() || itemType() === 'email') return;
-    if (inBlock) {
-      const result = permissionsBlockResource[0].latest;
+    if (permissions && itemType() !== 'agent_session') {
+      const result = permissions.latest;
       fireAndForget(
         prefetchShareChannelNames(
           sharedChannelIds(result && !result.isErr() ? result.value : undefined)
@@ -2020,8 +2024,8 @@ export function ShareTrigger(props: {
   }));
 
   const shareStatus = createMemo(() => {
-    if (blockType() === 'agent' || !inBlock) return;
-    const result = permissionsBlockResource[0].latest;
+    if (blockType() === 'agent' || !permissions) return;
+    const result = permissions.latest;
     if (!result || result.isErr()) return;
 
     const sharePermission = result.value;

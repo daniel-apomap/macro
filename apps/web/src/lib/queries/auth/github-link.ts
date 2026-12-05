@@ -78,7 +78,7 @@ export function useGithubLinkStatusQuery(
 
     return {
       ...githubLinkStatusQueryOptions(),
-      enabled,
+      enabled: enabled && import.meta.env.MODE !== 'selfhost',
       refetchInterval: options?.refetchInterval,
       refetchOnMount: options?.refetchOnMount,
       retryOnMount: options?.retryOnMount,

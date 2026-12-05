@@ -199,22 +199,8 @@ function createBlockElement({
   onMount?: () => void;
 }): () => JSXElement {
   return () => {
-    onMount(() => {
-      onElementMount?.();
-      console.log(
-        'mounting block with id:',
-        id,
-        'type:',
-        type,
-        'params:',
-        opts?.params
-      );
-    });
-
-    onCleanup(() => {
-      console.log('unmounting block with id:', id, 'type:', type);
-      onElementCleanup?.();
-    });
+    if (onElementMount) onMount(onElementMount);
+    if (onElementCleanup) onCleanup(onElementCleanup);
 
     return (
       <BlockComponent
