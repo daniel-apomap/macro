@@ -22,7 +22,7 @@ member can create or switch to a second team. Use projects and channels to
 organize work within the company.
 
 On the desktop rail, owners and admins can open **Employees** for the same
-roster as **Settings → Team → Members**. Use **Invite Human** to choose CRM
+roster as **Settings → Team → Members**. Use **Invite employee** to choose CRM
 access beside each address. Leave it unchecked for a member without Customers.
 Other invitation entry points default to no CRM access. When the employee
 accepts, their membership starts with the selected permission. Use the

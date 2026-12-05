@@ -132,6 +132,22 @@ function MemberName(props: { memberId: string }) {
 
 /** Team › Members: the roster, roles and seats, and how people join. */
 export function TeamMembers(props: { team: TeamSummary }) {
+  const labels = createMemo(() => {
+    if (import.meta.env.MODE === 'selfhost') {
+      return {
+        title: t('workspaceAdmin.employees'),
+        description: t('workspaceAdmin.employeesDescription', {
+          team: props.team.name,
+        }),
+        invite: t('workspaceAdmin.inviteEmployee'),
+      };
+    }
+    return {
+      title: 'Members',
+      description: `Invite people to ${props.team.name} and manage their roles.`,
+      invite: 'Invite Human',
+    };
+  });
   const userId = useUserId();
   const {
     teamQuery,
@@ -374,8 +390,8 @@ export function TeamMembers(props: { team: TeamSummary }) {
   return (
     <>
       <SettingsPage
-        title="Members"
-        description={`Invite people to ${props.team.name} and manage their roles.`}
+        title={labels().title}
+        description={labels().description}
         actions={
           // Members can invite unless the team has restricted inviting
           // to admins; removals stay admin-only.
@@ -387,10 +403,12 @@ export function TeamMembers(props: { team: TeamSummary }) {
             <div class="flex flex-wrap items-center gap-2">
               {/* A link someone sends themselves gets opened; keep it one
                   click from the page alongside the email invite. */}
-              <CopyTeamInviteLinkButton
-                teamId={props.team.id}
-                class="text-[15px]"
-              />
+              <Show when={import.meta.env.MODE !== 'selfhost'}>
+                <CopyTeamInviteLinkButton
+                  teamId={props.team.id}
+                  class="text-[15px]"
+                />
+              </Show>
               {/* One button per kind of invite, each opening its flow. */}
               <div class="flex items-center gap-2">
                 <Button
@@ -399,7 +417,7 @@ export function TeamMembers(props: { team: TeamSummary }) {
                   onClick={() => setShowInviteModal('people')}
                 >
                   <PlusIcon class="size-4" />
-                  Invite Human
+                  {labels().invite}
                 </Button>
                 <Show when={canInviteAgents()}>
                   <Button

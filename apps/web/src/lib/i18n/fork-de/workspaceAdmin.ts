@@ -1,5 +1,14 @@
 export default {
   employees: 'Mitarbeitende',
+  employeesDescription: 'Mitarbeitende und Einladungen für {{team}}.',
+  inviteEmployee: 'Mitarbeitende einladen',
+  addAddress: 'Weitere Adresse hinzufügen',
+  sendInvitations: {
+    one: 'Einladung senden',
+    other: '{{count}} Einladungen senden',
+  },
+  invitationScope:
+    'Senden Sie die Teameinladung an eine bestehende geschäftliche E-Mail-Adresse. Zum Annehmen ist ein Konto im Arbeitsbereich nötig. Es wird weder ein Postfach noch ein Kalender angelegt.',
   employeeCrmAccess: 'CRM-Zugriff für {{email}} erlauben',
   featuresDescription:
     'Schalten Sie optionale Funktionen für alle in diesem Arbeitsbereich ein oder aus. Eine Änderung gilt für jede Person, sobald sie die App das nächste Mal öffnet oder neu lädt.',

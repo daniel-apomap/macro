@@ -86,7 +86,11 @@ function InviteEntryRow(props: {
           value={props.entry.email}
           onInput={(e) => props.onEmailChange(e.currentTarget.value)}
           onBlur={() => props.onBlur()}
-          placeholder="Enter email address"
+          placeholder={
+            import.meta.env.MODE === 'selfhost'
+              ? t('workspaceAccount.emailAddress')
+              : 'Enter email address'
+          }
           class="settings-input flex-1 min-w-0"
           aria-invalid={!!props.error}
         />
@@ -240,7 +244,9 @@ function InviteEmailsInput(props: {
         onClick={addRow}
       >
         <PlusIcon class="size-4" />
-        Add another
+        {import.meta.env.MODE === 'selfhost'
+          ? t('workspaceAdmin.addAddress')
+          : 'Add another'}
       </Button>
     </div>
   );
@@ -579,6 +585,12 @@ export function InviteToTeamDialog(props: {
       {
         onSuccess: () => {
           if (current !== submission) return;
+          // The hosted follow-up suggests sharing a reusable invite link.
+          // Workspace invitations go to the recipient's verified address only.
+          if (import.meta.env.MODE === 'selfhost') {
+            close();
+            return;
+          }
           setSent(inviteEntries.map((entry) => entry.email));
         },
       }
@@ -606,7 +618,9 @@ export function InviteToTeamDialog(props: {
               fallback={
                 kind() === 'agent'
                   ? t('teamAgents.inviteTitle')
-                  : 'Invite to Team'
+                  : import.meta.env.MODE === 'selfhost'
+                    ? t('workspaceAdmin.inviteEmployee')
+                    : 'Invite to Team'
               }
             >
               Let them know it's coming
@@ -633,13 +647,26 @@ export function InviteToTeamDialog(props: {
         <Show when={!sent() && kind() === 'people'}>
           <Panel.Body>
             <div class="flex flex-col gap-5 px-5 py-5">
-              <TeamInviteLinkSection
-                teamId={props.teamId}
-                canManage={props.canManageLink}
-              />
-              <div class="h-px shrink-0 bg-edge-muted" />
+              <Show
+                when={import.meta.env.MODE !== 'selfhost'}
+                fallback={
+                  <p class="text-sm text-ink-muted">
+                    {t('workspaceAdmin.invitationScope')}
+                  </p>
+                }
+              >
+                <TeamInviteLinkSection
+                  teamId={props.teamId}
+                  canManage={props.canManageLink}
+                />
+                <div class="h-px shrink-0 bg-edge-muted" />
+              </Show>
               <div class="flex flex-col gap-3">
-                <div class="text-sm font-medium text-ink">Invite by email</div>
+                <div class="text-sm font-medium text-ink">
+                  {import.meta.env.MODE === 'selfhost'
+                    ? t('workspaceAccount.emailAddress')
+                    : 'Invite by email'}
+                </div>
                 <InviteEmailsInput
                   chooseCrmAccess={import.meta.env.MODE === 'selfhost'}
                   invites={invites()}
@@ -656,7 +683,7 @@ export function InviteToTeamDialog(props: {
               disabled={inviteToTeamMutation.isPending}
               onClick={close}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="primary"
@@ -666,9 +693,13 @@ export function InviteToTeamDialog(props: {
               <Show
                 when={inviteToTeamMutation.isPending}
                 fallback={
-                  invites().length > 1
-                    ? `Send ${invites().length} invites`
-                    : 'Send invite'
+                  import.meta.env.MODE === 'selfhost'
+                    ? t('workspaceAdmin.sendInvitations', {
+                        count: invites().filter((i) => i.email.trim()).length,
+                      })
+                    : invites().length > 1
+                      ? `Send ${invites().length} invites`
+                      : 'Send invite'
                 }
               >
                 <SpinnerIcon class="size-4 animate-spin" />

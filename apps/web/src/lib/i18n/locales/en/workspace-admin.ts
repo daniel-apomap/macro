@@ -1,5 +1,14 @@
 export default {
   employees: 'Employees',
+  employeesDescription: 'Employees and invitations for {{team}}.',
+  inviteEmployee: 'Invite employee',
+  addAddress: 'Add another address',
+  sendInvitations: {
+    one: 'Send invitation',
+    other: 'Send {{count}} invitations',
+  },
+  invitationScope:
+    'Send a team invitation to an existing work email address. The employee needs a workspace login to accept. This does not create a mailbox or calendar.',
   employeeCrmAccess: 'Allow CRM access for {{email}}',
   featuresDescription:
     'Turn optional features on or off for everyone in this workspace. A change applies when each person next loads or reloads the app.',
