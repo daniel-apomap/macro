@@ -23,6 +23,9 @@ integration is deferred. Search covers the sources in the
 [PostgreSQL search contract](../../crates/search_service/SELF_HOST_SEARCH.md).
 Home, Drive and AI chat live updates use the same-origin GraphQL socket
 ([websocket component](../../infra/k8s/self-host/storage-api/browser-graphql/websocket/README.md)).
+To check discussion delivery, open the same project in two accounts. A post
+from the owner should appear for the shared viewer without reloading. Remove
+the viewer's access and post again; the second post must not reach that viewer.
 Optional profiles such as Databases, Forms and CRM, Tasks and Projects, and
 Passwords are described in their
 [component READMEs](../../infra/k8s/self-host/README.md#component-index).

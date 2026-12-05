@@ -13,16 +13,32 @@ GRANT SELECT (id) ON comms_channels TO :"gateway_role";
 GRANT SELECT (channel_id, user_id, left_at) ON comms_channel_participants TO :"gateway_role";
 GRANT SELECT (entity_id, stream_key) ON active_streams TO :"gateway_role";
 
--- Resolve database and standalone agent session subscriptions through the
--- same access checks as DSS. No cell values or message bodies are read.
-GRANT SELECT (user_id, team_id) ON team_user TO :"gateway_role";
+-- Subscription admission and revalidation use PgAccessRepository, including
+-- inherited access through a session's parent and a document's attachments.
+GRANT SELECT (user_id, team_id, team_role, crm_access) ON team_user TO :"gateway_role";
+GRANT SELECT (id, team_id, owner_user_id) ON bots TO :"gateway_role";
 GRANT SELECT (entity_id, entity_type, source_id, access_level) ON entity_access TO :"gateway_role";
 GRANT SELECT (database_id) ON database_entities TO :"gateway_role";
-GRANT SELECT (id, database_id, trashed_at, responses_visible) ON forms TO :"gateway_role";
+GRANT SELECT (id, database_id, audience, trashed_at, responses_visible) ON forms TO :"gateway_role";
 GRANT SELECT (id, owner_id, share_permission_id, thread_id) ON agent_session TO :"gateway_role";
 GRANT SELECT (id, "linkShare", "linkShareAccessLevel") ON "SharePermission" TO :"gateway_role";
-GRANT SELECT (id, parent_entity_type, parent_entity_id) ON comms_messages TO :"gateway_role";
+GRANT SELECT (id, thread_id, parent_entity_type, parent_entity_id, deleted_at) ON comms_messages TO :"gateway_role";
 GRANT SELECT (root_id, deleted_at) ON comms_message_threads TO :"gateway_role";
+GRANT SELECT (message_id, entity_type, entity_id) ON comms_attachments TO :"gateway_role";
+GRANT SELECT (id, owner, "deletedAt") ON "Document" TO :"gateway_role";
+GRANT SELECT ("documentId", "sharePermissionId") ON "DocumentPermission" TO :"gateway_role";
+GRANT SELECT (document_id, email_attachment_id) ON document_email TO :"gateway_role";
+GRANT SELECT (id, message_id) ON email_attachments TO :"gateway_role";
+GRANT SELECT (id, thread_id) ON email_messages TO :"gateway_role";
+GRANT SELECT (id, link_id) ON email_threads TO :"gateway_role";
+GRANT SELECT (id, macro_id) ON email_links TO :"gateway_role";
+GRANT SELECT (primary_macro_id, link_id) ON macro_user_links TO :"gateway_role";
+GRANT SELECT (id, "userId") ON "Chat" TO :"gateway_role";
+GRANT SELECT ("chatId", "sharePermissionId") ON "ChatPermission" TO :"gateway_role";
+GRANT SELECT (id, user_id, share_permission_id) ON call_entities TO :"gateway_role";
+GRANT SELECT (id, owner_user_id, share_permission_id) ON initiative TO :"gateway_role";
+GRANT SELECT (id, team_id, hidden) ON crm_companies TO :"gateway_role";
+GRANT SELECT (id, team_id, company_id, hidden) ON crm_contacts TO :"gateway_role";
 
 -- Record open/ping/close events and, as upstream does in this service,
 -- aggregate them into the recently-used scores.

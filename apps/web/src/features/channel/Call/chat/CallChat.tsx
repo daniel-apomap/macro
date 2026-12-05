@@ -7,6 +7,7 @@ import {
 import { buildPostMessageSendPayload } from '@channel/Input/message-payload';
 import { buildReplyTargetValue } from '@channel/Thread/utils/message-actions';
 import { StaticMarkdownContext } from '@core/component/LexicalMarkdown/component/core/StaticMarkdown';
+import { ENABLE_UPSTREAM_WORKSPACE_CHANNELS } from '@core/constant/featureFlags';
 import { useUserId } from '@core/context/user';
 import { MessageThread, threadListItem } from '@core/messages/MessageThread';
 import { MessageReferenceNavigation } from '@core/messages/message-reference-navigation';
@@ -94,9 +95,11 @@ function MemberCallChat(props: CallChatProps) {
     )
   );
 
-  // The self-hosted profile has no live stream for call discussions, so
-  // refresh an open panel at the rate guests poll theirs.
-  if (import.meta.env.MODE === 'selfhost') {
+  // Installations without the connection gateway poll like guest viewers.
+  if (
+    import.meta.env.MODE === 'selfhost' &&
+    !ENABLE_UPSTREAM_WORKSPACE_CHANNELS
+  ) {
     createEffect(() => {
       if (!props.open) return;
       const timer = setInterval(

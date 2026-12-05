@@ -457,6 +457,9 @@ class Gateway(unittest.TestCase):
             ("GET", f"/dss/properties/entities/DOCUMENT/{UUID}", "/_workspace/session/check-read"),
             ("PUT", f"/dss/properties/entities/DOCUMENT/{UUID}/{UUID}", "/_workspace/session/check"),
             ("POST", f"/dss/projects/{UUID}", "/_workspace/session/check"),
+            ("POST", f"/dss/messages/initiative/{UUID}", "/_workspace/session/check"),
+            ("GET", f"/dss/messages/crm_company/{UUID}/timeline", "/_workspace/session/check-read"),
+            ("GET", f"/dss/messages/crm_contact/{UUID}/threads/{UUID}", "/_workspace/session/check-read"),
         ]
         for method, path, check in cases:
             with self.subTest(method=method, path=path):

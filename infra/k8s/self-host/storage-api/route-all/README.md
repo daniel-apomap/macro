@@ -25,7 +25,8 @@ for the session verifiers.
 - Components that own a namespace (`data-workflows`, `connections/browser`)
   keep their listed pairs and send everything else here.
 - Only these stay on `workspace-documents` ([`dss-default.conf`](dss-default.conf)):
-  `/dss/workspace/`, non-channel `/dss/messages/`, `permissions_token`,
+  `/dss/workspace/`, document messages (and channel messages without
+  `connections/browser`), `permissions_token`,
   `cached_snapshot_url`, document `media/`, folder rename (`PATCH
   /dss/projects/{id}`) and `revert_delete`. `drive-files` keeps document
   filing (`PATCH /dss/documents/{id}`) and `sync` the surface tokens there.

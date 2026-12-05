@@ -68,7 +68,7 @@ export function useMessageSubscription(parent: Accessor<MessageParent>) {
     const p = parent();
     if (
       import.meta.env.MODE === 'selfhost' &&
-      !(p.type === 'channel' && ENABLE_UPSTREAM_WORKSPACE_CHANNELS)
+      (p.type === 'document' || !ENABLE_UPSTREAM_WORKSPACE_CHANNELS)
     )
       return undefined;
     return { entity_type: p.type, entity_id: p.id };

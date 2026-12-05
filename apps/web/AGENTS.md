@@ -26,10 +26,9 @@
   named `.pptx` must use the checked export, not the PDF returned by location.
 - In `selfhost`, Channel Find shows **Unavailable**, not a zero count, when
   the private search refuses a channel too large for an exact result.
-- For a self-hosted installation with the private channel routes,
-  `VITE_ENABLE_UPSTREAM_WORKSPACE_CHANNELS=true` uses the existing connection
-  gateway message subscription for channels only. Document discussions keep
-  their private event source. This changes transport, not the channel UI.
+- With `VITE_ENABLE_UPSTREAM_WORKSPACE_CHANNELS=true`, self-hosted DSS
+  discussions use upstream gateway subscriptions. Document discussions stay
+  on the room service's event source; guest call chat keeps its guest transport.
 - Use `bun` as the package manager and script runner (`bun run build`, `bunx tsc`).
 - `bun run test`: run tests 
 - `bun run test` keeps a module cache in `.cache/vitest-modules` that keeps resolved import paths across a rename: delete that directory when tests fail with `Cannot find module` naming a file's old path.
