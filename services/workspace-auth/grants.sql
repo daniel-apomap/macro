@@ -44,13 +44,14 @@ GRANT SELECT (macro_user_id, first_name, last_name, profile_picture, profile_pic
 GRANT SELECT (paying, subscription_id, seat_count),
       UPDATE (name, slug, language, default_link_share, seat_count)
   ON public.team TO :"settings_role";
-GRANT INSERT (user_id, team_id, team_role), UPDATE (team_role)
+GRANT INSERT (user_id, team_id, team_role, crm_access), UPDATE (team_role, crm_access)
   ON public.team_user TO :"settings_role";
 
 GRANT SELECT (id, team_id, email, team_role, invited_by, created_at, last_sent_at, is_agent)
   ON public.team_invite TO :"profile_role", :"settings_role";
-GRANT INSERT (id, team_id, email, invited_by, created_at, last_sent_at),
-      UPDATE (last_sent_at, invited_by), DELETE
+GRANT SELECT (workspace_crm_access),
+      INSERT (id, team_id, email, invited_by, created_at, last_sent_at, workspace_crm_access),
+      UPDATE (last_sent_at, invited_by, workspace_crm_access), DELETE
   ON public.team_invite TO :"settings_role";
 
 GRANT SELECT (id, team_id, auto_join_team) ON public.comms_channels TO :"settings_role";

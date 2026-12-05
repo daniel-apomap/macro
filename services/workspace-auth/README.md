@@ -103,6 +103,14 @@ that row or reset `closed`, including when restoring a backup.
 
 ## Invitation behavior
 
+The self-hosted roster invitation accepts an optional boolean `crm_access`
+on each address. New invitations default to false. A resend without a choice
+keeps the saved choice. Acceptance creates the ordinary membership with that
+permission in the same transaction. Existing memberships are not backfilled.
+Afterward, owners and admins can patch `member_crm_access` on its own for a
+current ordinary human teammate. Owners and admins always have CRM access.
+This permission does not change email contribution or independent shares.
+
 - Invitation sends and acceptance work only on existing unbilled teams. The
   service does not grant login, buy a seat or create an account. An operator
   must provision, verify and enroll a new address before it can sign in.
@@ -218,7 +226,7 @@ migration and offboarding credentials in operator jobs.
 
 ## Not supported
 
-The SDK profile picture upload route, public link defaults, CRM preference writes,
+The SDK profile picture upload route, public link defaults,
 hosted status and OAuth, native/SDK authentication and billing are not
 implemented. Additional team creation, team deletion, agent invitations,
 domain auto-join, member invites, reusable invite links and automatic invite

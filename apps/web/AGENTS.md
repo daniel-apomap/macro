@@ -12,6 +12,8 @@
   Meetings use upstream's call screens, including guest joins on standalone
   links. Calendar is upstream's view; its integration is deferred. See the
   [self-hosted web guide](../../docs/agent-guide/self-hosted.md).
+- Keep self-hosted roster CRM choices per invitee and off by default. Existing
+  members use the upstream member access switch, not a local display preference.
 - Keep self-hosted call backgrounds on the assets packaged by
   `scripts/selfhost-background-assets.ts`; do not open the gateway's browser
   policy to the processor's public CDN defaults.

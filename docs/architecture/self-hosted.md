@@ -27,8 +27,11 @@ The installation's owner decided these; do not reopen them.
   only. Team administration, invitations and profile settings live there,
   not in `authentication_service`. Never add Google, Microsoft or other
   external sign-in.
-- **UI:** the upstream Home, Drive, Tasks, Projects, Channels and other views;
-  no custom self-hosted screens. When replacing a dependency, compare the same
+- **UI:** keep the upstream views. Employee administration is the self-hosted
+  exception: reuse the single company team's roster and roles. Only owners and
+  admins configure employee mailbox and calendar connections; do not make
+  employees connect their own accounts. Provider provisioning is not yet implemented.
+  When replacing a dependency, compare the same
   upstream request and expected data, including ordering and access changes.
 - **Never hide a missing feature.** Missing backends fail with errors; make
   destinations work rather than hiding them. Deferred work is listed in the

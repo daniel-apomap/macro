@@ -16,6 +16,20 @@ has no Downloads or Help button, and nothing offers Cursor: the agent roster,
 Agents setup, the new agent's **Where it runs** and Machines leave it out, and
 the browser never asks for its connection.
 
+The first team is the company workspace, not a department. The designated
+operator creates it once. Employees join that team; neither the owner nor a
+member can create or switch to a second team. Use projects and channels to
+organize work within the company.
+
+On the desktop rail, owners and admins can open **Employees** for the same
+roster as **Settings → Team → Members**. Use **Invite Human** to choose CRM
+access beside each address. Leave it unchecked for a member without Customers.
+Other invitation entry points default to no CRM access. When the employee
+accepts, their membership starts with the selected permission. Use the
+member's menu or **Settings → CRM** to change it later. Owners and admins
+always have access. Inviting an address does not create a login, mailbox or
+calendar. Removing a member is not workspace offboarding.
+
 Members sign in with [email codes](login.md); there is no external sign-in.
 [Calls and meeting links](calls.md) run in DSS; guests can join standalone
 links without an account. [Calendar](calendar.md) is upstream's view; its

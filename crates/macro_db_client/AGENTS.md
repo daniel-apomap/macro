@@ -18,6 +18,8 @@ queries used across Rust services.
 
 - Owns: MacroDB's schema (`migrations/`) and the `sqlx::query!` call sites for
   the tables listed in `src/lib.rs`.
+- Keep self-hosted onboarding's CRM default on `team_invite.workspace_crm_access`;
+  do not change the hosted `team_user.crm_access` default or backfill current members.
 - Not here: domain logic, authorization decisions, or caching built on top of
   these queries — those live in the owning domain crate/service that calls in.
 

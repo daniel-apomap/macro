@@ -1022,7 +1022,9 @@ Viewing access does not authorize changes to another member's contribution.
 
 ## Member access
 
-Existing and new members start with CRM access. An admin or owner can patch a
+Hosted members start with CRM access. On [self-hosted workspaces](self-hosted.md),
+new ordinary members start without CRM access unless their invitation enables it.
+An admin or owner can patch a
 team with `member_crm_access: { user_id, enabled }`; ordinary members cannot
 change this setting, and admins and owners cannot be denied. Mailbox contribution
 consent stays unchanged. Denied members have no Customers entry in desktop navigation,

@@ -47,7 +47,7 @@ import { InviteAgentPanel } from './views/invite-agent-panel';
 
 const emailSchema = z.string().email();
 
-type InviteEntry = { email: string };
+type InviteEntry = { email: string; crm_access?: boolean };
 
 /** Which flow the invite dialog opens: people by email, or an agent teammate. */
 export type InviteKind = 'people' | 'agent';
@@ -138,6 +138,7 @@ function validateInviteEmails(invites: InviteEntry[]): {
 
 function InviteEmailsInput(props: {
   invites: InviteEntry[];
+  chooseCrmAccess?: boolean;
   onChange: (invites: InviteEntry[]) => void;
   errors: (string | undefined)[];
   onErrorsChange: (errors: (string | undefined)[]) => void;
@@ -198,14 +199,35 @@ function InviteEmailsInput(props: {
         <div class="flex flex-col gap-2 max-h-72 overflow-y-auto">
           <Index each={props.invites}>
             {(entry, index) => (
-              <InviteEntryRow
-                entry={entry()}
-                onEmailChange={(email) => updateEmail(index, email)}
-                onBlur={() => validateEmail(index)}
-                onRemove={() => removeRow(index)}
-                showRemove={props.invites.length > 1}
-                error={props.errors[index]}
-              />
+              <>
+                <InviteEntryRow
+                  entry={entry()}
+                  onEmailChange={(email) => updateEmail(index, email)}
+                  onBlur={() => validateEmail(index)}
+                  onRemove={() => removeRow(index)}
+                  showRemove={props.invites.length > 1}
+                  error={props.errors[index]}
+                />
+                <Show when={props.chooseCrmAccess}>
+                  <label class="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={entry().crm_access === true}
+                      onChange={(event) => {
+                        const updated = [...props.invites];
+                        updated[index] = {
+                          ...entry(),
+                          crm_access: event.currentTarget.checked,
+                        };
+                        props.onChange(updated);
+                      }}
+                    />
+                    {t('workspaceAdmin.employeeCrmAccess', {
+                      email: entry().email,
+                    })}
+                  </label>
+                </Show>
+              </>
             )}
           </Index>
         </div>
@@ -536,14 +558,23 @@ export function InviteToTeamDialog(props: {
 
     const inviteEntries = invites()
       .filter((i) => i.email.trim() !== '')
-      .map((i) => ({ email: i.email.trim() }));
+      .map((i) => ({
+        email: i.email.trim(),
+        ...(import.meta.env.MODE === 'selfhost' && {
+          crm_access: i.crm_access === true,
+        }),
+      }));
     if (inviteEntries.length === 0) return;
 
     const current = submission;
     inviteToTeamMutation.mutate(
       {
         teamId: props.teamId,
-        request: { invites: inviteEntries, is_agent: false },
+        request: {
+          invites: inviteEntries,
+          is_agent: false,
+          ...(import.meta.env.MODE === 'selfhost' && { team_id: props.teamId }),
+        },
       },
       {
         onSuccess: () => {
@@ -610,6 +641,7 @@ export function InviteToTeamDialog(props: {
               <div class="flex flex-col gap-3">
                 <div class="text-sm font-medium text-ink">Invite by email</div>
                 <InviteEmailsInput
+                  chooseCrmAccess={import.meta.env.MODE === 'selfhost'}
                   invites={invites()}
                   onChange={setInvites}
                   errors={inviteErrors()}

@@ -1,3 +1,4 @@
+import { useWorkspaceSettingsAvailable } from '@app/features/workspace-settings/use-workspace-settings-available';
 import { useAnalytics } from '@app/lib/analytics/analytics-context';
 import { t } from '@app/lib/i18n';
 import { globalSplitManager } from '@app/signal/splitLayout';
@@ -12,6 +13,7 @@ import { isDesktopPlatform } from '@core/util/platform';
 import GearFillIcon from '@icon/system/fill/gear-fill.svg';
 import DownloadIcon from '@icon/system/regular/download-simple.svg';
 import GearIcon from '@icon/system/regular/gear.svg';
+import UsersIcon from '@icon/system/regular/users.svg';
 import { isRealNamePart, useOwnUserName } from '@queries/auth/user-name-self';
 import { Button, cn, pressHandlers } from '@ui';
 import { createMemo, Show } from 'solid-js';
@@ -37,45 +39,54 @@ const isSettingsActive = () => {
   );
 };
 
-/**
- * Opens the Downloads settings page (desktop installers and the phone app's
- * QR codes). Drawn like Help and Settings beside it, and hidden wherever the
- * page is unavailable. The desktop app is already installed, so it keeps the
- * page in Settings but not on the rail.
- */
-export const DownloadsButton = () => {
+const SettingsShortcut = (props: {
+  tab: 'Downloads' | 'Team Members';
+  id: 'downloads' | 'employees';
+  label: string;
+  icon: typeof DownloadIcon;
+}) => {
   const analytics = useAnalytics();
   const { openSettings, openSettingsInSplit, activeTabId } = useSettingsState();
-  const isTabAvailable = useSettingsTabAvailable();
-
-  const isActive = () => isSettingsActive() && activeTabId() === 'Downloads';
+  const isActive = () => isSettingsActive() && activeTabId() === props.tab;
 
   const open = (event: MouseEvent) => {
     event.preventDefault();
-    analytics.track('sidebar_click', { view: 'downloads' });
-    if (event.shiftKey) openSettingsInSplit('Downloads');
-    else openSettings('Downloads');
+    analytics.track('sidebar_click', { view: props.id });
+    if (event.shiftKey) openSettingsInSplit(props.tab);
+    else openSettings(props.tab);
   };
 
   return (
+    <Button
+      aria-label={props.label}
+      variant="ghost"
+      size="icon-md"
+      class={cn(
+        'size-10 cursor-default rounded-xl',
+        isActive() && 'bg-hover text-ink'
+      )}
+      tooltip={{ content: props.label, placement: 'right' }}
+      draggable={false}
+      aria-current={isActive() ? 'page' : undefined}
+      data-active={isActive() ? '' : undefined}
+      data-sidebar-next-item={props.id}
+      {...pressHandlers(open)}
+    >
+      <NavGlyph icon={props.icon} class="size-6" />
+    </Button>
+  );
+};
+
+export const DownloadsButton = () => {
+  const isTabAvailable = useSettingsTabAvailable();
+  return (
     <Show when={!isDesktopPlatform() && isTabAvailable('Downloads')}>
-      <Button
-        aria-label={t('nav.downloads')}
-        variant="ghost"
-        size="icon-md"
-        class={cn(
-          'size-10 cursor-default rounded-xl',
-          isActive() && 'bg-hover text-ink'
-        )}
-        tooltip={{ content: t('nav.downloads'), placement: 'right' }}
-        draggable={false}
-        aria-current={isActive() ? 'page' : undefined}
-        data-active={isActive() ? '' : undefined}
-        data-sidebar-next-item="downloads"
-        {...pressHandlers(open)}
-      >
-        <NavGlyph icon={DownloadIcon} class="size-6" />
-      </Button>
+      <SettingsShortcut
+        tab="Downloads"
+        id="downloads"
+        label={t('nav.downloads')}
+        icon={DownloadIcon}
+      />
     </Show>
   );
 };
@@ -96,6 +107,7 @@ export const FooterActions = (props: {
   const userId = useUserId();
   const email = useEmail();
   const userName = useOwnUserName();
+  const workspaceAdmin = useWorkspaceSettingsAvailable();
 
   // Prefer the user's real name (first/last); fall back to their email.
   const accountName = createMemo(() => {
@@ -127,6 +139,14 @@ export const FooterActions = (props: {
         )}
       </Show>
       <DownloadsButton />
+      <Show when={workspaceAdmin()}>
+        <SettingsShortcut
+          tab="Team Members"
+          id="employees"
+          label={t('workspaceAdmin.employees')}
+          icon={UsersIcon}
+        />
+      </Show>
       {/* Its links reach the hosted Macro team, not the workspace's operator. */}
       <Show when={import.meta.env.MODE !== 'selfhost'}>
         <HelpMenu />

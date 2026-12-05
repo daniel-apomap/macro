@@ -188,7 +188,7 @@ export async function patchTeam({ req, writer, profile }) {
   ]);
   if (!Object.keys(patch).length)
     throw new RequestError(400, 'Expected a team setting');
-  if ('member_crm_access' in patch || patch.default_link_share === 'PUBLIC') {
+  if (patch.default_link_share === 'PUBLIC') {
     throw new RequestError(422, 'This team setting is not supported');
   }
 
@@ -217,6 +217,21 @@ export async function patchTeam({ req, writer, profile }) {
   const linkShare = patch.default_link_share ?? null;
   if (linkShare !== null && linkShare !== 'TEAM') {
     throw new RequestError(400, 'Invalid link sharing default');
+  }
+
+  const crm =
+    'member_crm_access' in patch
+      ? onlyFields(patch.member_crm_access, ['user_id', 'enabled'])
+      : undefined;
+  if (
+    crm &&
+    (typeof crm.enabled !== 'boolean' ||
+      typeof crm.user_id !== 'string' ||
+      !crm.user_id.startsWith('macro|') ||
+      crm.user_id.length > 320 ||
+      Object.keys(patch).length !== 1)
+  ) {
+    throw new RequestError(400, 'Expected one member CRM access change');
   }
 
   const roles = new Map();
@@ -249,6 +264,20 @@ export async function patchTeam({ req, writer, profile }) {
 
   return transaction(writer, async (db) => {
     const { team, role } = await lockAdminTeam(db, profile);
+    if (crm) {
+      const { rowCount } = await db.query(
+        `UPDATE team_user member SET crm_access = $3
+         WHERE team_id = $1 AND user_id = $2 AND team_role = 'member'
+           AND user_id <> $4
+           AND EXISTS (SELECT 1 ${primaryProfile} AND u.id = member.user_id)`,
+        [team.id, crm.user_id, crm.enabled, team.owner_id],
+      );
+      if (rowCount !== 1)
+        throw new RequestError(
+          409,
+          'CRM access can only be changed for a current ordinary member',
+        );
+    }
     if (
       (name !== undefined || slug !== undefined || roles.size) &&
       role !== 'owner'

@@ -1,4 +1,6 @@
 export default {
+  employees: 'Mitarbeitende',
+  employeeCrmAccess: 'CRM-Zugriff für {{email}} erlauben',
   featuresDescription:
     'Schalten Sie optionale Funktionen für alle in diesem Arbeitsbereich ein oder aus. Eine Änderung gilt für jede Person, sobald sie die App das nächste Mal öffnet oder neu lädt.',
   featuresReload: 'Änderungen durch Neuladen anzeigen',

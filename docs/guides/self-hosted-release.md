@@ -20,6 +20,12 @@ into the fork is in the [upgrade runbook](../../infra/k8s/self-host/upgrade/READ
 
 ## Build
 
+For the Employees CRM controls, apply the `workspace_invite_crm_access`
+migration and rerun `services/workspace-auth/grants.sql` before replacing
+auth pods. Finish the auth rollout before enabling the new client: old auth
+pods accept invitations with the upstream CRM-on membership default. Pause
+invitation acceptance across the transition if there are pending invitations.
+
 - Use `nix develop`, or `nvm install && nvm use` for Node 24 LTS. Run
   `CHECK_BASE=<previous-release-commit> just check` so the check covers the
   whole release on a shallow clone.

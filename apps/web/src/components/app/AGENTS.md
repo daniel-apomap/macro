@@ -3,6 +3,7 @@
 `FirstRunSetup.ts` runs hosted onboarding and mailbox initialization; do not
 start either for an operator-enrolled `selfhost` browser session.
 Legacy PowerPoint links use the same PDF viewer as Drive in `selfhost`.
+Keep the Employees rail shortcut scoped to self-hosted team owners and admins; use the existing roster and its server-side permissions.
 
 ## Item dragging
 

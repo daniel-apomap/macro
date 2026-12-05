@@ -34,6 +34,8 @@ not a second way to authenticate.
   route requires same-origin Fetch Metadata, not navigations or embeds. Auto-join
   runs the real participant trigger; do not grant the settings writer access
   to `comms_channel_agents`.
+- Store CRM access on the invitation until acceptance, then set it on the new
+  membership atomically; owners and admins retain access regardless of the bit.
 - `features.mjs` stores workspace values for the web flags listed in
   `feature-flags.json`, the one catalog the web app's Settings → Features
   page also imports. Add a key only after the checks in the

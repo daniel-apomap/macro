@@ -140,13 +140,20 @@ export async function inviteToTeam({
   ) {
     throw new RequestError(400, 'Expected between 1 and 10 invitations');
   }
-  const emails = [
-    ...new Set(
-      body.invites.map((entry) =>
-        normalizedAddress(onlyFields(entry, ['email']).email),
-      ),
-    ),
-  ];
+  const choices = new Map();
+  for (const entry of body.invites) {
+    const { email, crm_access: access } = onlyFields(entry, [
+      'email',
+      'crm_access',
+    ]);
+    const address = normalizedAddress(email);
+    if (access !== undefined && typeof access !== 'boolean')
+      throw new RequestError(400, 'Invalid CRM access choice');
+    if (choices.has(address) && choices.get(address) !== access)
+      throw new RequestError(400, 'Conflicting permissions for an address');
+    choices.set(address, access);
+  }
+  const emails = [...choices.keys()];
   const teamId = expectedTeam(body.team_id);
 
   const invites = await transaction(writer, async (db) => {
@@ -172,16 +179,27 @@ export async function inviteToTeam({
     ) {
       throw new RequestError(422, 'Too many pending invitations');
     }
+    // A resend carries only the address. Distinguish an omitted choice from
+    // an explicit false so resending cannot change someone's permissions.
     const { rows } = await db.query(
-      `INSERT INTO team_invite (id, team_id, email, invited_by, created_at, last_sent_at)
-       SELECT input.id, $1, input.email, $2, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC'
-       FROM unnest($3::uuid[], $4::text[]) AS input(id, email)
+      `INSERT INTO team_invite (id, team_id, email, invited_by, created_at, last_sent_at, workspace_crm_access)
+       SELECT input.id, $1, input.email, $2, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC', input.access
+       FROM unnest($3::uuid[], $4::text[], $5::boolean[]) AS input(id, email, access)
        ON CONFLICT (email, team_id) DO UPDATE SET
-         last_sent_at = EXCLUDED.last_sent_at, invited_by = EXCLUDED.invited_by
+         last_sent_at = EXCLUDED.last_sent_at, invited_by = EXCLUDED.invited_by,
+         workspace_crm_access = CASE WHEN EXCLUDED.email = ANY($6::text[])
+           THEN EXCLUDED.workspace_crm_access ELSE team_invite.workspace_crm_access END
        WHERE team_invite.team_role = 'member' AND NOT team_invite.is_agent
          AND team_invite.last_sent_at <= EXCLUDED.last_sent_at - INTERVAL '5 minutes'
        RETURNING id, email`,
-      [team.id, profile.id, emails.map(() => randomUUID()), emails],
+      [
+        team.id,
+        profile.id,
+        emails.map(() => randomUUID()),
+        emails,
+        emails.map((email) => choices.get(email) === true),
+        emails.filter((email) => choices.get(email) !== undefined),
+      ],
     );
     if (rows.length !== emails.length) {
       throw new RequestError(
@@ -263,7 +281,7 @@ export async function acceptInvite({ req, origin, profile, writer, inviteId }) {
     } = await db.query(
       `DELETE FROM team_invite WHERE id = $1 AND email = $2 AND team_id = $3
        AND ${humanInvite} AND ${activeInvite}
-       RETURNING invited_by`,
+       RETURNING invited_by, workspace_crm_access`,
       [inviteId, profile.email, team.id],
     );
     if (!consumed) throw new RequestError(404, 'Invitation not found');
@@ -288,9 +306,9 @@ export async function acceptInvite({ req, origin, profile, writer, inviteId }) {
     if (roster.rowCount >= 500)
       throw new RequestError(422, 'Team has reached the supported size');
     const added = await db.query(
-      `INSERT INTO team_user (user_id, team_id, team_role) VALUES ($1, $2, 'member')
+      `INSERT INTO team_user (user_id, team_id, team_role, crm_access) VALUES ($1, $2, 'member', $3)
        ON CONFLICT (user_id) DO NOTHING`,
-      [profile.id, team.id],
+      [profile.id, team.id, consumed.workspace_crm_access],
     );
     if (added.rowCount !== 1)
       throw new RequestError(409, 'You already belong to a team');

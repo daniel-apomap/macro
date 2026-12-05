@@ -482,6 +482,7 @@ export const enableNamedContactSearch = defineFlag({
 // No dev override: the server requires this same remote flag before accepting writes.
 export const enableCrmMemberAccessChanges = defineFlag({
   key: 'enable-crm-member-access-changes',
+  env: 'ENABLE_CRM_MEMBER_ACCESS_CHANGES',
 });
 
 // Stay off until all ingestion and Team email reader binaries support exceptions.

@@ -1,4 +1,6 @@
 export default {
+  employees: 'Employees',
+  employeeCrmAccess: 'Allow CRM access for {{email}}',
   featuresDescription:
     'Turn optional features on or off for everyone in this workspace. A change applies when each person next loads or reloads the app.',
   featuresReload: 'Reload to see your changes',
