@@ -89,6 +89,7 @@ async fn save_seed(
         let content = DocumentContent::from_db_columns(
             &target.content_state,
             target.content_location.as_deref(),
+            None, // Only pending content can seed a room; failure details are not needed.
         )
         .ok_or(RoomError::InvalidTarget)?;
         let staged = match source {
