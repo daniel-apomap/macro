@@ -44,10 +44,14 @@ import {
 } from './TeamInviteLinkSection';
 import { isTeamAdminOrOwner } from './teamMemberPermissions';
 import { InviteAgentPanel } from './views/invite-agent-panel';
+import { roleName } from './views/shared/team-member-menu';
 
 const emailSchema = z.string().email();
 
 type InviteEntry = { email: string; crm_access?: boolean };
+type InviteEmailError =
+  | 'teamMembers.invalidEmail'
+  | 'teamMembers.duplicateEmail';
 
 /** Which flow the invite dialog opens: people by email, or an agent teammate. */
 export type InviteKind = 'people' | 'agent';
@@ -76,7 +80,7 @@ function InviteEntryRow(props: {
   onBlur: () => void;
   onRemove: () => void;
   showRemove: boolean;
-  error?: string;
+  error?: InviteEmailError;
 }) {
   return (
     <div class="flex flex-col gap-1">
@@ -89,13 +93,13 @@ function InviteEntryRow(props: {
           placeholder={
             import.meta.env.MODE === 'selfhost'
               ? t('workspaceAccount.emailAddress')
-              : 'Enter email address'
+              : t('teamMembers.emailPlaceholder')
           }
           class="settings-input flex-1 min-w-0"
           aria-invalid={!!props.error}
         />
         <Show when={props.showRemove}>
-          <Tooltip label="Remove">
+          <Tooltip label={t('workspaceDrive.remove')}>
             <Button
               variant="secondary"
               size="icon-sm"
@@ -109,7 +113,7 @@ function InviteEntryRow(props: {
         </Show>
       </div>
       <Show when={props.error}>
-        <p class="text-xs text-failure-ink">{props.error}</p>
+        {(error) => <p class="text-xs text-failure-ink">{t(error())}</p>}
       </Show>
     </div>
   );
@@ -119,20 +123,21 @@ function getEmailError(
   email: string,
   existingEmails: string[],
   excludeIndex?: number
-): string | undefined {
+): InviteEmailError | undefined {
   const trimmed = email.trim();
   if (trimmed === '') return undefined;
-  if (!emailSchema.safeParse(trimmed).success) return 'Invalid email address';
+  if (!emailSchema.safeParse(trimmed).success)
+    return 'teamMembers.invalidEmail';
   const isDuplicate = existingEmails.some(
     (existing, i) =>
       i !== excludeIndex && existing.toLowerCase() === trimmed.toLowerCase()
   );
-  if (isDuplicate) return 'Email already added';
+  if (isDuplicate) return 'teamMembers.duplicateEmail';
   return undefined;
 }
 
 function validateInviteEmails(invites: InviteEntry[]): {
-  errors: (string | undefined)[];
+  errors: (InviteEmailError | undefined)[];
   hasError: boolean;
 } {
   const emails = invites.map((i) => i.email);
@@ -144,8 +149,8 @@ function InviteEmailsInput(props: {
   invites: InviteEntry[];
   chooseCrmAccess?: boolean;
   onChange: (invites: InviteEntry[]) => void;
-  errors: (string | undefined)[];
-  onErrorsChange: (errors: (string | undefined)[]) => void;
+  errors: (InviteEmailError | undefined)[];
+  onErrorsChange: (errors: (InviteEmailError | undefined)[]) => void;
 }) {
   const existingEmails = () => props.invites.map((i) => i.email);
 
@@ -246,15 +251,10 @@ function InviteEmailsInput(props: {
         <PlusIcon class="size-4" />
         {import.meta.env.MODE === 'selfhost'
           ? t('workspaceAdmin.addAddress')
-          : 'Add another'}
+          : t('teamMembers.addAnother')}
       </Button>
     </div>
   );
-}
-
-function InviterName(props: { inviterId: string }) {
-  const displayName = () => getDisplayName(tryMacroId(props.inviterId));
-  return <span class="font-medium">{displayName()}</span>;
 }
 
 function UserInviteRow(props: {
@@ -272,10 +272,15 @@ function UserInviteRow(props: {
         </div>
         <div class="min-w-0 flex-1">
           <div class="text-sm text-ink">
-            <InviterName inviterId={props.invite.invited_by} /> invited you to
-            join a team
+            {t('teamMembers.incomingInvite', {
+              name: getDisplayName(tryMacroId(props.invite.invited_by)),
+            })}
           </div>
-          <div class="text-xs text-ink-muted">as {props.invite.team_role}</div>
+          <div class="text-xs text-ink-muted">
+            {t('teamMembers.incomingRole', {
+              role: roleName(props.invite.team_role),
+            })}
+          </div>
         </div>
       </div>
       <div class="flex items-center gap-2 shrink-0">
@@ -285,7 +290,7 @@ function UserInviteRow(props: {
           disabled={props.isAccepting || props.isDeclining}
           onClick={props.onDecline}
         >
-          <Show when={props.isDeclining} fallback="Decline">
+          <Show when={props.isDeclining} fallback={t('teamMembers.decline')}>
             <SpinnerIcon class="size-4 animate-spin" />
           </Show>
         </Button>
@@ -295,7 +300,7 @@ function UserInviteRow(props: {
           disabled={props.isAccepting || props.isDeclining}
           onClick={props.onAccept}
         >
-          <Show when={props.isAccepting} fallback="Join">
+          <Show when={props.isAccepting} fallback={t('teamMembers.join')}>
             <SpinnerIcon class="size-4 animate-spin" />
           </Show>
         </Button>
@@ -319,11 +324,11 @@ function TeamInvites() {
     rejectMutation.variables?.teamInviteId === inviteId;
 
   return (
-    <SettingsPage title="Team">
+    <SettingsPage title={t('settingsNav.groupTeam')}>
       <Show when={invites().length > 0}>
         <SettingsSection
-          title="Invitations"
-          description="You've been invited to join a team."
+          title={t('teamMembers.invitations')}
+          description={t('teamMembers.invitationsDescription')}
         >
           <SettingsCard>
             <For each={invites()}>
@@ -356,8 +361,8 @@ export const teamNameSchema = z
   .pipe(
     z
       .string()
-      .min(1, 'Team name is required')
-      .max(TEAM_NAME_MAX_LENGTH, 'Team name is too long')
+      .min(1, () => t('teamSettings.nameRequired'))
+      .max(TEAM_NAME_MAX_LENGTH, () => t('teamSettings.nameTooLong'))
   );
 
 export function CreateTeamDialog(props: {
@@ -370,9 +375,9 @@ export function CreateTeamDialog(props: {
     undefined
   );
   const [invites, setInvites] = createSignal<InviteEntry[]>([EMPTY_INVITE]);
-  const [inviteErrors, setInviteErrors] = createSignal<(string | undefined)[]>(
-    []
-  );
+  const [inviteErrors, setInviteErrors] = createSignal<
+    (InviteEmailError | undefined)[]
+  >([]);
 
   const createTeamMutation = useCreateTeamWithInvitesMutation();
 
@@ -442,13 +447,15 @@ export function CreateTeamDialog(props: {
             <XIcon class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
           </Dialog.CloseButton>
           <Dialog.Title as="span" class="text-sm font-medium p-0 m-0">
-            Create Team
+            {t('teamSettings.createTeam')}
           </Dialog.Title>
         </Panel.Header>
         <Panel.Body class="p-3 flex flex-col gap-3">
           <div class="flex flex-col gap-1">
             <div class="flex items-center justify-between">
-              <label class="text-sm text-ink-muted">Team name</label>
+              <label class="text-sm text-ink-muted">
+                {t('teamSettings.teamName')}
+              </label>
               <span class={cn('text-xs', charCountColor())}>
                 {teamName().length}/{TEAM_NAME_MAX_LENGTH}
               </span>
@@ -459,7 +466,7 @@ export function CreateTeamDialog(props: {
               value={teamName()}
               onInput={(e) => handleTeamNameChange(e.currentTarget.value)}
               onBlur={() => validateTeamName()}
-              placeholder="My Team"
+              placeholder={t('teamSettings.exampleName')}
               class="settings-input w-full"
               aria-invalid={!!teamNameError()}
             />
@@ -469,7 +476,7 @@ export function CreateTeamDialog(props: {
           </div>
           <div class="flex flex-col gap-1">
             <label class="text-sm text-ink-muted">
-              Invite members (optional)
+              {t('teamMembers.inviteOptional')}
             </label>
             <InviteEmailsInput
               invites={invites()}
@@ -484,7 +491,7 @@ export function CreateTeamDialog(props: {
               disabled={createTeamMutation.isPending}
               onClick={props.onClose}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="secondary"
@@ -495,7 +502,10 @@ export function CreateTeamDialog(props: {
               }
               onClick={handleCreate}
             >
-              <Show when={createTeamMutation.isPending} fallback="Create Team">
+              <Show
+                when={createTeamMutation.isPending}
+                fallback={t('teamSettings.createTeam')}
+              >
                 <SpinnerIcon class="size-4 animate-spin" />
               </Show>
             </Button>
@@ -534,9 +544,9 @@ export function InviteToTeamDialog(props: {
   // dismissed it cannot reopen on the heads-up step.
   let submission = 0;
   const [invites, setInvites] = createSignal<InviteEntry[]>([EMPTY_INVITE]);
-  const [inviteErrors, setInviteErrors] = createSignal<(string | undefined)[]>(
-    []
-  );
+  const [inviteErrors, setInviteErrors] = createSignal<
+    (InviteEmailError | undefined)[]
+  >([]);
 
   const hasValidInvites = () => {
     const inv = invites();
@@ -620,10 +630,10 @@ export function InviteToTeamDialog(props: {
                   ? t('teamAgents.inviteTitle')
                   : import.meta.env.MODE === 'selfhost'
                     ? t('workspaceAdmin.inviteEmployee')
-                    : 'Invite to Team'
+                    : t('teamMembers.inviteTitle')
               }
             >
-              Let them know it's coming
+              {t('teamMembers.headsUpTitle')}
             </Show>
           </Dialog.Title>
         </Panel.Header>
@@ -665,7 +675,7 @@ export function InviteToTeamDialog(props: {
                 <div class="text-sm font-medium text-ink">
                   {import.meta.env.MODE === 'selfhost'
                     ? t('workspaceAccount.emailAddress')
-                    : 'Invite by email'}
+                    : t('teamMembers.inviteByEmail')}
                 </div>
                 <InviteEmailsInput
                   chooseCrmAccess={import.meta.env.MODE === 'selfhost'}
@@ -697,9 +707,7 @@ export function InviteToTeamDialog(props: {
                     ? t('workspaceAdmin.sendInvitations', {
                         count: invites().filter((i) => i.email.trim()).length,
                       })
-                    : invites().length > 1
-                      ? `Send ${invites().length} invites`
-                      : 'Send invite'
+                    : t('teamMembers.sendInvites', { count: invites().length })
                 }
               >
                 <SpinnerIcon class="size-4 animate-spin" />
@@ -730,15 +738,16 @@ function InviteHeadsUpStep(props: {
             <div class="text-sm text-ink">
               <Show
                 when={props.emails.length === 1}
-                fallback={`Invites sent to ${props.emails.length} people`}
+                fallback={t('teamMembers.multipleInvitesSent', {
+                  count: props.emails.length,
+                })}
               >
-                Invite sent to{' '}
+                {t('teamMembers.inviteSentTo')}{' '}
                 <span class="font-medium">{props.emails[0]}</span>
               </Show>
             </div>
             <div class="text-sm text-ink-muted">
-              Invite emails from Macro are easy to miss. Send the invite link in
-              Slack, a text, or your own email so they know to look for it.
+              {t('teamMembers.headsUpDescription')}
             </div>
           </div>
           <Show when={props.emails.length > 1}>
@@ -753,7 +762,7 @@ function InviteHeadsUpStep(props: {
       <Panel.Footer class="justify-end gap-2 px-4 py-3">
         <CopyTeamInviteLinkButton teamId={props.teamId} />
         <Button variant="primary" onClick={() => props.onDone()}>
-          Done
+          {t('teamMembers.done')}
         </Button>
       </Panel.Footer>
     </>
@@ -764,21 +773,22 @@ function EmptyTeamState() {
   const [showCreateModal, setShowCreateModal] = createSignal(false);
 
   return (
-    <SettingsPage title="Team">
+    <SettingsPage title={t('settingsNav.groupTeam')}>
       <SettingsSection>
         <SettingsCard>
           <div class="flex flex-col items-center justify-center py-12 text-center px-6">
             <div class="size-12 rounded-full bg-accent/10 flex items-center justify-center mb-4">
               <UsersIcon class="size-6 text-accent" />
             </div>
-            <h3 class="text-sm font-medium text-ink mb-1">No team yet</h3>
+            <h3 class="text-sm font-medium text-ink mb-1">
+              {t('teamSettings.noTeam')}
+            </h3>
             <p class="text-xs text-ink-muted max-w-xs mb-4">
-              Create a team to collaborate with others and manage access
-              together.
+              {t('teamSettings.noTeamDescription')}
             </p>
             <Button variant="primary" onClick={() => setShowCreateModal(true)}>
               <PlusIcon class="size-4" />
-              Create Team
+              {t('teamSettings.createTeam')}
             </Button>
           </div>
         </SettingsCard>

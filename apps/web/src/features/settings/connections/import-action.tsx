@@ -7,6 +7,7 @@ import type {
   ImportProvider,
 } from '@app/features/connector-import/core/providers';
 import { useImportFlags } from '@app/features/connector-import/primitives/import-flags';
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { lazyNamed } from '@core/util/lazyNamed';
 import { Telemetry } from '@macro-inc/observability';
@@ -75,9 +76,9 @@ function OfferedImport(props: {
   return (
     <>
       <ConnectAction
-        label="Import"
+        label={t('settingsIntegrations.import')}
         variant="neutral"
-        ariaLabel={`Import from ${props.name}`}
+        ariaLabel={t('settingsIntegrations.importNamed', { app: props.name })}
         onClick={() => {
           const active = document.activeElement;
           setOpener(active instanceof HTMLElement ? active : undefined);
@@ -119,14 +120,18 @@ export function connectorDescription(
 ): string {
   const found = availableImportSource(appSlug, flagOn);
   if (!found) {
-    return `Agents can use ${name} when you ask them to. Nothing is copied into Macro.`;
+    return t('settingsIntegrations.agentsCanUse', { app: name });
   }
   const destination = match(found.config.category)
-    .with('files', () => 'your Drive')
-    .with('tasks', () => 'Tasks')
-    .with('crm', () => 'the CRM')
+    .with('files', () => t('settingsIntegrations.importDrive'))
+    .with('tasks', () => t('settingsIntegrations.importTasks'))
+    .with('crm', () => t('settingsIntegrations.importCrm'))
     .with('channels', () => 'Macro')
     .exhaustive();
   const items = found.provider.detail;
-  return `Import ${items.charAt(0).toLowerCase()}${items.slice(1)} into ${destination}, or connect so agents can use ${name} without copying anything.`;
+  return t('settingsIntegrations.importOrConnect', {
+    items: `${items.charAt(0).toLowerCase()}${items.slice(1)}`,
+    destination,
+    app: name,
+  });
 }

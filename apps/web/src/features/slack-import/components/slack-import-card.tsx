@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import SlackIcon from '@icon/slack-color.svg';
 import { Button } from '@ui';
 import type { JSX } from 'solid-js';
@@ -11,15 +12,15 @@ export function SlackImportCard(props: Props): JSX.Element {
     <SettingsSurface>
       <IntegrationRow
         icon={<SlackIcon />}
-        title="Slack export"
-        description="Import your team's channels and message history from a Slack export into Channels."
+        title={t('settingsIntegrations.archiveExport')}
+        description={t('settingsIntegrations.archiveDescription')}
       >
         <Button
           variant="secondary"
           size="sm"
           onClick={(event) => props.onOpen(event.currentTarget)}
         >
-          Import from Slack
+          {t('settingsIntegrations.importSlack')}
         </Button>
       </IntegrationRow>
     </SettingsSurface>

@@ -139,6 +139,8 @@ export default {
   me: 'Me',
   unassigned: 'Unassigned',
   tags: 'Tags',
+  newTag: 'New tag',
+  noTagsYet: 'No tags yet',
   filterByTag: 'Filter by tag...',
   searchAssignees: 'Search assignees...',
   searchAssigneesLabel: 'Search assignees',

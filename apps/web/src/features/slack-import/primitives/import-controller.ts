@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { type Accessor, createMemo, createSignal, onCleanup } from 'solid-js';
 import type {
@@ -476,7 +477,7 @@ export function createImportController(
     warning: () =>
       warning() ??
       (source.error()
-        ? 'Progress could not be refreshed. The server import may still be running.'
+        ? t('settingsIntegrations.archiveProgressRetry')
         : undefined),
     skips: () => {
       const found = discovery();
@@ -518,7 +519,7 @@ export function createImportController(
           setStage('selecting');
         } catch {
           if (!disposed && stage() !== 'cancelling') {
-            setError('The archive could not be read. Choose a new file.');
+            setError(t('settingsIntegrations.archiveReadFailed'));
             setStage('interrupted');
           }
           await releaseLocal();
@@ -534,13 +535,13 @@ export function createImportController(
       const found = discovery()!;
       const binding = options.sourceBinding();
       if (!selection.sourceConfirmed)
-        throw new Error('Confirm the Slack source binding before importing.');
+        throw new Error(t('settingsIntegrations.archiveSourceRequired'));
       if (
         found.source.kind === 'known' &&
         binding.kind === 'known' &&
         found.source.sourceId !== binding.sourceId
       )
-        throw new Error('The archive belongs to a different Slack workspace.');
+        throw new Error(t('settingsIntegrations.archiveOtherSource'));
       const ids = new Set(selection.selectedIds);
       const unsupported = unsupportedDirectMessages(found);
       if (
@@ -554,9 +555,7 @@ export function createImportController(
             ) || unsupported.has(id)
         )
       )
-        throw new Error(
-          'Select supported conversations within the import limit.'
-        );
+        throw new Error(t('settingsIntegrations.archiveConfirmSelection'));
       request = {
         idempotencyToken: options.newToken(),
         includeMessageHistory: selection.includeMessageHistory ?? true,
@@ -595,10 +594,7 @@ export function createImportController(
       try {
         await ensureJob();
       } catch {
-        if (!disposed)
-          setError(
-            'The job receipt could not be recovered. Retry with the same import.'
-          );
+        if (!disposed) setError(t('settingsIntegrations.archiveReceiptRetry'));
       } finally {
         commandBusy = false;
       }
@@ -613,7 +609,7 @@ export function createImportController(
       } catch {
         if (!disposed) {
           setStage('interrupted');
-          setError('Finalization was not confirmed. Retry or cancel.');
+          setError(t('settingsIntegrations.archiveFinalizeRetry'));
         }
       } finally {
         commandBusy = false;
@@ -639,7 +635,7 @@ export function createImportController(
       } catch {
         if (!disposed) {
           setStage('interrupted');
-          setError('Cancellation was not confirmed. Retry cancel.');
+          setError(t('settingsIntegrations.archiveCancelRetry'));
         }
       } finally {
         commandBusy = false;
@@ -651,9 +647,7 @@ export function createImportController(
         await source.refresh();
       } catch {
         if (!disposed)
-          setWarning(
-            'Progress could not be refreshed. The server import may still be running.'
-          );
+          setWarning(t('settingsIntegrations.archiveProgressRetry'));
       }
     },
     dispose,

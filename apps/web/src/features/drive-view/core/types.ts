@@ -30,9 +30,24 @@ export type DriveState = {
 };
 
 export const DRIVE_TABS = [
-  { id: 'owned', label: 'My Files' },
-  { id: 'recent', label: 'Recent' },
-  { id: 'shared', label: 'Shared with me' },
+  {
+    id: 'owned',
+    get label() {
+      return t('searchResults.myFiles');
+    },
+  },
+  {
+    id: 'recent',
+    get label() {
+      return t('viewMenus.recent');
+    },
+  },
+  {
+    id: 'shared',
+    get label() {
+      return t('searchResults.sharedWithMe');
+    },
+  },
 ] satisfies { id: DriveTab; label: string }[];
 
 export const DRIVE_SORT_OPTIONS = [

@@ -1,4 +1,5 @@
 export default {
+  assignees: 'Assignees',
   projectName: 'Project name',
   projectCreate: 'Create Project',
   addDescription: 'Add description...',

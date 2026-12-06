@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { useAddConnectorServerMutation } from '@queries/connectors';
 import { Button, Dialog, Panel } from '@ui';
@@ -36,7 +37,7 @@ export function AddCustomMcpDialog(props: {
           props.onAdded?.();
         },
         onError: () => {
-          toast.failure('Failed to add server');
+          toast.failure(t('settingsIntegrations.addServerFailed'));
         },
       }
     );
@@ -54,16 +55,20 @@ export function AddCustomMcpDialog(props: {
     >
       <Panel depth={2} class="rounded-xl">
         <Panel.Header class="p-6">
-          <span class="text-ink text-sm font-semibold">Add MCP Server</span>
+          <span class="text-ink text-sm font-semibold">
+            {t('settingsIntegrations.addMcp')}
+          </span>
         </Panel.Header>
         <Panel.Body class="p-6 flex flex-col gap-5">
           <div class="flex flex-col gap-4">
             <label class="flex flex-col gap-1.5">
-              <span class="text-xs text-ink-muted">Name</span>
+              <span class="text-xs text-ink-muted">
+                {t('settingsCredentials.name')}
+              </span>
               <input
                 type="text"
                 class="settings-input w-full"
-                placeholder="My MCP Server"
+                placeholder={t('settingsIntegrations.mcpExample')}
                 value={name()}
                 onInput={(e) => setName(e.currentTarget.value)}
                 onKeyDown={(e) => {
@@ -90,7 +95,7 @@ export function AddCustomMcpDialog(props: {
 
           <div class="flex justify-end gap-2 pt-1">
             <Button variant="ghost" size="sm" onClick={close}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="primary"
@@ -100,7 +105,9 @@ export function AddCustomMcpDialog(props: {
               }
               onClick={handleSubmit}
             >
-              {addMutation.isPending ? 'Adding...' : 'Add'}
+              {addMutation.isPending
+                ? t('settingsIntegrations.adding')
+                : t('common.add')}
             </Button>
           </div>
         </Panel.Body>

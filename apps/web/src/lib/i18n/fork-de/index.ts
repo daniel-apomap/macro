@@ -48,11 +48,20 @@ import routinesList from './routinesList';
 import runtimeSharing from './runtimeSharing';
 import searchOperators from './searchOperators';
 import searchResults from './searchResults';
+import settingsAgentManagement from './settingsAgentManagement';
+import settingsAppearance from './settingsAppearance';
 import settingsBilling from './settingsBilling';
+import settingsBots from './settingsBots';
+import settingsCalendar from './settingsCalendar';
+import settingsCredentials from './settingsCredentials';
 import settingsDownloads from './settingsDownloads';
 import settingsEmail from './settingsEmail';
+import settingsIntegrations from './settingsIntegrations';
 import settingsNativeApp from './settingsNativeApp';
 import settingsNav from './settingsNav';
+import settingsNotifications from './settingsNotifications';
+import settingsShortcuts from './settingsShortcuts';
+import settingsTags from './settingsTags';
 import slidePanels from './slidePanels';
 import slideRibbon from './slideRibbon';
 import slidesEditor from './slidesEditor';
@@ -64,6 +73,7 @@ import tabs from './tabs';
 import taskDates from './taskDates';
 import teamAgents from './teamAgents';
 import teamMembers from './teamMembers';
+import teamSettings from './teamSettings';
 import timeTracking from './timeTracking';
 import tutorials from './tutorials';
 import video from './video';
@@ -128,11 +138,20 @@ export const germanSupplement: PartialDictionary = {
   runtimeSharing,
   searchOperators,
   searchResults,
+  settingsAppearance,
+  settingsAgentManagement,
   settingsBilling,
+  settingsBots,
+  settingsCalendar,
+  settingsCredentials,
   settingsDownloads,
   settingsEmail,
+  settingsIntegrations,
   settingsNativeApp,
   settingsNav,
+  settingsNotifications,
+  settingsShortcuts,
+  settingsTags,
   slidePanels,
   slideRibbon,
   slidesEditor,
@@ -144,6 +163,7 @@ export const germanSupplement: PartialDictionary = {
   taskDates,
   teamAgents,
   teamMembers,
+  teamSettings,
   timeTracking,
   tutorials,
   video,

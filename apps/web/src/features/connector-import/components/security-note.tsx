@@ -1,6 +1,6 @@
+import { t } from '@app/lib/i18n';
 import LockIcon from '@icon/system/regular/lock-simple.svg';
 import { cn } from '@ui';
-import { IMPORT_SECURITY_NOTE } from '../core/providers';
 
 export function SecurityNote(props: { class?: string }) {
   return (
@@ -11,7 +11,8 @@ export function SecurityNote(props: { class?: string }) {
       )}
     >
       <LockIcon class="mt-0.5 size-3 shrink-0" aria-hidden="true" />
-      <span>{IMPORT_SECURITY_NOTE}</span>
+      {/* Grounded in Macro's security page. */}
+      <span>{t('settingsIntegrations.importSecurity')}</span>
     </p>
   );
 }

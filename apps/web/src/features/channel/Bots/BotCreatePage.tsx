@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { LoadingSpinner } from '@core/component/LoadingSpinner';
 import { toast } from '@core/component/Toast/Toast';
 import { useChannelDirectory } from '@core/context/channels';
@@ -84,7 +85,7 @@ export function BotCreate(props: { channelId?: string; onBack: () => void }) {
   const submit = () => {
     const teamId = teamOwned() ? currentTeam()?.id : undefined;
     if (teamOwned() && (!teamId || !canCreateTeamBot())) {
-      toast.failure('Only team admins and owners can create team bots');
+      toast.failure(t('settingsBots.teamAdminsOnly'));
       return;
     }
 
@@ -126,7 +127,7 @@ export function BotCreate(props: { channelId?: string; onBack: () => void }) {
               setCreatedChannelIds([firstChannelId, ...result.addedChannelIds]);
               if (result.failedCount > 0) {
                 toast.failure(
-                  `${result.failedCount} channel assignment${result.failedCount === 1 ? '' : 's'} could not be completed`
+                  t('settingsBots.assignFailed', { count: result.failedCount })
                 );
               }
             }
@@ -134,7 +135,7 @@ export function BotCreate(props: { channelId?: string; onBack: () => void }) {
           },
           onError: () => {
             setStage('form');
-            toast.failure('Failed to create bot');
+            toast.failure(t('settingsBots.createFailed'));
           },
         }
       );
@@ -166,7 +167,7 @@ export function BotCreate(props: { channelId?: string; onBack: () => void }) {
         },
         onError: () => {
           setStage('form');
-          toast.failure('Failed to create bot');
+          toast.failure(t('settingsBots.createFailed'));
         },
       }
     );
@@ -187,7 +188,7 @@ export function BotCreate(props: { channelId?: string; onBack: () => void }) {
           onClick={leave}
         >
           <CaretLeftIcon class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-          Back to bots
+          {t('settingsBots.backToBots')}
         </Button>
         <Show when={stage() !== 'ready'}>
           <header class="flex items-center gap-3">
@@ -196,12 +197,10 @@ export function BotCreate(props: { channelId?: string; onBack: () => void }) {
             </div>
             <div class="min-w-0">
               <h1 class="text-lg font-semibold tracking-[-0.01em]">
-                Create a bot
+                {t('settingsBots.createTitle')}
               </h1>
               <p class="mt-0.5 text-sm text-ink-muted">
-                A bot is an account your program uses to read and send channel
-                messages. Create one, add it to channels, then use the token we
-                give you with the Macro SDK.
+                {t('settingsBots.pageDescription')}
               </p>
             </div>
           </header>
@@ -216,8 +215,8 @@ export function BotCreate(props: { channelId?: string; onBack: () => void }) {
             }}
           >
             <BotFormSection
-              title="Profile"
-              description="This is how the bot appears in channels and mentions."
+              title={t('settingsBots.profile')}
+              description={t('settingsBots.profileDescription')}
             >
               <BotProfileFields
                 value={form}
@@ -247,19 +246,21 @@ export function BotCreate(props: { channelId?: string; onBack: () => void }) {
             </BotFormSection>
 
             <BotFormSection
-              title="Channels"
-              description="Choose the channels your program can access as this bot."
+              title={t('settingsBots.channels')}
+              description={t('settingsBots.selectChannels')}
             >
               <label class="mb-1.5 block text-xs font-medium">
-                Add to channels <span class="text-ink-muted">· optional</span>
+                {t('settingsBots.addToChannels')}{' '}
+                <span class="text-ink-muted">
+                  · {t('settingsBots.optional')}
+                </span>
               </label>
               <ChannelMultiSelect
                 channelIds={selectedChannelIds()}
                 onChange={setSelectedChannelIds}
               />
               <p class="mt-2 text-xs text-ink-muted">
-                Each selected channel gets its own webhook URL. You can change
-                these assignments later.
+                {t('settingsBots.channelWebhookSetup')}
               </p>
             </BotFormSection>
 
@@ -271,14 +272,16 @@ export function BotCreate(props: { channelId?: string; onBack: () => void }) {
               />
 
               <BotFormSection
-                title="Ownership"
-                description="You own the bot by default. Enable Mentionable to make it a team-owned bot."
+                title={t('settingsBots.ownership')}
+                description={t('settingsBots.ownershipDescription')}
               >
                 <div class="flex items-center justify-between gap-4">
                   <div class="min-w-0">
-                    <div class="text-sm font-medium text-ink">Mentionable</div>
+                    <div class="text-sm font-medium text-ink">
+                      {t('settingsBots.mentionable')}
+                    </div>
                     <p class="mt-0.5 text-xs text-ink-muted">
-                      Let teammates find and @mention this bot in channels.
+                      {t('settingsBots.mentionableDescription')}
                     </p>
                   </div>
                   <ToggleSwitch
@@ -286,15 +289,15 @@ export function BotCreate(props: { channelId?: string; onBack: () => void }) {
                     checked={teamOwned()}
                     disabled={currentTeamQuery.isLoading || !canCreateTeamBot()}
                     onChange={setTeamOwned}
-                    label={<span>Mentionable</span>}
+                    label={<span>{t('settingsBots.mentionable')}</span>}
                     labelClass="sr-only"
                   />
                 </div>
                 <Show when={!currentTeamQuery.isLoading && !canCreateTeamBot()}>
                   <p class="mt-3 border-t border-edge-muted pt-3 text-xs text-ink-extra-muted">
                     {currentTeam()
-                      ? 'Only team admins and owners can create team bots.'
-                      : 'Join or create a team to create a team bot.'}
+                      ? t('settingsBots.teamAdminsOnly')
+                      : t('settingsBots.joinTeam')}
                   </p>
                 </Show>
               </BotFormSection>
@@ -302,14 +305,14 @@ export function BotCreate(props: { channelId?: string; onBack: () => void }) {
 
             <div class="flex items-center justify-between gap-4 pt-1">
               <p class="text-xs text-ink-muted">
-                You’ll get a bot token after creation.
+                {t('settingsBots.tokenAfterCreation')}
               </p>
               <div class="flex shrink-0 gap-2">
                 <Button type="button" variant="ghost" size="sm" onClick={leave}>
-                  Cancel
+                  {t('common.cancel')}
                 </Button>
                 <Button type="submit" variant="primary" size="sm">
-                  Create bot
+                  {t('settingsBots.createBot')}
                 </Button>
               </div>
             </div>
@@ -320,9 +323,11 @@ export function BotCreate(props: { channelId?: string; onBack: () => void }) {
           <div class="flex min-h-96 flex-col items-center justify-center gap-4 text-center">
             <LoadingSpinner class="size-16 p-4" />
             <div>
-              <div class="text-sm font-medium">Creating your bot…</div>
+              <div class="text-sm font-medium">
+                {t('settingsBots.creatingBot')}
+              </div>
               <div class="mt-1 text-xs text-ink-muted">
-                Setting up its profile, channels, and token.
+                {t('settingsBots.creatingDescription')}
               </div>
             </div>
           </div>

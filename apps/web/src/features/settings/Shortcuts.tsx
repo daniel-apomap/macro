@@ -1,16 +1,20 @@
+import { inEnglish, t } from '@app/lib/i18n';
+import type shortcutMessages from '@app/lib/i18n/locales/en/settings-shortcuts';
 import { IS_MAC } from '@core/constant/isMac';
 import { cn, Hotkey } from '@ui';
 import { createMemo, createSignal, For, Index, type JSX, Show } from 'solid-js';
 import { SettingsPage, SettingsSection, SettingsSurface } from './primitives';
 
+type ShortcutKey = `settingsShortcuts.${keyof typeof shortcutMessages}`;
+
 interface ShortcutItem {
-  description: JSX.Element;
+  descriptionKey: ShortcutKey;
   codes: string[];
   keys: string[];
 }
 
 interface ShortcutSection {
-  title: string;
+  titleKey: ShortcutKey | 'settingsNav.tabEmail';
   items: ShortcutItem[];
 }
 
@@ -879,291 +883,336 @@ function Keyboard(props: { keys?: string[] }): JSX.Element {
 
 const shortcutSections: ShortcutSection[] = [
   {
-    title: 'Core',
+    titleKey: 'settingsShortcuts.core',
     items: [
       {
         keys: [`${cmdOrCtrl}+k`],
         codes: [CmdOrCtrl, 'KeyK'],
-        description: 'Open the command menu',
+        descriptionKey: 'settingsShortcuts.openCommandMenu',
       },
       {
         keys: [`${cmdOrCtrl}+f`],
         codes: [CmdOrCtrl, 'KeyF'],
-        description: 'Search in current view',
+        descriptionKey: 'settingsShortcuts.searchView',
       },
-      { keys: ['c'], codes: ['KeyC'], description: 'Open the create menu' },
+      {
+        keys: ['c'],
+        codes: ['KeyC'],
+        descriptionKey: 'settingsShortcuts.openCreate',
+      },
       {
         keys: [`${cmdOrCtrl}+;`],
         codes: [CmdOrCtrl, 'Semicolon'],
-        description: 'Open settings panel',
+        descriptionKey: 'settingsShortcuts.openSettings',
       },
-      { keys: ['/'], codes: ['Slash'], description: 'Go to search view' },
+      {
+        keys: ['/'],
+        codes: ['Slash'],
+        descriptionKey: 'settingsShortcuts.goToSearch',
+      },
       {
         keys: [`${cmdOrCtrl}+j`],
         codes: [CmdOrCtrl, 'KeyJ'],
-        description: 'Focus AI chat',
+        descriptionKey: 'settingsShortcuts.focusAi',
       },
       {
         keys: ['g'],
         codes: ['KeyG'],
-        description:
-          'Go to a view: then h Home, i Notifications (Home without them), a Agents, e Email (Signal), s Sent, f Files, d Documents, t Tasks, r Calendar, c Channels, o Customers; ? lists every letter, including those behind flags',
+        descriptionKey: 'settingsShortcuts.goToView',
       },
       {
         keys: ['?'],
         codes: ['ShiftLeft', 'Slash'],
-        description: 'Show shortcuts for the current view',
+        descriptionKey: 'settingsShortcuts.showViewShortcuts',
       },
     ],
   },
   {
-    title: 'Splits',
+    titleKey: 'settingsShortcuts.splits',
     items: [
       {
         keys: ['opt+['],
         codes: ['AltLeft', 'BracketLeft'],
-        description: 'Go back in current split',
+        descriptionKey: 'settingsShortcuts.splitBack',
       },
       {
         keys: ['opt+]'],
         codes: ['AltLeft', 'BracketRight'],
-        description: 'Go forward in current split',
+        descriptionKey: 'settingsShortcuts.splitForward',
       },
       {
         keys: ['shift+arrowleft'],
         codes: ['ShiftLeft', 'ArrowLeft'],
-        description: 'Focus split to the left',
+        descriptionKey: 'settingsShortcuts.focusLeft',
       },
       {
         keys: ['shift+arrowright'],
         codes: ['ShiftLeft', 'ArrowRight'],
-        description: 'Focus split to the right',
+        descriptionKey: 'settingsShortcuts.focusRight',
       },
       {
         keys: ['shift+arrowup'],
         codes: ['ShiftLeft', 'ArrowUp'],
-        description: 'Focus split above',
+        descriptionKey: 'settingsShortcuts.focusAbove',
       },
       {
         keys: ['shift+arrowdown'],
         codes: ['ShiftLeft', 'ArrowDown'],
-        description: 'Focus split below',
+        descriptionKey: 'settingsShortcuts.focusBelow',
       },
       {
         keys: ['cmd+escape'],
         codes: ['MetaLeft', 'Escape'],
-        description: 'Back to list / close split',
+        descriptionKey: 'settingsShortcuts.closeSplit',
       },
       {
         keys: ['shift+escape'],
         codes: ['ShiftLeft', 'Escape'],
-        description: 'Spotlight split',
+        descriptionKey: 'settingsShortcuts.spotlightSplit',
       },
-      { keys: ['\\'], codes: ['Backslash'], description: 'Create a split' },
+      {
+        keys: ['\\'],
+        codes: ['Backslash'],
+        descriptionKey: 'settingsShortcuts.createSplit',
+      },
       {
         keys: ['|'],
         codes: ['ShiftLeft', 'Backslash'],
-        description: 'Create a split below',
+        descriptionKey: 'settingsShortcuts.createSplitBelow',
       },
     ],
   },
   {
-    title: 'Tabs',
+    titleKey: 'settingsShortcuts.tabs',
     items: [
       {
         keys: ['tab'],
         codes: ['Tab'],
-        description:
-          'Next tab at the top of the pane you are in. In a field, an editor or on a button, Tab moves focus as usual',
+        descriptionKey: 'settingsShortcuts.nextTab',
       },
       {
         keys: ['shift+tab'],
         codes: ['ShiftLeft', 'Tab'],
-        description: 'Previous tab at the top of the pane',
+        descriptionKey: 'settingsShortcuts.previousTab',
       },
       {
         keys: ['1'],
         codes: ['Digit1'],
-        description:
-          'Go to a tab at the top of the pane by its position, 1 to 9',
+        descriptionKey: 'settingsShortcuts.goToTab',
       },
       ...(IS_MAC
         ? [
             {
               keys: ['ctrl+tab'],
               codes: ['ControlLeft', 'Tab'],
-              description: 'Next window tab (Mac app)',
+              descriptionKey: 'settingsShortcuts.nextWindowTab' as const,
             },
             {
               keys: ['opt+cmd+arrowright'],
               codes: ['AltLeft', 'MetaLeft', 'ArrowRight'],
-              description: 'Next window tab (Mac app)',
+              descriptionKey: 'settingsShortcuts.nextWindowTab' as const,
             },
             {
               keys: ['opt+cmd+arrowleft'],
               codes: ['AltLeft', 'MetaLeft', 'ArrowLeft'],
-              description: 'Previous window tab (Mac app)',
+              descriptionKey: 'settingsShortcuts.previousWindowTab' as const,
             },
             {
               keys: ['cmd+1'],
               codes: ['MetaLeft', 'Digit1'],
-              description: 'Go to a window tab by its position (Mac app)',
+              descriptionKey: 'settingsShortcuts.goToWindowTab' as const,
             },
           ]
         : []),
     ],
   },
   {
-    title: 'Unified List',
+    titleKey: 'settingsShortcuts.unifiedList',
     items: [
       {
         keys: ['enter'],
         codes: ['Enter'],
-        description: 'Open item in current split',
+        descriptionKey: 'settingsShortcuts.openItem',
       },
       {
         keys: ['shift+enter'],
         codes: ['ShiftLeft', 'Enter'],
-        description: 'Open item in a new split',
+        descriptionKey: 'settingsShortcuts.openItemNewSplit',
       },
       {
         keys: ['opt+enter'],
         codes: ['AltLeft', 'Enter'],
-        description: 'Open item in place of the preview',
+        descriptionKey: 'settingsShortcuts.openInsteadOfPreview',
       },
-      { keys: ['arrowup'], codes: ['ArrowUp'], description: 'Move up' },
-      { keys: ['arrowdown'], codes: ['ArrowDown'], description: 'Move down' },
+      {
+        keys: ['arrowup'],
+        codes: ['ArrowUp'],
+        descriptionKey: 'settingsShortcuts.moveUp',
+      },
+      {
+        keys: ['arrowdown'],
+        codes: ['ArrowDown'],
+        descriptionKey: 'settingsShortcuts.moveDown',
+      },
       {
         keys: ['shift+arrowup'],
         codes: ['ShiftLeft', 'ArrowUp'],
-        description: 'Select up',
+        descriptionKey: 'settingsShortcuts.selectUp',
       },
       {
         keys: ['shift+arrowdown'],
         codes: ['ShiftLeft', 'ArrowDown'],
-        description: 'Select down',
+        descriptionKey: 'settingsShortcuts.selectDown',
       },
       {
         keys: ['arrowleft'],
         codes: ['ArrowLeft'],
-        description: 'Collapse item',
+        descriptionKey: 'settingsShortcuts.collapseItem',
       },
       {
         keys: ['arrowright'],
         codes: ['ArrowRight'],
-        description: 'Expand item',
-      },
-      { keys: ['space'], codes: ['Space'], description: 'Preview item' },
-      { keys: ['f'], codes: ['KeyF'], description: 'Open filter menu' },
-      { keys: ['x'], codes: ['KeyX'], description: 'Select items' },
-      { keys: ['e'], codes: ['KeyE'], description: 'Mark done' },
-      { keys: ['u'], codes: ['KeyU'], description: 'Mark unread' },
-      {
-        keys: ['shift+u'],
-        codes: ['ShiftLeft', 'KeyU'],
-        description: 'Mark read',
-      },
-      {
-        keys: ['#'],
-        codes: ['ShiftLeft', 'Digit3'],
-        description: 'Delete email',
-      },
-    ],
-  },
-  {
-    title: 'Email',
-    items: [
-      { keys: ['s'], codes: ['KeyS'], description: 'Star or unstar' },
-      {
-        keys: ['shift+m'],
-        codes: ['ShiftLeft', 'KeyM'],
-        description: 'Mute or unmute',
-      },
-      { keys: ['z'], codes: ['KeyZ'], description: 'Undo the last action' },
-      {
-        keys: ['escape'],
-        codes: ['Escape'],
-        description: 'Back to the list, then to Signal',
-      },
-      {
-        keys: ['n', 'arrowdown'],
-        codes: ['KeyN'],
-        description: 'Next message',
-      },
-      {
-        keys: ['p', 'arrowup'],
-        codes: ['KeyP'],
-        description: 'Previous message',
-      },
-      {
-        keys: ['o'],
-        codes: ['KeyO'],
-        description: 'Expand or collapse message',
-      },
-      {
-        keys: ['shift+o'],
-        codes: ['ShiftLeft', 'KeyO'],
-        description: 'Expand all messages',
+        descriptionKey: 'settingsShortcuts.expandItem',
       },
       {
         keys: ['space'],
         codes: ['Space'],
-        description: 'Scroll down a page',
+        descriptionKey: 'settingsShortcuts.previewItem',
       },
       {
-        keys: ['shift+space'],
-        codes: ['ShiftLeft', 'Space'],
-        description: 'Scroll up a page',
+        keys: ['f'],
+        codes: ['KeyF'],
+        descriptionKey: 'settingsShortcuts.openFilter',
       },
       {
-        keys: [`${cmdOrCtrl}+arrowup`],
-        codes: [CmdOrCtrl, 'ArrowUp'],
-        description: 'Jump to top of list',
+        keys: ['x'],
+        codes: ['KeyX'],
+        descriptionKey: 'settingsShortcuts.selectItems',
       },
       {
-        keys: [`${cmdOrCtrl}+arrowdown`],
-        codes: [CmdOrCtrl, 'ArrowDown'],
-        description: 'Jump to bottom of list',
+        keys: ['e'],
+        codes: ['KeyE'],
+        descriptionKey: 'settingsShortcuts.markDone',
       },
       {
-        keys: ['shift+v'],
-        codes: ['ShiftLeft', 'KeyV'],
-        description: 'Show or hide the reading pane',
+        keys: ['u'],
+        codes: ['KeyU'],
+        descriptionKey: 'settingsShortcuts.markUnread',
+      },
+      {
+        keys: ['shift+u'],
+        codes: ['ShiftLeft', 'KeyU'],
+        descriptionKey: 'settingsShortcuts.markRead',
+      },
+      {
+        keys: ['#'],
+        codes: ['ShiftLeft', 'Digit3'],
+        descriptionKey: 'settingsShortcuts.deleteEmail',
       },
     ],
   },
   {
-    title: 'Email drafts',
+    titleKey: 'settingsNav.tabEmail',
+    items: [
+      {
+        keys: ['s'],
+        codes: ['KeyS'],
+        descriptionKey: 'settingsShortcuts.toggleStar',
+      },
+      {
+        keys: ['shift+m'],
+        codes: ['ShiftLeft', 'KeyM'],
+        descriptionKey: 'settingsShortcuts.toggleMute',
+      },
+      {
+        keys: ['z'],
+        codes: ['KeyZ'],
+        descriptionKey: 'settingsShortcuts.undo',
+      },
+      {
+        keys: ['escape'],
+        codes: ['Escape'],
+        descriptionKey: 'settingsShortcuts.backToList',
+      },
+      {
+        keys: ['n', 'arrowdown'],
+        codes: ['KeyN'],
+        descriptionKey: 'settingsShortcuts.nextMessage',
+      },
+      {
+        keys: ['p', 'arrowup'],
+        codes: ['KeyP'],
+        descriptionKey: 'settingsShortcuts.previousMessage',
+      },
+      {
+        keys: ['o'],
+        codes: ['KeyO'],
+        descriptionKey: 'settingsShortcuts.toggleMessage',
+      },
+      {
+        keys: ['shift+o'],
+        codes: ['ShiftLeft', 'KeyO'],
+        descriptionKey: 'settingsShortcuts.expandMessages',
+      },
+      {
+        keys: ['space'],
+        codes: ['Space'],
+        descriptionKey: 'settingsShortcuts.pageDown',
+      },
+      {
+        keys: ['shift+space'],
+        codes: ['ShiftLeft', 'Space'],
+        descriptionKey: 'settingsShortcuts.pageUp',
+      },
+      {
+        keys: [`${cmdOrCtrl}+arrowup`],
+        codes: [CmdOrCtrl, 'ArrowUp'],
+        descriptionKey: 'settingsShortcuts.listStart',
+      },
+      {
+        keys: [`${cmdOrCtrl}+arrowdown`],
+        codes: [CmdOrCtrl, 'ArrowDown'],
+        descriptionKey: 'settingsShortcuts.listEnd',
+      },
+      {
+        keys: ['shift+v'],
+        codes: ['ShiftLeft', 'KeyV'],
+        descriptionKey: 'settingsShortcuts.toggleReadingPane',
+      },
+    ],
+  },
+  {
+    titleKey: 'settingsShortcuts.emailDrafts',
     items: [
       {
         keys: [`shift+${cmdOrCtrl}+.`, `shift+${cmdOrCtrl}+d`],
         codes: ['ShiftLeft', CmdOrCtrl, 'Period'],
-        description: 'Discard draft',
+        descriptionKey: 'settingsShortcuts.discardDraft',
       },
       {
         keys: [`shift+${cmdOrCtrl}+u`],
         codes: ['ShiftLeft', CmdOrCtrl, 'KeyU'],
-        description: 'Attach files',
+        descriptionKey: 'settingsShortcuts.attachFiles',
       },
       {
         keys: [`shift+${cmdOrCtrl}+x`],
         codes: ['ShiftLeft', CmdOrCtrl, 'KeyX'],
-        description: 'Strikethrough',
+        descriptionKey: 'settingsShortcuts.strikethrough',
       },
       {
         keys: [`shift+${cmdOrCtrl}+7`],
         codes: ['ShiftLeft', CmdOrCtrl, 'Digit7'],
-        description: 'Numbered list',
+        descriptionKey: 'settingsShortcuts.numberedList',
       },
       {
         keys: [`shift+${cmdOrCtrl}+8`],
         codes: ['ShiftLeft', CmdOrCtrl, 'Digit8'],
-        description: 'Bulleted list',
+        descriptionKey: 'settingsShortcuts.bulletedList',
       },
       {
         keys: [`shift+${cmdOrCtrl}+9`],
         codes: ['ShiftLeft', CmdOrCtrl, 'Digit9'],
-        description: 'Quote',
+        descriptionKey: 'settingsShortcuts.quote',
       },
     ],
   },
@@ -1191,7 +1240,9 @@ function ShortcutRow(props: { item: ShortcutItem; spacer?: string }) {
       onMouseEnter={() => setHoveredCodes(props.item.codes)}
       onMouseLeave={() => setHoveredCodes([])}
     >
-      <span class="min-w-0 text-base text-ink">{props.item.description}</span>
+      <span class="min-w-0 text-base text-ink">
+        {t(props.item.descriptionKey)}
+      </span>
       <div class="flex shrink-0 flex-wrap justify-end items-center gap-2 uppercase">
         <Index each={props.item.keys}>
           {(key, index) => (
@@ -1212,10 +1263,15 @@ function ShortcutRow(props: { item: ShortcutItem; spacer?: string }) {
 
 function ShortcutSectionComponent(props: { section: ShortcutSection }) {
   return (
-    <SettingsSection title={props.section.title}>
+    <SettingsSection
+      title={t(props.section.titleKey)}
+      target={inEnglish(() => t(props.section.titleKey))}
+    >
       <div class="divide-y divide-ink/5">
         <For each={props.section.items}>
-          {(item) => <ShortcutRow item={item} spacer="or" />}
+          {(item) => (
+            <ShortcutRow item={item} spacer={t('settingsShortcuts.or')} />
+          )}
         </For>
       </div>
     </SettingsSection>
@@ -1225,12 +1281,14 @@ function ShortcutSectionComponent(props: { section: ShortcutSection }) {
 export function Shortcuts() {
   return (
     <SettingsPage
-      title="Keyboard shortcuts"
-      description="Quick ways to navigate, search, and work in Macro."
+      title={t('settingsShortcuts.title')}
+      description={t('settingsShortcuts.description')}
     >
       <SettingsSurface class="px-5 py-4">
         <details>
-          <summary class="text-sm text-ink/60">Keyboard preview</summary>
+          <summary class="text-sm text-ink/60">
+            {t('settingsShortcuts.preview')}
+          </summary>
           <div class="pt-4">
             <Keyboard keys={hoveredCodes()} />
           </div>

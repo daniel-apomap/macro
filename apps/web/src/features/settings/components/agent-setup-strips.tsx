@@ -1,4 +1,5 @@
 import { AGENTS_TOUR } from '@app/features/agents-view/tour';
+import { t } from '@app/lib/i18n';
 import TerminalIcon from '@icon/system/regular/terminal-window.svg';
 import CursorIcon from '@icon/wide-cursor-ide.svg';
 import { useCursorApiKeyStatusQuery } from '@queries/auth/cursor-api-key';
@@ -13,7 +14,7 @@ function SetupStrip(props: {
   icon: JSX.Element;
   title: string;
   /** What the action acts on, for its accessible name. */
-  subject: string;
+  actionLabel: string;
   description: string;
   status?: string;
   action: string;
@@ -39,7 +40,7 @@ function SetupStrip(props: {
           variant="ghost"
           size="sm"
           class="text-ink"
-          aria-label={`${props.action} ${props.subject}`}
+          aria-label={props.actionLabel}
           onClick={props.onAction}
         >
           {props.action}
@@ -63,7 +64,11 @@ export function AgentSetupStrips(props: {
   const setup = tourTarget(AGENTS_TOUR.agentSetup);
 
   return (
-    <section ref={setup} aria-label="Agent setup" class="flex flex-col gap-3">
+    <section
+      ref={setup}
+      aria-label={t('settingsAgentManagement.agentSetup')}
+      class="flex flex-col gap-3"
+    >
       {/* A self-hosted workspace has no Cursor integration. */}
       <Show when={import.meta.env.MODE !== 'selfhost'}>
         <Show
@@ -71,10 +76,10 @@ export function AgentSetupStrips(props: {
           fallback={
             <SetupStrip
               icon={<CursorIcon />}
-              title="Connect Cursor"
-              subject="Cursor"
-              description="Use your Cursor subscription to run agents in Macro."
-              action="Connect"
+              title={t('settingsAgentManagement.connectCursor')}
+              actionLabel={t('settingsAgentManagement.connectCursor')}
+              description={t('settingsAgentManagement.cursorSetupDescription')}
+              action={t('settingsAgentManagement.connect')}
               onAction={props.onCursor}
             />
           }
@@ -82,10 +87,10 @@ export function AgentSetupStrips(props: {
           <SetupStrip
             icon={<CursorIcon />}
             title="Cursor"
-            subject="Cursor"
-            description="Runs on your Cursor plan."
-            status="Connected"
-            action="Manage"
+            actionLabel={t('settingsAgentManagement.manageCursor')}
+            description={t('settingsAgentManagement.cursorPlan')}
+            status={t('settingsAgentManagement.connected')}
+            action={t('settingsAgentManagement.manage')}
             onAction={props.onCursor}
           />
         </Show>
@@ -95,23 +100,23 @@ export function AgentSetupStrips(props: {
         fallback={
           <SetupStrip
             icon={<TerminalIcon />}
-            title="Bring your own agent"
-            subject="your own agent"
-            description="Pair Claude Code, Codex, or another local agent with macrod."
-            action="Set up"
+            title={t('settingsAgentManagement.bringYourAgent')}
+            actionLabel={t('settingsAgentManagement.setUpAgent')}
+            description={t('settingsAgentManagement.pairDescription')}
+            action={t('settingsAgentManagement.setUp')}
             onAction={props.onSetUpRuntime}
           />
         }
       >
         <SetupStrip
           icon={<TerminalIcon />}
-          title="Bring your own agent"
-          subject="paired machines"
+          title={t('settingsAgentManagement.bringYourAgent')}
+          actionLabel={t('settingsAgentManagement.managePaired')}
           description={paired()
             .map((harness) => harness.name)
             .join(', ')}
-          status="Paired"
-          action="Manage"
+          status={t('settingsAgentManagement.paired')}
+          action={t('settingsAgentManagement.manage')}
           onAction={props.onManageRuntimes}
         />
       </Show>

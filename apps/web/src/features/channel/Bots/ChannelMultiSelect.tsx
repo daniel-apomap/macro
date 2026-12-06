@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { useChannelDirectory } from '@core/context/channels';
 import CaretDownIcon from '@icon/system/regular/caret-down.svg';
 import CheckIcon from '@icon/system/regular/check.svg';
@@ -61,7 +62,7 @@ export function ChannelMultiSelect(props: {
       onChange={(channels) =>
         props.onChange(channels.map((channel) => channel.id))
       }
-      placeholder="Search channels…"
+      placeholder={t('settingsBots.searchChannels')}
       itemComponent={ChannelItem}
       placement="bottom-start"
       closeOnSelection={false}
@@ -78,7 +79,9 @@ export function ChannelMultiSelect(props: {
                   <span class="truncate">{channel.name}</span>
                   <button
                     type="button"
-                    aria-label={`Remove ${channel.name}`}
+                    aria-label={t('settingsBots.removeChannel', {
+                      name: channel.name,
+                    })}
                     class="rounded p-0.5 text-ink-extra-muted hover:bg-hover hover:text-ink"
                     onPointerDown={(event) => event.preventDefault()}
                     onClick={(event) => {
@@ -108,7 +111,7 @@ export function ChannelMultiSelect(props: {
             when={options().length > 0}
             fallback={
               <div class="px-2 py-5 text-center text-xs text-ink-muted">
-                No available channels
+                {t('settingsBots.noAvailableChannels')}
               </div>
             }
           >

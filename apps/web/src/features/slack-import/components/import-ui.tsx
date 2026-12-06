@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import ChatCircleIcon from '@icon/system/regular/chat-circle.svg';
 import HashIcon from '@icon/system/regular/hash.svg';
 import InfoIcon from '@icon/system/regular/info.svg';
@@ -12,12 +13,67 @@ import type { ConversationKind } from '../core/export';
 
 /** `completed_with_errors` → `Completed with errors`. */
 export function humanize(value: string): string {
+  switch (value) {
+    case 'uploading':
+      return t('settingsIntegrations.archiveUploading');
+    case 'processing':
+      return t('settingsIntegrations.archiveProcessing');
+    case 'completed':
+      return t('settingsIntegrations.archiveCompleted');
+    case 'completed_with_errors':
+      return t('settingsIntegrations.archiveCompletedWithErrors');
+    case 'failed':
+      return t('settingsIntegrations.archiveFailed');
+    case 'cancelling':
+      return t('settingsIntegrations.archiveCancelling');
+    case 'cancelled':
+      return t('settingsIntegrations.archiveCancelled');
+    case 'awaiting_uploads':
+      return t('settingsIntegrations.archiveAwaitingUploads');
+    case 'queued':
+      return t('settingsIntegrations.archiveQueued');
+    case 'importing':
+      return t('settingsIntegrations.archiveImporting');
+    case 'skipped':
+      return t('settingsIntegrations.archiveSkipped');
+    case 'not_needed':
+      return t('settingsIntegrations.archiveNotNeeded');
+    case 'pending':
+      return t('settingsIntegrations.archivePending');
+    case 'submitted':
+      return t('settingsIntegrations.archiveSubmitted');
+    case 'discovering':
+      return t('settingsIntegrations.archiveDiscovering');
+    case 'selecting':
+      return t('settingsIntegrations.archiveSelecting');
+    case 'preparing':
+      return t('settingsIntegrations.archivePreparing');
+    case 'finalizing':
+      return t('settingsIntegrations.archiveFinalizing');
+    case 'monitoring':
+      return t('settingsIntegrations.archiveMonitoring');
+    case 'interrupted':
+      return t('settingsIntegrations.archiveInterrupted');
+    case 'terminal':
+      return t('settingsIntegrations.archiveTerminal');
+    case 'idle':
+      return t('settingsIntegrations.archiveIdle');
+    case 'disposed':
+      return t('settingsIntegrations.archiveDisposed');
+  }
   const text = value.replaceAll('_', ' ');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+export function formatImportDate(date: string): string {
+  return new Intl.DateTimeFormat(formatLocale(), {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(date));
+}
+
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024) return `${bytes.toLocaleString(formatLocale())} B`;
   const units = ['KB', 'MB', 'GB'];
   let value = bytes / 1024;
   let unit = 0;
@@ -25,7 +81,7 @@ export function formatBytes(bytes: number): string {
     value /= 1024;
     unit += 1;
   }
-  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+  return `${value.toLocaleString(formatLocale(), { minimumFractionDigits: value < 10 ? 1 : 0, maximumFractionDigits: value < 10 ? 1 : 0 })} ${units[unit]}`;
 }
 
 export type StatusTone =

@@ -1,4 +1,5 @@
 export default {
+  assignees: 'Zuständige',
   projectName: 'Projektname',
   projectCreate: 'Projekt erstellen',
   addDescription: 'Beschreibung hinzufügen…',

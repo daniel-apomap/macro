@@ -160,11 +160,11 @@ export function CallsSidebar(props: { onNavigate: () => void }) {
   };
 
   return (
-    <ViewSidebar.Root reorderId="calls" aria-label="Calls navigation">
+    <ViewSidebar.Root reorderId="calls" aria-label={t('calls.navigation')}>
       <ViewSidebar.Header>
         <div class="flex min-w-0 items-center gap-1">
           <ViewSidebar.CloseButton class="shrink-0" />
-          <ViewSidebar.Title>Calls</ViewSidebar.Title>
+          <ViewSidebar.Title>{t('nav.calls')}</ViewSidebar.Title>
         </div>
       </ViewSidebar.Header>
       <ViewSidebar.Primary>
@@ -178,7 +178,7 @@ export function CallsSidebar(props: { onNavigate: () => void }) {
           label={t('viewMenus.callViews')}
           headerless
         >
-          <ViewSidebar.Nav aria-label="Call views">
+          <ViewSidebar.Nav aria-label={t('viewMenus.callViews')}>
             <For each={VIEW_TAB_LISTS.calls}>
               {(tab) => (
                 <Row
@@ -197,7 +197,7 @@ export function CallsSidebar(props: { onNavigate: () => void }) {
 
         <Section
           id="type"
-          title="Type"
+          title={t('viewMenus.type')}
           open={isOpen('type')}
           onOpenChange={(open) => setOpen('type', open)}
         >
@@ -216,7 +216,7 @@ export function CallsSidebar(props: { onNavigate: () => void }) {
         <Show when={channels().length > 0}>
           <Section
             id="channels"
-            title="Channels"
+            title={t('channelSections.channels')}
             open={isOpen('channels')}
             onOpenChange={(open) => setOpen('channels', open)}
           >

@@ -3,6 +3,7 @@ import {
   IntegrationRow,
   SettingsSurface,
 } from '@app/features/settings/primitives';
+import { t } from '@app/lib/i18n';
 import { requestConnectApp } from '@core/connectors/pendingConnect';
 import { useSettingsState } from '@core/constant/SettingsState';
 import { useChannelDirectory } from '@core/context/channels';
@@ -52,8 +53,8 @@ export function SlackImport(props: Props): JSX.Element {
                 <SettingsSurface>
                   <IntegrationRow
                     icon={<SlackIcon />}
-                    title="Slack export"
-                    description="Loading Slack import…"
+                    title={t('settingsIntegrations.archiveExport')}
+                    description={t('settingsIntegrations.archiveLoading')}
                     muted
                   />
                 </SettingsSurface>

@@ -1,4 +1,5 @@
 import { SearchBar } from '@app/components/view-shell';
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import {
   clearPendingConnectApp,
@@ -133,7 +134,7 @@ function ConnectionsContent(props: IntegrationsViewProps) {
       }
       await connectConnector({ key });
     } catch {
-      toast.failure(`Failed to connect ${appSlug}`);
+      toast.failure(t('settingsIntegrations.connectFailed', { app: appSlug }));
     }
   }
   const slackConnected = () =>
@@ -148,7 +149,7 @@ function ConnectionsContent(props: IntegrationsViewProps) {
           keyed
           fallback={
             <SettingsPage
-              title="Integrations"
+              title={t('settingsNav.tabIntegrations')}
               bodyClass="mt-6 gap-4"
               contentClass="max-w-none px-8"
             >
@@ -157,16 +158,18 @@ function ConnectionsContent(props: IntegrationsViewProps) {
                   role="status"
                   class="flex items-center gap-3 text-sm text-ink-muted"
                 >
-                  Couldn't load agent tools.
+                  {t('settingsIntegrations.toolsUnavailable')}
                   <Button variant="secondary" size="sm" onClick={retry}>
-                    Retry
+                    {t('common.retry')}
                   </Button>
                 </div>
               </Show>
               <Show
                 when={ready() || error()}
                 fallback={
-                  <p class="text-sm text-ink-muted">Loading integrations…</p>
+                  <p class="text-sm text-ink-muted">
+                    {t('settingsIntegrations.loading')}
+                  </p>
                 }
               >
                 <Suspense>
@@ -187,7 +190,9 @@ function ConnectionsContent(props: IntegrationsViewProps) {
       <Show
         when={ready()}
         fallback={
-          <p class="text-sm text-ink-muted">Loading Slack connection…</p>
+          <p class="text-sm text-ink-muted">
+            {t('settingsIntegrations.loadingSlack')}
+          </p>
         }
       >
         <Suspense>
@@ -305,8 +310,8 @@ function IntegrationsOverview(
       <div class="flex items-center gap-2">
         <SearchBar
           size="sm"
-          label="Search integrations"
-          placeholder="Search integrations"
+          label={t('settingsIntegrations.search')}
+          placeholder={t('settingsIntegrations.search')}
           value={query()}
           onValueChange={search}
           onEscape={() => search('')}
@@ -318,7 +323,7 @@ function IntegrationsOverview(
             size="md"
             onClick={() => setAddingCustom(true)}
           >
-            <PlusIcon class="size-4" /> Add custom
+            <PlusIcon class="size-4" /> {t('settingsIntegrations.addCustom')}
           </Button>
         </Show>
       </div>
@@ -326,7 +331,7 @@ function IntegrationsOverview(
         after={
           <Show when={nothingMatches()}>
             <p class="px-3 py-6 text-sm text-ink-muted">
-              No integrations match “{query().trim()}”.
+              {t('settingsIntegrations.noMatch', { query: query().trim() })}
             </p>
           </Show>
         }

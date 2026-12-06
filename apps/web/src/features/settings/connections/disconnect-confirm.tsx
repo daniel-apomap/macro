@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { ConfirmDialog } from '@ui';
 
 export type DisconnectConfirm = {
@@ -17,9 +18,13 @@ export function DisconnectConfirmDialog(props: {
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
-      title={props.request?.title ?? 'Disconnect from Macro'}
+      title={
+        props.request?.title ?? t('settingsIntegrations.disconnectFromMacro')
+      }
       body={props.request?.body}
-      confirmLabel={props.request?.confirmLabel ?? 'Disconnect'}
+      confirmLabel={
+        props.request?.confirmLabel ?? t('settingsIntegrations.disconnect')
+      }
       tone="danger"
       onConfirm={() => {
         const request = props.request;

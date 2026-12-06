@@ -7,6 +7,7 @@ import { runCreateAction } from '@app/features/command/Launcher';
 import { SidebarRoutineSuggestions } from '@app/features/routine-suggestions/routine-suggestions';
 import { SlackImportSidebar } from '@app/features/slack-import/slack-import-sidebar';
 import { DEBUG_SETTING_KEYS, useDebugSetting } from '@app/lib/debugSettings';
+import { t } from '@app/lib/i18n';
 import { openNewChannelModal } from '@channel/CreateChannelModal';
 import { useSplitPanelOrThrow } from '@components/app/split-layout/layoutUtils';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
@@ -76,12 +77,27 @@ import {
 } from './hooks/useChannelRailState';
 
 const CHANNEL_TABS: TabOption<ChannelsTab>[] = [
-  { value: 'browse', label: 'All' },
-  { value: 'recents', label: 'Recent' },
+  {
+    value: 'browse',
+    get label() {
+      return t('viewMenus.all');
+    },
+  },
+  {
+    value: 'recents',
+    get label() {
+      return t('channelSections.recent');
+    },
+  },
 ];
 const CHANNEL_TABS_WITH_THREADS: TabOption<ChannelsTab>[] = [
   ...CHANNEL_TABS,
-  { value: 'threads', label: 'Threads' },
+  {
+    value: 'threads',
+    get label() {
+      return t('channelSections.threads');
+    },
+  },
 ];
 
 type ChannelRailSearch = {
@@ -111,23 +127,41 @@ type GroupConfig = {
 const GROUPS: GroupConfig[] = [
   {
     group: 'team_channels',
-    label: 'Team channels',
-    emptyLabel: 'No team channels',
-    createLabel: 'Create channel',
+    get label() {
+      return t('channelSections.team_channels');
+    },
+    get emptyLabel() {
+      return t('channelSections.noTeamChannels');
+    },
+    get createLabel() {
+      return t('channelSections.createChannel');
+    },
     onCreate: openNewChannelModal,
   },
   {
     group: 'channels',
-    label: 'Channels',
-    emptyLabel: 'No channels',
-    createLabel: 'Create channel',
+    get label() {
+      return t('channelSections.channels');
+    },
+    get emptyLabel() {
+      return t('channelSections.emptyChannels');
+    },
+    get createLabel() {
+      return t('channelSections.createChannel');
+    },
     onCreate: openNewChannelModal,
   },
   {
     group: 'direct_messages',
-    label: 'DMs',
-    emptyLabel: 'No direct messages',
-    createLabel: 'Start direct message',
+    get label() {
+      return t('channelSections.directMessagesPill');
+    },
+    get emptyLabel() {
+      return t('channelSections.noDirectMessages');
+    },
+    get createLabel() {
+      return t('channelSections.startDirectMessage');
+    },
     onCreate: () => runCreateAction('channel'),
   },
 ];
@@ -156,7 +190,7 @@ function ExpandedHeader(props: { search: ChannelRailSearch }) {
   return (
     <div class="flex shrink-0 flex-col">
       <ViewSidebar.Header
-        searchLabel="Search conversations"
+        searchLabel={t('channelSections.search')}
         searchOpen={props.search.isOpen()}
         onSearchOpenChange={(open) =>
           open ? props.search.open() : props.search.close()
@@ -164,8 +198,8 @@ function ExpandedHeader(props: { search: ChannelRailSearch }) {
         search={() => (
           <ViewSidebar.Search
             ref={props.search.registerInput}
-            label="Search channels and direct messages"
-            placeholder="Search conversations"
+            label={t('channelSections.searchChannelsAndDms')}
+            placeholder={t('channelSections.search')}
             value={props.search.query()}
             hotkey="cmd+f"
             onValueChange={props.search.setQuery}
@@ -176,7 +210,7 @@ function ExpandedHeader(props: { search: ChannelRailSearch }) {
       >
         <div class="flex min-w-0 items-center gap-1">
           <ViewSidebar.CloseButton />
-          <ViewSidebar.Title>Chat</ViewSidebar.Title>
+          <ViewSidebar.Title>{t('channelSections.chat')}</ViewSidebar.Title>
         </div>
       </ViewSidebar.Header>
       <ViewSidebar.Primary class="flex flex-col gap-3">
@@ -188,7 +222,7 @@ function ExpandedHeader(props: { search: ChannelRailSearch }) {
         <ViewSidebar.Toolbar class={!isTouchDevice() ? 'px-0' : undefined}>
           <Tabs
             ref={setTabs}
-            aria-label="Chat sidebar views"
+            aria-label={t('channelSections.sidebarViews')}
             fullWidth={!isTouchDevice()}
             options={tabOptions()}
             value={rail.tab()}
@@ -197,7 +231,9 @@ function ExpandedHeader(props: { search: ChannelRailSearch }) {
           <Show when={isTouchDevice()}>
             <ViewSidebar.Control
               aria-label={
-                props.search.isOpen() ? 'Close search' : 'Search conversations'
+                props.search.isOpen()
+                  ? t('channelSections.closeSearch')
+                  : t('channelSections.search')
               }
               aria-pressed={props.search.isOpen()}
               class={cn(props.search.isOpen() && 'bg-active text-ink')}
@@ -216,8 +252,8 @@ function ExpandedHeader(props: { search: ChannelRailSearch }) {
         <div class="px-(--sidebar-content-inset) pt-(--sidebar-gutter)">
           <SearchBar
             ref={props.search.registerInput}
-            label="Search channels and direct messages"
-            placeholder="Search conversations"
+            label={t('channelSections.searchChannelsAndDms')}
+            placeholder={t('channelSections.search')}
             value={props.search.query()}
             hotkey="cmd+f"
             onValueChange={props.search.setQuery}
@@ -299,21 +335,24 @@ function ExpandedSearchResults(props: { search: ChannelRailSearch }) {
         <EmptyStatePanel
           centered
           graphic={EmptyStateNoSearchMatchGraphic}
-          title={query() ? 'No results' : 'No conversations to show'}
+          title={
+            query()
+              ? t('viewMenus.noResults')
+              : t('channelSections.noConversations')
+          }
           description={
             query() ? (
-              <span>
-                No conversations match{' '}
-                <span class="[overflow-wrap:anywhere]">“{query()}”</span>
+              <span class="[overflow-wrap:anywhere]">
+                {t('channelSections.noConversationsMatch', { query: query() })}
               </span>
             ) : (
-              'Channels and direct messages you join will appear here.'
+              t('channelSections.noConversationsDescription')
             )
           }
           primaryAction={
             query()
               ? {
-                  label: 'Clear search',
+                  label: t('create.clearSearch'),
                   icon: XIcon,
                   onClick: () => props.search.setQuery(''),
                 }

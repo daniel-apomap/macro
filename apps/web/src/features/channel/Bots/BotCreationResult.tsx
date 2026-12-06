@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import HashIcon from '@icon/system/regular/hash.svg';
 import CheckCircleIcon from '@phosphor-icons/core/assets/fill/check-circle-fill.svg?component-solid';
 import type { Bot } from '@service-storage/generated/schemas/bot';
@@ -22,9 +23,11 @@ export function BotCreationResult(props: {
           <CheckCircleIcon class="size-5" />
         </div>
         <div class="min-w-0">
-          <h1 class="text-lg font-semibold tracking-[-0.01em]">Bot created</h1>
+          <h1 class="text-lg font-semibold tracking-[-0.01em]">
+            {t('settingsBots.created')}
+          </h1>
           <p class="mt-0.5 text-sm text-ink-muted">
-            Copy the credentials now. The token is shown only once.
+            {t('settingsBots.copyNow')}
           </p>
         </div>
       </header>
@@ -56,9 +59,9 @@ export function BotCreationResult(props: {
         <For each={props.channels}>
           {(channel) => (
             <CredentialField
-              label={`${channel.name} webhook URL`}
+              label={t('settingsBots.channelWebhook', { name: channel.name })}
               value={channelWebhookUrl(channel.id)}
-              help="Paste into GitHub or any webhook provider"
+              help={t('settingsBots.pasteWebhook')}
             />
           )}
         </For>
@@ -68,27 +71,27 @@ export function BotCreationResult(props: {
           fallback={
             <div class="rounded-lg border border-alert/30 bg-alert-bg px-3 py-2.5 text-xs text-alert-ink">
               {props.tokenFailed
-                ? 'The bot was created, but its first token could not be generated. Use New token on the Bots settings page to retry.'
-                : 'No token was generated.'}
+                ? t('settingsBots.firstTokenFailed')
+                : t('settingsBots.noToken')}
             </div>
           }
         >
           {(token) => (
             <>
               <CredentialField
-                label="Bot token"
+                label={t('settingsBots.botToken')}
                 value={token()}
-                help="Use with the Macro SDK, or send as x-macro-channel-bot-token for webhooks."
+                help={t('settingsBots.botTokenHelp')}
               />
               <Show when={props.channels[0]}>
                 {(channel) => (
                   <CredentialField
-                    label="Example request"
+                    label={t('settingsBots.exampleRequest')}
                     value={webhookExample(
                       channelWebhookUrl(channel().id),
                       token()
                     )}
-                    help="Copy and run"
+                    help={t('settingsBots.copyAndRun')}
                   />
                 )}
               </Show>
@@ -98,8 +101,7 @@ export function BotCreationResult(props: {
 
         <Show when={props.channels.length === 0}>
           <div class="rounded-lg border border-edge-muted bg-ink/[0.025] px-3 py-2.5 text-xs text-ink-muted">
-            Invite this bot to a channel to get its webhook URL. The token above
-            will still work after it is invited.
+            {t('settingsBots.inviteToGetWebhook')}
           </div>
         </Show>
       </div>
@@ -111,7 +113,7 @@ export function BotCreationResult(props: {
           size="sm"
           onClick={props.onDone}
         >
-          Done
+          {t('settingsBots.done')}
         </Button>
       </div>
     </div>

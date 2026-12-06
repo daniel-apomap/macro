@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { appConnectorKey, connectConnector } from '@queries/connectors';
 import { Button } from '@ui';
@@ -29,7 +30,7 @@ export function SlackChannelImportFlow(props: {
       if (disposed) return;
       if (outcome === 'connected') setAuthorized(true);
     } catch {
-      if (!disposed) setError('Could not connect Slack. Please try again.');
+      if (!disposed) setError(t('settingsIntegrations.slackConnectFailed'));
     } finally {
       if (!disposed) setBusy(false);
     }
@@ -40,19 +41,16 @@ export function SlackChannelImportFlow(props: {
 
   return (
     <SettingsPage
-      title="Import channels without history"
-      description="Copy public channel names and matching teammates into Macro. Messages stay in Slack; channels do not sync."
+      title={t('settingsIntegrations.slackNoHistory')}
+      description={t('settingsIntegrations.slackNoHistoryDescription')}
       onBack={props.onBack}
-      backLabel="Connections"
+      backLabel={t('settingsIntegrations.slackConnections')}
     >
       <Show
         when={props.connected || authorized()}
         fallback={
           <div class="space-y-3 text-sm text-ink-muted">
-            <p>
-              Connect your Slack account to choose channels. No Slack admin role
-              is needed, but your workspace may require app approval.
-            </p>
+            <p>{t('settingsIntegrations.slackAccountRequired')}</p>
             <Show when={error()}>
               {(message) => (
                 <p role="alert" class="text-failure">
@@ -65,7 +63,9 @@ export function SlackChannelImportFlow(props: {
               disabled={busy()}
               onClick={() => fireAndForget(connect(), 'slack-import')}
             >
-              {busy() ? 'Connecting Slack…' : 'Connect Slack to continue'}
+              {busy()
+                ? t('settingsIntegrations.slackConnecting')
+                : t('settingsIntegrations.slackConnectContinue')}
             </Button>
           </div>
         }

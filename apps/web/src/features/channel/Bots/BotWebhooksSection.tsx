@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import KeyIcon from '@icon/system/regular/key.svg';
 import { Button } from '@ui';
 import { For, Show } from 'solid-js';
@@ -18,8 +19,8 @@ type BotWebhooksSectionProps = {
 export function BotWebhooksSection(props: BotWebhooksSectionProps) {
   return (
     <BotFormSection
-      title="Webhooks"
-      description="Copy a channel URL or generate another token."
+      title={t('settingsBots.webhooks')}
+      description={t('settingsBots.webhooksDescription')}
       action={
         <Button
           type="button"
@@ -28,7 +29,7 @@ export function BotWebhooksSection(props: BotWebhooksSectionProps) {
           onClick={props.onNewToken}
         >
           <KeyIcon class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-          New token
+          {t('settingsBots.newToken')}
         </Button>
       }
     >
@@ -36,7 +37,7 @@ export function BotWebhooksSection(props: BotWebhooksSectionProps) {
         when={props.channels.length > 0}
         fallback={
           <p class="text-xs text-ink-muted">
-            Add this bot to a channel to get a webhook URL.
+            {t('settingsBots.addForWebhook')}
           </p>
         }
       >
@@ -46,7 +47,7 @@ export function BotWebhooksSection(props: BotWebhooksSectionProps) {
               <CredentialField
                 label={channel.name}
                 value={channelWebhookUrl(channel.id)}
-                help="Webhook URL"
+                help={t('settingsBots.webhookUrl')}
               />
             )}
           </For>

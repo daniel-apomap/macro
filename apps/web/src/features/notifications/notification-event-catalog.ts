@@ -1,3 +1,5 @@
+import { type TranslationKey, t } from '@app/lib/i18n';
+
 /**
  * Event types the notification service lets a user disable.
  * Keep this list aligned with `BLOCKABLE_NOTIFICATIONS` in
@@ -47,233 +49,132 @@ export type NotificationEventGroup = {
 /** Agent pings: notifications written with `macro.notifications.send`. */
 export const AGENT_PINGS_EVENT_TYPE = 'ping';
 
+type EventText<Key = TranslationKey> =
+  Key extends `settingsNotifications.${infer Name}Label` ? Name : never;
+
+function event(
+  type: string,
+  text: EventText,
+  macroComputers?: true
+): NotificationEventDefinition {
+  return {
+    type,
+    get label() {
+      return t(`settingsNotifications.${text}Label`);
+    },
+    get description() {
+      return t(`settingsNotifications.${text}Description`);
+    },
+    ...(macroComputers ? { macroComputers } : {}),
+  };
+}
+
 export const NOTIFICATION_EVENT_GROUPS: readonly NotificationEventGroup[] = [
   {
     id: 'sharing',
-    label: 'Sharing',
+    get label() {
+      return t('settingsNotifications.sharingGroup');
+    },
     events: [
-      {
-        type: 'entity_access_requested',
-        label: 'Permission requests',
-        description: 'Requests for more access to items you manage',
-      },
-      {
-        type: 'entity_access_granted',
-        label: 'Access granted',
-        description: 'When a permission request is approved',
-      },
+      event('entity_access_requested', 'accessRequested'),
+      event('entity_access_granted', 'accessGranted'),
     ],
   },
   {
     id: 'channels',
-    label: 'Channels',
+    get label() {
+      return t('settingsNotifications.channelsGroup');
+    },
     events: [
-      {
-        type: 'channel_message_send',
-        label: 'New messages',
-        description: 'Messages in channels you belong to',
-      },
-      {
-        type: 'channel_mention',
-        label: 'Mentions',
-        description: 'When someone mentions you in a channel',
-      },
-      {
-        type: 'channel_message_reply',
-        label: 'Thread replies',
-        description: 'Replies in threads you are part of',
-      },
-      {
-        type: 'channel_message_reaction',
-        label: 'Message reactions',
-        description: 'When someone reacts to one of your messages',
-      },
-      {
-        type: 'channel_access_requested',
-        label: 'Requests to join',
-        description: 'When someone asks to join a channel you belong to',
-      },
+      event('channel_message_send', 'channelMessage'),
+      event('channel_mention', 'channelMention'),
+      event('channel_message_reply', 'channelReply'),
+      event('channel_message_reaction', 'channelReaction'),
+      event('channel_access_requested', 'channelJoin'),
     ],
   },
   {
     id: 'documents',
-    label: 'Documents',
+    get label() {
+      return t('settingsNotifications.documentsGroup');
+    },
     events: [
-      {
-        type: 'document_mention',
-        label: 'Document mentions',
-        description: 'When a document is mentioned in a channel',
-      },
-      {
-        type: 'mentioned_in_document_comment',
-        label: 'Comment mentions',
-        description: 'When you are mentioned in a document comment',
-      },
-      {
-        type: 'replied_to_document_comment_thread',
-        label: 'Comment replies',
-        description: 'Replies on comment threads you are part of',
-      },
-      {
-        type: 'commented_on_document',
-        label: 'New comments',
-        description: 'Comments on documents you own',
-      },
+      event('document_mention', 'documentMention'),
+      event('mentioned_in_document_comment', 'commentMention'),
+      event('replied_to_document_comment_thread', 'commentReply'),
+      event('commented_on_document', 'newComment'),
     ],
   },
   {
     id: 'projects',
-    label: 'Projects',
-    events: [
-      {
-        type: 'initiative_discussion',
-        label: 'Discussion',
-        description:
-          'Mentions, replies, and comments on projects you own or are assigned to',
-      },
-    ],
+    get label() {
+      return t('settingsNotifications.projectsGroup');
+    },
+    events: [event('initiative_discussion', 'projectDiscussion')],
   },
   {
     id: 'crm',
-    label: 'Companies & contacts',
-    events: [
-      {
-        type: 'crm_discussion',
-        label: 'Discussion',
-        description:
-          'Mentions, replies, and comments on companies you own and their contacts',
-      },
-    ],
+    get label() {
+      return t('settingsNotifications.crmGroup');
+    },
+    events: [event('crm_discussion', 'crmDiscussion')],
   },
   {
     id: 'tasks',
-    label: 'Tasks',
-    events: [
-      {
-        type: 'task_assigned',
-        label: 'Assignments',
-        description: 'When a task is assigned to you',
-      },
-    ],
+    get label() {
+      return t('settingsNotifications.tasksGroup');
+    },
+    events: [event('task_assigned', 'taskAssigned')],
   },
   {
     id: 'calendar',
-    label: 'Calendar',
+    get label() {
+      return t('settingsNotifications.calendarGroup');
+    },
     events: [
-      {
-        type: 'calendar_event_reminder',
-        label: 'Event reminders',
-        description: 'When a calendar event is about to start',
-      },
-      {
-        type: 'calendar_event_join_request',
-        label: 'Requests to join',
-        description:
-          'When someone asks to be added to an event you shared in a channel',
-      },
+      event('calendar_event_reminder', 'calendarReminder'),
+      event('calendar_event_join_request', 'calendarJoin'),
     ],
   },
   {
     id: 'passwords',
-    label: 'Passwords',
-    events: [
-      {
-        type: 'password_access_requested',
-        label: 'Agent access requests',
-        description: 'When an agent asks to use a password item you manage',
-      },
-    ],
+    get label() {
+      return t('settingsNotifications.passwordsGroup');
+    },
+    events: [event('password_access_requested', 'passwordRequested')],
   },
   {
     id: 'email',
-    label: 'Email',
-    events: [
-      {
-        type: 'new_email',
-        label: 'New email',
-        description: 'When a new email arrives',
-      },
-    ],
+    get label() {
+      return t('settingsNotifications.emailGroup');
+    },
+    events: [event('new_email', 'newEmail')],
   },
   {
     id: 'ai',
-    label: 'AI',
+    get label() {
+      return t('settingsNotifications.aiGroup');
+    },
     events: [
-      {
-        type: 'ai_response',
-        label: 'AI replies',
-        description: 'When an AI chat responds',
-      },
-      {
-        type: 'agent_session_settled',
-        label: 'Agent finished',
-        description: 'When an agent session you took part in finishes a turn',
-      },
-      {
-        type: 'agent_session_waiting_for_input',
-        label: 'Agent needs an answer',
-        description: 'When your agent stops to ask you something',
-      },
-      {
-        type: 'agent_session_mentioned',
-        label: 'Agent session mentions',
-        description: 'When someone mentions you in an agent session',
-      },
-      {
-        type: 'routine_run_finished',
-        label: 'Routine runs',
-        description: 'When one of your routines finishes or fails a run',
-      },
-      {
-        type: 'agent_sign_in_expiry',
-        label: 'Computer agent sign-ins',
-        description:
-          "When an agent sign-in on your team's computer is about to expire",
-        macroComputers: true,
-      },
-      {
-        type: 'computer_setup',
-        label: 'Computer setup',
-        description:
-          'When a computer you bought is ready, or could not be set up',
-        macroComputers: true,
-      },
-      {
-        type: AGENT_PINGS_EVENT_TYPE,
-        label: 'Agent pings',
-        description: 'When an agent or a script pings you',
-      },
+      event('ai_response', 'aiReply'),
+      event('agent_session_settled', 'agentFinished'),
+      event('agent_session_waiting_for_input', 'agentQuestion'),
+      event('agent_session_mentioned', 'agentMention'),
+      event('routine_run_finished', 'routineRun'),
+      event('agent_sign_in_expiry', 'agentSignIn', true),
+      event('computer_setup', 'computerSetup', true),
+      event(AGENT_PINGS_EVENT_TYPE, 'agentPing'),
     ],
   },
   {
     id: 'github',
     label: 'GitHub',
     events: [
-      {
-        type: 'github_pr_status_changed',
-        label: 'PR status',
-        description: 'When a pull request changes lifecycle state',
-      },
-      {
-        type: 'github_review_requested',
-        label: 'Review requested',
-        description: 'When your review is requested',
-      },
-      {
-        type: 'github_pr_comment',
-        label: 'PR comments',
-        description: 'When someone comments on a pull request',
-      },
-      {
-        type: 'github_pr_mention',
-        label: 'PR mentions',
-        description: 'When you are mentioned on a pull request',
-      },
-      {
-        type: 'github_pr_review',
-        label: 'PR reviews',
-        description: 'When a review is submitted on your pull request',
-      },
+      event('github_pr_status_changed', 'prStatus'),
+      event('github_review_requested', 'prReviewRequested'),
+      event('github_pr_comment', 'prComment'),
+      event('github_pr_mention', 'prMention'),
+      event('github_pr_review', 'prReview'),
     ],
   },
 ];
@@ -300,21 +201,45 @@ export const BLOCKABLE_NOTIFICATION_EVENT_TYPES: readonly string[] =
   );
 
 export const MUTED_ENTITY_TYPE_LABELS: Record<string, string> = {
-  calendar_event: 'Calendar event',
-  call: 'Call',
-  channel: 'Channel',
-  channel_message: 'Thread',
+  get calendar_event() {
+    return t('settingsNotifications.calendarEventEntity');
+  },
+  get call() {
+    return t('settingsNotifications.callEntity');
+  },
+  get channel() {
+    return t('settingsNotifications.channelEntity');
+  },
+  get channel_message() {
+    return t('settingsNotifications.threadEntity');
+  },
   chat: 'Chat',
-  document: 'Document',
-  email: 'Email',
-  email_thread: 'Email',
+  get document() {
+    return t('settingsNotifications.documentEntity');
+  },
+  get email() {
+    return t('settingsNotifications.emailGroup');
+  },
+  get email_thread() {
+    return t('settingsNotifications.emailGroup');
+  },
   foreign: 'GitHub',
   foreign_entity: 'GitHub',
-  project: 'Folder',
-  initiative: 'Project',
-  crm_company: 'Company',
-  crm_contact: 'Contact',
-  reminder: 'Reminder',
+  get project() {
+    return t('settingsNotifications.folderEntity');
+  },
+  get initiative() {
+    return t('settingsNotifications.projectEntity');
+  },
+  get crm_company() {
+    return t('settingsNotifications.companyEntity');
+  },
+  get crm_contact() {
+    return t('settingsNotifications.contactEntity');
+  },
+  get reminder() {
+    return t('settingsNotifications.reminderEntity');
+  },
   team: 'Team',
 };
 

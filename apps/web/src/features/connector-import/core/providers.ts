@@ -46,6 +46,3 @@ export type ImportCategoryConfig = ImportCategoryCopy & {
   category: ImportCategory;
   providers: readonly ImportProvider[];
 };
-
-/** Shown on every card and dialog; grounded in Macro's security page. */
-export const IMPORT_SECURITY_NOTE = 'Encrypted in transit and at rest.';

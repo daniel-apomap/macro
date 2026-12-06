@@ -1,0 +1,40 @@
+export default {
+  pageDescription:
+    'Manage your connected accounts, calendar visibility, colors, and which calendars make you busy.',
+  connectFailed: 'Could not connect your calendar. Please try again.',
+  busySaveFailed: 'Could not save which calendars make you busy',
+  loadingConnections: 'Loading calendar connections…',
+  sidebar: 'Sidebar',
+  nextMeetingCountdown: 'Next meeting countdown',
+  nextMeetingCountdownDescription:
+    "Count down to your next meeting on the sidebar's Calendar icon, and show Now while one is happening.",
+  connectedCalendars: 'Connected calendars',
+  connectedCalendarsDescription:
+    'Connect your accounts, choose which calendars appear in Macro, and which ones make you busy.',
+  calendarAccounts: 'Calendar accounts',
+  calendarAccountsDescription: 'Keep work and personal calendars together.',
+  grantAccess: 'Give Macro access to {{email}}.',
+  connectAccount: 'Connect account',
+  loadingCalendars: 'Loading calendars…',
+  calendarsUnavailable: 'Could not load calendars.',
+  accountColor: 'Default color for {{email}}',
+  connectCalendar: 'Connect calendar',
+  disconnect: 'Disconnect',
+  connectSingleCalendar: 'Connect to give Macro access to this calendar.',
+  calendarsPendingSync: 'Your calendars will appear here after syncing.',
+  syncFailed: 'Sync failed:',
+  calendarColor: 'Color for {{calendar}} ({{email}})',
+  busy: 'Busy',
+  countsAsBusy: '{{calendar}} counts as busy',
+  calendarVisibilityHelp:
+    "Calendar colors follow your account. Visibility and the account default color are saved in this browser. Busy is saved to your account: events on a Busy calendar block your booking links and your availability, shown or hidden. Turn Busy off for a calendar that isn't your schedule, such as a coworker's you follow. Meetings you're invited to, or organize with guests, still count unless you decline them.",
+  busyUnavailable: 'Could not load which calendars make you busy.',
+  calendarTurnedOff: 'Calendar turned off',
+  calendarTurnOffFailed: 'Failed to turn off calendar. Please try again.',
+  turningOffCalendar: 'Turning off calendar and removing synced events…',
+  turningOff: 'Turning off…',
+  turnOff: 'Turn off',
+  connecting: 'Connecting…',
+  turnOffDescription:
+    'Turn off calendar for {{email}}? Macro deletes its copy of these events and gives up calendar access. Your calendar at the provider is untouched and email keeps syncing, but turning calendar back on means granting access again.',
+};

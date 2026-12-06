@@ -1,4 +1,9 @@
-import { type PluralKey, type TranslationKey, t } from '@app/lib/i18n';
+import {
+  inEnglish,
+  type PluralKey,
+  type TranslationKey,
+  t,
+} from '@app/lib/i18n';
 import type { SettingsTab } from '@core/constant/SettingsState';
 import type {
   SettingsTabGroup,
@@ -13,6 +18,7 @@ import { settingsTarget } from './settings-target';
 type Setting = {
   tab: SettingsTab;
   title: string;
+  titleKey?: Exclude<TranslationKey, PluralKey>;
   selfhostTitle?: Exclude<TranslationKey, PluralKey>;
   target?: string;
   keywords: string;
@@ -36,30 +42,35 @@ const SETTINGS: Setting[] = [
   {
     tab: 'CRM',
     title: 'Stages',
+    titleKey: 'settingsNav.findStages',
     target: 'Stages',
     keywords: 'company deal pipeline reorder rename status sales',
   },
   {
     tab: 'CRM',
     title: 'Team CRM',
+    titleKey: 'settingsNav.findTeamCrm',
     target: 'Team CRM',
     keywords: 'enable disable customers contacts companies team',
   },
   {
     tab: 'Shortcuts',
     title: 'Search and command menu shortcuts',
+    titleKey: 'settingsNav.findCoreShortcuts',
     target: 'Core',
     keywords: 'keyboard hotkeys find create settings chat',
   },
   {
     tab: 'Shortcuts',
     title: 'Split navigation shortcuts',
+    titleKey: 'settingsNav.findSplitShortcuts',
     target: 'Splits',
     keywords: 'keyboard hotkeys back forward panel close',
   },
   {
     tab: 'Shortcuts',
     title: 'List and email shortcuts',
+    titleKey: 'settingsNav.findListShortcuts',
     target: 'Unified List',
     keywords: 'keyboard hotkeys select read unread delete preview',
   },
@@ -67,9 +78,16 @@ const SETTINGS: Setting[] = [
   ...NOTIFICATION_EVENT_GROUPS.flatMap((group) =>
     group.events.map((event) => ({
       tab: 'Notifications' as const,
-      title: `${event.label} · ${group.label}`,
-      target: group.label,
-      keywords: `${group.label} ${event.description}`,
+      get title() {
+        return `${event.label} · ${group.label}`;
+      },
+      target: inEnglish(() => group.label),
+      get keywords() {
+        const english = inEnglish(
+          () => `${event.label} ${group.label} ${event.description}`
+        );
+        return `${event.description} ${english}`;
+      },
       macroComputers: event.macroComputers,
       eventType: event.type,
     }))
@@ -77,12 +95,14 @@ const SETTINGS: Setting[] = [
   {
     tab: 'Email',
     title: 'Email accounts',
+    titleKey: 'settingsNav.findEmailAccounts',
     target: 'Accounts',
     keywords: 'gmail connect add inbox sync reconnect remove',
   },
   {
     tab: 'Email',
     title: 'Email row style',
+    titleKey: 'settingsNav.findEmailRowStyle',
     target: 'Display options',
     keywords:
       'display options minimalist classic list rows unread bold divider checkbox density',
@@ -90,18 +110,21 @@ const SETTINGS: Setting[] = [
   {
     tab: 'Email',
     title: 'Mark email as read when opened',
+    titleKey: 'settingsNav.findMarkRead',
     target: 'Behavior',
     keywords: 'read unread open click automatically manually mark seen',
   },
   {
     tab: 'Email',
     title: 'Email signatures',
+    titleKey: 'settingsNav.findEmailSignatures',
     target: 'Signatures',
     keywords: 'signature footer signoff formatting image replies forwards',
   },
   {
     tab: 'Calendar',
     title: 'Connected calendars',
+    titleKey: 'settingsCalendar.connectedCalendars',
     target: 'Connected calendars',
     keywords:
       'google gmail connect accounts visibility show hide color colour subcalendar',
@@ -109,24 +132,28 @@ const SETTINGS: Setting[] = [
   {
     tab: 'Calendar',
     title: 'Next meeting countdown',
+    titleKey: 'settingsCalendar.nextMeetingCountdown',
     target: 'Next meeting countdown',
     keywords: 'sidebar badge upcoming meeting minutes now timer hide',
   },
   {
     tab: 'Agents',
     title: 'Team agents',
+    titleKey: 'settingsNav.findTeamAgents',
     target: 'Team agents',
     keywords: 'shared ai assistant configure',
   },
   {
     tab: 'Agents',
     title: 'Private agents',
+    titleKey: 'settingsNav.findPrivateAgents',
     target: 'Private agents',
     keywords: 'personal ai assistant configure',
   },
   {
     tab: 'Harness',
     title: 'Agent machines and credentials',
+    titleKey: 'settingsNav.findAgentMachines',
     keywords:
       'cursor harness runtime machine computer api key provider pairing daemon',
   },
@@ -154,18 +181,21 @@ const SETTINGS: Setting[] = [
   {
     tab: 'Appearance',
     title: 'Color theme',
+    titleKey: 'settingsNav.findTheme',
     target: 'Color Theme',
     keywords: 'dark light system mode custom colour',
   },
   {
     tab: 'Appearance',
     title: 'Monochrome icons',
+    titleKey: 'settingsNav.findMonochromeIcons',
     target: 'Monochrome icons',
     keywords: 'color colourful sidebar',
   },
   {
     tab: 'Appearance',
     title: 'Interface language',
+    titleKey: 'settingsNav.findLanguage',
     target: 'Language',
     // The word for "language" in each interface language, so people can find
     // it in their own.
@@ -175,24 +205,28 @@ const SETTINGS: Setting[] = [
   {
     tab: 'Appearance',
     title: 'Show tooltips',
+    titleKey: 'settingsNav.findTooltips',
     target: 'Show tooltips',
     keywords: 'hover hints help',
   },
   {
     tab: 'Notifications',
     title: 'Notification delivery',
+    titleKey: 'settingsNav.findDelivery',
     target: 'Delivery',
     keywords: 'push desktop browser mobile alerts permissions',
   },
   {
     tab: 'Notifications',
     title: 'Email digest',
+    titleKey: 'settingsNotifications.digest',
     target: 'Email digest',
     keywords: 'summary notification daily mail',
   },
   {
     tab: 'Notifications',
     title: 'WhatsApp on mobile',
+    titleKey: 'settingsNotifications.whatsappMobile',
     target: 'WhatsApp on mobile',
     keywords: 'external whatsapp push phone mobile app alerts',
     whatsappLinked: true,
@@ -200,82 +234,96 @@ const SETTINGS: Setting[] = [
   {
     tab: 'Notifications',
     title: 'Quiet hours',
+    titleKey: 'settingsNotifications.quietHours',
     target: 'Quiet hours',
     keywords: 'schedule do not disturb dnd silence mute night timezone',
   },
   {
     tab: 'Notifications',
     title: 'Snoozed items',
+    titleKey: 'settingsNotifications.snoozedItems',
     target: 'Snoozed items',
     keywords: 'pause resume notifications',
   },
   {
     tab: 'Notifications',
     title: 'Muted items',
+    titleKey: 'settingsNotifications.mutedItems',
     target: 'Muted items',
     keywords: 'unmute silence notifications',
   },
   {
     tab: 'Billing',
     title: 'Plan and payment',
+    titleKey: 'settingsNav.findPlanPayment',
     target: 'Subscription',
     keywords: 'subscription invoice billing credit card cancel manage upgrade',
   },
   {
     tab: 'Billing',
     title: 'AI usage',
+    titleKey: 'settingsNav.findAiUsage',
     target: 'AI usage',
     keywords: 'limits quota tokens credits consumption',
   },
   {
     tab: 'Team',
     title: 'Team name and URL',
+    titleKey: 'settingsNav.findTeamName',
     target: 'General',
     keywords: 'workspace slug rename',
   },
   {
     tab: 'Team Members',
     title: 'Invite people',
+    titleKey: 'settingsNav.findInvite',
     keywords: 'invite add teammates coworkers colleagues email join team',
   },
   {
     tab: 'Team Members',
     title: 'Member roles',
+    titleKey: 'settingsNav.findMemberRoles',
     keywords: 'admin owner permissions remove users team',
   },
   {
     tab: 'Team Members',
     title: 'Pending invites',
+    titleKey: 'settingsNav.findPendingInvites',
     target: 'Pending invites',
     keywords: 'invitations cancel resend copy link team',
   },
   {
     tab: 'Team Members',
     title: 'Auto-join on domain',
+    titleKey: 'settingsNav.findAutoJoin',
     target: 'Auto-join on domain',
     keywords: 'email workspace membership automatic',
   },
   {
     tab: 'Team Members',
     title: 'Members can invite',
+    titleKey: 'settingsNav.findMembersInvite',
     target: 'Members can invite',
     keywords: 'permissions invitation',
   },
   {
     tab: 'Team',
     title: 'Default link sharing',
+    titleKey: 'settingsNav.findDefaultSharing',
     target: 'Default link sharing',
     keywords: 'access public private permission',
   },
   {
     tab: 'Tags',
     title: 'Personal tags',
+    titleKey: 'settingsNav.findPersonalTags',
     target: 'Personal',
     keywords: 'label organize category',
   },
   {
     tab: 'Tags',
     title: 'Team tags',
+    titleKey: 'settingsNav.findTeamTags',
     target: 'Team',
     keywords: 'shared label workspace category',
   },
@@ -308,6 +356,7 @@ const SETTINGS: Setting[] = [
   {
     tab: 'Connected',
     title: 'Import from Slack',
+    titleKey: 'settingsIntegrations.importSlack',
     target: 'Slack',
     keywords: 'slack export channels messages history team',
   },
@@ -332,62 +381,73 @@ const SETTINGS: Setting[] = [
   {
     tab: 'Connected',
     title: 'Claude Code, Codex, and ChatGPT',
+    titleKey: 'settingsIntegrations.aiAppList',
     target: 'Claude Code, Codex, and ChatGPT',
     keywords: 'ai apps mcp ide setup',
   },
   {
     tab: 'Connected',
     title: 'Coding agents on your computer',
+    titleKey: 'settingsIntegrations.localAgents',
     target: 'Coding agents on your computer',
     keywords: 'local harness hermes openclaw desktop stream sessions',
   },
   {
     tab: 'Connected',
     title: 'Custom MCP server',
+    titleKey: 'settingsNav.findCustomMcp',
     keywords: 'add mcp server url integration',
   },
   {
     tab: 'Connected',
     title: 'Agent apps and tools',
+    titleKey: 'settingsNav.findAgentTools',
     keywords:
       'mcp integration connect external services catalog airtable trello jira asana google drive dropbox',
   },
   {
     tab: 'Agent',
     title: 'Connect to the Macro MCP server',
+    titleKey: 'settingsNav.findMacroMcp',
     keywords: 'claude chatgpt external client url setup',
   },
   {
     tab: 'API Keys',
     title: 'Create and revoke API keys',
+    titleKey: 'settingsNav.findApiKeys',
     keywords: 'token secret developer authentication',
   },
   {
     tab: 'Account Managers',
     title: 'See and revoke the agents managing your account',
+    titleKey: 'settingsNav.findAccountManagers',
     keywords: 'agent manager token access revoke',
   },
   {
     tab: 'Downloads',
     title: 'Download the desktop app',
+    titleKey: 'settingsNav.findDownloadDesktop',
     target: 'Desktop app',
     keywords: 'download install mac macos linux computer latest release',
   },
   {
     tab: 'Downloads',
     title: 'Get the mobile app',
+    titleKey: 'settingsNav.findGetMobile',
     target: 'Mobile app',
     keywords: 'download phone ios android iphone qr code app store play',
   },
   {
     tab: 'Native App',
     title: 'Version and build',
+    titleKey: 'settingsNav.findVersion',
     target: 'About',
     keywords: 'installed version build date bundle about',
   },
   {
     tab: 'Native App',
     title: 'App updates',
+    titleKey: 'settingsNav.findUpdates',
     target: 'Updates',
     keywords: 'update upgrade check download install restart',
   },
@@ -479,21 +539,23 @@ export function searchSettings(
         (options.agentNotifications !== false ||
           setting.eventType !== AGENT_PINGS_EVENT_TYPE) &&
         (options.whatsappLinked !== false || !setting.whatsappLinked)
-    ).map((setting) => ({
-      ...setting,
-      title:
-        import.meta.env.MODE === 'selfhost' && setting.selfhostTitle
-          ? t(setting.selfhostTitle)
-          : setting.title,
-      keywords:
-        import.meta.env.MODE === 'selfhost' && setting.selfhostTitle
+    ).map((setting) => {
+      const titleKey =
+        (import.meta.env.MODE === 'selfhost'
+          ? setting.selfhostTitle
+          : undefined) ?? setting.titleKey;
+      return {
+        ...setting,
+        title: titleKey ? t(titleKey) : setting.title,
+        keywords: titleKey
           ? `${setting.keywords} ${setting.title}`
           : setting.keywords,
-      target: settingsTarget(setting.target),
-      id: `${page.tab}:${setting.title}`,
-      page,
-      group,
-    })),
+        target: settingsTarget(setting.target),
+        id: `${page.tab}:${setting.eventType ?? setting.title}`,
+        page,
+        group,
+      };
+    }),
   ]);
   return entries
     .map((entry) => {

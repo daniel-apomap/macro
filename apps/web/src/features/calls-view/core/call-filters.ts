@@ -1,9 +1,20 @@
+import { t } from '@app/lib/i18n';
 import type { EntityData } from '@entity';
 
 /** Client predicate ids that narrow the Calls list by who attended. */
 export const CALL_AUDIENCES = [
-  { id: 'call-internal', label: 'Internal' },
-  { id: 'call-external', label: 'External' },
+  {
+    id: 'call-internal',
+    get label() {
+      return t('calls.audienceInternal');
+    },
+  },
+  {
+    id: 'call-external',
+    get label() {
+      return t('calls.audienceExternal');
+    },
+  },
 ] as const;
 
 export type CallAudienceId = (typeof CALL_AUDIENCES)[number]['id'];

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { useMacroMentionLinkResolver } from '@components/app/split-layout/split-router/mention-links';
 import { buildConfig } from '@core/component/LexicalMarkdown/builder/MarkdownConfigBuilder';
 import { MarkdownShell } from '@core/component/LexicalMarkdown/builder/MarkdownShell';
@@ -67,7 +68,10 @@ export function AgentInstructionsEditor(props: {
         refFn={(element) => {
           editable = element;
           element.setAttribute('role', 'textbox');
-          element.setAttribute('aria-label', 'Instructions');
+          element.setAttribute(
+            'aria-label',
+            t('settingsAgentManagement.instructions')
+          );
           element.setAttribute('aria-multiline', 'true');
           element.setAttribute('aria-disabled', String(!!props.disabled));
         }}

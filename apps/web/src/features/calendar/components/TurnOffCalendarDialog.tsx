@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { useDisableCalendarMutation } from '@queries/email/link';
 import { Button, Dialog, Panel } from '@ui';
@@ -22,11 +23,10 @@ export function TurnOffCalendarDialog(props: {
 }) {
   const disableCalendar = useDisableCalendarMutation({
     onSuccess: () => {
-      toast.success('Calendar turned off');
+      toast.success(t('settingsCalendar.calendarTurnedOff'));
       props.onClose();
     },
-    onError: () =>
-      toast.failure('Failed to turn off calendar. Please try again.'),
+    onError: () => toast.failure(t('settingsCalendar.calendarTurnOffFailed')),
   });
 
   const confirm = () => {
@@ -47,20 +47,18 @@ export function TurnOffCalendarDialog(props: {
       <Panel depth={2} class="rounded-xl">
         <Panel.Header class="px-6">
           <Dialog.Title class="text-ink text-sm font-semibold">
-            Turn off calendar
+            {t('settingsEmail.disableCalendar')}
           </Dialog.Title>
         </Panel.Header>
         <Panel.Body class="p-6 font-sans flex flex-col gap-3">
           <Dialog.Description class="text-ink-muted text-sm/tight font-normal">
-            Turn off calendar for{' '}
-            <span class="text-ink">{props.target?.emailAddress}</span>? Macro
-            deletes its copy of these events and gives up calendar access. Your
-            calendar at the provider is untouched and email keeps syncing, but
-            turning calendar back on means granting access again.
+            {t('settingsCalendar.turnOffDescription', {
+              email: props.target?.emailAddress ?? '',
+            })}
           </Dialog.Description>
           <Show when={disableCalendar.isPending}>
             <p role="status" class="text-sm text-ink-muted">
-              Turning off calendar and removing synced events…
+              {t('settingsCalendar.turningOffCalendar')}
             </p>
           </Show>
           <div class="pt-3 justify-end items-center gap-3 inline-flex">
@@ -69,14 +67,16 @@ export function TurnOffCalendarDialog(props: {
               onClick={props.onClose}
               disabled={disableCalendar.isPending}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="secondary"
               onClick={confirm}
               disabled={disableCalendar.isPending}
             >
-              {disableCalendar.isPending ? 'Turning off…' : 'Turn off'}
+              {disableCalendar.isPending
+                ? t('settingsCalendar.turningOff')
+                : t('settingsCalendar.turnOff')}
             </Button>
           </div>
         </Panel.Body>

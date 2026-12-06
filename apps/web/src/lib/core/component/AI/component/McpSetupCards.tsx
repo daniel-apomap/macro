@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import CaretRight from '@icon/system/bold/caret-right-bold.svg?component-solid';
 import CheckIcon from '@icon/system/bold/check-bold.svg?component-solid';
 import ClipboardIcon from '@icon/system/bold/clipboard-bold.svg?component-solid';
@@ -59,12 +60,12 @@ function CollapsibleCard(props: {
               {isCopied() ? (
                 <>
                   <CheckIcon class="size-3.5" />
-                  Copied
+                  {t('settingsCredentials.copied')}
                 </>
               ) : (
                 <>
                   <ClipboardIcon class="size-3.5" />
-                  Copy
+                  {t('settingsCredentials.copy')}
                 </>
               )}
             </Button>
@@ -96,7 +97,7 @@ export function McpSetupCards(props: { class?: string }) {
         {(item) => (
           <CollapsibleCard
             label={item.label}
-            hint={item.hint}
+            hint={t(item.hintKey)}
             copyKey={item.key}
             copyValue={MACRO_MCP_URL}
             copiedKey={copiedKey}

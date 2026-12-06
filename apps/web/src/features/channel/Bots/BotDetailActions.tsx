@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import TrashIcon from '@icon/system/regular/trash.svg';
 import { Button } from '@ui';
 import { Show } from 'solid-js';
@@ -23,7 +24,7 @@ export function BotDetailActions(props: BotDetailActionsProps) {
           onClick={props.onDelete}
         >
           <TrashIcon class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-          Delete bot
+          {t('settingsBots.deleteBot')}
         </Button>
       </Show>
       <div class="ml-auto flex items-center gap-2">
@@ -34,7 +35,7 @@ export function BotDetailActions(props: BotDetailActionsProps) {
           disabled={props.pending}
           onClick={props.onBack}
         >
-          Back
+          {t('common.back')}
         </Button>
         <Button
           type="submit"
@@ -42,7 +43,9 @@ export function BotDetailActions(props: BotDetailActionsProps) {
           size="sm"
           disabled={!props.dirty || props.pending}
         >
-          {props.saving ? 'Saving…' : 'Save changes'}
+          {props.saving
+            ? t('settingsBots.saving')
+            : t('settingsBots.saveChanges')}
         </Button>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import TrashIcon from '@icon/system/regular/trash.svg';
 import { Button, Dialog, Surface } from '@ui';
 
@@ -18,13 +19,14 @@ export function BotDeleteDialog(props: {
       <Surface depth={2} class="rounded-xl text-ink">
         <div class="border-b border-edge-muted px-5 py-3">
           <Dialog.Title class="text-sm font-semibold">
-            Delete {props.botName ?? 'bot'}?
+            {props.botName
+              ? t('settingsBots.deleteNamed', { name: props.botName })
+              : t('settingsBots.deleteTitle')}
           </Dialog.Title>
         </div>
         <div class="flex flex-col gap-4 p-5">
           <Dialog.Description class="text-sm leading-5 text-ink-muted">
-            This removes the bot from every channel and disables its webhook
-            URLs. This action cannot be undone.
+            {t('settingsBots.deleteDescription')}
           </Dialog.Description>
           <div class="flex justify-end gap-2">
             <Button
@@ -34,7 +36,7 @@ export function BotDeleteDialog(props: {
               disabled={props.pending}
               onClick={props.onClose}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               type="button"
@@ -44,7 +46,9 @@ export function BotDeleteDialog(props: {
               onClick={props.onConfirm}
             >
               <TrashIcon class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-              {props.pending ? 'Deleting…' : 'Delete bot'}
+              {props.pending
+                ? t('settingsBots.deleting')
+                : t('settingsBots.deleteBot')}
             </Button>
           </div>
         </div>

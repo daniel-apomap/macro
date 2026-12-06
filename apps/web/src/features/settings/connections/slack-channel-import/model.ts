@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   type ImportEntityStatus,
   type ImportRun,
@@ -76,25 +77,27 @@ export function selectableIds(rows: readonly SlackChannelRow[]): string[] {
 export function matchLabel(row: SlackChannelRow): string {
   if (!row.membersResolved) {
     return row.runStatus === 'running'
-      ? 'Checking members…'
-      : 'Members not checked yet';
+      ? t('settingsIntegrations.slackCheckingMembers')
+      : t('settingsIntegrations.slackMembersUnchecked');
   }
   if (row.memberCount === null) {
-    return `${row.matched} ${row.matched === 1 ? 'member' : 'members'} on your team`;
+    return t('settingsIntegrations.slackMatched', { count: row.matched });
   }
-  const members = row.memberCount === 1 ? 'member' : 'members';
-  const verb = row.matched === 1 ? 'is' : 'are';
-  return `${row.matched} of ${row.memberCount} ${members} ${verb} on your team`;
+  const key =
+    row.memberCount === 1
+      ? 'settingsIntegrations.slackMatchedOneTotal'
+      : 'settingsIntegrations.slackMatchedTotal';
+  return t(key, { count: row.matched, total: row.memberCount });
 }
 
 export function runLabel(run: ImportRun | undefined): string {
-  if (!run) return 'Find public Slack channels to import.';
+  if (!run) return t('settingsIntegrations.slackFindPublic');
   return match(run.status)
-    .with('running', () => 'Finding channels and checking members…')
-    .with('ready', () => 'Channels ready to import')
-    .with('failed', () => 'Could not find channels')
-    .with('importing', () => 'Importing channels…')
-    .with('completed', () => 'Import complete')
-    .with('dismissed', () => 'Find public Slack channels to import.')
-    .exhaustive(() => 'Find public Slack channels to import.');
+    .with('running', () => t('settingsIntegrations.slackDiscovering'))
+    .with('ready', () => t('settingsIntegrations.slackReady'))
+    .with('failed', () => t('settingsIntegrations.slackFindFailed'))
+    .with('importing', () => t('settingsIntegrations.slackImportingChannels'))
+    .with('completed', () => t('settingsIntegrations.slackComplete'))
+    .with('dismissed', () => t('settingsIntegrations.slackFindPublic'))
+    .exhaustive(() => t('settingsIntegrations.slackFindPublic'));
 }

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import DownloadIcon from '@icon/system/regular/download-simple.svg?component-solid';
 import { ToggleSwitch } from '@ui';
 import { Show } from 'solid-js';
@@ -33,8 +34,8 @@ export function SignatureForm(props: {
           <h3 class="text-base font-medium break-all">{props.email}</h3>
           <p class="mt-1 text-sm text-ink-muted">
             {props.shared
-              ? 'Shared inbox. Automatically added to new emails anyone sends from this account.'
-              : 'Automatically added to new emails from this account.'}
+              ? t('settingsEmail.signatureSharedInbox')
+              : t('settingsEmail.signatureAutomatic')}
           </p>
         </div>
         <Show when={!props.mobile && props.onImport}>
@@ -47,7 +48,9 @@ export function SignatureForm(props: {
               onClick={() => onImport()()}
             >
               <DownloadIcon class="size-4" />
-              {props.importing ? 'Importing…' : 'Import from Gmail'}
+              {props.importing
+                ? 'Importing…'
+                : t('settingsEmail.importSignature')}
             </Button>
           )}
         </Show>
@@ -69,7 +72,7 @@ export function SignatureForm(props: {
           disabled={props.pending}
           label={
             <span class="text-sm text-ink-muted">
-              Add to replies & forwards
+              {t('settingsEmail.signatureReplies')}
             </span>
           }
         />
@@ -80,7 +83,7 @@ export function SignatureForm(props: {
             disabled={!props.hasContent || props.pending || props.importing}
             onClick={props.onClear}
           >
-            Clear signature
+            {t('settingsEmail.clearSignature')}
           </Button>
           <Show when={!props.mobile}>
             <Button
@@ -89,7 +92,7 @@ export function SignatureForm(props: {
               disabled={!props.dirty || props.pending || props.importing}
               onClick={props.onSave}
             >
-              {props.pending ? 'Saving…' : 'Save signature'}
+              {props.pending ? 'Saving…' : t('settingsEmail.saveSignature')}
             </Button>
           </Show>
         </div>

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { MailboxSettingsOperation } from '@service-email/generated/schemas';
 import { For, Show } from 'solid-js';
 import { useInboxSettingsOperations } from './queries/inbox-settings-operations';
@@ -5,11 +6,20 @@ import { useInboxSettingsOperations } from './queries/inbox-settings-operations'
 function changeLabel(operation: MailboxSettingsOperation) {
   switch (operation.kind) {
     case 'create_label':
-      return `Create label “${operation.resource}”`;
+      return t('settingsEmail.operationCreateLabel', {
+        label: operation.resource,
+      });
     case 'delete_label':
-      return `Delete label “${operation.resource}”`;
+      return t('settingsEmail.operationDeleteLabel', {
+        label: operation.resource,
+      });
     case 'sender_block':
-      return `${operation.enabled ? 'Block' : 'Unblock'} ${operation.resource}`;
+      return t(
+        operation.enabled
+          ? 'settingsEmail.blockSender'
+          : 'settingsEmail.unblockSender',
+        { sender: operation.resource }
+      );
   }
 }
 
@@ -23,8 +33,8 @@ export function InboxSettingsOperations(props: { linkId: string }) {
             <p>
               {changeLabel(operation)}:{' '}
               {operation.needs_attention
-                ? 'Waiting to retry. Check that this inbox is connected and the change is allowed in your mailbox.'
-                : 'Waiting for mailbox confirmation.'}
+                ? t('settingsEmail.operationWaitingRetry')
+                : t('settingsEmail.operationWaiting')}
             </p>
           )}
         </For>

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 /**
  * Notification sounds, synthesized with Web Audio so the app ships no audio
  * files. Each sound is a short list of tones scheduled from its start.
@@ -51,7 +52,9 @@ export const NOTIFICATION_SOUNDS: readonly NotificationSound[] = [
   },
   {
     id: 'chime',
-    label: 'Chime',
+    get label() {
+      return t('settingsNotifications.soundChime');
+    },
     tones: [
       { frequency: 880, start: 0, duration: 0.45, gain: 0.9, wave: 'sine' },
       {
@@ -79,7 +82,9 @@ export const NOTIFICATION_SOUNDS: readonly NotificationSound[] = [
   },
   {
     id: 'knock',
-    label: 'Knock',
+    get label() {
+      return t('settingsNotifications.soundKnock');
+    },
     tones: [
       { frequency: 196, start: 0, duration: 0.09, gain: 1, wave: 'triangle' },
       {
@@ -93,7 +98,9 @@ export const NOTIFICATION_SOUNDS: readonly NotificationSound[] = [
   },
   {
     id: 'pluck',
-    label: 'Pluck',
+    get label() {
+      return t('settingsNotifications.soundPluck');
+    },
     tones: [
       { frequency: 659.3, start: 0, duration: 0.25, gain: 1, wave: 'triangle' },
       {
@@ -114,7 +121,9 @@ export const NOTIFICATION_SOUNDS: readonly NotificationSound[] = [
   },
   {
     id: 'bloom',
-    label: 'Bloom',
+    get label() {
+      return t('settingsNotifications.soundBloom');
+    },
     tones: [523.25, 659.25, 783.99, 1046.5].map((frequency, index) => ({
       frequency,
       start: index * 0.06,

@@ -1,4 +1,59 @@
 export default {
+  stagesTitle: 'Stages',
+  stagesDescription:
+    'The Stage options on companies. New pipelines start with these stages.',
+  stagesOwnerOnly:
+    'The Stage options on companies. New pipelines start with these stages. Only the team owner can change them.',
+  stagesAdminOnly:
+    'The Stage options on companies. New pipelines start with these stages. Only team admins can change them.',
+  stageName: 'Stage name',
+  stageNewName: 'New stage name',
+  stageAdd: 'Add stage',
+  stageRenameNamed: 'Rename {{name}}',
+  stageSave: 'Save stage name',
+  stageCancelRename: 'Cancel rename',
+  stageMoveUp: 'Move up',
+  stageMoveUpNamed: 'Move {{name}} up',
+  stageMoveDown: 'Move down',
+  stageMoveDownNamed: 'Move {{name}} down',
+  stageReorder: 'Drag to reorder, or use the arrow keys',
+  stageReorderNamed:
+    'Reorder {{name}}. Press the up or down arrow keys to move it.',
+  stageRequired: 'At least one stage is required',
+  stageDelete: 'Delete stage',
+  stageDeleteNamed: 'Delete {{name}}',
+  stageDeleteDescription:
+    'Companies at {{name}} lose their stage and show under No stage. Pipelines keep their own stages.',
+  stagesCustomize: 'Customize',
+  stagesReset: 'Reset stages',
+  stagesResetDefaults: 'Reset to defaults',
+  stagesResetDescription:
+    'Your team returns to Macro’s default stages. Companies keep their stored stage values, and stages whose names match a default display as before.',
+  stagesUnavailable: 'Stages could not be loaded. Reload to try again.',
+  settingsNoTeam: 'Join or create a team to set up the CRM.',
+  emailSync: 'Email sync',
+  excludePersonalEmail: 'Keep personal emails out',
+  excludePersonalEmailDescription:
+    'Leave out people who email from gmail.com, outlook.com, and other personal providers. When off, they are added as people without a company.',
+  excludePersonalEmailAdminOnly:
+    'Leave out people who email from gmail.com, outlook.com, and other personal providers. Only team admins can change this.',
+  blockedDomains: 'Blocked domains',
+  blockedDomainsDescription:
+    'These team exclusions stop email contributions and hide matching CRM email threads. Companies, people, and their archive state stay unchanged.',
+  blockedDomainsUnavailable:
+    'Blocked domains could not be loaded. Reload to try again.',
+  noBlockedDomains: 'No blocked domains.',
+  blockDomainsFailed: 'Could not block {{domains}}.',
+  blockDomainFailed: 'Could not block {{domain}}. Try again.',
+  unblockDomainFailed: 'Could not unblock {{domain}}. Try again.',
+  retryDomains: 'Retry failed domains',
+  unblockDomain: 'Unblock',
+  unblockNamedDomain: 'Unblock {{domain}}',
+  domainToBlock: 'Domain to block',
+  domainInputPlaceholder: 'Block a domain, like acme.com',
+  blockDomain: 'Block',
+  blockingDomains: 'Blocking domains…',
+  searchCreators: 'Search creators...',
   accessDenied: "You don't have access to CRM",
   accessDeniedHelp: 'Ask a team admin or owner to restore your access.',
   accessCheckFailed: "Couldn't check your CRM access.",

@@ -4,6 +4,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from '@app/features/settings/primitives';
+import { t } from '@app/lib/i18n';
 import CalendarBlankIcon from '@phosphor/calendar-blank.svg';
 import { ToggleSwitch } from '@ui';
 import { Show } from 'solid-js';
@@ -29,16 +30,17 @@ function NextMeetingBadgePreview(props: { shown: boolean }) {
 export function NextMeetingCountdownSetting() {
   const [preferences, setPreferences] = useCalendarPreferences();
   return (
-    <SettingsSection title="Sidebar">
+    <SettingsSection title={t('settingsCalendar.sidebar')}>
       <SettingsCard>
         <SettingsRow
-          label="Next meeting countdown"
-          description="Count down to your next meeting on the sidebar's Calendar icon, and show Now while one is happening."
+          label={t('settingsCalendar.nextMeetingCountdown')}
+          target="Next meeting countdown"
+          description={t('settingsCalendar.nextMeetingCountdownDescription')}
         >
           <NextMeetingBadgePreview shown={preferences.showNextMeetingBadge} />
           <ToggleSwitch
             size="md"
-            label="Next meeting countdown"
+            label={t('settingsCalendar.nextMeetingCountdown')}
             labelClass="sr-only"
             checked={preferences.showNextMeetingBadge}
             onChange={(checked) =>

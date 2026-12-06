@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   enableAsanaImport,
   enableAttioImport,
@@ -36,83 +37,113 @@ import type {
 export const IMPORT_CATEGORIES: Record<ImportCategory, ImportCategoryConfig> = {
   files: {
     category: 'files',
-    headline: 'Bring your files to Macro',
-    pitch:
-      'Import docs and files from Notion, Google Drive, Dropbox, and more.',
-    action: 'Import files',
-    dialogDescription:
-      'Connect an app, then pick what to bring into your Drive with the agent.',
+    get headline() {
+      return t('settingsIntegrations.importFilesHeadline');
+    },
+    get pitch() {
+      return t('settingsIntegrations.importFilesPitch');
+    },
+    get action() {
+      return t('settingsIntegrations.importFiles');
+    },
+    get dialogDescription() {
+      return t('settingsIntegrations.importFilesDescription');
+    },
     items: 'documents and files',
     destination: 'my Macro Drive',
     providers: [
       {
         appSlug: 'notion',
         name: 'Notion',
-        detail: 'Pages and wikis',
+        get detail() {
+          return t('settingsIntegrations.importPages');
+        },
         icon: IconNotion as ImportIcon,
         ledger: 'notion',
       },
       {
         appSlug: 'google_drive',
         name: 'Google Drive',
-        detail: 'Docs, PDFs, and files',
+        get detail() {
+          return t('settingsIntegrations.importDocs');
+        },
         icon: IconGoogleDrive as ImportIcon,
       },
       {
         appSlug: 'dropbox',
         name: 'Dropbox',
-        detail: 'Files and folders',
+        get detail() {
+          return t('settingsIntegrations.importFolders');
+        },
         icon: IconDropbox as ImportIcon,
       },
       {
         appSlug: 'microsoft_onedrive',
         name: 'OneDrive',
-        detail: 'Files and folders',
+        get detail() {
+          return t('settingsIntegrations.importFolders');
+        },
         icon: IconOneDrive as ImportIcon,
       },
       {
         appSlug: 'box',
         name: 'Box',
-        detail: 'Files and folders',
+        get detail() {
+          return t('settingsIntegrations.importFolders');
+        },
         icon: IconBox as ImportIcon,
       },
       {
         appSlug: 'confluence',
         name: 'Confluence',
-        detail: 'Spaces and pages',
+        get detail() {
+          return t('settingsIntegrations.importSpaces');
+        },
         icon: IconConfluence as ImportIcon,
       },
     ],
   },
   tasks: {
     category: 'tasks',
-    headline: 'Bring your tasks to Macro',
-    pitch:
-      'Import issues and tasks from Linear, Jira, Asana, GitHub, and more.',
-    action: 'Import tasks',
-    dialogDescription:
-      'Connect an app, then pick which tasks to bring over with the agent.',
+    get headline() {
+      return t('settingsIntegrations.importTasksHeadline');
+    },
+    get pitch() {
+      return t('settingsIntegrations.importTasksPitch');
+    },
+    get action() {
+      return t('settingsIntegrations.importTasksAction');
+    },
+    get dialogDescription() {
+      return t('settingsIntegrations.importTasksDescription');
+    },
     items: 'issues and tasks',
     destination: 'Macro tasks',
     providers: [
       {
         appSlug: 'linear',
         name: 'Linear',
-        detail: 'Issues',
+        get detail() {
+          return t('settingsIntegrations.importIssues');
+        },
         icon: IconLinear as ImportIcon,
         ledger: 'linear',
       },
       {
         appSlug: 'jira',
         name: 'Jira',
-        detail: 'Issues',
+        get detail() {
+          return t('settingsIntegrations.importIssues');
+        },
         icon: IconJira as ImportIcon,
         ledger: 'jira',
       },
       {
         appSlug: 'asana',
         name: 'Asana',
-        detail: 'Tasks',
+        get detail() {
+          return t('settingsIntegrations.importTaskItems');
+        },
         icon: IconAsana as ImportIcon,
         ledger: 'asana',
         ledgerFlag: enableAsanaImport,
@@ -120,7 +151,9 @@ export const IMPORT_CATEGORIES: Record<ImportCategory, ImportCategoryConfig> = {
       {
         appSlug: 'clickup',
         name: 'ClickUp',
-        detail: 'Tasks',
+        get detail() {
+          return t('settingsIntegrations.importTaskItems');
+        },
         icon: ClickUpIcon,
         ledger: 'clickup',
         flag: enableClickupImport,
@@ -128,45 +161,62 @@ export const IMPORT_CATEGORIES: Record<ImportCategory, ImportCategoryConfig> = {
       {
         appSlug: 'github',
         name: 'GitHub',
-        detail: 'Issues',
+        get detail() {
+          return t('settingsIntegrations.importIssues');
+        },
         icon: IconGithub as ImportIcon,
         // Connects through the Macro GitHub account link.
       },
       {
         appSlug: 'trello',
         name: 'Trello',
-        detail: 'Cards',
+        get detail() {
+          return t('settingsIntegrations.importCards');
+        },
         icon: IconTrello as ImportIcon,
       },
       {
         appSlug: 'monday',
         name: 'monday.com',
-        detail: 'Items',
+        get detail() {
+          return t('settingsIntegrations.importItems');
+        },
         icon: IconMonday as ImportIcon,
       },
     ],
   },
   crm: {
     category: 'crm',
-    headline: 'Bring your customers to Macro',
-    pitch: 'Import companies and contacts from HubSpot, Salesforce, and more.',
-    action: 'Import customers',
-    dialogDescription:
-      'Connect an app, and the agent brings its companies and contacts into your CRM.',
+    get headline() {
+      return t('settingsIntegrations.importCrmHeadline');
+    },
+    get pitch() {
+      return t('settingsIntegrations.importCrmPitch');
+    },
+    get action() {
+      return t('settingsIntegrations.importCrmAction');
+    },
+    get dialogDescription() {
+      return t('settingsIntegrations.importCrmDescription');
+    },
     items: 'companies and contacts',
     destination: 'the Macro CRM',
     providers: [
       {
         appSlug: 'hubspot',
         name: 'HubSpot',
-        detail: 'Companies, contacts and deals',
+        get detail() {
+          return t('settingsIntegrations.importCompaniesContactsDeals');
+        },
         ledger: 'hubspot',
         icon: IconHubSpot as ImportIcon,
       },
       {
         appSlug: 'attio',
         name: 'Attio',
-        detail: 'Companies, people and deals',
+        get detail() {
+          return t('settingsIntegrations.importCompaniesPeopleDeals');
+        },
         ledger: 'attio',
         // Off until the REST reader is proved against a real Attio workspace.
         flag: enableAttioImport,
@@ -176,38 +226,52 @@ export const IMPORT_CATEGORIES: Record<ImportCategory, ImportCategoryConfig> = {
       {
         appSlug: 'salesforce_rest_api',
         name: 'Salesforce',
-        detail: 'Accounts and contacts',
+        get detail() {
+          return t('settingsIntegrations.importAccountsContacts');
+        },
         icon: IconSalesforce as ImportIcon,
       },
       {
         appSlug: 'close',
         name: 'Close',
-        detail: 'Leads and contacts',
+        get detail() {
+          return t('settingsIntegrations.importLeadsContacts');
+        },
         icon: IconClose as ImportIcon,
       },
       {
         appSlug: 'airtable_oauth',
         name: 'Airtable',
-        detail: 'Records from a base',
+        get detail() {
+          return t('settingsIntegrations.importBaseRecords');
+        },
         icon: IconAirtable as ImportIcon,
       },
     ],
   },
   channels: {
     category: 'channels',
-    headline: 'Create or import channels',
-    pitch:
-      'Import Slack channels and members, with or without message history.',
-    action: 'Import from Slack',
-    dialogDescription:
-      'Connect Slack to pick channels with the agent, or upload an export to bring history.',
+    get headline() {
+      return t('settingsIntegrations.importChannelsHeadline');
+    },
+    get pitch() {
+      return t('settingsIntegrations.importChannelsPitch');
+    },
+    get action() {
+      return t('settingsIntegrations.importSlack');
+    },
+    get dialogDescription() {
+      return t('settingsIntegrations.importChannelsDescription');
+    },
     items: 'channels',
     destination: 'Macro channels',
     providers: [
       {
         appSlug: 'slack',
         name: 'Slack',
-        detail: 'Channels',
+        get detail() {
+          return t('settingsIntegrations.importChannels');
+        },
         icon: IconSlack as ImportIcon,
         ledger: 'slack',
       },

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { writeClipboardData } from '@core/util/dataTransfer';
 import { fireAndForget } from '@core/util/fireAndForget';
@@ -21,9 +22,9 @@ export function teamInviteLinkUrl(token: string) {
 
 async function copyTeamInviteLink(token: string) {
   if (await writeClipboardData({ 'text/plain': teamInviteLinkUrl(token) })) {
-    toast.success('Invite link copied');
+    toast.success(t('teamMembers.inviteLinkCopied'));
   } else {
-    toast.failure('Could not copy invite link');
+    toast.failure(t('teamMembers.inviteLinkCopyFailed'));
   }
 }
 
@@ -62,7 +63,7 @@ export function CopyTeamInviteLinkButton(props: {
       onClick={handleCopy}
     >
       <LinkIcon class="size-4" />
-      Copy invite link
+      {t('teamMembers.copyInviteLink')}
     </Button>
   );
 }
@@ -118,11 +119,15 @@ export function TeamInviteLinkSection(props: {
     <>
       <div class="flex items-center justify-between gap-4">
         <div class="flex min-w-0 flex-col gap-1">
-          <div class="text-sm font-medium text-ink">Invite link</div>
+          <div class="text-sm font-medium text-ink">
+            {t('teamMembers.inviteLink')}
+          </div>
           <div class="text-sm text-ink-muted">
-            <Show when={!unknown()} fallback="Couldn't load the invite link.">
-              Anyone with the link can join your team. Paste it in Slack or an
-              email.
+            <Show
+              when={!unknown()}
+              fallback={t('teamMembers.inviteLinkLoadFailed')}
+            >
+              {t('teamMembers.inviteLinkDescription')}
             </Show>
           </div>
         </div>
@@ -136,7 +141,7 @@ export function TeamInviteLinkSection(props: {
                 fireAndForget(linkQuery.refetch(), 'team-invite-link')
               }
             >
-              Retry
+              {t('common.retry')}
             </Button>
           }
         >
@@ -144,7 +149,7 @@ export function TeamInviteLinkSection(props: {
             <Show when={props.canManage && token()}>
               <Dropdown>
                 <Dropdown.Trigger
-                  aria-label="Invite link settings"
+                  aria-label={t('teamMembers.inviteLinkSettings')}
                   variant="ghost"
                   size="icon-md"
                   disabled={busy()}
@@ -155,14 +160,14 @@ export function TeamInviteLinkSection(props: {
                   <Dropdown.Group>
                     <Dropdown.Item onSelect={() => setConfirming('reset')}>
                       <ArrowsClockwiseIcon class="size-4" />
-                      Reset link
+                      {t('teamMembers.resetLink')}
                     </Dropdown.Item>
                     <Dropdown.Item
                       class="text-failure data-highlighted:bg-failure-bg"
                       onSelect={() => setConfirming('off')}
                     >
                       <PowerIcon class="size-4" />
-                      Turn off
+                      {t('teamMembers.turnOffLink')}
                     </Dropdown.Item>
                   </Dropdown.Group>
                 </Dropdown.Content>
@@ -173,8 +178,8 @@ export function TeamInviteLinkSection(props: {
               disabled={busy()}
               onClick={handleCopyOrCreate}
             >
-              <Show when={token()} fallback="Create link">
-                Copy link
+              <Show when={token()} fallback={t('teamMembers.createLink')}>
+                {t('teamMembers.copyLink')}
               </Show>
             </Button>
           </div>
@@ -185,16 +190,20 @@ export function TeamInviteLinkSection(props: {
         onOpenChange={(open) => !open && setConfirming(undefined)}
         title={
           confirming() === 'reset'
-            ? 'Reset invite link'
-            : 'Turn off invite link'
+            ? t('teamMembers.resetInviteLink')
+            : t('teamMembers.turnOffInviteLink')
         }
         tone="danger"
-        confirmLabel={confirming() === 'reset' ? 'Reset link' : 'Turn off'}
+        confirmLabel={
+          confirming() === 'reset'
+            ? t('teamMembers.resetLink')
+            : t('teamMembers.turnOffLink')
+        }
         onConfirm={handleConfirm}
         body={
           confirming() === 'reset'
-            ? 'The current link stops working and a new one is copied. People who already joined stay on the team.'
-            : 'The current link stops working. People who already joined stay on the team.'
+            ? t('teamMembers.resetInviteLinkDescription')
+            : t('teamMembers.turnOffInviteLinkDescription')
         }
       />
     </>

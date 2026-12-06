@@ -1,4 +1,5 @@
 import { useImportFlags } from '@app/features/connector-import/primitives/import-flags';
+import { t } from '@app/lib/i18n';
 import { useInfiniteScrollSentinel } from '@app/lib/primitives/infinite-scroll-sentinel';
 import { toast } from '@core/component/Toast/Toast';
 import { ConnectorIcon } from '@core/connectors/ConnectorIcon';
@@ -53,7 +54,7 @@ export function CatalogRows(props: {
             size="sm"
             onClick={() => props.catalog.query.refetch()}
           >
-            Retry
+            {t('common.retry')}
           </Button>
         </div>
       </Show>
@@ -61,7 +62,7 @@ export function CatalogRows(props: {
         <div
           class="flex justify-center px-3 py-6"
           role="status"
-          aria-label="Loading"
+          aria-label={t('common.loading')}
         >
           <SpinnerIcon class="size-4 animate-spin text-ink-muted" />
         </div>
@@ -70,7 +71,7 @@ export function CatalogRows(props: {
         <div class="flex items-center justify-center gap-3 py-4 text-sm text-ink-muted">
           Couldn't load more apps.
           <Button variant="secondary" size="sm" onClick={loadMore}>
-            Retry
+            {t('common.retry')}
           </Button>
         </div>
       </Show>
@@ -113,8 +114,12 @@ function CatalogRow(props: { entry: CatalogApp }) {
     >
       <ImportAction appSlug={props.entry.slug} name={name()} />
       <ConnectAction
-        label="Connect"
-        ariaLabel={busy() ? `Connecting ${name()}` : `Connect ${name()}`}
+        label={t('settingsIntegrations.connect')}
+        ariaLabel={
+          busy()
+            ? t('settingsIntegrations.connectingNamed', { app: name() })
+            : t('settingsIntegrations.connectNamed', { app: name() })
+        }
         loading={busy()}
         onClick={() => fireAndForget(connect(), 'connections-settings')}
       />

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { ConnectedAppIcon } from '@core/connectors/ConnectedAppIcon';
 import { createConnectAction } from '@core/connectors/connect-action';
@@ -30,9 +31,6 @@ export function leftoverCategories(leftover: Leftover): string[] {
   return leftover.kind === 'server' ? ['Custom MCP'] : ['Agent tools'];
 }
 
-const AGENT_APP_DESCRIPTION =
-  'Agents can use this app when you ask them to. Nothing is copied into Macro.';
-
 export function LeftoverRow(props: { leftover: Leftover }) {
   const [disconnect, setDisconnect] = createSignal<DisconnectConfirm | null>(
     null
@@ -47,13 +45,15 @@ export function LeftoverRow(props: { leftover: Leftover }) {
   });
 
   const busy = () => update.isPending || removal.isPending || connectBusy();
-  const failureNoun = () =>
-    props.leftover.kind === 'server' ? 'server' : 'connector';
+  const updateFailure = () =>
+    props.leftover.kind === 'server'
+      ? t('settingsIntegrations.updateServerFailed')
+      : t('settingsIntegrations.updateConnectorFailed');
 
   const setEnabled = (enabled: boolean) =>
     update.mutate(
       { key: props.leftover.key, enabled },
-      { onError: () => toast.failure(`Failed to update ${failureNoun()}`) }
+      { onError: () => toast.failure(updateFailure()) }
     );
 
   const remove = (connected: boolean) =>
@@ -61,10 +61,16 @@ export function LeftoverRow(props: { leftover: Leftover }) {
       { key: props.leftover.key },
       {
         onSuccess: () =>
-          toast.success(connected ? 'Disconnected from Macro' : 'Removed'),
+          toast.success(
+            connected
+              ? t('settingsIntegrations.disconnectedFromMacro')
+              : t('settingsIntegrations.removed')
+          ),
         onError: () =>
           toast.failure(
-            connected ? 'Failed to disconnect' : 'Failed to remove'
+            connected
+              ? t('settingsIntegrations.disconnectFailed')
+              : t('settingsIntegrations.removeFailed')
           ),
       }
     );
@@ -73,11 +79,17 @@ export function LeftoverRow(props: { leftover: Leftover }) {
 
   const askRemove = (connected: boolean) =>
     setDisconnect({
-      title: connected ? 'Disconnect from Macro' : 'Remove',
+      title: connected
+        ? t('settingsIntegrations.disconnectFromMacro')
+        : t('settingsIntegrations.remove'),
       body: connected
-        ? `Disconnect ${props.leftover.title}?`
-        : `Remove ${props.leftover.title}?`,
-      confirmLabel: connected ? 'Disconnect' : 'Remove',
+        ? t('settingsIntegrations.disconnectNamed', {
+            app: props.leftover.title,
+          })
+        : t('settingsIntegrations.removeNamed', { app: props.leftover.title }),
+      confirmLabel: connected
+        ? t('settingsIntegrations.disconnect')
+        : t('settingsIntegrations.remove'),
       onConfirm: () => remove(connected),
     });
 
@@ -93,13 +105,16 @@ export function LeftoverRow(props: { leftover: Leftover }) {
       { key: props.leftover.key, name },
       {
         onSuccess: () => setRenaming(false),
-        onError: () => toast.failure('Failed to update server'),
+        onError: () =>
+          toast.failure(t('settingsIntegrations.updateServerFailed')),
       }
     );
   };
 
   const disconnectItem = (connected = true): ConnectionMenuItem => ({
-    label: connected ? 'Disconnect' : 'Remove',
+    label: connected
+      ? t('settingsIntegrations.disconnect')
+      : t('settingsIntegrations.remove'),
     onSelect: () => askRemove(connected),
     disabled: busy(),
     danger: true,
@@ -108,14 +123,14 @@ export function LeftoverRow(props: { leftover: Leftover }) {
 
   // Only a server added by URL is named by the user.
   const renameItem = (): ConnectionMenuItem => ({
-    label: 'Rename',
+    label: t('common.rename'),
     onSelect: openRename,
     disabled: busy(),
     icon: 'rename',
   });
 
   const reconnectItem = (): ConnectionMenuItem => ({
-    label: 'Reconnect',
+    label: t('settingsIntegrations.reconnect'),
     icon: 'reconnect',
     onSelect: startConnect,
     disabled: busy(),
@@ -128,8 +143,10 @@ export function LeftoverRow(props: { leftover: Leftover }) {
   // finished, or an expired token with no refresh. Either way, sign in.
   const signInAction = () => (
     <ConnectAction
-      label="Sign in"
-      ariaLabel={`Sign in to ${props.leftover.title}`}
+      label={t('settingsIntegrations.signIn')}
+      ariaLabel={t('settingsIntegrations.signInNamed', {
+        app: props.leftover.title,
+      })}
       onClick={startConnect}
       loading={connectBusy()}
       disabled={busy()}
@@ -137,7 +154,7 @@ export function LeftoverRow(props: { leftover: Leftover }) {
   );
 
   const signInItem = (): ConnectionMenuItem => ({
-    label: 'Sign in',
+    label: t('settingsIntegrations.signIn'),
     icon: 'reconnect',
     onSelect: startConnect,
     disabled: busy(),
@@ -159,7 +176,7 @@ export function LeftoverRow(props: { leftover: Leftover }) {
         <ConnectionRowActions
           items={[
             {
-              label: 'Disable',
+              label: t('settingsIntegrations.disable'),
               onSelect: () => setEnabled(false),
               disabled: busy(),
               icon: 'disable',
@@ -174,7 +191,7 @@ export function LeftoverRow(props: { leftover: Leftover }) {
         <ConnectionRowActions
           primary={
             <ConnectAction
-              label="Enable"
+              label={t('settingsIntegrations.enable')}
               variant="neutral"
               onClick={() => setEnabled(true)}
               disabled={busy()}
@@ -191,7 +208,7 @@ export function LeftoverRow(props: { leftover: Leftover }) {
         <ConnectionRowActions
           primary={
             <ConnectAction
-              label="Connect"
+              label={t('settingsIntegrations.connect')}
               onClick={startConnect}
               disabled={busy()}
             />
@@ -203,7 +220,7 @@ export function LeftoverRow(props: { leftover: Leftover }) {
         <ConnectionRowActions
           items={[
             {
-              label: 'Disable',
+              label: t('settingsIntegrations.disable'),
               onSelect: () => setEnabled(false),
               disabled: busy(),
               icon: 'disable',
@@ -217,7 +234,7 @@ export function LeftoverRow(props: { leftover: Leftover }) {
         <ConnectionRowActions
           primary={
             <ConnectAction
-              label="Enable"
+              label={t('settingsIntegrations.enable')}
               variant="neutral"
               onClick={() => setEnabled(true)}
               disabled={busy()}
@@ -240,11 +257,11 @@ export function LeftoverRow(props: { leftover: Leftover }) {
 
   const statusLabel = () =>
     match(props.leftover.status)
-      .with('not-connected', () => 'Not connected')
+      .with('not-connected', () => t('settingsIntegrations.notConnected'))
       .with('action-required', () =>
         props.leftover.kind === 'server'
-          ? 'Sign in required'
-          : 'Reconnect required'
+          ? t('settingsIntegrations.signInRequired')
+          : t('settingsIntegrations.reconnectRequired')
       )
       .otherwise(() => undefined);
 
@@ -269,7 +286,7 @@ export function LeftoverRow(props: { leftover: Leftover }) {
           icon={<ConnectedAppIcon appSlug={item.appSlug} class="size-5" />}
           name={item.title}
           kind="mcp"
-          description={AGENT_APP_DESCRIPTION}
+          description={t('settingsIntegrations.agentsCanUseApp')}
           categories={leftoverCategories(item)}
           status={status()}
           statusLabel={statusLabel()}
@@ -296,11 +313,15 @@ export function LeftoverRow(props: { leftover: Leftover }) {
       >
         <Panel depth={2} class="rounded-xl">
           <Panel.Header class="px-6">
-            <span class="text-ink text-sm font-semibold">Rename</span>
+            <span class="text-ink text-sm font-semibold">
+              {t('common.rename')}
+            </span>
           </Panel.Header>
           <Panel.Body class="p-6 flex flex-col gap-5">
             <label class="flex flex-col gap-1.5">
-              <span class="text-xs text-ink-muted">Name</span>
+              <span class="text-xs text-ink-muted">
+                {t('settingsIntegrations.name')}
+              </span>
               <input
                 type="text"
                 class="settings-input w-full"
@@ -318,7 +339,7 @@ export function LeftoverRow(props: { leftover: Leftover }) {
                 size="sm"
                 onClick={() => setRenaming(false)}
               >
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button
                 variant="secondary"
@@ -326,7 +347,9 @@ export function LeftoverRow(props: { leftover: Leftover }) {
                 disabled={!nameDraft().trim() || update.isPending}
                 onClick={saveRename}
               >
-                {update.isPending ? 'Saving...' : 'Save'}
+                {update.isPending
+                  ? t('settingsIntegrations.saving')
+                  : t('settingsIntegrations.save')}
               </Button>
             </div>
           </Panel.Body>

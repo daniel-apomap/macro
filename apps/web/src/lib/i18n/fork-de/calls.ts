@@ -1,6 +1,14 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  navigation: 'Anrufnavigation',
+  audience: 'Teilnehmerkreis',
+  audienceInternal: 'Intern',
+  audienceExternal: 'Extern',
+  newCall: 'Neuer Anruf',
+  startInstantCall: 'Sofortanruf starten',
+  callChannelOrContact: 'Kanal oder Kontakt anrufen',
+  manageCallLinks: 'Anruflinks verwalten',
   unmuteMicrophone: 'Mikrofon aktivieren',
   muteMicrophone: 'Mikrofon stummschalten',
   turnOnCamera: 'Kamera einschalten',

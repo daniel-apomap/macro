@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { useUserId } from '@core/context/user';
 import { useDateSearch } from '@core/util/dateSearch/useDateSearch';
@@ -75,7 +76,10 @@ function SnoozeNotificationsDialog(
       if (actorId !== userId()) return;
       props.onOpenChange(false);
       toast.success(
-        `Snoozed ${count} ${count === 1 ? 'item' : 'items'} until ${formatSnoozeDeadline(until)}`
+        t('settingsNotifications.snoozeSaved', {
+          count,
+          date: formatSnoozeDeadline(until, formatLocale()),
+        })
       );
     },
   });

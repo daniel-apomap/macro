@@ -130,7 +130,7 @@ function TeammateRuntimeRow(props: {
         </Show>
         <Show when={props.canRemove}>
           <ConnectAction
-            label="Remove"
+            label={t('settingsAgentManagement.remove')}
             variant="danger"
             onClick={props.onRemove}
           />

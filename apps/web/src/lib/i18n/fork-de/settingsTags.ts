@@ -1,0 +1,25 @@
+export default {
+  shareTag: '{{tag}} mit dem Team teilen',
+  editTagNamed: '{{tag}} bearbeiten',
+  deleteTagNamed: '{{tag}} löschen',
+  shareWithTeam: 'Mit Team teilen',
+  editTag: 'Tag bearbeiten',
+  deleteTag: 'Tag löschen',
+  pageDescription: 'Verwalten Sie persönliche und gemeinsam genutzte Tags.',
+  personal: 'Persönlich',
+  team: 'Team',
+  share: 'Teilen',
+  teamTagExists: 'Team-Tag existiert bereits',
+  useTeamTag: 'Team-Tag verwenden',
+  createTag: 'Tag erstellen',
+  tagName: 'Tag-Name',
+  name: 'Name',
+  color: 'Farbe',
+  sharing: 'Freigabe',
+  noTeamTags: 'Keine Team-Tags',
+  noPersonalTags: 'Keine persönlichen Tags',
+  shareDescription:
+    '„{{tag}}“ wird in die Tags des Teams „{{team}}“ verschoben. Das lässt sich nicht rückgängig machen.',
+  mergeDescription:
+    'Ihr Team hat bereits einen Tag namens „{{tag}}“. Alle Einträge mit Ihrem persönlichen Tag erhalten den Team-Tag. Ihr persönlicher Tag wird entfernt. Das lässt sich nicht rückgängig machen.',
+};

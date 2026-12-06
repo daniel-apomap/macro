@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { isMobile } from '@core/mobile/isMobile';
 import { fireAndForget } from '@core/util/fireAndForget';
@@ -35,9 +36,9 @@ function saveSignatureErrorMessage(error: Error): string {
     error instanceof ThrownResultError
       ? error.errors.find((e) => e.code === SIGNATURE_IMAGES_UNRESOLVED_CODE)
       : undefined;
-  if (!unresolved) return 'Failed to save signature. Please try again.';
+  if (!unresolved) return t('settingsEmail.signatureSaveFailed');
 
-  return 'Unable to save images. Add accessible image URLs in HTML, or use the image button in Rich text.';
+  return t('settingsEmail.signatureImagesFailed');
 }
 
 /**
@@ -86,14 +87,16 @@ export function SignatureSection(props: {
         editorApi?.setContent(data.settings.signature ?? '');
       }
       toast.success(
-        settings.signature ? 'Signature saved' : 'Signature removed'
+        settings.signature
+          ? t('settingsEmail.signatureSaved')
+          : t('settingsEmail.signatureRemoved')
       );
     },
     onError: (error, { settings }) => {
       if (settings.signature === undefined) {
-        toast.failure('Failed to update setting.');
+        toast.failure(t('settingsEmail.signatureSettingFailed'));
       } else if (settings.signature === '') {
-        toast.failure('Failed to remove signature. Please try again.');
+        toast.failure(t('settingsEmail.signatureRemoveFailed'));
       } else {
         setSaveError(saveSignatureErrorMessage(error));
       }
@@ -108,19 +111,16 @@ export function SignatureSection(props: {
           clearSignatureState(linkId);
           editorApi?.setContent(result.settings.signature ?? '');
         }
-        toast.success('Signature imported from Gmail');
+        toast.success(t('settingsEmail.signatureImported'));
       } else if (result.reason === 'no_signature') {
-        toast.failure('No signature found in Gmail');
+        toast.failure(t('settingsEmail.signatureNotFound'));
       } else if (result.reason === 'unresolved_images') {
-        setSaveError(
-          "Couldn't import images from your Gmail signature. Add accessible image URLs in HTML, or use the image button in Rich text."
-        );
+        setSaveError(t('settingsEmail.signatureImportImagesFailed'));
       } else {
-        toast.failure('Failed to import signature. Please try again.');
+        toast.failure(t('settingsEmail.signatureImportFailed'));
       }
     },
-    onError: () =>
-      toast.failure('Failed to import signature. Please try again.'),
+    onError: () => toast.failure(t('settingsEmail.signatureImportFailed')),
   });
 
   const saveSignature = () => {

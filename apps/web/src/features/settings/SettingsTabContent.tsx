@@ -54,9 +54,7 @@ export function SettingsTabContent(props: {
     <Suspense
       fallback={
         <div role="status" class="p-8 text-center text-sm text-ink-muted">
-          {import.meta.env.MODE === 'selfhost'
-            ? t('settingsNav.loadingSettings')
-            : 'Loading settings…'}
+          {t('settingsNav.loadingSettings')}
         </div>
       }
     >

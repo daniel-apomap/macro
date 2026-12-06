@@ -3,6 +3,7 @@ import {
   runCreateAction,
   useCreatableEnabled,
 } from '@app/features/command/Launcher';
+import { t } from '@app/lib/i18n';
 import { openNewChannelModal } from '@channel/CreateChannelModal';
 import EmptyStateChannelsGraphic from '@design/empty-state-channels.svg';
 import BookOpenIcon from '@icon/system/regular/book-open.svg';
@@ -21,10 +22,10 @@ function emptyStateContent(
 ): ChannelsEmptyStateContent {
   if (scope === 'channels') {
     return {
-      title: 'No channels to show',
-      description: 'Channels you join or create will appear here.',
+      title: t('channelSections.noChannels'),
+      description: t('channelSections.noChannelsDescription'),
       action: {
-        label: 'New channel',
+        label: t('channelSections.newChannel'),
         icon: PlusIcon,
         onClick: openNewChannelModal,
       },
@@ -33,10 +34,10 @@ function emptyStateContent(
 
   if (scope === 'direct_messages') {
     return {
-      title: 'No direct messages',
-      description: 'Start a private conversation with someone.',
+      title: t('channelSections.noDirectMessages'),
+      description: t('channelSections.noDirectMessagesDescription'),
       action: {
-        label: 'Start direct message',
+        label: t('channelSections.startDirectMessage'),
         icon: PlusIcon,
         onClick: () => runCreateAction('channel'),
       },
@@ -44,10 +45,10 @@ function emptyStateContent(
   }
 
   return {
-    title: 'No recent conversations',
-    description: 'Your latest conversations will appear here.',
+    title: t('channelSections.noRecents'),
+    description: t('channelSections.noRecentsDescription'),
     action: {
-      label: 'Start a conversation',
+      label: t('channelSections.startConversation'),
       icon: PlusIcon,
       onClick: () => runCreateAction('channel'),
     },

@@ -1,4 +1,12 @@
 export default {
+  navigation: 'Calls navigation',
+  audience: 'Audience',
+  audienceInternal: 'Internal',
+  audienceExternal: 'External',
+  newCall: 'New call',
+  startInstantCall: 'Start an instant call',
+  callChannelOrContact: 'Call a channel or contact',
+  manageCallLinks: 'Manage call links',
   unmuteMicrophone: 'Unmute microphone',
   muteMicrophone: 'Mute microphone',
   turnOnCamera: 'Turn on camera',

@@ -30,11 +30,11 @@ export const WEB_CLIENTS = [
   {
     key: 'claude-web',
     label: 'Claude.ai',
-    hint: 'Settings → Connectors → Add custom connector',
+    hintKey: 'settingsCredentials.claudeMcpHint',
   },
   {
     key: 'chatgpt-web',
     label: 'ChatGPT',
-    hint: 'Settings → Apps → Advanced settings → enable Developer mode, then Create App',
+    hintKey: 'settingsCredentials.chatgptMcpHint',
   },
 ] as const;

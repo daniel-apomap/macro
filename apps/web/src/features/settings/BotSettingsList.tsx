@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { BotAvatar } from '@channel/Bots/BotAvatar';
 import { LoadingSpinner } from '@core/component/LoadingSpinner';
 import CaretRightIcon from '@icon/system/regular/caret-right.svg';
@@ -13,15 +14,18 @@ function BotSettingsRow(props: { bot: Bot; onOpen: (botId: string) => void }) {
   const channelsQuery = useBotChannelsQuery(() => props.bot.id);
   const channels = () => channelsQuery.data ?? [];
   const ownerLabel = () =>
-    props.bot.owner?.type === 'team' ? 'Team' : 'Personal';
+    props.bot.owner?.type === 'team'
+      ? t('settingsTags.team')
+      : t('settingsTags.personal');
 
   const channelSummary = () => {
-    if (channelsQuery.isLoading) return 'Loading channels…';
-    if (channels().length === 0) return 'Not in any channels yet';
+    if (channelsQuery.isLoading) return t('settingsBots.loadingChannels');
+    if (channels().length === 0) return t('settingsBots.noChannels');
     if (channels().length === 1) {
-      return `In ${channels()[0]?.name ?? '1 channel'}`;
+      const name = channels()[0]?.name;
+      if (name) return t('settingsBots.inChannel', { name });
     }
-    return `In ${channels().length} channels`;
+    return t('settingsBots.inChannels', { count: channels().length });
   };
 
   return (
@@ -65,18 +69,18 @@ export function BotSettingsList(props: {
 }) {
   return (
     <SettingsPage
-      title="Bots"
-      description="A bot is an account your program uses to read and send channel messages. Create a bot, add it to channels, then use its token with the Macro SDK to control it."
+      title={t('settingsNav.tabBots')}
+      description={t('settingsBots.pageDescription')}
       actions={
         <Button variant="primary" size="sm" onClick={props.onCreate}>
           <PlusIcon class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-          Create bot
+          {t('settingsBots.createBot')}
         </Button>
       }
     >
       <SettingsSection
-        title="Your bots"
-        description="Manage your bots, their channels, and access tokens."
+        title={t('settingsBots.yourBots')}
+        description={t('settingsBots.yourBotsDescription')}
       >
         <SettingsCard>
           <Show
@@ -95,11 +99,10 @@ export function BotSettingsList(props: {
                     <BotIcon class="size-6" />
                   </div>
                   <div class="mt-3 text-sm font-medium text-ink">
-                    Create your first bot
+                    {t('settingsBots.firstBot')}
                   </div>
                   <div class="mt-1 max-w-80 text-xs text-ink-muted">
-                    Give your program a name and profile in Macro. We’ll
-                    generate a token when you create the bot.
+                    {t('settingsBots.firstBotDescription')}
                   </div>
                   <Button
                     class="mt-4"
@@ -108,7 +111,7 @@ export function BotSettingsList(props: {
                     onClick={props.onCreate}
                   >
                     <PlusIcon class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-                    Create bot
+                    {t('settingsBots.createBot')}
                   </Button>
                 </div>
               }

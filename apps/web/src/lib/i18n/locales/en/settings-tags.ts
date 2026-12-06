@@ -1,0 +1,25 @@
+export default {
+  shareTag: 'Share {{tag}} with team',
+  editTagNamed: 'Edit {{tag}}',
+  deleteTagNamed: 'Delete {{tag}}',
+  shareWithTeam: 'Share with team',
+  editTag: 'Edit tag',
+  deleteTag: 'Delete tag',
+  pageDescription: 'Manage personal labels and shared team labels.',
+  personal: 'Personal',
+  team: 'Team',
+  share: 'Share',
+  teamTagExists: 'Team label already exists',
+  useTeamTag: 'Use team label',
+  createTag: 'Create tag',
+  tagName: 'Tag name',
+  name: 'Name',
+  color: 'Color',
+  sharing: 'Sharing',
+  noTeamTags: 'No team tags',
+  noPersonalTags: 'No personal tags',
+  shareDescription:
+    '{{tag}} moves into the {{team}} team tag set. This action cannot be reversed.',
+  mergeDescription:
+    'Your team already has a label named {{tag}}. Everything tagged with your personal label will be retagged with the team’s, and your personal label will be removed. This action cannot be reversed.',
+};

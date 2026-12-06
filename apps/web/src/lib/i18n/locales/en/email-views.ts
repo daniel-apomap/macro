@@ -1,5 +1,17 @@
 export default {
   // Sidebar and picker
+  navigation: 'Email navigation',
+  allMail: 'All mail',
+  accounts: 'Accounts',
+  emailAccounts: 'Email accounts',
+  noInboxesConnected: 'No inboxes connected',
+  selectInbox: 'Select inbox: {{label}}',
+  switchInbox: 'Switch inbox: {{label}}',
+  labeledInbox: 'Inbox: {{label}}',
+  fromInbox: 'from',
+  alias: 'Alias',
+  aliasOf: 'Alias of {{inbox}}',
+  namedAlias: '{{address}}, alias of {{inbox}}',
   savedEmailViews: 'Saved email views',
   view: 'Saved view',
   hasUnread: 'unread mail',

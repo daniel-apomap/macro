@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { ThemeV3 } from '@theme/types/themeTypes';
 import { themeCssVars } from '@theme/utils/themeCssVars';
 import { createUniqueId, For, Show } from 'solid-js';
@@ -46,13 +47,9 @@ export function AppearanceModePicker(props: {
   darkTheme: ThemeV3;
 }) {
   const name = createUniqueId();
-  const modes = [
-    { value: 'system', label: 'System' },
-    { value: 'light', label: 'Light' },
-    { value: 'dark', label: 'Dark' },
-  ] as const;
+  const modes = ['system', 'light', 'dark'] as const;
   return (
-    <fieldset class="min-w-0" aria-label="Appearance mode">
+    <fieldset class="min-w-0" aria-label={t('settingsAppearance.mode')}>
       <div class="grid grid-cols-3 gap-3">
         <For each={modes}>
           {(mode) => (
@@ -60,9 +57,9 @@ export function AppearanceModePicker(props: {
               <input
                 type="radio"
                 name={name}
-                value={mode.value}
-                checked={props.value === mode.value}
-                onChange={() => props.onChange(mode.value)}
+                value={mode}
+                checked={props.value === mode}
+                onChange={() => props.onChange(mode)}
                 class="peer sr-only"
               />
               <span
@@ -71,11 +68,9 @@ export function AppearanceModePicker(props: {
               >
                 <span class="absolute inset-1 overflow-hidden rounded-lg">
                   <ThemePreview
-                    theme={
-                      mode.value === 'dark' ? props.darkTheme : props.lightTheme
-                    }
+                    theme={mode === 'dark' ? props.darkTheme : props.lightTheme}
                   />
-                  <Show when={mode.value === 'system'}>
+                  <Show when={mode === 'system'}>
                     <span class="absolute inset-0 [clip-path:inset(0_0_0_50%)]">
                       <ThemePreview theme={props.darkTheme} />
                     </span>
@@ -83,7 +78,7 @@ export function AppearanceModePicker(props: {
                 </span>
               </span>
               <span class="text-sm text-ink-muted peer-checked:font-medium peer-checked:text-ink">
-                {mode.label}
+                {t(`settingsAppearance.${mode}`)}
               </span>
             </label>
           )}

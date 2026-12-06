@@ -2,6 +2,18 @@ import type { PartialDictionary } from '../dictionary';
 
 export default {
   // Sidebar and picker
+  navigation: 'E-Mail-Navigation',
+  allMail: 'Alle E-Mails',
+  accounts: 'Konten',
+  emailAccounts: 'E-Mail-Konten',
+  noInboxesConnected: 'Keine Postfächer verbunden',
+  selectInbox: 'Postfach auswählen: {{label}}',
+  switchInbox: 'Postfach wechseln: {{label}}',
+  labeledInbox: 'Postfach: {{label}}',
+  fromInbox: 'aus',
+  alias: 'Alias',
+  aliasOf: 'Alias für {{inbox}}',
+  namedAlias: '{{address}}, Alias für {{inbox}}',
   savedEmailViews: 'Gespeicherte E-Mail-Ansichten',
   view: 'Gespeicherte Ansicht',
   hasUnread: 'ungelesene E-Mails',

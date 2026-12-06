@@ -1,5 +1,5 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import { getWebOrigin } from '@core/util/webOrigin';
-import { formatRelativeTimestamp } from '@entity';
 import CheckIcon from '@phosphor/check.svg';
 import EnvelopeIcon from '@phosphor/envelope.svg';
 import LinkIcon from '@phosphor/link.svg';
@@ -9,6 +9,7 @@ import type { TeamInviteDetails } from '@service-auth/generated/schemas/teamInvi
 import { Button, Tooltip } from '@ui';
 import { createSignal, onCleanup, Show } from 'solid-js';
 import { canResendInvite } from '../teamInviteResend';
+import { roleName } from '../views/shared/team-member-menu';
 
 /** A pending team invite with its resend, copy-link, and cancel actions. */
 export function TeamInviteRow(props: {
@@ -20,6 +21,14 @@ export function TeamInviteRow(props: {
 }) {
   const canResend = () =>
     canResendInvite(props.invite.last_sent_at, new Date());
+  const sentAt = () => {
+    const date = new Date(props.invite.last_sent_at);
+    if (!Number.isFinite(date.getTime())) return t('teamMembers.unknownDate');
+    return new Intl.DateTimeFormat(formatLocale(), {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(date);
+  };
   const [copied, setCopied] = createSignal(false);
   let copyResetTimeout: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(copyResetTimeout));
@@ -48,9 +57,9 @@ export function TeamInviteRow(props: {
         <div class="min-w-0 flex-1">
           <div class="text-sm text-ink truncate">{props.invite.email}</div>
           <div class="text-xs text-ink-muted">
-            Invited as {props.invite.team_role} · sent{' '}
-            {formatRelativeTimestamp(props.invite.last_sent_at, {
-              condensed: true,
+            {t('teamMembers.invitedAs', {
+              role: roleName(props.invite.team_role),
+              date: sentAt(),
             })}
           </div>
         </div>
@@ -59,27 +68,31 @@ export function TeamInviteRow(props: {
         <Tooltip
           label={
             canResend()
-              ? 'Resend invite'
-              : 'You can resend an hour after the last email'
+              ? t('teamMembers.resendInvite')
+              : t('teamMembers.resendInviteLater')
           }
         >
           <Button
             variant="ghost"
             size="sm"
             class="shrink-0"
-            aria-label="Resend invite"
+            aria-label={t('teamMembers.resendInvite')}
             disabled={!canResend() || props.resending}
             onClick={props.onResend}
           >
             <PaperPlaneTiltIcon class="size-4" />
           </Button>
         </Tooltip>
-        <Tooltip label={copied() ? 'Copied' : 'Copy invite link'}>
+        <Tooltip
+          label={
+            copied() ? t('teamMembers.copied') : t('teamMembers.copyInviteLink')
+          }
+        >
           <Button
             variant="ghost"
             size="sm"
             class="shrink-0"
-            aria-label="Copy invite link"
+            aria-label={t('teamMembers.copyInviteLink')}
             onClick={handleCopyLink}
           >
             <Show when={copied()} fallback={<LinkIcon class="size-4" />}>
@@ -87,12 +100,12 @@ export function TeamInviteRow(props: {
             </Show>
           </Button>
         </Tooltip>
-        <Tooltip label="Cancel invite">
+        <Tooltip label={t('teamMembers.cancelInvite')}>
           <Button
             variant="ghost"
             size="sm"
             class="shrink-0"
-            aria-label="Cancel invite"
+            aria-label={t('teamMembers.cancelInvite')}
             onClick={props.onCancel}
           >
             <XIcon class="size-4" />

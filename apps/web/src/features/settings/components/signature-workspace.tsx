@@ -1,5 +1,6 @@
 import { ListSkeleton } from '@app/components/view-shell/ListSkeleton';
 import { SignatureContent } from '@app/features/email-compose/components/signature-preview';
+import { t } from '@app/lib/i18n';
 import { lazy } from '@core/util/lazy';
 import { ConfirmDialog, TabSelector } from '@ui';
 import { createSignal, onMount, Show, Suspense } from 'solid-js';
@@ -50,14 +51,14 @@ export function SignatureWorkspace(props: {
       fallback={
         <p class="px-4 py-8 text-center text-sm text-ink-muted">
           {props.mobile
-            ? 'No signature saved.'
-            : 'Write in Rich text or paste your HTML.'}
+            ? t('settingsEmail.noSignature')
+            : t('settingsEmail.signatureStart')}
         </p>
       }
     >
       <SignatureContent
         html={props.value}
-        label={`Signature preview for ${props.email}`}
+        label={t('settingsEmail.signaturePreviewFor', { email: props.email })}
       />
     </Show>
   );
@@ -70,7 +71,7 @@ export function SignatureWorkspace(props: {
           <div class="flex min-w-0 flex-col gap-2">
             {preview()}
             <p class="text-sm text-ink-muted">
-              Update your signature on desktop.
+              {t('settingsEmail.signatureDesktop')}
             </p>
           </div>
         }
@@ -81,12 +82,16 @@ export function SignatureWorkspace(props: {
           class="flex min-w-0 flex-col gap-3"
         >
           <TabSelector>
-            <TabSelector.List aria-label={`Signature views for ${props.email}`}>
+            <TabSelector.List
+              aria-label={t('settingsEmail.signatureViewsFor', {
+                email: props.email,
+              })}
+            >
               <TabSelector.Tab value="preview" disabled={props.disabled}>
-                Preview
+                {t('settingsEmail.signaturePreview')}
               </TabSelector.Tab>
               <TabSelector.Tab value="rich-text" disabled={props.disabled}>
-                Rich text
+                {t('settingsEmail.signatureRichText')}
               </TabSelector.Tab>
               <TabSelector.Tab value="html" disabled={props.disabled}>
                 HTML
@@ -102,7 +107,7 @@ export function SignatureWorkspace(props: {
             >
               <SignatureEditor
                 value={props.value}
-                label={`Signature for ${props.email}`}
+                label={t('settingsEmail.signatureFor', { email: props.email })}
                 disabled={props.disabled}
                 onInput={props.onInput}
                 onReady={(api) => {
@@ -119,12 +124,13 @@ export function SignatureWorkspace(props: {
           </TabSelector.Panel>
           <TabSelector.Panel value="html" class="flex flex-col gap-2">
             <p class="text-sm text-ink-muted">
-              Paste or edit your signature’s HTML to keep its layout. Check
-              Preview before saving.
+              {t('settingsEmail.signatureHtmlHelp')}
             </p>
             <textarea
               class="settings-input ph-no-capture min-h-52 w-full resize-y py-3 font-mono text-xs"
-              aria-label={`Signature HTML for ${props.email}`}
+              aria-label={t('settingsEmail.signatureHtmlFor', {
+                email: props.email,
+              })}
               spellcheck={false}
               value={props.value}
               disabled={props.disabled}
@@ -135,9 +141,9 @@ export function SignatureWorkspace(props: {
         <ConfirmDialog
           open={confirmConversion()}
           onOpenChange={setConfirmConversion}
-          title="Convert to rich text?"
-          body="This signature uses custom HTML. Rich text editing can change its layout, tables, and spacing. Use HTML to keep the original formatting. Your saved signature stays unchanged until you save."
-          confirmLabel="Continue to rich text"
+          title={t('settingsEmail.signatureConvert')}
+          body={t('settingsEmail.signatureConvertBody')}
+          confirmLabel={t('settingsEmail.signatureContinue')}
           onConfirm={() => {
             setConfirmConversion(false);
             setView('rich-text');
@@ -148,9 +154,9 @@ export function SignatureWorkspace(props: {
           onOpenChange={(open) => {
             if (!open) setPastedHtml(undefined);
           }}
-          title="Replace with pasted signature?"
-          body="This signature has a custom layout. Keep its HTML formatting and preview it before saving."
-          confirmLabel="Use pasted signature"
+          title={t('settingsEmail.signatureReplace')}
+          body={t('settingsEmail.signatureReplaceBody')}
+          confirmLabel={t('settingsEmail.signatureUsePasted')}
           onConfirm={() => {
             const html = pastedHtml();
             if (html !== undefined) usePastedHtml(html);

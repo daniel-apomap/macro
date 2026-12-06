@@ -1,4 +1,5 @@
 import type { ListFilterGroup } from '@app/components/view-shell';
+import { t } from '@app/lib/i18n';
 import { useContactFilterOptions } from '@core/user/use-contact-filter-options';
 import { useTagFilterGroup } from '@property/tags/use-tag-filter-group';
 import { createMemo } from 'solid-js';
@@ -27,8 +28,8 @@ export function createCrmActivityFilters(
       ? [
           {
             id: 'created-by',
-            label: 'Created by',
-            searchPlaceholder: 'Search creators...',
+            label: t('viewMenus.createdBy'),
+            searchPlaceholder: t('crm.searchCreators'),
             options: [],
             createSource: useContactFilterOptions,
           },
@@ -38,10 +39,13 @@ export function createCrmActivityFilters(
       ? [
           {
             id: 'audience',
-            label: 'Audience',
+            label: t('calls.audience'),
             selectionMode: 'single' as const,
             defaultOptionId: 'all',
-            options: [{ id: 'all', label: 'All' }, ...CALL_AUDIENCES],
+            options: [
+              { id: 'all', label: t('viewMenus.all') },
+              ...CALL_AUDIENCES,
+            ],
           },
         ]
       : []),

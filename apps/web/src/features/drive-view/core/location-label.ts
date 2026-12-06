@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { DRIVE_TABS, type DriveFolder, type DriveLocation } from './types';
 
 export function driveLocationLabel(
@@ -5,9 +6,15 @@ export function driveLocationLabel(
   folders: readonly DriveFolder[] = []
 ): string {
   if (location.kind === 'folder') {
-    return folders.find((folder) => folder.id === location.id)?.name ?? 'Drive';
+    return (
+      folders.find((folder) => folder.id === location.id)?.name ??
+      t('nav.drive')
+    );
   }
-  return DRIVE_TABS.find((tab) => tab.id === location.tab)?.label ?? 'My Files';
+  return (
+    DRIVE_TABS.find((tab) => tab.id === location.tab)?.label ??
+    t('searchResults.myFiles')
+  );
 }
 
 /** Where Drive's New menu creates items: the open folder, else the root. */

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { JSX } from 'solid-js';
 import { match } from 'ts-pattern';
 import { ConnectAction } from '../integration-ui';
@@ -22,13 +23,13 @@ export function AiGrantActions(props: {
   removePending?: boolean;
 }): JSX.Element {
   const reconnectItem = (): ConnectionMenuItem => ({
-    label: 'Reconnect',
+    label: t('settingsIntegrations.reconnect'),
     onSelect: props.onReconnect,
     disabled: props.authPending || props.connectBusy,
     icon: 'reconnect',
   });
   const disconnectItem = (): ConnectionMenuItem => ({
-    label: 'Disconnect',
+    label: t('settingsIntegrations.disconnect'),
     danger: true,
     onSelect: props.onDisconnect,
     disabled: props.removePending,
@@ -42,7 +43,7 @@ export function AiGrantActions(props: {
           <ConnectionRowActions
             primary={
               <ConnectAction
-                label="Connect"
+                label={t('settingsIntegrations.connect')}
                 onClick={props.onConnect}
                 loading={props.connectBusy}
               />
@@ -54,7 +55,7 @@ export function AiGrantActions(props: {
           <ConnectionRowActions
             primary={
               <ConnectAction
-                label="Reconnect"
+                label={t('settingsIntegrations.reconnect')}
                 onClick={props.onReconnect}
                 disabled={props.authPending || props.connectBusy}
               />
@@ -66,7 +67,7 @@ export function AiGrantActions(props: {
           <ConnectionRowActions
             items={[
               {
-                label: 'Disable',
+                label: t('settingsIntegrations.disable'),
                 onSelect: props.onDisable,
                 disabled: props.updatePending,
                 icon: 'disable',
@@ -80,7 +81,7 @@ export function AiGrantActions(props: {
           <ConnectionRowActions
             primary={
               <ConnectAction
-                label="Enable"
+                label={t('settingsIntegrations.enable')}
                 variant="neutral"
                 onClick={props.onEnable}
                 disabled={props.updatePending}

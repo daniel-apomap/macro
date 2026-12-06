@@ -1,4 +1,5 @@
 import { ListSkeleton } from '@app/components/view-shell/ListSkeleton';
+import { t } from '@app/lib/i18n';
 import GlobeIcon from '@icon/system/regular/globe.svg';
 import SpinnerIcon from '@icon/system/regular/spinner.svg';
 import TrashIcon from '@icon/system/regular/trash.svg';
@@ -28,11 +29,11 @@ function PersonalEmailsRow() {
   const excluded = () => settings.config().excludePersonalEmails ?? true;
   return (
     <SettingsRow
-      label="Keep personal emails out"
+      label={t('crm.excludePersonalEmail')}
       description={
         isTeamAdmin()
-          ? 'Leave out people who email from gmail.com, outlook.com, and other personal providers. When off, they are added as people without a company.'
-          : 'Leave out people who email from gmail.com, outlook.com, and other personal providers. Only team admins can change this.'
+          ? t('crm.excludePersonalEmailDescription')
+          : t('crm.excludePersonalEmailAdminOnly')
       }
     >
       <Show when={settings.update.isPending}>
@@ -40,7 +41,7 @@ function PersonalEmailsRow() {
       </Show>
       <ToggleSwitch
         size="md"
-        label="Keep personal emails out"
+        label={t('crm.excludePersonalEmail')}
         labelClass="sr-only"
         checked={excluded()}
         disabled={
@@ -141,8 +142,8 @@ function BlockedDomainsRows() {
         onError: () =>
           feedback.failure(
             isBlocked
-              ? `Could not block ${value}. Try again.`
-              : `Could not unblock ${value}. Try again.`
+              ? t('crm.blockDomainFailed', { domain: value })
+              : t('crm.unblockDomainFailed', { domain: value })
           ),
       }
     );
@@ -155,14 +156,14 @@ function BlockedDomainsRows() {
   return (
     <>
       <SettingsRow
-        label="Blocked domains"
-        description="These team exclusions stop email contributions and hide matching CRM email threads. Companies, people, and their archive state stay unchanged."
+        label={t('crm.blockedDomains')}
+        description={t('crm.blockedDomainsDescription')}
         stackOnNarrow
       />
       <Switch>
         <Match when={blocked.isError()}>
           <div class="px-4 py-3 text-sm text-ink-muted">
-            Blocked domains could not be loaded. Reload to try again.
+            {t('crm.blockedDomainsUnavailable')}
           </div>
         </Match>
         <Match when={blocked.isPending()}>
@@ -174,7 +175,9 @@ function BlockedDomainsRows() {
           <Show when={failedDomains().length > 0}>
             <div class="space-y-2 px-4 py-3">
               <p role="alert" class="break-words text-sm text-failure">
-                Could not block {failedDomains().join(', ')}.
+                {t('crm.blockDomainsFailed', {
+                  domains: failedDomains().join(', '),
+                })}
               </p>
               <Button
                 variant="outline"
@@ -182,7 +185,7 @@ function BlockedDomainsRows() {
                 disabled={pending()}
                 onClick={() => blockCompanyDomains(failedDomains())}
               >
-                Retry failed domains
+                {t('crm.retryDomains')}
               </Button>
             </div>
           </Show>
@@ -190,7 +193,7 @@ function BlockedDomainsRows() {
             each={blocked.domains()}
             fallback={
               <div class="px-4 py-3 text-sm text-ink-muted">
-                No blocked domains.
+                {t('crm.noBlockedDomains')}
               </div>
             }
           >
@@ -201,11 +204,13 @@ function BlockedDomainsRows() {
                   {entry}
                 </span>
                 <Show when={isTeamAdmin()}>
-                  <Tooltip label="Unblock">
+                  <Tooltip label={t('crm.unblockDomain')}>
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      aria-label={`Unblock ${entry}`}
+                      aria-label={t('crm.unblockNamedDomain', {
+                        domain: entry,
+                      })}
                       disabled={pending()}
                       onClick={() => setBlocked(entry, false)}
                     >
@@ -221,8 +226,8 @@ function BlockedDomainsRows() {
               <input
                 type="text"
                 value={draft()}
-                aria-label="Domain to block"
-                placeholder="Block a domain, like acme.com"
+                aria-label={t('crm.domainToBlock')}
+                placeholder={t('crm.domainInputPlaceholder')}
                 autocomplete="off"
                 spellcheck={false}
                 disabled={pending()}
@@ -239,7 +244,7 @@ function BlockedDomainsRows() {
                 disabled={!isCompanyDomain(domain()) || pending()}
                 onClick={addDraft}
               >
-                Block
+                {t('crm.blockDomain')}
               </Button>
               <BlockCompanySelect
                 onBlock={blockCompanyDomains}
@@ -247,7 +252,7 @@ function BlockedDomainsRows() {
               />
               <Show when={companyBlockPending()}>
                 <span role="status" class="text-sm text-ink-muted">
-                  Blocking domains…
+                  {t('crm.blockingDomains')}
                 </span>
               </Show>
             </div>
@@ -261,7 +266,7 @@ function BlockedDomainsRows() {
 /** Team controls over what email sync brings into the CRM. */
 export function EmailSyncSection() {
   return (
-    <SettingsSection title="Email sync">
+    <SettingsSection title={t('crm.emailSync')}>
       <SettingsCard>
         <PersonalEmailsRow />
         <BlockedDomainsRows />

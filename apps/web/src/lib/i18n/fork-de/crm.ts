@@ -1,6 +1,65 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  stagesTitle: 'Phasen',
+  stagesDescription:
+    'Die verfügbaren Phasen für Unternehmen. Neue Pipelines beginnen mit diesen Phasen.',
+  stagesOwnerOnly:
+    'Die verfügbaren Phasen für Unternehmen. Neue Pipelines beginnen mit diesen Phasen. Nur der Teameigentümer kann sie ändern.',
+  stagesAdminOnly:
+    'Die verfügbaren Phasen für Unternehmen. Neue Pipelines beginnen mit diesen Phasen. Nur Teamadmins können sie ändern.',
+  stageName: 'Phasenname',
+  stageNewName: 'Name der neuen Phase',
+  stageAdd: 'Phase hinzufügen',
+  stageRenameNamed: '„{{name}}“ umbenennen',
+  stageSave: 'Phasennamen speichern',
+  stageCancelRename: 'Umbenennen abbrechen',
+  stageMoveUp: 'Nach oben',
+  stageMoveUpNamed: '„{{name}}“ nach oben verschieben',
+  stageMoveDown: 'Nach unten',
+  stageMoveDownNamed: '„{{name}}“ nach unten verschieben',
+  stageReorder: 'Durch Ziehen oder mit den Pfeiltasten neu anordnen',
+  stageReorderNamed:
+    '„{{name}}“ neu anordnen. Verwenden Sie die Pfeiltasten nach oben oder unten.',
+  stageRequired: 'Mindestens eine Phase ist erforderlich',
+  stageDelete: 'Phase löschen',
+  stageDeleteNamed: '„{{name}}“ löschen',
+  stageDeleteDescription:
+    'Unternehmen in der Phase „{{name}}“ erscheinen anschließend unter „Keine Phase“. Pipelines behalten ihre eigenen Phasen.',
+  stagesCustomize: 'Anpassen',
+  stagesReset: 'Phasen zurücksetzen',
+  stagesResetDefaults: 'Auf Standard zurücksetzen',
+  stagesResetDescription:
+    'Ihr Team verwendet wieder die Standardphasen von Macro. Unternehmen behalten ihre gespeicherten Phasenwerte. Phasen mit Standardnamen werden wie bisher angezeigt.',
+  stagesUnavailable:
+    'Die Phasen konnten nicht geladen werden. Laden Sie die Seite erneut.',
+  settingsNoTeam:
+    'Treten Sie einem Team bei oder erstellen Sie eines, um das CRM einzurichten.',
+  emailSync: 'E-Mail-Synchronisierung',
+  excludePersonalEmail: 'Private E-Mail-Adressen ausschließen',
+  excludePersonalEmailDescription:
+    'Personen mit Adressen bei gmail.com, outlook.com und anderen privaten Anbietern werden nicht übernommen. Ist die Einstellung aus, werden sie als Personen ohne Unternehmen hinzugefügt.',
+  excludePersonalEmailAdminOnly:
+    'Personen mit Adressen bei gmail.com, outlook.com und anderen privaten Anbietern werden nicht übernommen. Nur Teamadmins können das ändern.',
+  blockedDomains: 'Blockierte Domains',
+  blockedDomainsDescription:
+    'Diese Ausschlüsse gelten für das Team. Passende E-Mails werden nicht beigesteuert und passende Konversationen im CRM ausgeblendet. Unternehmen, Personen und ihr Archivstatus bleiben unverändert.',
+  blockedDomainsUnavailable:
+    'Die blockierten Domains konnten nicht geladen werden. Laden Sie die Seite erneut.',
+  noBlockedDomains: 'Keine blockierten Domains.',
+  blockDomainsFailed: '{{domains}} konnten nicht blockiert werden.',
+  blockDomainFailed:
+    '{{domain}} konnte nicht blockiert werden. Versuchen Sie es erneut.',
+  unblockDomainFailed:
+    'Die Blockierung von {{domain}} konnte nicht aufgehoben werden. Versuchen Sie es erneut.',
+  retryDomains: 'Fehlgeschlagene Domains erneut versuchen',
+  unblockDomain: 'Blockierung aufheben',
+  unblockNamedDomain: 'Blockierung von {{domain}} aufheben',
+  domainToBlock: 'Zu blockierende Domain',
+  domainInputPlaceholder: 'Domain blockieren, z. B. acme.com',
+  blockDomain: 'Blockieren',
+  blockingDomains: 'Domains werden blockiert…',
+  searchCreators: 'Nach Erstellern suchen…',
   accessDenied: 'Sie haben keinen Zugriff auf das CRM',
   accessDeniedHelp:
     'Bitten Sie einen Team-Admin oder Team-Inhaber, Ihren Zugriff wiederherzustellen.',

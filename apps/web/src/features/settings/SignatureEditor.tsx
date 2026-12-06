@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import 'quill/dist/quill.snow.css';
 import './SignatureEditor.css';
 import { toast } from '@core/component/Toast/Toast';
@@ -164,7 +165,7 @@ export default function SignatureEditor(props: {
         editor.insertEmbed(at, 'image', staticFileIdEndpoint(id), 'user');
         at += 1;
       } catch {
-        toast.failure('Failed to upload image');
+        toast.failure(t('settingsEmail.signatureUploadFailed'));
       }
     }
     if (quill === editor) editor.setSelection(at, 0, 'silent');
@@ -194,7 +195,7 @@ export default function SignatureEditor(props: {
     // Quill still builds the icons/pickers into it and wires the default handlers.
     quill = new Quill(editorEl, {
       theme: 'snow',
-      placeholder: props.placeholder ?? 'Add a signature…',
+      placeholder: props.placeholder ?? t('settingsEmail.signaturePlaceholder'),
       modules: {
         toolbar: {
           container: toolbarEl,
@@ -215,7 +216,10 @@ export default function SignatureEditor(props: {
     quill.enable(!props.disabled);
     quill.root.setAttribute('role', 'textbox');
     quill.root.setAttribute('aria-multiline', 'true');
-    quill.root.setAttribute('aria-label', props.label ?? 'Email signature');
+    quill.root.setAttribute(
+      'aria-label',
+      props.label ?? t('settingsEmail.signatureEditorLabel')
+    );
     setHtml(props.value);
     quill.on('text-change', () => props.onInput(currentHtml()));
     teardownResizer = setupImageResizer(quill);
@@ -274,8 +278,11 @@ export default function SignatureEditor(props: {
     <div class="signature-editor">
       <div ref={toolbarEl}>
         <span class="ql-formats">
-          <Tooltip label="Font" as="span">
-            <select class="ql-font" aria-label="Font">
+          <Tooltip label={t('settingsEmail.signatureFont')} as="span">
+            <select
+              class="ql-font"
+              aria-label={t('settingsEmail.signatureFont')}
+            >
               <For each={FONT_OPTIONS}>
                 {(font) =>
                   font === false ? <option /> : <option value={font} />
@@ -283,8 +290,11 @@ export default function SignatureEditor(props: {
               </For>
             </select>
           </Tooltip>
-          <Tooltip label="Size" as="span">
-            <select class="ql-size" aria-label="Font size">
+          <Tooltip label={t('settingsEmail.signatureSize')} as="span">
+            <select
+              class="ql-size"
+              aria-label={t('settingsEmail.signatureFontSize')}
+            >
               <For each={SIZE_OPTIONS}>
                 {(size) =>
                   size === false ? <option /> : <option value={size} />
@@ -294,32 +304,63 @@ export default function SignatureEditor(props: {
           </Tooltip>
         </span>
         <span class="ql-formats">
-          <ToolbarButton format="bold" label="Bold" shortcut="cmd+b" />
-          <ToolbarButton format="italic" label="Italic" shortcut="cmd+i" />
+          <ToolbarButton
+            format="bold"
+            label={t('settingsEmail.signatureBold')}
+            shortcut="cmd+b"
+          />
+          <ToolbarButton
+            format="italic"
+            label={t('settingsEmail.signatureItalic')}
+            shortcut="cmd+i"
+          />
           <ToolbarButton
             format="underline"
-            label="Underline"
+            label={t('settingsEmail.signatureUnderline')}
             shortcut="cmd+u"
           />
         </span>
         <span class="ql-formats">
-          <Tooltip label="Text color" as="span">
-            <select class="ql-color" aria-label="Text color" />
+          <Tooltip label={t('settingsEmail.signatureTextColor')} as="span">
+            <select
+              class="ql-color"
+              aria-label={t('settingsEmail.signatureTextColor')}
+            />
           </Tooltip>
-          <Tooltip label="Highlight color" as="span">
-            <select class="ql-background" aria-label="Highlight color" />
+          <Tooltip label={t('settingsEmail.signatureHighlightColor')} as="span">
+            <select
+              class="ql-background"
+              aria-label={t('settingsEmail.signatureHighlightColor')}
+            />
           </Tooltip>
         </span>
         <span class="ql-formats">
-          <ToolbarButton format="list" value="ordered" label="Numbered list" />
-          <ToolbarButton format="list" value="bullet" label="Bulleted list" />
+          <ToolbarButton
+            format="list"
+            value="ordered"
+            label={t('settingsEmail.signatureNumberedList')}
+          />
+          <ToolbarButton
+            format="list"
+            value="bullet"
+            label={t('settingsEmail.signatureBulletedList')}
+          />
         </span>
         <span class="ql-formats">
-          <ToolbarButton format="link" label="Link" />
-          <ToolbarButton format="image" label="Image" />
+          <ToolbarButton
+            format="link"
+            label={t('settingsEmail.signatureLink')}
+          />
+          <ToolbarButton
+            format="image"
+            label={t('settingsEmail.signatureImage')}
+          />
         </span>
         <span class="ql-formats">
-          <ToolbarButton format="clean" label="Clear formatting" />
+          <ToolbarButton
+            format="clean"
+            label={t('settingsEmail.signatureClearFormatting')}
+          />
         </span>
       </div>
       <div ref={editorEl} />

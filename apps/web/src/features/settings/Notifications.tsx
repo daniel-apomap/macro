@@ -1,6 +1,7 @@
 import { NotificationSoundSettingsView } from '@app/features/notification-sounds/views/NotificationSoundSettingsView';
 import { useAnalytics } from '@app/lib/analytics/analytics-context';
 import { useFeatureFlag } from '@app/lib/analytics/posthog';
+import { inEnglish, t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import {
   enableAgentNotifications,
@@ -85,7 +86,7 @@ export function Notifications() {
       }
     } catch (error) {
       console.error('Could not update notification permission', error);
-      toast.failure('Could not update notifications. Try again.');
+      toast.failure(t('settingsNotifications.preferencesFailed'));
     } finally {
       setPushPending(false);
     }
@@ -95,7 +96,7 @@ export function Notifications() {
     try {
       await setTypeEnabled.mutateAsync({ type, enabled });
     } catch {
-      toast.failure('Could not update notification preference');
+      toast.failure(t('settingsNotifications.preferenceFailed'));
     }
   };
 
@@ -103,45 +104,52 @@ export function Notifications() {
     try {
       await unmuteItem.mutateAsync(item);
     } catch {
-      toast.failure('Could not unmute item');
+      toast.failure(t('settingsNotifications.unmuteFailed'));
     }
   };
 
-  const pushLabel = isNativeMobilePlatform()
-    ? 'Mobile notifications'
-    : 'Desktop notifications';
-  const pushDescription = isNativeMobilePlatform()
-    ? 'Receive push notifications on this device'
-    : 'Receive notifications on this browser or desktop app';
+  const pushLabel = () =>
+    isNativeMobilePlatform()
+      ? t('settingsNotifications.mobile')
+      : t('settingsNotifications.desktop');
+  const pushDescription = () =>
+    isNativeMobilePlatform()
+      ? t('settingsNotifications.mobileDescription')
+      : t('settingsNotifications.desktopDescription');
 
   return (
     <SettingsPage
-      title="Notifications"
-      description="Choose when you'll be notified. Inbox items always arrive unless you mute a type or an item."
+      title={t('settingsNav.tabNotifications')}
+      description={t('settingsNotifications.pageDescription')}
     >
-      <SettingsSection title="Delivery">
+      <SettingsSection
+        title={t('settingsNotifications.delivery')}
+        target="Delivery"
+      >
         <SettingsCard>
           <SettingsRow
-            label="Inbox"
-            description="Always on for types you have not muted"
+            label={t('settingsNotifications.inbox')}
+            description={t('settingsNotifications.inboxDescription')}
           >
-            <span class="text-sm text-ink-muted">Always on</span>
+            <span class="text-sm text-ink-muted">
+              {t('settingsNotifications.alwaysOn')}
+            </span>
           </SettingsRow>
           <Show
             when={platformSettings.isSupported && platformSettings}
             fallback={
-              <SettingsRow label={pushLabel} description={pushDescription}>
+              <SettingsRow label={pushLabel()} description={pushDescription()}>
                 <span class="text-sm text-ink-muted">
-                  Not supported on this device
+                  {t('settingsNotifications.unsupported')}
                 </span>
               </SettingsRow>
             }
           >
             {(settings) => (
-              <SettingsRow label={pushLabel} description={pushDescription}>
+              <SettingsRow label={pushLabel()} description={pushDescription()}>
                 <ToggleSwitch
                   size="md"
-                  label={pushLabel}
+                  label={pushLabel()}
                   labelClass="sr-only"
                   checked={settings().isEnabled()}
                   disabled={pushPending()}
@@ -153,8 +161,9 @@ export function Notifications() {
             )}
           </Show>
           <SettingsRow
-            label="Email digest"
-            description="A periodic email of unread notifications. Inbox items are unchanged."
+            label={t('settingsNotifications.digest')}
+            target="Email digest"
+            description={t('settingsNotifications.digestDescription')}
           >
             <ToggleSwitch
               size="md"
@@ -172,7 +181,10 @@ export function Notifications() {
 
       <For each={NOTIFICATION_EVENT_GROUPS}>
         {(group) => (
-          <SettingsSection title={group.label}>
+          <SettingsSection
+            title={group.label}
+            target={inEnglish(() => group.label)}
+          >
             <SettingsCard>
               <For
                 each={listedNotificationEvents(group, {
@@ -210,12 +222,13 @@ export function Notifications() {
       </Show>
 
       <SettingsSection
-        title="Snoozed items"
-        description="Notifications pause until the time you choose. Items stay visible in your inbox."
+        title={t('settingsNotifications.snoozedItems')}
+        target="Snoozed items"
+        description={t('settingsNotifications.snoozedItemsDescription')}
       >
         <SettingsCard>
           <Show when={mutedEntitiesQuery.isError}>
-            <SettingsRow label="Could not load snoozed items">
+            <SettingsRow label={t('settingsNotifications.snoozedUnavailable')}>
               <button
                 type="button"
                 onClick={() =>
@@ -225,7 +238,7 @@ export function Notifications() {
                   )
                 }
               >
-                Retry
+                {t('common.retry')}
               </button>
             </SettingsRow>
           </Show>
@@ -235,7 +248,9 @@ export function Notifications() {
             }
             fallback={
               !mutedEntitiesQuery.isError && (
-                <SettingsRow label="Loading snoozed items…" />
+                <SettingsRow
+                  label={t('settingsNotifications.loadingSnoozed')}
+                />
               )
             }
           >
@@ -243,8 +258,10 @@ export function Notifications() {
               when={snoozedEntities().length > 0}
               fallback={
                 <SettingsRow
-                  label="Nothing snoozed"
-                  description="Right-click an item or use the command menu and choose Snooze notifications."
+                  label={t('settingsNotifications.emptySnoozed')}
+                  description={t(
+                    'settingsNotifications.emptySnoozedDescription'
+                  )}
                 />
               }
             >
@@ -269,8 +286,8 @@ export function Notifications() {
 
       <Show when={mentionsOnlyEntities().length > 0}>
         <SettingsSection
-          title="Mentions only"
-          description="These channels notify you only when someone @mentions you."
+          title={t('settingsNotifications.mentionsOnly')}
+          description={t('settingsNotifications.mentionsOnlyDescription')}
         >
           <SettingsCard>
             <For each={mentionsOnlyEntities()}>
@@ -289,16 +306,17 @@ export function Notifications() {
       </Show>
 
       <SettingsSection
-        title="Muted items"
-        description="These items will not send you notifications."
+        title={t('settingsNotifications.mutedItems')}
+        target="Muted items"
+        description={t('settingsNotifications.mutedItemsDescription')}
       >
         <SettingsCard>
           <Show
             when={permanentlyMutedEntities().length > 0}
             fallback={
               <SettingsRow
-                label="Nothing muted"
-                description="Items you mute stop sending notifications."
+                label={t('settingsNotifications.emptyMuted')}
+                description={t('settingsNotifications.emptyMutedDescription')}
               />
             }
           >

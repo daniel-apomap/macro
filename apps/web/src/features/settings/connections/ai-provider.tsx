@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { createConnectAction } from '@core/connectors/connect-action';
 import { fireAndForget } from '@core/util/fireAndForget';
@@ -38,16 +39,19 @@ function statusIndicator(status: CapabilityStatus): {
   return match(status)
     .with('connected', () => ({
       state: 'connected' as const,
-      label: 'Connected',
+      label: t('settingsIntegrations.connected'),
     }))
-    .with('off', () => ({ state: 'disconnected' as const, label: 'Disabled' }))
+    .with('off', () => ({
+      state: 'disconnected' as const,
+      label: t('settingsIntegrations.disabled'),
+    }))
     .with('action-required', () => ({
       state: 'attention' as const,
-      label: 'Needs reconnecting',
+      label: t('settingsIntegrations.needsReconnect'),
     }))
     .with('not-connected', () => ({
       state: 'disconnected' as const,
-      label: 'Not connected',
+      label: t('settingsIntegrations.notConnected'),
     }))
     .exhaustive();
 }
@@ -73,7 +77,10 @@ export function AiProviderPage(props: {
   const { connect, busy } = createConnectAction({
     key: () => key,
     name: () => copy.title,
-    onConnected: () => toast.success(`${copy.title} connected`),
+    onConnected: () =>
+      toast.success(
+        t('settingsIntegrations.connectedNamed', { app: copy.title })
+      ),
   });
 
   const [disconnect, setDisconnect] = createSignal<DisconnectConfirm | null>(
@@ -83,24 +90,30 @@ export function AiProviderPage(props: {
   const setEnabled = (enabled: boolean) =>
     update.mutate(
       { key, enabled },
-      { onError: () => toast.failure('Failed to update connector') }
+      {
+        onError: () =>
+          toast.failure(t('settingsIntegrations.updateConnectorFailed')),
+      }
     );
 
   const askDisconnect = () =>
     setDisconnect({
-      title: 'Disconnect from Macro',
+      title: t('settingsIntegrations.disconnectFromMacro'),
       // GitHub's connection is the account link, which other features use.
       body:
         props.provider === 'github'
-          ? 'Disconnect GitHub? This unlinks your GitHub account from Macro, which pull request features also use.'
-          : `Disconnect ${copy.title}?`,
+          ? t('settingsIntegrations.githubDisconnect')
+          : t('settingsIntegrations.disconnectNamed', { app: copy.title }),
       onConfirm: () =>
         remove.mutate(
           { key },
           {
             onSuccess: () =>
-              toast.success(`Disconnected ${copy.title} from Macro`),
-            onError: () => toast.failure('Failed to disconnect'),
+              toast.success(
+                t('settingsIntegrations.disconnectedNamed', { app: copy.title })
+              ),
+            onError: () =>
+              toast.failure(t('settingsIntegrations.disconnectFailed')),
           }
         ),
     });
@@ -113,9 +126,9 @@ export function AiProviderPage(props: {
       icon={providerIcon(props.provider)}
       description={copy.outcome}
       onBack={view.closeProvider}
-      backLabel="Integrations"
+      backLabel={t('settingsIntegrations.integrations')}
     >
-      <SettingsSection title="Macro AI">
+      <SettingsSection title={t('settingsIntegrations.macroAi')}>
         <SettingsCard>
           <IntegrationRow
             icon={providerIcon(props.provider)}

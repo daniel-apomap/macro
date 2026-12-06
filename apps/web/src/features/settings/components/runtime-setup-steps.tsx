@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import ArrowUpRightIcon from '@icon/system/regular/arrow-up-right.svg';
 import { cn } from '@ui';
 import type { JSX } from 'solid-js';
@@ -72,37 +73,37 @@ function SetupCommand(props: { prompt: string; command: string }) {
 /** Installation instructions surrounding the live pairing-code form. */
 export function RuntimeSetupSteps(props: { children: JSX.Element }) {
   return (
-    <ol aria-label="Machine setup steps" class="list-none">
-      <SetupStep number={1} title="Install macrod">
-        <p>On macOS or Linux, run in a terminal:</p>
+    <ol
+      aria-label={t('settingsAgentManagement.machineSetup')}
+      class="list-none"
+    >
+      <SetupStep number={1} title={t('settingsAgentManagement.installMacrod')}>
+        <p>{t('settingsAgentManagement.terminalCommand')}</p>
         <SetupCommand
           prompt="$"
           command={`curl -fsSL ${INSTALL_SCRIPT_BASE}/install.sh | sh`}
         />
-        <p>On Windows, run in PowerShell:</p>
+        <p>{t('settingsAgentManagement.powerShellCommand')}</p>
         <SetupCommand
           prompt=">"
           command={`irm ${INSTALL_SCRIPT_BASE}/install.ps1 | iex`}
         />
-        <p>Run it again later to update macrod.</p>
+        <p>{t('settingsAgentManagement.updateMacrod')}</p>
       </SetupStep>
-      <SetupStep number={2} title="Run macrod">
-        <p>
-          Open a terminal in the folder where macrod should keep its
-          configuration and run:
-        </p>
+      <SetupStep number={2} title={t('settingsAgentManagement.runMacrod')}>
+        <p>{t('settingsAgentManagement.startCommand')}</p>
         <SetupCommand prompt="$" command="macrod" />
         <p>
-          Choose your agent, workspace, and access in Quickstart, then select{' '}
-          <span class="font-medium text-ink">Create and pair</span>. Keep macrod
-          running.
+          {t('settingsAgentManagement.runQuickstart', {
+            action: 'Create and pair',
+          })}
         </p>
       </SetupStep>
-      <SetupStep number={3} title="Enter your pairing code">
-        <p>
-          Enter the device code from your terminal to review and connect this
-          machine.
-        </p>
+      <SetupStep
+        number={3}
+        title={t('settingsAgentManagement.enterPairingCode')}
+      >
+        <p>{t('settingsAgentManagement.terminalPairingCode')}</p>
         {props.children}
       </SetupStep>
     </ol>

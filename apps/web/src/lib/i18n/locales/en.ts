@@ -47,12 +47,21 @@ import routinesList from './en/routines-list';
 import runtimeSharing from './en/runtime-sharing';
 import searchOperators from './en/search-operators';
 import searchResults from './en/search-results';
+import settingsAgentManagement from './en/settings-agent-management';
+import settingsAppearance from './en/settings-appearance';
 import settingsBilling from './en/settings-billing';
+import settingsBots from './en/settings-bots';
+import settingsCalendar from './en/settings-calendar';
+import settingsCredentials from './en/settings-credentials';
 import settingsDownloads from './en/settings-downloads';
 import settingsEmail from './en/settings-email';
+import settingsIntegrations from './en/settings-integrations';
 import settingsLanguage from './en/settings-language';
 import settingsNativeApp from './en/settings-native-app';
 import settingsNav from './en/settings-nav';
+import settingsNotifications from './en/settings-notifications';
+import settingsShortcuts from './en/settings-shortcuts';
+import settingsTags from './en/settings-tags';
 import slidePanels from './en/slide-panels';
 import slideRibbon from './en/slide-ribbon';
 import slidesEditor from './en/slides-editor';
@@ -64,6 +73,7 @@ import tabs from './en/tabs';
 import taskDates from './en/task-dates';
 import teamAgents from './en/team-agents';
 import teamMembers from './en/team-members';
+import teamSettings from './en/team-settings';
 import timeTracking from './en/time-tracking';
 import tutorials from './en/tutorials';
 import video from './en/video';
@@ -129,8 +139,11 @@ export default {
   routineMenu,
   routineSuggestions,
   routinesList,
+  settingsAgentManagement,
   settingsBilling,
+  settingsBots,
   settingsEmail,
+  settingsIntegrations,
   runtimeSharing,
   searchOperators,
   searchResults,
@@ -138,6 +151,7 @@ export default {
   settingsNativeApp,
   settingsDownloads,
   settingsNav,
+  settingsShortcuts,
   slidePanels,
   slideRibbon,
   slidesEditor,
@@ -148,6 +162,7 @@ export default {
   taskDates,
   teamAgents,
   teamMembers,
+  teamSettings,
   timeTracking,
   tutorials,
   video,
@@ -160,4 +175,9 @@ export default {
   workspaceHome,
   workspaceProfiles,
   workspaceTasks,
+  settingsCalendar,
+  settingsCredentials,
+  settingsNotifications,
+  settingsTags,
+  settingsAppearance,
 };

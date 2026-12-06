@@ -36,17 +36,18 @@ export function EmailSettings(props: { displayOptions: boolean }) {
   const isAvailable = useSettingsTabAvailable();
   return (
     <SettingsPage
-      title="Email"
-      description="Manage your inboxes and the signature you send with each account."
+      title={t('settingsNav.tabEmail')}
+      description={t('settingsEmail.pageDescription')}
     >
       <SettingsSection
-        title="Accounts"
-        description="Connect email accounts and manage their sync with Macro."
+        title={t('settingsEmail.accounts')}
+        target="Accounts"
+        description={t('settingsEmail.accountsDescription')}
       >
         <Suspense
           fallback={
             <p role="status" class="text-sm text-ink-muted">
-              Loading accounts…
+              {t('settingsEmail.loadingAccounts')}
             </p>
           }
         >
@@ -66,13 +67,14 @@ export function EmailSettings(props: { displayOptions: boolean }) {
         <EmailBehaviorOptions />
       </SettingsSection>
       <SettingsSection
-        title="Signatures"
-        description="Create a signature for each email account and preview it before sending."
+        title={t('settingsEmail.signatures')}
+        target="Signatures"
+        description={t('settingsEmail.signaturesDescription')}
       >
         <Suspense
           fallback={
             <p role="status" class="text-sm text-ink-muted">
-              Loading signatures…
+              {t('settingsEmail.loadingSignatures')}
             </p>
           }
         >
@@ -80,13 +82,13 @@ export function EmailSettings(props: { displayOptions: boolean }) {
         </Suspense>
       </SettingsSection>
       <SettingsSection
-        title="Read receipts"
-        description="See when recipients open messages you send."
+        title={t('settingsEmail.readReceipts')}
+        description={t('settingsEmail.readReceiptsDescription')}
       >
         <Suspense
           fallback={
             <p role="status" class="text-sm text-ink-muted">
-              Loading accounts…
+              {t('settingsEmail.loadingAccounts')}
             </p>
           }
         >
@@ -94,35 +96,35 @@ export function EmailSettings(props: { displayOptions: boolean }) {
         </Suspense>
       </SettingsSection>
       <Show when={isAvailable('Notifications') || isAvailable('Calendar')}>
-        <SettingsSection title="Related settings">
+        <SettingsSection title={t('settingsEmail.relatedSettings')}>
           <SettingsCard>
             <Show when={isAvailable('Notifications')}>
               <SettingsRow
                 stackOnNarrow
-                label="Email notifications"
-                description="Choose your email alerts and digest delivery."
+                label={t('settingsEmail.emailNotifications')}
+                description={t('settingsEmail.emailNotificationsDescription')}
               >
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => openSettings('Notifications')}
                 >
-                  Manage notifications
+                  {t('settingsEmail.manageNotifications')}
                 </Button>
               </SettingsRow>
             </Show>
             <Show when={isAvailable('Calendar')}>
               <SettingsRow
                 stackOnNarrow
-                label="Calendars"
-                description="Manage the calendars connected to your email accounts."
+                label={t('settingsEmail.calendars')}
+                description={t('settingsEmail.calendarsDescription')}
               >
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => openSettings('Calendar')}
                 >
-                  Manage calendars
+                  {t('settingsEmail.manageCalendars')}
                 </Button>
               </SettingsRow>
             </Show>
@@ -187,12 +189,12 @@ function EmailSignatures() {
       when={!query.isError}
       fallback={
         <SettingsCard>
-          <SettingsRow label="Couldn't load signatures">
+          <SettingsRow label={t('settingsEmail.signaturesUnavailable')}>
             <Button
               variant="secondary"
               onClick={() => fireAndForget(query.refetch(), 'email-settings')}
             >
-              Try again
+              {t('common.tryAgain')}
             </Button>
           </SettingsRow>
         </SettingsCard>
@@ -202,7 +204,7 @@ function EmailSignatures() {
         when={!query.isPending}
         fallback={
           <p role="status" class="text-sm text-ink-muted">
-            Loading signatures…
+            {t('settingsEmail.loadingSignatures')}
           </p>
         }
       >
@@ -210,7 +212,7 @@ function EmailSignatures() {
           each={links()}
           fallback={
             <SettingsCard>
-              <SettingsRow label="Connect an email account above to add a signature." />
+              <SettingsRow label={t('settingsEmail.connectForSignature')} />
             </SettingsCard>
           }
         >
@@ -218,7 +220,7 @@ function EmailSignatures() {
             <Suspense
               fallback={
                 <p role="status" class="text-sm text-ink-muted">
-                  Loading signature…
+                  {t('settingsEmail.loadingSignature')}
                 </p>
               }
             >
@@ -244,7 +246,7 @@ function EmailReadReceipts() {
       when={!query.isPending}
       fallback={
         <p role="status" class="text-sm text-ink-muted">
-          Loading accounts…
+          {t('settingsEmail.loadingAccounts')}
         </p>
       }
     >
@@ -252,12 +254,12 @@ function EmailReadReceipts() {
         when={query.data}
         fallback={
           <SettingsCard>
-            <SettingsRow label="Couldn't load accounts">
+            <SettingsRow label={t('settingsEmail.accountsUnavailable')}>
               <Button
                 variant="outline"
                 onClick={() => fireAndForget(query.refetch(), 'email-settings')}
               >
-                Try again
+                {t('common.tryAgain')}
               </Button>
             </SettingsRow>
           </SettingsCard>
@@ -267,7 +269,7 @@ function EmailReadReceipts() {
           <For
             each={links()}
             fallback={
-              <SettingsRow label="Connect an email account above to use read receipts." />
+              <SettingsRow label={t('settingsEmail.connectForReadReceipts')} />
             }
           >
             {(link) => <ReadReceiptsRow link={link} />}
@@ -284,7 +286,9 @@ function ReadReceiptsRow(props: { link: EmailLink }) {
     <SettingsRow label={props.link.email_address}>
       <ToggleSwitch
         size="md"
-        label={`Read receipts for ${props.link.email_address}`}
+        label={t('settingsEmail.readReceiptsFor', {
+          email: props.link.email_address,
+        })}
         labelClass="sr-only"
         checked={props.link.settings.read_receipts_enabled ?? true}
         disabled={updateSettings.isPending}
@@ -294,7 +298,10 @@ function ReadReceiptsRow(props: { link: EmailLink }) {
               linkId: props.link.id,
               settings: { read_receipts_enabled: checked },
             },
-            { onError: () => toast.failure('Failed to update read receipts.') }
+            {
+              onError: () =>
+                toast.failure(t('settingsEmail.readReceiptsFailed')),
+            }
           )
         }
       />

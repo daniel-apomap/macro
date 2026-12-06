@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { SYSTEM_PROPERTY_IDS } from '@property/constants';
 import { DataType } from '@service-storage/generated/schemas/dataType';
 import { EntityType } from '@service-storage/generated/schemas/entityType';
@@ -27,7 +28,9 @@ const COLUMN_WIDTHS: Record<TaskGridColumnId, string> = {
 
 export const TASK_DUE_DATE_COLUMN = {
   id: 'dueDate',
-  label: 'Due date',
+  get label() {
+    return t('viewMenus.dueDate');
+  },
   defId: SYSTEM_PROPERTY_IDS.DUE_DATE,
   dataType: DataType.DATE,
   isMultiSelect: false,
@@ -37,7 +40,9 @@ export const TASK_DUE_DATE_COLUMN = {
 export const TASK_GRID_COLUMNS = [
   {
     id: 'status',
-    label: 'Status',
+    get label() {
+      return t('viewMenus.status');
+    },
     defId: SYSTEM_PROPERTY_IDS.STATUS,
     dataType: DataType.SELECT_STRING,
     isMultiSelect: false,
@@ -47,7 +52,9 @@ export const TASK_GRID_COLUMNS = [
   },
   {
     id: 'priority',
-    label: 'Priority',
+    get label() {
+      return t('viewMenus.priority');
+    },
     defId: SYSTEM_PROPERTY_IDS.PRIORITY,
     dataType: DataType.SELECT_STRING,
     isMultiSelect: false,
@@ -58,7 +65,9 @@ export const TASK_GRID_COLUMNS = [
   TASK_DUE_DATE_COLUMN,
   {
     id: 'assignees',
-    label: 'Assignees',
+    get label() {
+      return t('workspaceTasks.assignees');
+    },
     defId: SYSTEM_PROPERTY_IDS.ASSIGNEES,
     dataType: DataType.ENTITY,
     isMultiSelect: true,
@@ -70,7 +79,9 @@ export const TASK_GRID_COLUMNS = [
 /** The task's project, shown only while Projects is enabled. */
 export const TASK_PROJECT_COLUMN = {
   id: 'initiative',
-  label: 'Project',
+  get label() {
+    return t('tabs.projectFallbackName');
+  },
   defId: SYSTEM_PROPERTY_IDS.PROJECT,
   dataType: DataType.ENTITY,
   isMultiSelect: false,

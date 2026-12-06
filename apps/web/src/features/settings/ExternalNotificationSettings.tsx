@@ -1,7 +1,6 @@
+import { t } from '@app/lib/i18n';
 import { ToggleSwitch } from '@ui';
 import { SettingsCard, SettingsRow, SettingsSection } from './primitives';
-
-export const WHATSAPP_ON_MOBILE_LABEL = 'WhatsApp on mobile';
 
 /** Delivery of messages from chats in other apps, such as linked WhatsApp. */
 export function ExternalNotificationSettings(props: {
@@ -10,15 +9,16 @@ export function ExternalNotificationSettings(props: {
   onWhatsappOnMobileChange: (enabled: boolean) => void;
 }) {
   return (
-    <SettingsSection title="External">
+    <SettingsSection title={t('settingsNotifications.external')}>
       <SettingsCard>
         <SettingsRow
-          label={WHATSAPP_ON_MOBILE_LABEL}
-          description="Push WhatsApp messages to the Macro mobile app. Turn off if the WhatsApp app already alerts you. Desktop notifications and Inbox are unchanged."
+          label={t('settingsNotifications.whatsappMobile')}
+          target="WhatsApp on mobile"
+          description={t('settingsNotifications.whatsappMobileDescription')}
         >
           <ToggleSwitch
             size="md"
-            label={WHATSAPP_ON_MOBILE_LABEL}
+            label={t('settingsNotifications.whatsappMobile')}
             labelClass="sr-only"
             checked={props.whatsappOnMobile}
             disabled={props.disabled}

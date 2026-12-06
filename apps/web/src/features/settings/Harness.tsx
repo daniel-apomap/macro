@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { useCodexAgentsAccess } from '@core/codex/flag';
 import { toast } from '@core/component/Toast/Toast';
 import { MACRO_HARNESS_NAME } from '@core/constant/macroAgent';
@@ -135,7 +136,7 @@ export function Harness(
     try {
       await deleteHarnessMutation.mutateAsync({ harnessId: current.id });
       setRemovingHarness(undefined);
-      toast.success('Machine removed');
+      toast.success(t('settingsAgentManagement.machineRemoved'));
     } catch (error) {
       if (thrownResultErrorHasCode(error, 'NOT_FOUND')) {
         // Already gone, e.g. removed elsewhere: the list just needs to catch up.
@@ -143,7 +144,9 @@ export function Harness(
         fireAndForget(invalidateHarnesses(), 'harness-settings');
         return;
       }
-      toast.failure(failureMessage(error, 'Failed to remove machine'));
+      toast.failure(
+        failureMessage(error, t('settingsAgentManagement.machineRemoveFailed'))
+      );
     } finally {
       setRemoving(false);
     }
@@ -190,10 +193,10 @@ export function Harness(
       <Show when={!pairingDialog()}>
         <SettingsSearchTarget result={highlight()}>
           <SettingsPage
-            title="Machines"
-            description="Providers and machines your agents can run on."
+            title={t('settingsNav.tabRuntimes')}
+            description={t('settingsAgentManagement.machinesDescription')}
             onBack={props.onBack}
-            backLabel={props.backLabel ?? 'Agents'}
+            backLabel={props.backLabel ?? t('settingsNav.tabAgents')}
             actions={
               <Button
                 variant="primary"
@@ -201,7 +204,7 @@ export function Harness(
                 onClick={() => setPairingDialog({})}
               >
                 <PlusIcon class="size-3 touch:size-6 shrink-0 pointer-events-none" />
-                New machine
+                {t('settingsAgentManagement.newMachine')}
               </Button>
             }
           >
@@ -243,7 +246,7 @@ export function Harness(
             />
             <div>
               <h2 class="mb-3 px-6 text-sm font-semibold text-ink">
-                Built-in machines
+                {t('settingsAgentManagement.builtInMachines')}
               </h2>
               <SettingsCard inset="wide">
                 <MachineSection>
@@ -256,12 +259,11 @@ export function Harness(
                         {MACRO_HARNESS_NAME}
                       </h2>
                       <span class="inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-md bg-success-bg px-2 text-[11px]/none font-medium text-success">
-                        Built in
+                        {t('settingsAgentManagement.builtIn')}
                       </span>
                     </div>
                     <p class="mt-1 text-sm text-ink-muted">
-                      Macro in house fast and powerful agent. Uses official
-                      Macro tools and MCPs to get the job done.
+                      {t('settingsAgentManagement.macroMachineDescription')}
                     </p>
                   </div>
                 </MachineSection>
@@ -441,7 +443,9 @@ function HarnessRenameDialog(props: {
       });
       props.onClose();
     } catch (error) {
-      toast.failure(failureMessage(error, 'Failed to rename machine'));
+      toast.failure(
+        failureMessage(error, t('settingsAgentManagement.machineRenameFailed'))
+      );
     }
   };
 
@@ -458,7 +462,7 @@ function HarnessRenameDialog(props: {
       <Panel depth={2} class="rounded-xl text-ink">
         <Panel.Header class="px-5 py-3">
           <Dialog.Title class="text-sm font-semibold">
-            Rename machine
+            {t('settingsAgentManagement.renameMachine')}
           </Dialog.Title>
         </Panel.Header>
         <form
@@ -469,7 +473,7 @@ function HarnessRenameDialog(props: {
         >
           <Panel.Body class="flex flex-col gap-1.5 p-5">
             <label for="harness-rename" class="text-xs font-medium text-ink">
-              Name
+              {t('settingsCredentials.name')}
             </label>
             <Input
               id="harness-rename"
@@ -488,7 +492,7 @@ function HarnessRenameDialog(props: {
               disabled={patchHarness.isPending}
               onClick={props.onClose}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               type="submit"
@@ -496,7 +500,9 @@ function HarnessRenameDialog(props: {
               size="sm"
               disabled={!canSave()}
             >
-              {patchHarness.isPending ? 'Saving…' : 'Save'}
+              {patchHarness.isPending
+                ? t('appearance.saving')
+                : t('workspaceComms.save')}
             </Button>
           </Panel.Footer>
         </form>
@@ -522,13 +528,14 @@ function HarnessRemoveDialog(props: {
       <Panel depth={2} class="rounded-xl text-ink">
         <Panel.Header class="px-5 py-3">
           <Dialog.Title class="text-sm font-semibold">
-            Remove {props.harnessName}?
+            {t('settingsAgentManagement.removeMachineNamed', {
+              name: props.harnessName,
+            })}
           </Dialog.Title>
         </Panel.Header>
         <Panel.Body class="p-5">
           <Dialog.Description class="text-sm leading-5 text-ink-muted">
-            Agents using this machine will stop running until it's reconnected.
-            macrod on it will need to pair again.
+            {t('settingsAgentManagement.removeMachineDescription')}
           </Dialog.Description>
         </Panel.Body>
         <Panel.Footer class="justify-end gap-2 px-5 py-3">
@@ -539,7 +546,7 @@ function HarnessRemoveDialog(props: {
             disabled={props.pending}
             onClick={props.onClose}
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             type="button"
@@ -548,7 +555,9 @@ function HarnessRemoveDialog(props: {
             disabled={props.pending}
             onClick={props.onConfirm}
           >
-            {props.pending ? 'Removing…' : 'Remove machine'}
+            {props.pending
+              ? t('settingsAgentManagement.removingMachine')
+              : t('settingsAgentManagement.removeMachine')}
           </Button>
         </Panel.Footer>
       </Panel>

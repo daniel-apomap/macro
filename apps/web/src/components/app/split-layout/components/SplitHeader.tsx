@@ -178,7 +178,9 @@ function SplitDriveReturnButton() {
     if (typeof label === 'string') return label;
 
     const driveState = state?.['drive.view.v2'] as DriveState | undefined;
-    return driveState ? driveLocationLabel(driveState.location) : 'My Files';
+    return driveLocationLabel(
+      driveState?.location ?? { kind: 'tab', tab: 'owned' }
+    );
   };
   const returnToDrive = () => {
     if (panel.handle.goBackTo(isDrive)) return;

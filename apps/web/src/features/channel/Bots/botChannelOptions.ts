@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { DirectoryChannel } from '@queries/channel/directory-core';
 
 /** A channel a bot can belong to, as shown in bot settings pickers. */
@@ -19,7 +20,7 @@ export function botAssignableChannelOptions(
     )
     .map((channel) => ({
       id: channel.id,
-      name: channel.name?.trim() || 'Unnamed channel',
+      name: channel.name?.trim() || t('settingsBots.unnamedChannel'),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import CaretUpIcon from '@icon/system/regular/caret-up.svg';
 import { Button } from '@ui';
 import { CollapseTransition } from '@ui/components/CollapseTransition';
@@ -17,7 +18,7 @@ export function BotAdvancedSection(props: { children: JSX.Element }) {
         aria-controls={contentId}
         onClick={() => setOpen((value) => !value)}
       >
-        Advanced
+        {t('settingsBots.advanced')}
         <CaretUpIcon
           class="transition-transform size-3.5 touch:size-6 shrink-0 pointer-events-none"
           classList={{ 'rotate-180': open() }}

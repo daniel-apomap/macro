@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { useSettingsState } from '@core/constant/SettingsState';
 import { useSettingsTabAvailable } from '@core/constant/settingsTabsConfig';
 import { createSignal, Show } from 'solid-js';
@@ -26,7 +27,7 @@ export function IntegrationsPage() {
     >
       <Harness
         onBack={() => setShowLocalAgents(false)}
-        backLabel="Integrations"
+        backLabel={t('settingsNav.tabIntegrations')}
       />
     </Show>
   );

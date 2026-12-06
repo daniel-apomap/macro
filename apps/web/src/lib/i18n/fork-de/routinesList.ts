@@ -8,6 +8,7 @@ export default {
   create: 'Routine erstellen',
   search: 'Routinen suchen',
   loadFailed: 'Die Routinen konnten nicht geladen werden.',
+  updateFailed: 'Routine konnte nicht aktualisiert werden',
   retry: 'Erneut versuchen',
   activity: 'Bei einem Ereignis',
   schedule: 'Nach Zeitplan',

@@ -1,5 +1,6 @@
 import { rowPillClasses } from '@app/features/entity/components/row-pill';
 import { TAG_COLORS } from '@app/features/property/tags/tagColors';
+import { t } from '@app/lib/i18n';
 import { Badge, cn, TagDot } from '@ui';
 import { type Component, For, type JSX, Show } from 'solid-js';
 import { match } from 'ts-pattern';
@@ -19,6 +20,7 @@ export type IntegrationKind = 'native' | 'mcp';
 export type IntegrationItem = {
   id: string;
   name: string;
+  target?: string;
   /** Shown right after the name, e.g. a Beta badge. */
   badge?: JSX.Element;
   kind: IntegrationKind;
@@ -55,15 +57,42 @@ function categoryColor(category: string): string {
   return TAG_COLORS[hash % TAG_COLORS.length];
 }
 
+function categoryLabel(category: string): string {
+  switch (category) {
+    case 'Email':
+      return t('settingsNav.tabEmail');
+    case 'Calendar':
+      return t('settingsNav.tabCalendar');
+    case 'Chat':
+      return t('settingsIntegrations.categoryChat');
+    case 'Tasks':
+      return t('settingsIntegrations.categoryTasks');
+    case 'Code':
+      return t('settingsIntegrations.categoryCode');
+    case 'Docs':
+      return t('settingsIntegrations.categoryDocs');
+    case 'Meetings':
+      return t('settingsIntegrations.categoryMeetings');
+    case 'AI apps':
+      return t('settingsIntegrations.categoryAi');
+    case 'Agent tools':
+      return t('settingsIntegrations.categoryTools');
+    case 'Custom MCP':
+      return t('settingsIntegrations.categoryCustomMcp');
+    default:
+      return category;
+  }
+}
+
 function statusWord(
   status: IntegrationStatus,
   label: string | undefined
 ): string | undefined {
   if (label) return label;
   return match(status)
-    .with('connected', () => 'Connected')
-    .with('attention', () => 'Needs attention')
-    .with('disconnected', () => 'Off')
+    .with('connected', () => t('settingsIntegrations.connected'))
+    .with('attention', () => t('settingsIntegrations.needsAttention'))
+    .with('disconnected', () => t('settingsIntegrations.off'))
     .with('available', () => undefined)
     .exhaustive();
 }
@@ -75,7 +104,12 @@ export function matchesIntegration(
 ): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
-  return [item.name, item.description, ...item.categories]
+  return [
+    item.name,
+    item.description,
+    ...item.categories,
+    ...item.categories.map(categoryLabel),
+  ]
     .join(' ')
     .toLowerCase()
     .includes(needle);
@@ -86,9 +120,12 @@ export function CategoryTags(props: { categories: string[] }) {
     <div class="flex min-w-0 items-center gap-1 overflow-hidden">
       <For each={props.categories}>
         {(category) => (
-          <span title={category} class={rowPillClasses('max-w-full shrink')}>
+          <span
+            title={categoryLabel(category)}
+            class={rowPillClasses('max-w-full shrink')}
+          >
             <TagDot fill={categoryColor(category)} size="sm" />
-            <span class="min-w-0 truncate">{category}</span>
+            <span class="min-w-0 truncate">{categoryLabel(category)}</span>
           </span>
         )}
       </For>
@@ -131,7 +168,7 @@ export function IntegrationsTable(props: {
   return (
     <div
       role="table"
-      aria-label="Integrations"
+      aria-label={t('settingsNav.tabIntegrations')}
       class="@container/integrations -mx-3 flex min-w-0 flex-col"
     >
       <IntegrationsListHeader />
@@ -152,15 +189,15 @@ function IntegrationsListHeader() {
       role="row"
       class="h-8 border-b border-ink/5 px-3 text-xs font-medium text-ink-extra-muted"
     >
-      <span role="columnheader">Name</span>
+      <span role="columnheader">{t('settingsCredentials.name')}</span>
       <span role="columnheader" class="hidden @[860px]/integrations:block">
-        Category
+        {t('settingsIntegrations.category')}
       </span>
       <span role="columnheader" class="hidden @[640px]/integrations:block">
-        Status
+        {t('settingsIntegrations.status')}
       </span>
       <span role="columnheader" class="sr-only">
-        Actions
+        {t('settingsIntegrations.actions')}
       </span>
     </Columns>
   );
@@ -169,6 +206,7 @@ function IntegrationsListHeader() {
 export function IntegrationListRow(props: {
   icon: JSX.Element;
   name: string;
+  target?: string;
   /** Shown right after the name, e.g. a Beta badge. */
   badge?: JSX.Element;
   kind: IntegrationKind;
@@ -186,7 +224,7 @@ export function IntegrationListRow(props: {
   return (
     <Columns
       role="row"
-      target={props.name}
+      target={props.target ?? props.name}
       class="min-h-14 rounded-lg px-3 py-2 text-sm not-touch:hover:bg-list-hover focus-within:bg-list-hover"
     >
       <div role="cell" class="flex min-w-0 items-center gap-3">
@@ -219,11 +257,11 @@ export function IntegrationListRow(props: {
               class="shrink-0 text-ink-muted"
               title={
                 props.kind === 'mcp'
-                  ? 'Agents use it through an MCP server'
-                  : 'Built into Macro'
+                  ? t('settingsIntegrations.viaMcp')
+                  : t('settingsIntegrations.builtIn')
               }
             >
-              {props.kind}
+              {props.kind === 'mcp' ? 'MCP' : t('settingsIntegrations.native')}
             </Badge>
             <Show when={dotState()}>
               {(state) => (
@@ -266,6 +304,7 @@ export function IntegrationItemRow(props: { item: IntegrationItem }) {
     <IntegrationListRow
       icon={props.item.icon}
       name={props.item.name}
+      target={props.item.target}
       badge={props.item.badge}
       kind={props.item.kind}
       description={props.item.description}

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { McpSetupCards } from '@core/component/AI/component/McpSetupCards';
 import { SettingsPage, SettingsSection } from './primitives';
 
@@ -10,10 +11,10 @@ import { SettingsPage, SettingsSection } from './primitives';
 export function Agent() {
   return (
     <SettingsPage
-      title="Macro MCP server"
-      description="Connect other agents and tools to your Macro workspace."
+      title={t('settingsCredentials.mcpServer')}
+      description={t('settingsCredentials.mcpDescription')}
     >
-      <SettingsSection title="Connect a client">
+      <SettingsSection title={t('settingsCredentials.connectClient')}>
         <McpSetupCards class="max-w-none" />
       </SettingsSection>
     </SettingsPage>

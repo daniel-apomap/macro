@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import KeyIcon from '@icon/system/regular/key.svg';
 import XIcon from '@icon/system/regular/x.svg';
 import type { Bot } from '@service-storage/generated/schemas/bot';
@@ -36,14 +37,14 @@ export function CreateBotTokenDialog(props: {
       <Panel depth={2} active class="rounded-xl text-ink">
         <Panel.Header class="px-5">
           <Dialog.Title class="text-sm font-semibold">
-            New webhook token
+            {t('settingsBots.newWebhookToken')}
           </Dialog.Title>
           <div class="ml-auto">
             <Button
-              tooltip="Close"
+              tooltip={t('common.close')}
               variant="ghost"
               size="icon-sm"
-              aria-label="Close"
+              aria-label={t('common.close')}
               disabled={minted.isPending()}
               onClick={close}
             >
@@ -70,13 +71,13 @@ export function CreateBotTokenDialog(props: {
                   minted={minted}
                   botId={bot().id}
                   label={label().trim() || undefined}
-                  fieldLabel="Webhook token"
-                  fieldHelp="Shown only once"
+                  fieldLabel={t('settingsBots.webhookToken')}
+                  fieldHelp={t('settingsBots.once')}
                   fallback={({ mint, isPending }) => (
                     <>
                       <label class="flex flex-col gap-1.5">
                         <span class="text-xs font-medium text-ink">
-                          Token label
+                          {t('settingsBots.tokenLabel')}
                         </span>
                         <input
                           autofocus
@@ -91,7 +92,7 @@ export function CreateBotTokenDialog(props: {
                           }}
                         />
                         <span class="text-xs text-ink-muted">
-                          Use a label that describes where this token is used.
+                          {t('settingsBots.tokenLabelHelp')}
                         </span>
                       </label>
                       <div class="flex justify-end gap-2 border-t border-edge-muted pt-4">
@@ -104,7 +105,9 @@ export function CreateBotTokenDialog(props: {
                           disabled={isPending}
                           onClick={mint}
                         >
-                          {isPending ? 'Creating…' : 'Create token'}
+                          {isPending
+                            ? t('settingsBots.creating')
+                            : t('settingsBots.createToken')}
                         </Button>
                       </div>
                     </>
@@ -112,7 +115,7 @@ export function CreateBotTokenDialog(props: {
                   afterToken={
                     <>
                       <div class="rounded-lg border border-alert/30 bg-alert-bg px-3 py-2.5 text-xs text-alert-ink">
-                        Store this token somewhere secure before closing.
+                        {t('settingsBots.storeToken')}
                       </div>
                       <div class="flex justify-end border-t border-edge-muted pt-4">
                         <Button variant="secondary" size="sm" onClick={close}>

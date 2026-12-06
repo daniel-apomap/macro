@@ -1,6 +1,8 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  newTag: 'Neuer Tag',
+  noTagsYet: 'Noch keine Tags',
   addTask: 'Aufgabe hinzufügen',
   crmVisibility: 'Sichtbarkeit',
   crmVisible: 'Sichtbar',

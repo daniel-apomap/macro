@@ -70,7 +70,7 @@ export function EmailNavigation(props: { onNavigate?: () => void }) {
           label={t('viewMenus.mailFolders')}
           headerless
         >
-          <ViewSidebar.Nav aria-label="Email tabs">
+          <ViewSidebar.Nav aria-label={t('viewMenus.mailFolders')}>
             <Show when={isVisible('focus')}>
               <Tab id="focus" onNavigate={props.onNavigate} />
             </Show>
@@ -98,7 +98,7 @@ export function EmailNavigation(props: { onNavigate?: () => void }) {
         label={t('viewMenus.mailFolders')}
         headerless
       >
-        <ViewSidebar.Nav aria-label="Email tabs">
+        <ViewSidebar.Nav aria-label={t('viewMenus.mailFolders')}>
           <ViewSidebar.Item
             ref={tourTarget(EMAIL_TOUR.inbox)}
             active={!savedViewActive() && inboxShown()}
@@ -128,14 +128,14 @@ export function EmailNavigation(props: { onNavigate?: () => void }) {
           </h2>
         </ViewSidebar.SectionHeader>
         <ViewSidebar.Nav
-          aria-label="Email library"
+          aria-label={t('viewMenus.library')}
           class="pt-(--sidebar-section-content-gap)"
         >
           <For each={LIBRARY_TAB_IDS}>
             {(id) => (
               <Tab
                 id={id}
-                label={id === 'all' ? 'All mail' : undefined}
+                label={id === 'all' ? t('emailViews.allMail') : undefined}
                 onNavigate={props.onNavigate}
               />
             )}
@@ -151,18 +151,18 @@ export function EmailSidebar() {
   const { state } = useEmailView();
 
   return (
-    <ViewSidebar.Root reorderId="email" aria-label="Email navigation">
+    <ViewSidebar.Root reorderId="email" aria-label={t('emailViews.navigation')}>
       <ViewSidebar.Header>
         <div class="flex min-w-0 items-center gap-1">
           <ViewSidebar.CloseButton class="shrink-0" />
-          <ViewSidebar.Title>Email</ViewSidebar.Title>
+          <ViewSidebar.Title>{t('nav.email')}</ViewSidebar.Title>
         </div>
       </ViewSidebar.Header>
 
       <Show when={!isTouchDevice()}>
         <ViewSidebar.Primary>
           <SidebarCreateButton
-            label="New email"
+            label={t('mobile.newEmail')}
             onCreate={() => composeEmail(openWithSplit, state.inboxIds)}
           />
         </ViewSidebar.Primary>
@@ -174,7 +174,7 @@ export function EmailSidebar() {
 
         <Show when={isTouchDevice()}>
           <SidebarCreateButton
-            label="New email"
+            label={t('mobile.newEmail')}
             onCreate={() => composeEmail(openWithSplit, state.inboxIds)}
           />
         </Show>
