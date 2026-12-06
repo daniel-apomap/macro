@@ -165,4 +165,10 @@ export default {
   connectImap: 'IMAP-Postfach verbinden',
   connectImapDescription:
     'Eingehende E-Mails per IMAP lesen und per SMTP senden.',
+  draftReplyModel: 'Modell für Antwortentwürfe',
+  draftFocusAhead: 'Antworten auf Fokus-E-Mails vorab entwerfen',
+  aheadDraftModel: 'Modell für Vorabentwürfe',
+  freeModel: 'Kostenloses Modell',
+  draftSettingsFailed:
+    'Die Entwurfseinstellungen konnten nicht aktualisiert werden.',
 } satisfies NonNullable<PartialDictionary['settingsEmail']>;

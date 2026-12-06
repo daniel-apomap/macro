@@ -1,5 +1,6 @@
 export default {
-  originalUnavailable: 'The original file is no longer available. Upload it again.',
+  originalUnavailable:
+    'The original file is no longer available. Upload it again.',
   formatting: 'Document formatting',
   undo: 'Undo',
   redo: 'Redo',

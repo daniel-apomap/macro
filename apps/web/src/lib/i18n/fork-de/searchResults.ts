@@ -37,4 +37,11 @@ export default {
     one: '{{count}} weiteren Treffer anzeigen',
     other: '{{count}} weitere Treffer anzeigen',
   },
+  clearSearch: 'Suche löschen',
+  goToResults: 'Zu den Ergebnissen',
+  operatorsApart:
+    '„{{first}}“ und „{{second}}“ finden verschiedene Arten von Elementen.',
+  noChannelOrLabelNamed: 'Kein Kanal oder Label namens „{{name}}“.',
+  unsearchedFolder: 'Die Suche umfasst {{folder}} nicht',
+  openFolder: '{{folder}} öffnen',
 } satisfies NonNullable<PartialDictionary['searchResults']>;

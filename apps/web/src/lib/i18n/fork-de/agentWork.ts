@@ -121,4 +121,5 @@ export default {
   stepUnshared: 'Freigabe aufgehoben',
   stepUploaded: 'Hochgeladen',
   stepChanged: 'Geändert',
+  agentActivity: 'Agentenaktivität',
 } satisfies NonNullable<PartialDictionary['agentWork']>;

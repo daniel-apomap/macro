@@ -1,14 +1,18 @@
 import type { PartialDictionary } from '../dictionary';
 import accountManager from './accountManager';
 import agentAutoArchive from './agentAutoArchive';
+import agentCards from './agentCards';
 import agentControls from './agentControls';
+import agentCreator from './agentCreator';
 import agentNavigation from './agentNavigation';
+import agentNotificationSettings from './agentNotificationSettings';
+import agentRequests from './agentRequests';
 import agentScreen from './agentScreen';
 import agentSetup from './agentSetup';
 import agentWork from './agentWork';
+import aiUsage from './aiUsage';
 import appearance from './appearance';
 import calendar from './calendar';
-import calendarPrompt from './calendarPrompt';
 import calls from './calls';
 import channelComposer from './channelComposer';
 import channelLabels from './channelLabels';
@@ -20,35 +24,45 @@ import common from './common';
 import computers from './computers';
 import create from './create';
 import crm from './crm';
+import crmRecord from './crmRecord';
 import databaseAnswers from './databaseAnswers';
 import databaseEditor from './databaseEditor';
 import dictation from './dictation';
 import docxEditor from './docxEditor';
+import drive from './drive';
 import editorControls from './editorControls';
+import emailConnect from './emailConnect';
+import emailEmpty from './emailEmpty';
 import emailThread from './emailThread';
 import emailViews from './emailViews';
 import entityActions from './entityActions';
 import entityIcons from './entityIcons';
 import formEditor from './formEditor';
 import githubConnect from './githubConnect';
+import imap from './imap';
 import importJobs from './importJobs';
+import localRuntime from './localRuntime';
 import markdownControls from './markdownControls';
 import markdownEditor from './markdownEditor';
+import messageActions from './messageActions';
 import mobile from './mobile';
 import nav from './nav';
 import notificationsInbox from './notificationsInbox';
 import passwords from './passwords';
 import pdfEditor from './pdfEditor';
+import planRaise from './planRaise';
 import promptBlock from './promptBlock';
 import routineDrafts from './routineDrafts';
 import routineFilters from './routineFilters';
 import routineMenu from './routineMenu';
 import routineSuggestions from './routineSuggestions';
 import routinesList from './routinesList';
+import routineTemplates from './routineTemplates';
 import runtimeSharing from './runtimeSharing';
 import searchOperators from './searchOperators';
 import searchResults from './searchResults';
 import settingsAgentManagement from './settingsAgentManagement';
+import settingsAgents from './settingsAgents';
 import settingsAppearance from './settingsAppearance';
 import settingsBilling from './settingsBilling';
 import settingsBots from './settingsBots';
@@ -72,7 +86,10 @@ import suggestions from './suggestions';
 import tabs from './tabs';
 import taskDates from './taskDates';
 import teamAgents from './teamAgents';
+import teamJoin from './teamJoin';
 import teamMembers from './teamMembers';
+import teammatePeople from './teammatePeople';
+import teammateSidebar from './teammateSidebar';
 import teamSettings from './teamSettings';
 import timeTracking from './timeTracking';
 import tutorials from './tutorials';
@@ -91,14 +108,18 @@ import workspaceTasks from './workspaceTasks';
 export const germanSupplement: PartialDictionary = {
   accountManager,
   agentAutoArchive,
+  agentCards,
   agentControls,
+  agentCreator,
   agentNavigation,
+  agentNotificationSettings,
+  agentRequests,
   agentScreen,
   agentSetup,
   agentWork,
+  aiUsage,
   appearance,
   calendar,
-  calendarPrompt,
   calls,
   channelComposer,
   channelLabels,
@@ -110,36 +131,46 @@ export const germanSupplement: PartialDictionary = {
   computers,
   create,
   crm,
+  crmRecord,
   databaseAnswers,
   databaseEditor,
   dictation,
   docxEditor,
+  drive,
   editorControls,
+  emailConnect,
+  emailEmpty,
   emailThread,
   emailViews,
   entityActions,
   entityIcons,
   formEditor,
   githubConnect,
+  imap,
   importJobs,
-  markdownEditor,
+  localRuntime,
   markdownControls,
+  markdownEditor,
+  messageActions,
   mobile,
   nav,
   notificationsInbox,
   passwords,
   pdfEditor,
+  planRaise,
   promptBlock,
   routineDrafts,
   routineFilters,
   routineMenu,
-  routineSuggestions,
   routinesList,
+  routineSuggestions,
+  routineTemplates,
   runtimeSharing,
   searchOperators,
   searchResults,
-  settingsAppearance,
   settingsAgentManagement,
+  settingsAgents,
+  settingsAppearance,
   settingsBilling,
   settingsBots,
   settingsCalendar,
@@ -162,6 +193,9 @@ export const germanSupplement: PartialDictionary = {
   tabs,
   taskDates,
   teamAgents,
+  teamJoin,
+  teammatePeople,
+  teammateSidebar,
   teamMembers,
   teamSettings,
   timeTracking,

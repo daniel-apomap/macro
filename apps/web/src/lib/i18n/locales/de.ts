@@ -689,7 +689,7 @@ export const upstreamGerman = {
     signedInAs: 'Angemeldet als {{name}}',
     customizeSidebar: 'Seitenleiste anpassen',
     customizeSidebarDescription:
-      'Auswählen, welche Apps in der Seitenleiste erscheinen, und per Drag & Drop neu anordnen. Start bleibt immer an erster Stelle.',
+      'Auswählen, welche Apps in der Seitenleiste erscheinen, und per Drag & Drop neu anordnen. Macro öffnet die oberste App.',
     moveItemUp: '{{label}} nach oben verschieben',
     moveItemDown: '{{label}} nach unten verschieben',
     dragToReorder: 'Zum Neuanordnen ziehen',

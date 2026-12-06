@@ -105,7 +105,7 @@ export default {
   policyHistory: 'Verlauf',
   policyPreview: 'Anzahlen in der Vorschau',
   policyRecordsRemain:
-    'Wenn Sie die Freigabe ändern oder beenden, werden Ihre nicht mehr freigegebenen E-Mail-Kopien ausgeblendet. Vorhandene Unternehmen und Kontakte bleiben erhalten. Die freigegebene Kopie eines anderen Teammitglieds kann weiterhin sichtbar sein.',
+    'Wenn Sie die Freigabe ändern oder beenden, werden Ihre nicht mehr freigegebenen E-Mail-Kopien ausgeblendet. Beim Beenden können Sie die Unternehmen und Personen entfernen, die nur Ihr Postfach hinzugefügt hat; alles andere bleibt erhalten. Die freigegebene Kopie eines anderen Teammitglieds kann weiterhin sichtbar sein.',
   policyEffect:
     'Trifft eine Regel für eine Person oder Domain zu, wird der gesamte Thread freigegeben, einschließlich bisheriger und künftiger Nachrichten. Regeln für Personen und Unternehmen verwenden deren aktuelle Adressen und Domains. Ihre Ausschlüsse gelten immer.',
   policyEditorTitle: 'Freigaberegeln bearbeiten',
@@ -175,7 +175,7 @@ export default {
   policyCountDenied: 'Durch Ausschlüsse privat',
   policyHistoryTitle: 'Freigabeverlauf',
   policyHistoryDescription:
-    'Änderungen von Ihnen und den Agenten, die für Sie handeln.',
+    'Änderungen von Ihnen, von Agenten, die für Sie handeln, durch Zusammenführungen und von Team-Admins, die Ihre Freigabe beendet haben.',
   policyHistoryRecent: 'Letzte Änderungen',
   policyHistoryEmpty: 'Noch keine Änderungen.',
   policyHistoryOlder: 'Ältere Änderungen laden',
@@ -450,9 +450,9 @@ export default {
   privacyOn: 'Freigabe an',
   privacyOff: 'Freigabe aus',
   privacyConsentDescription:
-    'Ihr Team erhält Zugriff auf den vollständigen Inhalt aller bisherigen und künftigen E-Mails aus diesem Postfach, außer bei gesperrten Threads. Wenn Sie die Freigabe später beenden, bleiben Unternehmen und Kontakte erhalten. Prüfen Sie zuerst beide Sperrlisten unten.',
+    'Ihr Team erhält Zugriff auf den vollständigen Inhalt aller bisherigen und künftigen E-Mails aus diesem Postfach, außer bei gesperrten Threads. Wenn Sie die Freigabe später beenden, können Sie die Unternehmen und Personen entfernen, die nur dieses Postfach hinzugefügt hat. Prüfen Sie zuerst beide Sperrlisten unten.',
   privacyStopDescription:
-    'Wenn Sie die Freigabe beenden, werden Ihre E-Mails aus dem CRM zurückgezogen. Unternehmen und Kontakte bleiben erhalten.',
+    'Wenn Sie die Freigabe beenden, werden Ihre E-Mails aus dem CRM zurückgezogen. Anschließend können Sie die Unternehmen und Personen entfernen, die nur Ihr Postfach hinzugefügt hat.',
   privacyReviewBlacklists:
     'Prüfen Sie beide Sperrlisten unten, bevor Sie E-Mails freigeben.',
   privacyStop: 'Freigabe meiner E-Mails beenden',
@@ -641,4 +641,124 @@ export default {
     other: '{{names}} wurden mit „{{name}}“ zusammengeführt.',
   },
   stagesResetConfirm: 'Zurücksetzen',
+  policyActionStoppedByAdmin: 'Von einem Team-Admin beendet',
+  emailSharingStoppedByAdminBody:
+    'Ein Team-Admin hat die Freigabe Ihrer E-Mails für das CRM beendet. Sie können sie in den CRM-Einstellungen erneut freigeben.',
+  emailSharingStoppedByAdminTrashedBody:
+    'Ein Team-Admin hat die Freigabe Ihrer E-Mails für das CRM beendet und die {{records}}, die nur Ihr Postfach hinzugefügt hat, in den Papierkorb verschoben, wo Admins sie wiederherstellen können. Sie können Ihre E-Mails in den CRM-Einstellungen erneut freigeben.',
+  linkedin: 'LinkedIn',
+  addLinkedin: 'LinkedIn hinzufügen',
+  editLinkedin: 'LinkedIn bearbeiten',
+  removeLinkedin: 'LinkedIn entfernen',
+  openLinkedin: 'LinkedIn öffnen',
+  saveLinkedin: 'Speichern',
+  linkedinPlaceholder: 'linkedin.com/in/name',
+  linkedinInvalid:
+    'Geben Sie einen LinkedIn-Profillink ein, z. B. linkedin.com/in/name.',
+  removalCompanies: {
+    one: '{{count}} Unternehmen',
+    other: '{{count}} Unternehmen',
+  },
+  removalPeople: {
+    one: '{{count}} Person',
+    other: '{{count}} Personen',
+  },
+  removalCompaniesAndPeople: '{{companies}} und {{people}}',
+  removalOwnTitle:
+    'Auch die {{records}} entfernen, die nur Ihr Postfach hinzugefügt hat?',
+  removalOwnBody:
+    'Sie bleiben 30 Tage im Papierkorb unter Einstellungen → CRM. Datensätze, die jemand bearbeitet hat oder die auch ein anderes Postfach gefunden hat, bleiben im CRM.',
+  removalAdminTitle:
+    'Die {{records}} entfernen, die nur {{mailbox}} hinzugefügt hat?',
+  removalAdminBody:
+    'Sie bleiben 30 Tage im Papierkorb. Datensätze, die jemand bearbeitet hat oder die auch ein anderes Postfach gefunden hat, bleiben im CRM.',
+  removalStopsSharing:
+    'Dadurch wird auch die Freigabe dieses Postfachs beendet.',
+  removalArchivedCompanies: {
+    one: 'Darunter ist {{count}} archiviertes Unternehmen. E-Mails von seinen Domains können es erneut hinzufügen.',
+    other:
+      'Darunter sind {{count}} archivierte Unternehmen. E-Mails von ihren Domains können sie erneut hinzufügen.',
+  },
+  removalChanged:
+    'Was dieses Postfach hinzugefügt hat, hat sich seit der Rückfrage geändert. Dies sind die neuen Zahlen.',
+  removalUnconfirmed:
+    'Das Entfernen konnte nicht bestätigt werden. Entfernen Sie erneut, um es abzuschließen; nichts wird doppelt entfernt.',
+  removalRemove: 'Entfernen',
+  removalKeep: 'Behalten',
+  removalDone: '{{records}} in den Papierkorb verschoben.',
+  removalNothing:
+    'Es gibt nichts mehr zu entfernen, das nur dieses Postfach hinzugefügt hat.',
+  removalFailed:
+    'Diese Datensätze konnten nicht entfernt werden. Versuchen Sie es erneut.',
+  removalCheckFailed:
+    'Es konnte nicht geprüft werden, was dieses Postfach hinzugefügt hat. Versuchen Sie es erneut.',
+  removalChecking: 'Es wird geprüft, was nur Ihr Postfach hinzugefügt hat…',
+  removalUnavailable:
+    'Die Datensätze dieses Postfachs können nicht mehr entfernt werden.',
+  sharedMailboxesTitle: 'Freigegebene Postfächer',
+  sharedMailboxSharing: 'Für das CRM freigegeben',
+  sharedMailboxStopped: 'Freigabe beendet',
+  sharedMailboxOptions: 'Optionen für {{name}}',
+  sharedMailboxRemove: 'Entfernen, was dieses Postfach hinzugefügt hat…',
+  sharedMailboxesLoadFailed:
+    'Freigegebene Postfächer konnten nicht geladen werden.',
+  trashTitle: 'Papierkorb',
+  trashFrom: 'Aus {{mailbox}}',
+  trashSummary:
+    '{{records}} · Am {{removed}} von {{name}} entfernt · Endgültig gelöscht am {{purge}}',
+  trashView: 'Anzeigen',
+  trashViewLabel:
+    'Die am {{removed}} aus {{mailbox}} entfernten {{records}} anzeigen',
+  trashRestoreAll: 'Alle wiederherstellen',
+  trashRestoreAllLabel:
+    'Alle wiederherstellen: {{records}}, am {{removed}} aus {{mailbox}} entfernt',
+  trashRestore: 'Wiederherstellen',
+  trashRestoreLabel: '{{name}} wiederherstellen',
+  trashLoadFailed: 'Der Papierkorb konnte nicht geladen werden.',
+  trashDetailDescription: '{{records}} · Endgültig gelöscht am {{purge}}.',
+  trashCompanies: 'Unternehmen',
+  trashPeople: 'Personen',
+  trashArchived: 'Archiviert',
+  trashUnlisted: {
+    one: '{{count}} weiterer Datensatz wird nicht angezeigt. „Alle wiederherstellen“ stellt ihn ebenfalls wieder her.',
+    other:
+      '{{count}} weitere Datensätze werden nicht angezeigt. „Alle wiederherstellen“ stellt sie ebenfalls wieder her.',
+  },
+  trashGone: 'Diese Entfernung ist nicht mehr im Papierkorb.',
+  trashRestored: '{{records}} wiederhergestellt.',
+  trashRestoredUncounted: 'Wiederhergestellt.',
+  trashSkipped:
+    '{{records}} wurden nicht wiederhergestellt, weil ihre Domain oder Adresse bereits wieder im CRM ist.',
+  trashRestoreFailed:
+    'Wiederherstellen fehlgeschlagen. Versuchen Sie es erneut.',
+  mergeSameAddressPeopleBlocked:
+    'Beim Zusammenführen dieser Unternehmen werden auch Personen mit derselben Adresse zusammengeführt, aber einige davon können noch nicht zusammengeführt werden.',
+  mergePeopleGroupArchived:
+    'Stellen Sie {{names}} wieder her, um sie mit diesen Unternehmen zusammenzuführen.',
+  mergeRestorePeople: 'Wiederherstellen',
+  mergeRestorePeopleLabel: '{{names}} wiederherstellen',
+  mergeRestoreFailed:
+    '{{names}} konnte nicht wiederhergestellt werden. Versuchen Sie es erneut.',
+  mergePeopleGroupTooMany: {
+    one: '{{count}} Person nutzt {{address}}, mehr als eine Zusammenführung erlaubt ({{max}}).',
+    other:
+      '{{count}} Personen teilen sich {{address}}, mehr als eine Zusammenführung erlaubt ({{max}}).',
+  },
+  mergePeopleTooManyGroups: {
+    one: '{{count}} Personengruppe teilt sich Adressen über diese Unternehmen hinweg, mehr als eine Zusammenführung erlaubt ({{max}}). Führen Sie weniger Unternehmen gleichzeitig zusammen.',
+    other:
+      '{{count}} Personengruppen teilen sich Adressen über diese Unternehmen hinweg, mehr als eine Zusammenführung erlaubt ({{max}}). Führen Sie weniger Unternehmen gleichzeitig zusammen.',
+  },
+  mergePeopleGroupsTitle: 'Personen in mehreren dieser Unternehmen',
+  mergePeopleGroupsBody:
+    'Jede Gruppe teilt sich eine E-Mail-Adresse, daher macht die Zusammenführung sie zu einer Person. Wählen Sie, wen Sie behalten möchten.',
+  mergePeopleGroupKeepLabel: 'Person, die für {{address}} behalten wird',
+  mergePeopleGroupPerson: '{{name}} bei {{company}}',
+  mentionContactNotFound: 'Diese Person ist nicht in Ihrem CRM.',
+  mentionCompanyNotFound: 'Dieses Unternehmen ist nicht in Ihrem CRM.',
+  mentionContactLookupFailed: 'Diese Person konnte nicht geöffnet werden.',
+  mentionCompanyLookupFailed:
+    'Dieses Unternehmen konnte nicht geöffnet werden.',
+  mentionContactCardHint: 'Klicken, um Kontaktdetails anzuzeigen',
+  mentionCompanyCardHint: 'Klicken, um Unternehmensdetails anzuzeigen',
 } satisfies NonNullable<PartialDictionary['crm']>;

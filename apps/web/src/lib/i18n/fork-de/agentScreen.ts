@@ -147,4 +147,9 @@ export default {
   keyUp: 'Oben',
   keyDown: 'Unten',
   keyRight: 'Rechts',
+  listening: 'Hört zu',
+  agentWaitsWhileYouDrive:
+    'Sie steuern · {{name}} wartet darauf, den Computer zu nutzen',
+  agentWaitsWhileYouDriveShort: 'Sie steuern',
+  agentWaits: '{{name}} wartet darauf, den Computer zu nutzen',
 } satisfies NonNullable<PartialDictionary['agentScreen']>;

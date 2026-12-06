@@ -1,0 +1,81 @@
+import type { PartialDictionary } from '../dictionary';
+
+export default {
+  title: 'Agent einladen',
+  newAgent: 'Neuer Agent',
+  description:
+    'Ein eigener Macro Bot, der sich in Ihrem Arbeitsbereich zurechtfindet',
+  steps: 'Schritte',
+  stepName: 'Name',
+  stepFace: 'Gesicht',
+  stepRole: 'Aufgabe',
+  stepPersonality: 'Persönlichkeit',
+  stepConfirm: 'Bestätigen',
+  stepOf: 'Schritt {{step}} von {{count}}',
+  payAsItWorks: 'Zahlung nach Nutzung',
+  name: 'Name',
+  nameHint: 'Sie können ihn jederzeit umbenennen.',
+  namePlaceholder: 'Macronaut',
+  nameRequired: 'Geben Sie Ihrem Agenten einen Namen, um fortzufahren.',
+  nameTooLong: {
+    one: 'Verwenden Sie höchstens {{count}} Zeichen',
+    other: 'Verwenden Sie höchstens {{count}} Zeichen',
+  },
+  workInProgress: 'In Arbeit',
+  face: 'Gesicht',
+  faceHint: 'Wählen Sie seine Farben aus oder laden Sie ein Bild hoch.',
+  uploadPicture: 'Bild hochladen',
+  faceFailed: 'Das Bild konnte nicht gespeichert werden.',
+  faceSkip: 'Ohne Bild fortfahren',
+  portraitColour: 'Farbe',
+  colourBlue: 'Blau',
+  colourTeal: 'Petrol',
+  colourMagenta: 'Magenta',
+  colourAmber: 'Bernstein',
+  colourRose: 'Rosé',
+  colourSlate: 'Schiefer',
+  portraitBackground: 'Hintergrund',
+  backgroundWaves: 'Wellen',
+  backgroundDunes: 'Dünen',
+  backgroundOrbit: 'Umlaufbahn',
+  role: 'Aufgabe',
+  roleHint:
+    'Wofür er zuständig ist. Lassen Sie das Feld leer, fragt er Sie einmalig, sobald er online ist.',
+  rolePlaceholder: 'Support-E-Mails beantworten und gefundene Fehler melden.',
+  personality: 'Persönlichkeit',
+  personalityHint:
+    'Wie er sich verhält und kommuniziert. Wählen Sie unten eine Vorlage oder schreiben Sie Ihre eigene.',
+  personalityPlaceholder: 'Kurze, direkte Antworten.',
+  personalityConcise: 'Knapp',
+  personalityConciseText:
+    'Kurze, direkte Antworten. Ohne Höflichkeitsfloskeln.',
+  personalityFriendly: 'Freundlich',
+  personalityFriendlyText:
+    'Herzlich und ermutigend. Erklärt seine Überlegungen in einfachen Worten.',
+  personalityThorough: 'Gründlich',
+  personalityThoroughText:
+    'Sorgfältig und vollständig. Prüft seine Arbeit und listet auf, was er getan hat.',
+  computer: 'Computer',
+  computerSpecs: '{{vcpus}} vCPU · {{memory}} GB · {{disk}} GB',
+  computerOnlyIt: 'Nur {{name}} nutzt ihn; Sie können zusehen oder übernehmen.',
+  computerFailed: 'Der Computer konnte nicht geladen werden.',
+  modelUsage: 'Modellnutzung',
+  modelUsagePrice: 'API-Preise, aus Ihrem KI-Kontingent',
+  payAsItWorksDetail: 'Beim Hinzufügen wird nichts berechnet.',
+  worksOnItsOwn:
+    'Er arbeitet selbstständig und fragt Sie nur, wenn eine Person handeln muss (ein CAPTCHA, eine fehlende Anmeldung).',
+  back: 'Zurück',
+  next: 'Weiter',
+  saving: 'Wird gespeichert…',
+  add: 'Agent hinzufügen',
+  adding: 'Wird hinzugefügt…',
+  tryAgain: 'Erneut versuchen',
+  noRoom:
+    'Derzeit ist kein Platz für einen neuen Computer. Versuchen Sie es in einigen Minuten erneut.',
+  addedNotOpened:
+    '{{name}} wurde hinzugefügt, aber die Direktnachricht wurde nicht geöffnet. Öffnen Sie sie über „Agent hinzufügen“.',
+  noComputer:
+    'Derzeit ist kein Computer erhältlich. Versuchen Sie es später erneut.',
+  teamFailed: 'Ihr Team konnte nicht geladen werden.',
+  notAllowed: 'Nur Teameigentümer und Team-Admins können Agenten einladen.',
+} satisfies NonNullable<PartialDictionary['agentCreator']>;

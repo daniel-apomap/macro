@@ -4,7 +4,7 @@ export default {
   needsAttention: 'Handlungsbedarf: Wenden Sie sich an den Support',
   purchased: 'Computer gekauft. Er wird jetzt bereitgestellt.',
   purchaseConfirming:
-    'Ihre Zahlung wird bestätigt. Danach beginnt die Einrichtung.',
+    'Ihr Computer wird reserviert. Die Einrichtung beginnt gleich.',
   purchaseFailed:
     'Der Computer konnte nicht gekauft werden. Versuchen Sie es erneut.',
   powerOnFailed: 'Der Computer konnte nicht eingeschaltet werden.',
@@ -104,7 +104,7 @@ export default {
   turnOn: 'Einschalten',
   turnOffTitle: '„{{name}}“ ausschalten?',
   turnOffBody:
-    'Die Agenten auf diesem Computer halten an, bis er wieder eingeschaltet wird. Der Datenträger und seine Inhalte bleiben erhalten. Die Abrechnung läuft weiter.',
+    'Die Agenten auf diesem Computer halten an, bis er wieder eingeschaltet wird. Der Datenträger und seine Inhalte bleiben erhalten.',
   switchToCredits: 'Zu Macro-Guthaben wechseln',
   switchToCreditsTitle: '„{{name}}“ auf Macro-Guthaben umstellen?',
   switchToCreditsBody:
@@ -129,7 +129,7 @@ export default {
     'Der Computer ist in wenigen Sekunden bereit und erscheint in der Liste der Computer Ihres Teams.',
   gettingIt: 'Computer wird gekauft …',
   noRoom:
-    'Für einen Computer der Größe {{size}} ist derzeit kein Platz. Es wurde nichts berechnet. Wählen Sie eine andere Größe.',
+    'Derzeit ist kein Platz für einen Computer. Es wurde nichts eingerichtet. Versuchen Sie es später erneut.',
   buyHeadsUp:
     'Als Nächstes benennen Sie Ihren Agenten und melden sich bei Claude (Pro oder Max) an. Halten Sie claude.ai bereit.',
   stepBuy: 'Computer kaufen',
@@ -157,9 +157,9 @@ export default {
   preparingSignInStatus: 'Anmeldung wird vorbereitet … {{stage}} · {{elapsed}}',
   computerStarting: 'Computer startet',
   setupFailedReason:
-    'Der Computer konnte nicht eingerichtet werden. Sie können die Einrichtung ohne Aufpreis wiederholen. Wenden Sie sich an den Support, wenn sie erneut fehlschlägt.',
+    'Der Computer konnte nicht eingerichtet werden. Sie können die Einrichtung wiederholen. Wenden Sie sich an den Support, wenn sie erneut fehlschlägt.',
   setupFailedDetails:
-    'Sie können die Einrichtung ohne Aufpreis wiederholen. Wenden Sie sich an den Support, wenn sie erneut fehlschlägt.',
+    'Sie können die Einrichtung wiederholen. Wenden Sie sich an den Support, wenn sie erneut fehlschlägt.',
   failedCreating: 'Computer konnte nicht erstellt werden',
   failedBooting: 'Computer konnte nicht gestartet werden',
   failedConnecting: 'Computer konnte nicht mit Macro verbunden werden',
@@ -222,11 +222,11 @@ export default {
     'Sie können diesen Computer nicht ändern. Wenden Sie sich an einen Teaminhaber oder Administrator.',
   trialBillingAction: 'Zur Abrechnung',
   errorPurchaseConflict:
-    'Diese Größe ist gerade nicht mehr verfügbar oder ein früherer Kaufversuch wird noch bestätigt.',
+    'Der Computer ist gerade nicht mehr verfügbar oder ein früherer Versuch wird noch bestätigt.',
   errorComputersUnavailable:
     'Computer sind derzeit nicht verfügbar. Versuchen Sie es später erneut.',
   errorBillingProvider:
-    'Der Abrechnungsdienst von Macro hat nicht geantwortet. Versuchen Sie es gleich noch einmal.',
+    'Der Tarif Ihres Teams konnte nicht geprüft werden. Versuchen Sie es gleich noch einmal.',
   errorTimedOut:
     'Macro hat nicht rechtzeitig geantwortet. Versuchen Sie es erneut.',
   errorNetwork:
@@ -243,4 +243,27 @@ export default {
   computerKind: 'Macro-Computer',
   modelsWhenOn:
     'Die Modelle werden geladen, sobald der Computer eingeschaltet ist.',
+  specs: '{{cpus}} vCPU · {{memory}} GB · {{disk}} GB',
+  offerLine: '{{specs}} · {{availability}}',
+  soldOut: 'Ausverkauft',
+  buyTitle: 'Macro-Computer holen',
+  loadingOffer: 'Computer wird geladen',
+  soldOutTitle: 'Derzeit sind keine Computer verfügbar.',
+  soldOutReason:
+    'Auf den Hosts von Macro ist kein Platz für einen neuen Computer. Versuchen Sie es später erneut.',
+  agentStartFailedReason:
+    'Der Computer ist eingerichtet und verbunden. „Erneut versuchen“ startet den Agenten erneut darauf; wenden Sie sich an den Support, wenn es wieder fehlschlägt.',
+  failedAgentStart: 'Der Computer läuft, aber sein Agent wurde nicht gestartet',
+  agentStartFailedDetails:
+    '„Erneut versuchen“ startet den Agenten erneut auf demselben Computer. Wenden Sie sich an den Support, wenn es wieder fehlschlägt.',
+  buyAfterOfferLoads: 'Der Kauf ist möglich, sobald der Computer geladen ist.',
+  factIncluded: 'In Ihrem Tarif enthalten',
+  includedReadyInMinutes:
+    'In Ihrem Tarif enthalten · in wenigen Minuten bereit',
+  includedWithPlan:
+    'In Ihrem Teamtarif enthalten. Er bleibt bestehen, bis Sie ihn freigeben.',
+  offerFailed:
+    'Der Computer konnte nicht geladen werden. Versuchen Sie es erneut.',
+  offerTimedOut:
+    'Das Laden des Computers hat zu lange gedauert. Versuchen Sie es erneut.',
 } satisfies NonNullable<PartialDictionary['computers']>;

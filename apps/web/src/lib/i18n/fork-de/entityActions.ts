@@ -160,4 +160,29 @@ export default {
   turnOffWideMode: 'Breite Ansicht ausschalten',
   showHtmlCode: 'Code anzeigen',
   showHtmlRendered: 'Vorschau anzeigen',
+  downloadFailed: 'Datei konnte nicht heruntergeladen werden',
+  downloadFailedTryAgain:
+    'Versuchen Sie es erneut. Die Datei ist möglicherweise nicht mehr verfügbar.',
+  downloadStillProcessing:
+    'Dieses Dokument wird noch verarbeitet. Versuchen Sie es gleich noch einmal.',
+  prMergeAria: 'Pull Request #{{identifier}} mergen',
+  prMergingAria: 'Wird gemergt… Pull Request #{{identifier}}',
+  prMergeRetryStatusAria:
+    'Status von Pull Request #{{identifier}} erneut abrufen',
+  prMergeConfirmTitle: 'Pull Request mergen?',
+  prMergeConfirmLabel: 'Pull Request mergen',
+  prMergeDescription:
+    'Der Pull Request wird auf GitHub in seinen Basis-Branch gemergt.',
+  prMergeConflictsTooltip: 'Dieser Pull Request hat Merge-Konflikte',
+  toastPrMergeRequested: 'Merge angefordert. GitHub verarbeitet den Stack.',
+  toastPrMergeQueued:
+    'Zur Merge-Warteschlange hinzugefügt. Das bedeutet nicht, dass er gemergt wurde.',
+  toastPrMergeScopeUnavailable:
+    'Der aktuelle Merge-Umfang konnte nicht gelesen werden. Versuchen Sie es erneut.',
+  prMergeRetryStatus: 'Status erneut abrufen',
+  prMergeCheckingStatusTooltip: 'Die bestehende Merge-Anfrage wird geprüft',
+  prMergeStatusUnknownTooltip:
+    'Das Ergebnis des Merges ist unbekannt. „Erneut versuchen“ prüft nur die bestehende Anfrage.',
+  prMergeStackDescription:
+    'Dieser Pull Request und alle darunterliegenden offenen Pull Requests im Stack, die dafür infrage kommen, werden gemergt. GitHub prüft die Regeln für den gesamten Vorgang.',
 } satisfies NonNullable<PartialDictionary['entityActions']>;

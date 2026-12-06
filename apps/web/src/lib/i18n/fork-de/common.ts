@@ -26,8 +26,6 @@ export default {
     other: '{{count}} Aufgaben hinzufügen',
   },
   addingTasks: 'Aufgaben werden hinzugefügt…',
-  showMore: 'Mehr anzeigen',
-  showLess: 'Weniger anzeigen',
   showSecret: 'Eingabe anzeigen',
   hideSecret: 'Eingabe ausblenden',
   dropToAdd: 'Zum Hinzufügen ablegen',
@@ -49,7 +47,6 @@ export default {
   maybeLater: 'Vielleicht später',
   retry: 'Erneut versuchen',
   pleaseTryAgain: 'Versuchen Sie es bitte erneut',
-  loading: 'Wird geladen…',
   loadingConversation: 'Unterhaltung wird geladen',
   loadingPeople: 'Personen werden geladen',
   peopleUnavailable: 'Personen konnten nicht geladen werden',
@@ -62,16 +59,21 @@ export default {
   optionsIncomplete:
     'Zwischengespeicherte Optionen oder ausgewählte Namen sind möglicherweise unvollständig.',
   noMatchingOptions: 'Keine passenden Optionen.',
-  timezone: 'Zeitzone',
-  searchTimezones: 'Zeitzonen suchen',
-  noMatchingTimezones: 'Keine Zeitzone passt zu „{{query}}“',
-  previousMonth: 'Zum vorherigen Monat',
-  nextMonth: 'Zum nächsten Monat',
-  chooseDateRange: 'Zeitraum auswählen',
-  startDate: 'Startdatum',
-  endDate: 'Enddatum',
   editStartDate: 'Startdatum bearbeiten: {{subject}}',
   editEndDate: 'Enddatum bearbeiten: {{subject}}',
   previewNotReady: 'Die Vorschau ist noch nicht verfügbar',
-  tryAgain: 'Erneut versuchen',
+  loadErrorTitle: 'Diese Ansicht kann nicht geladen werden',
+  loadErrorOffline:
+    'Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.',
+  loadErrorFailed:
+    'Beim Laden ist ein Fehler aufgetreten. Versuchen Sie es erneut.',
+  copied: 'Kopiert',
+  onlyParticipants: 'Hier können nur Teilnehmende erwähnt werden',
+  previewFailed: 'Für diese Datei ist keine Vorschau möglich',
+  previewFailedPasswordProtected:
+    'Diese Datei ist passwortgeschützt. Entfernen Sie das Passwort und laden Sie sie erneut hoch.',
+  previewFailedDamaged: 'Diese Datei ist beschädigt.',
+  previewFailedNotWordDocument: 'Diese Datei ist kein Word-Dokument.',
+  previewOriginalUnavailable:
+    'Die Originaldatei ist nicht mehr verfügbar. Laden Sie sie erneut hoch.',
 } satisfies NonNullable<PartialDictionary['common']>;

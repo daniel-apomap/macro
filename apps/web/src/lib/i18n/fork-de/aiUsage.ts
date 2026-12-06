@@ -1,0 +1,12 @@
+import type { PartialDictionary } from '../dictionary';
+
+export default {
+  meterLabel: 'KI-Nutzung: {{percent}} % dieses Monats verbraucht',
+  meterResets: 'Wird am {{date}} zurückgesetzt',
+  meterOut: 'Kein KI-Guthaben mehr',
+  low: 'Sie haben {{percent}} % Ihres monatlichen Limits verbraucht',
+  lowShort: 'Geringes Kontingent',
+  out: 'Kein KI-Guthaben mehr',
+  outShort: 'Kontingent aufgebraucht',
+  viewUsage: 'Nutzung anzeigen',
+} satisfies NonNullable<PartialDictionary['aiUsage']>;

@@ -17,4 +17,10 @@ export default {
   removeTime: 'Uhrzeit entfernen',
   clearDate: 'Datum entfernen',
   noDatesMatch: 'Keine passenden Datumsangaben für „{{query}}“',
+  current: 'Aktuell:',
+  customDate: 'Benutzerdefiniertes Datum...',
+  calendarHint: 'Aus dem Kalender wählen',
+  enterDate: 'Datum oder Dauer eingeben',
+  noValue: 'Kein {{name}}',
+  setDate: '{{name}} festlegen...',
 } satisfies NonNullable<PartialDictionary['taskDates']>;

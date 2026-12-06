@@ -44,4 +44,5 @@ export default {
   findGetMobile: 'Mobile App herunterladen',
   findVersion: 'Version und Build',
   findUpdates: 'App-Updates',
+  tabCalls: 'Anrufe',
 } satisfies NonNullable<PartialDictionary['settingsNav']>;

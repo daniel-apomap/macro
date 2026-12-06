@@ -97,4 +97,5 @@ export default {
   toDoEmpty: 'Es wartet nichts auf Sie.',
   suggestionsEmpty: 'Macro hat gerade keine Vorschläge.',
   doneEmpty: 'Noch nichts erledigt.',
+  openDraftSuggestion: 'In „Für Sie“ öffnen',
 } satisfies NonNullable<PartialDictionary['suggestions']>;

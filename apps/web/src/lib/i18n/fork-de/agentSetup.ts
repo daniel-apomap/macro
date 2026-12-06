@@ -6,9 +6,9 @@ export default {
   loadFailed: 'Ihr SDK-Token konnte nicht erstellt werden.',
   tryAgain: 'Erneut versuchen',
   intro:
-    'Mit diesem Token können Sie über das SDK in Macro arbeiten. Speichern Sie es jetzt: Es wird nur einmal angezeigt und durch Neuladen dieser Seite ersetzt.',
+    'Mit diesem Token können Sie über das SDK in Macro arbeiten. Speichern Sie es jetzt: Es wird nur einmal angezeigt.',
   teamJoinFailed:
-    'Sie konnten dem Team, das Sie eingeladen hat, nicht hinzugefügt werden. Laden Sie diese Seite für einen erneuten Versuch neu. Dabei wird dieses Token ersetzt. Sie können dem Team auch später über den Link in der Einladungs-E-Mail beitreten.',
+    'Sie konnten dem Team, das Sie eingeladen hat, nicht hinzugefügt werden. Laden Sie diese Seite für einen erneuten Versuch neu (Ihr Token bleibt dabei gleich) oder treten Sie dem Team später über den Link in der Einladungs-E-Mail bei.',
   tokenLabel: 'SDK-Token',
   useToken: '1. Token verwenden',
   docsHeading: 'Dokumentation',
@@ -21,4 +21,8 @@ export default {
   openApp: 'App öffnen',
   openAppLink: 'Token gespeichert, Macro öffnen',
   confirmFailed: 'Das Speichern Ihres Tokens konnte nicht bestätigt werden.',
+  ownedTag: 'Agent von {{owner}}',
+  tokenIssued:
+    'Ihr SDK-Token wurde beim ersten Öffnen dieser Seite angezeigt und funktioniert weiterhin. Verloren? Holen Sie sich mit der Schaltfläche unten ein neues: Das alte Token funktioniert dann sofort nicht mehr. Oder öffnen Sie unten die App und erstellen Sie unter Einstellungen → API-Schlüssel ein weiteres.',
+  getNewToken: 'Neues Token holen (das alte funktioniert nicht mehr)',
 } satisfies NonNullable<PartialDictionary['agentSetup']>;

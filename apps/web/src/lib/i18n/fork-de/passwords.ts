@@ -360,4 +360,15 @@ export default {
   importError_invalid_csv: 'Die Datei enthält ungültiges CSV (Zeile {{row}}).',
   importError_unreadable:
     'Die Datei konnte nicht gelesen werden. Versuchen Sie es erneut.',
+  vaultSettingUp:
+    'Der Tresor dieses Teams wird noch eingerichtet. Ihre Änderungen wurden nicht gespeichert; versuchen Sie es gleich noch einmal.',
+  vaultFailed:
+    'Der Tresor dieses Teams kann derzeit nicht verwendet werden. Wenden Sie sich an den Support; Ihre Änderungen wurden nicht gespeichert.',
+  credentialUse: 'Nutzung durch Agenten',
+  credentialUseHosts: 'Agenten dürfen dies senden an: {{hosts}} ({{scheme}})',
+  credentialSchemeBearer: 'Bearer',
+  credentialUseClear: 'Zurücksetzen',
+  credentialUseClearLabel: 'Agenten-Hosts zurücksetzen',
+  credentialUseClearHint:
+    'Agenten senden dies nicht mehr an diese Hosts. Der nächste Agent, der es verwendet, legt neue Hosts fest.',
 } satisfies NonNullable<PartialDictionary['passwords']>;

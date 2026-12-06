@@ -237,4 +237,83 @@ export default {
   microphoneAccessBrowser:
     'Macro benötigt das Mikrofon für Anrufe. Erlauben Sie den Zugriff in den Website-Einstellungen Ihres Browsers.',
   openSettings: 'Einstellungen öffnen',
+  callingInChannel: 'Ruft Sie in #{{channel}} an',
+  incomingCalls: 'Eingehende Anrufe',
+  incomingCallCount: {
+    one: '{{count}} eingehender Anruf',
+    other: '{{count}} eingehende Anrufe',
+  },
+  showAllIncomingCalls: {
+    one: '{{count}} eingehenden Anruf anzeigen',
+    other: 'Alle {{count}} eingehenden Anrufe anzeigen',
+  },
+  showFewerIncomingCalls: 'Weniger anzeigen',
+  incomingCallFrom: 'Eingehender Anruf von {{name}}',
+  joinCallFrom: 'Anruf von {{name}} annehmen',
+  declineCallFrom: 'Anruf von {{name}} ablehnen',
+  decline: 'Ablehnen',
+  joinFailed: 'Beitritt zum Anruf fehlgeschlagen',
+  ringTimeRemaining: 'Zeit, bis der eingehende Anruf ausgeblendet wird',
+  ringSecondsRemaining: {
+    one: 'Noch {{count}} Sekunde',
+    other: 'Noch {{count}} Sekunden',
+  },
+  nativeMediaSetup: 'Audio und Video für Anrufe',
+  nativeMediaNote:
+    'Sie treten mit eingeschaltetem Mikrofon und ausgeschalteter Kamera bei. Im Anrufbildschirm können Sie das Mikrofon stummschalten oder die Kamera einschalten.',
+  shareWithChannel: 'Mit dem Kanal teilen',
+  keepPrivate: 'Privat halten',
+  recordingSharingLabel: 'Aufzeichnung: {{mode}}',
+  recordingStoppedSharingLabel: 'Aufzeichnung beendet: {{mode}}',
+  detailNotRecorded:
+    'Dieser Anruf wurde nicht aufgezeichnet und hat daher kein Transkript und keine Zusammenfassung.',
+  detailRecordingStopped:
+    'Die Aufzeichnung wurde um {{time}} beendet. Der Rest des Anrufs wurde weder aufgezeichnet noch transkribiert.',
+  detailRecordingPaused: 'Aufzeichnung pausiert {{from}}–{{to}}',
+  detailRecordingPart: 'Teil {{number}}',
+  downloadRecordingPart: 'Teil {{number}} herunterladen',
+  detailRecordingPartTime: '{{from}}–{{to}}',
+  detailRecordingParts: 'Teile der Aufzeichnung',
+  settingsDescription:
+    'Legen Sie fest, was bei Anrufen passiert, die Sie starten oder organisieren.',
+  settingsRecording: 'Aufzeichnung',
+  settingsRecordingDescription:
+    'Ihre Auswahl gilt ab dem nächsten Anruf für Anrufe, die Sie starten, und Besprechungen, die Sie organisieren. Ein laufender Anruf behält die Einstellungen, mit denen er begonnen hat.',
+  settingsRecordCalls: 'Anrufe aufzeichnen',
+  settingsRecordCallsDescription:
+    'Ihre Anrufe werden aufgezeichnet und transkribiert, und nach dem Ende wird eine KI-Zusammenfassung erstellt. Wenn deaktiviert, gibt es keine Aufzeichnung, kein Transkript und keine Zusammenfassung.',
+  settingsRequireConsent: 'Vor der Aufzeichnung um Zustimmung bitten',
+  settingsRequireConsentDescription:
+    'Alle anderen Teilnehmenden werden gebeten, der Aufzeichnung zuzustimmen oder die Verbindung zu trennen, bevor ihr Mikrofon oder ihre Kamera eingeschaltet wird. Sie selbst werden nie gefragt.',
+  settingsRequireConsentNeedsRecording:
+    'Aktivieren Sie „Anrufe aufzeichnen“, um vor der Aufzeichnung um Zustimmung zu bitten.',
+  settingsLoadFailed: 'Ihre Anrufeinstellungen konnten nicht geladen werden.',
+  settingsSaveFailed:
+    'Ihre Anrufeinstellungen konnten nicht gespeichert werden',
+  recordingNoticeTitle: 'Dieser Anruf wird aufgezeichnet und transkribiert',
+  recordingNoticeBody:
+    'Treten Sie bei, um in Aufzeichnung und Transkript aufgenommen zu werden, oder trennen Sie die Verbindung, um den Anruf zu verlassen.',
+  recordingJoin: 'Beitreten',
+  recordingDisconnect: 'Verbindung trennen',
+  recording: 'Aufzeichnung',
+  recordingDescription: 'Dieser Anruf wird aufgezeichnet und transkribiert',
+  recordingStopped: 'Aufzeichnung beendet',
+  recordingStopAction: 'Aufzeichnung läuft, Aufzeichnung beenden',
+  stopRecording: 'Aufzeichnung beenden',
+  stopRecordingTitle: 'Aufzeichnung beenden?',
+  stopRecordingBody:
+    'Bis Sie fortfahren, wird nichts mehr aufgezeichnet oder transkribiert. Das bisher Aufgezeichnete bleibt erhalten.',
+  stopRecordingFailed:
+    'Die Aufzeichnung konnte nicht beendet werden. Versuchen Sie es erneut.',
+  recordingStoppedDescription:
+    'Derzeit wird nichts aufgezeichnet oder transkribiert',
+  recordingResumeAction: 'Aufzeichnung beendet, Aufzeichnung fortsetzen',
+  resumeRecording: 'Aufzeichnung fortsetzen',
+  resumeRecordingFailed:
+    'Die Aufzeichnung konnte nicht fortgesetzt werden. Versuchen Sie es erneut.',
+  resumeRecordingTitle: 'Aufzeichnung fortsetzen?',
+  resumeRecordingBody:
+    'Audio und Video aller Teilnehmenden werden ab jetzt wieder aufgezeichnet und transkribiert.',
+  resumeRecordingConfirm: 'Fortsetzen',
+  recordingResumed: 'Aufzeichnung fortgesetzt',
 } satisfies NonNullable<PartialDictionary['calls']>;

@@ -147,4 +147,15 @@ export default {
   any: 'Beliebig',
   unavailableTag: 'Tag nicht verfügbar',
   unavailableOption: 'Option nicht verfügbar',
+  removeFilter: 'Filter {{category}} entfernen',
+  noOptionsMatch: 'Keine Optionen für „{{query}}“',
+  noOptionsAvailable: 'Keine Optionen verfügbar',
+  outsideYourTeam: 'Außerhalb Ihres Teams',
+  addAddress: '{{email}} hinzufügen',
+  inviteAddress: '{{email}} einladen',
+  addressWithoutAccountDescription:
+    '{{email}} ist noch nicht bei Macro. Teilen Sie etwas mit dieser Person, um sie einzuladen.',
+  addressLookupFailed: '{{email}} konnte nicht gesucht werden.',
+  inviteFailed:
+    '„Teilen“ konnte nicht geöffnet werden, um {{email}} einzuladen',
 } satisfies NonNullable<PartialDictionary['viewMenus']>;

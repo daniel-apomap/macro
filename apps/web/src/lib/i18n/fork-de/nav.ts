@@ -25,4 +25,6 @@ export default {
     'Macro verwendet weiterhin die bisherige Version. Starten Sie Macro neu, um die Installation erneut zu versuchen.',
   updateDownloading: 'Wird heruntergeladen…',
   updateTryAgain: 'Erneut versuchen',
+  updateApplied:
+    'Die Seite wurde neu geladen, um die neueste Version von Macro zu starten.',
 } satisfies NonNullable<PartialDictionary['nav']>;

@@ -62,4 +62,10 @@ export default {
   failedUsageRefused: 'Fehlgeschlagen: KI-Nutzung abgelehnt',
   failedInterrupted: 'Vorzeitig beendet',
   cancelled: 'Import abgebrochen',
+  scanningFiles: {
+    one: '{{count}} Datei wird gelesen',
+    other: '{{count}} Dateien werden gelesen',
+  },
+  failedProjectQuota:
+    'Fehlgeschlagen: Tageskontingent für {{source}} aufgebraucht',
 } satisfies NonNullable<PartialDictionary['importJobs']>;

@@ -1,7 +1,6 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
-  done: 'Erledigt',
   addExistingTasks: 'Vorhandene Aufgaben hinzufügen',
   addTasks: 'Aufgaben hinzufügen',
   searchTasks: 'Aufgaben suchen…',

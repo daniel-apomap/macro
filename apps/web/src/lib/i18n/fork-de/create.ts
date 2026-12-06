@@ -62,4 +62,146 @@ export default {
   taskTemplateSaved: 'Aufgabenvorlage gespeichert',
   taskTemplateUnavailableProperties:
     'Einige Eigenschaften der Vorlage sind nicht mehr verfügbar und wurden nicht übernommen.',
+  templateDiscardTitle: 'Änderungen an der Vorlage verwerfen?',
+  templateDiscardBody:
+    'Ihre nicht gespeicherten Änderungen an der Vorlage gehen verloren.',
+  templateRelativeToStart: 'Relativ zum Start',
+  templateRelativeToUseDay: 'Bei Verwendung',
+  templateSameDay: 'Sofort',
+  templateSameDayAsUse: 'Am Tag, an dem die Vorlage verwendet wird',
+  templateDayAfter: 'Tag danach',
+  templateDayBefore: 'Tag davor',
+  templateAfterDays: {
+    one: '{{count}} Tag danach',
+    other: '{{count}} Tage danach',
+  },
+  templateBeforeDays: {
+    one: '{{count}} Tag davor',
+    other: '{{count}} Tage davor',
+  },
+  templateAfterWeeks: {
+    one: '{{count}} Woche danach',
+    other: '{{count}} Wochen danach',
+  },
+  templateBeforeWeeks: {
+    one: '{{count}} Woche davor',
+    other: '{{count}} Wochen davor',
+  },
+  templateStartPlusDays: {
+    one: 'Start + {{count}} Tag',
+    other: 'Start + {{count}} Tage',
+  },
+  templateStartMinusDays: {
+    one: 'Start − {{count}} Tag',
+    other: 'Start − {{count}} Tage',
+  },
+  templateStartPlusWeeks: {
+    one: 'Start + {{count}} Woche',
+    other: 'Start + {{count}} Wochen',
+  },
+  templateStartMinusWeeks: {
+    one: 'Start − {{count}} Woche',
+    other: 'Start − {{count}} Wochen',
+  },
+  projectTemplateAddField: 'Feld hinzufügen',
+  projectTemplateName: 'Vorlagenname',
+  projectTemplateNew: 'Neue Projektvorlage',
+  projectTemplateEdit: 'Projektvorlage bearbeiten',
+  projectTemplateSave: 'Vorlage speichern',
+  projectTemplateSaveAs: 'Projekt als Vorlage speichern',
+  projectTemplatePicker: 'Projektvorlagen',
+  projectTemplateNone: 'Keine Vorlage',
+  projectTemplateSwitchTitle: 'Projektentwurf ersetzen?',
+  projectTemplateSwitchBody:
+    'Bearbeitete Felder durch diese Vorlage ersetzen? Ihr Startkontext bleibt unverändert.',
+  projectTemplateSwitch: 'Felder ersetzen',
+  projectTemplateError:
+    'Die Projektvorlage konnte nicht gespeichert werden. Ihr Entwurf bleibt unverändert.',
+  projectTemplateConflict:
+    'Die Vorlage wurde geändert. Öffnen Sie sie erneut, bevor Sie wieder speichern.',
+  projectTemplateTasksInvalid:
+    'Geben Sie jeder Startaufgabe einen Titel und wählen Sie für feste Zuständige eine Person aus.',
+  projectTemplateStarterTasks: 'Startaufgaben',
+  projectTemplateTaskTitle: 'Aufgabentitel',
+  projectTemplateTaskDescription: 'Aufgabenbeschreibung (Markdown)',
+  projectTemplateAddTask: 'Startaufgabe hinzufügen',
+  projectTemplateRemoveTask: 'Entfernen',
+  projectTemplateMoveUp: 'Nach oben',
+  projectTemplateMoveDown: 'Nach unten',
+  projectTemplateInlineTask: 'Eingebettete Aufgabe',
+  projectTemplateMissingReference:
+    'Aufgabenvorlage nicht verfügbar. Die eingebetteten Felder unten werden verwendet.',
+  projectTemplateFallbackFields:
+    'Diese Felder werden verwendet, falls die verknüpfte Aufgabenvorlage nicht mehr verfügbar ist.',
+  projectTemplateAssignee: 'Zuständig',
+  projectTemplateUnassigned: 'Nicht zugewiesen',
+  projectTemplateProjectLead: 'Projektleitung',
+  projectTemplateFixedPerson: 'Feste Person',
+  projectTemplateProjectStart: 'Projektstart',
+  templateNamedOffset: {
+    one: '{{anchor}} {{offset}} Tag',
+    other: '{{anchor}} {{offset}} Tage',
+  },
+  templateDateSearch: 'Datum oder Anzahl Tage',
+  templateSameDayAsStart: 'Am selben Tag wie der Start',
+  templateDaysAfterStartRule: {
+    one: '{{count}} Tag nach dem Start',
+    other: '{{count}} Tage nach dem Start',
+  },
+  templateDaysBeforeStart: {
+    one: '{{count}} Tag vor dem Start',
+    other: '{{count}} Tage vor dem Start',
+  },
+  templateWeeksAfterStart: {
+    one: '{{count}} Woche nach dem Start',
+    other: '{{count}} Wochen nach dem Start',
+  },
+  templateWeeksBeforeStart: {
+    one: '{{count}} Woche vor dem Start',
+    other: '{{count}} Wochen vor dem Start',
+  },
+  templateDaysAfterTodayRule: {
+    one: '{{count}} Tag nach dem Verwendungstag',
+    other: '{{count}} Tage nach dem Verwendungstag',
+  },
+  templateDaysBeforeToday: {
+    one: '{{count}} Tag vor dem Verwendungstag',
+    other: '{{count}} Tage vor dem Verwendungstag',
+  },
+  templateWeeksAfterToday: {
+    one: '{{count}} Woche nach dem Verwendungstag',
+    other: '{{count}} Wochen nach dem Verwendungstag',
+  },
+  templateWeeksBeforeToday: {
+    one: '{{count}} Woche vor dem Verwendungstag',
+    other: '{{count}} Wochen vor dem Verwendungstag',
+  },
+  templateDateKind: 'Datumsart',
+  templateFixedDate: 'Festes Datum',
+  templateRelativeDate: 'Relatives Datum',
+  templateDaysAfterToday: 'Tage ab dem Anwendungsdatum',
+  templateDaysAfterStart: 'Tage nach dem Start (oder Anwendungsdatum)',
+  templateApplyDate: 'Anwendungsdatum',
+  templateNoDate: 'Kein Datum',
+  templateStartOffset: {
+    one: 'Anwendungsdatum {{offset}} Tag',
+    other: 'Anwendungsdatum {{offset}} Tage',
+  },
+  templateDueOffset: {
+    one: 'Start {{offset}} Tag',
+    other: 'Start {{offset}} Tage',
+  },
+  slidesLabel: 'Präsentation',
+  slidesDescription: 'Präsentation erstellen',
+  slidesHint: 'Folien gemeinsam bearbeiten und präsentieren',
+  slidesDefaultName: 'Neue Präsentation',
+  couldNotCreateDeck: 'Die Präsentation konnte nicht erstellt werden',
+  slidesTagline: 'Folien zum Präsentieren',
+  slidesDetails:
+    'Eine Präsentation Folie für Folie aus Layouts erstellen.\nGemeinsam bearbeiten, Sprechernotizen hinzufügen und im Vollbild präsentieren.',
+  slidesExample1: 'Pitch-Deck',
+  slidesExample2: 'Quartalsbericht',
+  slidesExample3: 'Team-Update',
+  slidesShortTagline: 'Folien und Präsentieren',
+  guideSlides: 'Folien gemeinsam erstellen und dann im Vollbild präsentieren.',
 } satisfies NonNullable<PartialDictionary['create']>;

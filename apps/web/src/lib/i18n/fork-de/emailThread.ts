@@ -11,4 +11,13 @@ export default {
   markNotDone: 'Als nicht erledigt markieren',
   showFullSubject: 'Vollständigen Betreff anzeigen',
   showLess: 'Weniger anzeigen',
+  draftReply: 'Antwort entwerfen',
+  writingReply: 'Antwort wird geschrieben…',
+  draftReplyFailed: 'Antwort konnte nicht entworfen werden',
+  draftReplyRetry: 'Erneut versuchen',
+  draftReplyExists: 'Dieser Thread hat bereits einen Entwurf',
+  deleteDraft: 'Entwurf löschen',
+  deleteDraftFailed: 'Entwurf konnte nicht gelöscht werden',
+  deleteDraftScheduled:
+    'Brechen Sie den geplanten Versand ab, bevor Sie diesen Entwurf löschen.',
 } satisfies NonNullable<PartialDictionary['emailThread']>;
