@@ -17,10 +17,22 @@ import {
 import { getDisplayName, tryMacroId } from '@core/user';
 import { useBlockDocumentName } from '@core/util/currentBlockDocumentName';
 import { fireAndForget } from '@core/util/fireAndForget';
+import { lazyNamed } from '@core/util/lazyNamed';
 import { useMessageRootsQuery } from '@queries/messages/document-messages';
-import { createMemo, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
+import {
+  createMemo,
+  Match,
+  onCleanup,
+  onMount,
+  Show,
+  Suspense,
+  Switch,
+} from 'solid-js';
 import type { DocxBlockData } from './definition';
-import { createDocxDownload } from './primitives/create-docx-download';
+import {
+  createDocxDownload,
+  type DocxDownloadFailure,
+} from './primitives/create-docx-download';
 import {
   buildDocxSeed,
   connectDocxSync,
@@ -33,6 +45,18 @@ import { DocxCommentMargin, DocxDetachedComments } from './views/DocxComments';
 import { DocxEditorView } from './views/DocxEditorView';
 import { DocxHeader } from './views/docx-header';
 import { MobileDocxHeader } from './views/mobile/docx-header';
+
+const DOWNLOAD_FAILURE_SUBTEXT = {
+  unavailable: 'common.previewOriginalUnavailable',
+  processing: 'entityActions.downloadStillProcessing',
+  failed: 'entityActions.downloadFailedTryAgain',
+} as const satisfies Record<DocxDownloadFailure, string>;
+
+// PDF.js and its viewer load only for a file the editor can't read.
+const PdfDetail = lazyNamed(
+  () => import('@app/features/drive-view/views/PdfDetail'),
+  'PdfDetail'
+);
 
 function displayName(userId: string | undefined) {
   return getDisplayName(tryMacroId(userId ?? ''), {
@@ -86,12 +110,16 @@ export default function DocxBlock(props: { share?: string }) {
   const docxDownload = createDocxDownload({
     documentId,
     fileName,
-    onError: (error) => reportError(error, t('docxEditor.downloadFailed')),
+    onFailure: (failure) =>
+      toast.failure(t('entityActions.downloadFailed'), {
+        subtext: t(DOWNLOAD_FAILURE_SUBTEXT[failure]),
+      }),
   });
 
   return (
     <DocumentBlockContainer>
-      <div class="flex size-full min-h-0 min-w-0 flex-col overflow-hidden">
+      {/* On touch the header floats over the pane, so every state starts below it. */}
+      <div class="flex size-full min-h-0 min-w-0 flex-col overflow-hidden touch:pt-(--mobile-content-inset-top)">
         <Show
           when={isTouchDevice()}
           fallback={
@@ -148,6 +176,14 @@ export default function DocxBlock(props: { share?: string }) {
             );
             return (
               <Switch>
+                <Match when={state().t === 'not-word'}>
+                  {/* The pane already clears the header; the PDF viewer would pad for it again. */}
+                  <div class="relative min-h-0 flex-1 touch:[--mobile-content-inset-top:0px]">
+                    <Suspense>
+                      <PdfDetail documentId={documentId} recordsOpen={false} />
+                    </Suspense>
+                  </div>
+                </Match>
                 <Match when={errorReason()}>
                   {(reason) => (
                     <div class="p-6 text-sm text-failure">

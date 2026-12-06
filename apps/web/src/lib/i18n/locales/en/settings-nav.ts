@@ -14,6 +14,7 @@ export default {
   tabAiModels: 'AI models',
   tabEmail: 'Email',
   tabCalendar: 'Calendar',
+  tabCalls: 'Calls',
   tabAgents: 'Agents',
   tabRoutines: 'Routines',
   tabCrm: 'CRM',

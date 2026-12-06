@@ -96,7 +96,7 @@ export function CreateFolder(props: {
         }
         onSubmit={submit}
         onFiles={() => {
-          openFilePicker({ multiple: true }, (files) => {
+          openFilePicker({ multiple: true, nativeUpload: true }, (files) => {
             if (!busy())
               composer.addFiles(
                 files.map((file) => ({ file, isFolder: false }))

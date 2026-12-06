@@ -20,9 +20,9 @@ import { recordMerge } from '@app/features/crm/crm-merge';
 import { DevStatusBar } from '@app/features/devtools/DevStatusBar';
 import { GlobalBulkEditEntityModal } from '@app/features/entity/bulk-edit/BulkEditEntityModal';
 import {
-  AddInboxDialog,
-  isAddInboxDialogOpen,
-} from '@app/features/inbox/AddInboxDialog';
+  AddInboxFlow,
+  isAddInboxFlowRunning,
+} from '@app/features/inbox/AddInboxFlow';
 import { MacroMcpSetupModal } from '@app/features/integrations/mcp-setup/MacroMcpSetupModal';
 import { AiUsageLimitDialog } from '@app/features/paywall/AiUsageLimitDialog';
 import { observeAiUsageLimitMutations } from '@app/features/paywall/ai-usage-limit-handling';
@@ -60,11 +60,14 @@ import { virtualKeyboardVisible } from '@core/mobile/virtualKeyboard';
 import { hasLoginCookie, updateCookie } from '@core/util/cookies';
 import { lazy } from '@core/util/lazy';
 import { lazyNamed } from '@core/util/lazyNamed';
-import { isDesktopPlatform, isPlatform } from '@core/util/platform';
+import {
+  hasOverlayTitleBar as detectOverlayTitleBar,
+  isDesktopPlatform,
+} from '@core/util/platform';
 import { useDesktopZoom } from '@macro/tauri/zoom';
+import { BrowserNotificationModal } from '@notifications';
 import { queryClient } from '@queries/client';
 import { useLocation } from '@solidjs/router';
-import { type as osType } from '@tauri-apps/plugin-os';
 import { cn } from '@ui';
 import {
   createEffect,
@@ -144,7 +147,7 @@ function hasOpened(opened: () => boolean) {
  * routes that show it.
  */
 export function RootFrame(props: ParentProps) {
-  const hasOverlayTitleBar = isPlatform('desktop') && osType() === 'macos';
+  const hasOverlayTitleBar = detectOverlayTitleBar();
   const { paywallOpen, showPaywall } = usePaywallState();
   const { usageLimitOpen } = useAiUsageLimitState();
   const location = useLocation();
@@ -278,6 +281,7 @@ export function AppChrome(props: ParentProps) {
       </Show>
       <Suspense>
         <Show when={isAuthenticated()}>
+          <BrowserNotificationModal />
           <GithubReauthenticationPrompt />
           <GmailReauthenticationPrompt />
           <CalendarPermissionPrompt />
@@ -322,8 +326,8 @@ export function AppChrome(props: ParentProps) {
               <CrmMergeModal />
             </Suspense>
           </Show>
-          <Show when={isAddInboxDialogOpen()}>
-            <AddInboxDialog />
+          <Show when={isAddInboxFlowRunning()}>
+            <AddInboxFlow />
           </Show>
         </Show>
         <Show when={isAuthenticated() === false}>

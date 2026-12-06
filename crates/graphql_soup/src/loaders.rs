@@ -37,10 +37,12 @@ use item_filters::ast::{
     chat::ChatLiteral,
     crm_company::CrmCompanyLiteral,
     crm_contact::CrmContactLiteral,
+    database::DatabaseLiteral,
     database_row::DatabaseRowLiteral,
     document::DocumentLiteral,
     email::EmailLiteral,
     foreign_entity::ForeignEntityLiteral,
+    form::FormLiteral,
     initiative::InitiativeLiteral,
     project::ProjectLiteral,
 };
@@ -622,6 +624,8 @@ fn entity_filter_ast(entities: &[Entity<'static>]) -> Result<EntityFilterAst, So
     let mut calendar_events = Vec::new();
     let mut agent_sessions = Vec::new();
     let mut database_rows = Vec::new();
+    let mut databases = Vec::new();
+    let mut forms = Vec::new();
 
     for entity in entities {
         let id = entity_uuid(entity)?;
@@ -647,6 +651,8 @@ fn entity_filter_ast(entities: &[Entity<'static>]) -> Result<EntityFilterAst, So
             EntityType::CalendarEvent => calendar_events.push(CalendarEventLiteral::Id(id)),
             EntityType::AgentSession => agent_sessions.push(AgentSessionLiteral::Id(id)),
             EntityType::DatabaseRow => database_rows.push(DatabaseRowLiteral::Id(id)),
+            EntityType::Database => databases.push(DatabaseLiteral::Id(id)),
+            EntityType::Form => forms.push(FormLiteral::Id(id)),
             EntityType::User
             | EntityType::Team
             | EntityType::StaticFile
@@ -654,8 +660,6 @@ fn entity_filter_ast(entities: &[Entity<'static>]) -> Result<EntityFilterAst, So
             | EntityType::ScheduledAction
             | EntityType::Reminder
             | EntityType::CrmPipeline
-            | EntityType::Database
-            | EntityType::Form
             | EntityType::Harness
             | EntityType::ExternalChat => {
                 return Err(rootcause::report!(
@@ -700,6 +704,9 @@ fn entity_filter_ast(entities: &[Entity<'static>]) -> Result<EntityFilterAst, So
         // A database row ID opts into the Database and Form reads, even if it is nil.
         database_row_filter: (!database_rows.is_empty())
             .then(|| literal_tree(database_rows, DatabaseRowLiteral::Id(nil))),
+        database_filter: (!databases.is_empty())
+            .then(|| literal_tree(databases, DatabaseLiteral::Id(nil))),
+        form_filter: (!forms.is_empty()).then(|| literal_tree(forms, FormLiteral::Id(nil))),
         properties_filter: None,
     })
 }

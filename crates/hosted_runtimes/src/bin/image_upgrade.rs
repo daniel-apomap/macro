@@ -11,8 +11,10 @@
 //!   --upgrade-id <id> --timeout-minutes 120
 //! ```
 //!
-//! `start` prints the upgrade id. `wait` prints every change and exits 0 once
-//! the upgrade is done with no computer rolled back, 1 otherwise.
+//! `--every-agent-computer` in place of `--computers` moves every agent
+//! computer in the environment. `start` prints the upgrade id. `wait` prints
+//! every change and exits 0 once the upgrade is done with no computer rolled
+//! back, 1 otherwise.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -24,7 +26,6 @@ use hosted_runtimes::domain::image_upgrade::{
     ComputerUpgrade, ComputerUpgradeState, ImageSource, ImageUpgrade, ImageUpgrades, ImageVersion,
     NewImageUpgrade, UpgradeId, UpgradeState,
 };
-use hosted_runtimes::domain::lifecycle::BillingPolicy;
 use hosted_runtimes::domain::operator::start_image_upgrade;
 use hosted_runtimes::outbound::pg::PgComputerRepo;
 use rootcause::Report;
@@ -54,8 +55,15 @@ enum Command {
         #[arg(long)]
         manifest: PathBuf,
         /// Computer ids, comma-separated, in the order they move.
-        #[arg(long, value_delimiter = ',', required = true)]
+        #[arg(
+            long,
+            value_delimiter = ',',
+            required_unless_present = "every_agent_computer"
+        )]
         computers: Vec<ComputerId>,
+        /// Move every agent computer in the environment, oldest first.
+        #[arg(long, conflicts_with = "computers")]
+        every_agent_computer: bool,
         #[arg(long, default_value_t = 1)]
         batch_size: u8,
         #[arg(long, default_value_t = 30)]
@@ -104,6 +112,7 @@ async fn main() -> Result<(), Report> {
             target,
             manifest,
             computers,
+            every_agent_computer,
             batch_size,
             idle_wait_minutes,
             reconnect_timeout_minutes,
@@ -111,6 +120,17 @@ async fn main() -> Result<(), Report> {
         } => {
             let manifest: Manifest = serde_json::from_slice(&std::fs::read(&manifest)?)?;
             let repo = repo(&target).await?;
+            let computers = if every_agent_computer {
+                // None is a stage-only upgrade: the image and its goldens on
+                // every admitting host, so new computers can be created from it.
+                let every = repo.agent_computers().await?;
+                if every.is_empty() {
+                    eprintln!("no agent computer to move: staging the image only");
+                }
+                every
+            } else {
+                computers
+            };
             let request = NewImageUpgrade {
                 image: manifest.image,
                 sources: manifest.sources,
@@ -173,9 +193,7 @@ async fn repo(target: &Target) -> Result<PgComputerRepo, Report> {
         .max_connections(2)
         .connect(url.trim())
         .await?;
-    // Image upgrades read no billing; the repository needs a policy anyway.
-    let policy = BillingPolicy::from_days(30, 7)?;
-    Ok(PgComputerRepo::new(pool, policy))
+    Ok(PgComputerRepo::new(pool))
 }
 
 fn finished(upgrade: &ImageUpgrade, computers: &[ComputerUpgrade]) -> bool {

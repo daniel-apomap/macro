@@ -173,7 +173,11 @@ impl Fleet for SimHost {
         Err(SimError)
     }
 
-    async fn restart_macrod(&self, _computer_id: ComputerId) -> Result<(), SimError> {
+    async fn restart_daemon(
+        &self,
+        _computer_id: ComputerId,
+        _role: crate::domain::enrollment::ComputerRole,
+    ) -> Result<(), SimError> {
         Err(SimError)
     }
 
@@ -342,10 +346,17 @@ impl Harnesses for NoHarnesses {
 
     async fn deliver_agent(
         &self,
-        _harness_id: HarnessId,
         _computer_id: ComputerId,
         _generation: EnrollmentGeneration,
     ) -> Result<(), FakeStorage> {
+        Err(FakeStorage)
+    }
+
+    async fn redeliver_agent(
+        &self,
+        _computer_id: ComputerId,
+        _generation: EnrollmentGeneration,
+    ) -> Result<crate::domain::agent_redelivery::RedeliveryHandOff, FakeStorage> {
         Err(FakeStorage)
     }
 
@@ -390,7 +401,7 @@ async fn bought_at(repo: &PgComputerRepo, id: u128, at: DateTime<Utc>) -> Comput
         Reserved::New(reservation) => reservation,
         other => panic!("expected a new reservation, got {other:?}"),
     };
-    repo.convert_reservation(reservation.id, active(id), at)
+    repo.convert_reservation(reservation.id, at)
         .await
         .unwrap()
         .unwrap()
@@ -401,7 +412,7 @@ async fn a_purchase_burst_spreads_over_hosts_and_pressure_hibernates_only_idle_c
     pool: PgPool,
 ) {
     insert_team(&pool).await;
-    let repo = PgComputerRepo::new(pool.clone(), policy());
+    let repo = PgComputerRepo::new(pool.clone());
     let clock = MovingClock::new();
     let fleets = SimFleets {
         a: SimHost::new("sim-a", &clock),
@@ -456,7 +467,7 @@ async fn a_purchase_burst_spreads_over_hosts_and_pressure_hibernates_only_idle_c
                 guest_memory_max_mib: 58_982,
                 squeeze_above_mib: 45_875,
                 squeeze_below_mib: 52_428,
-                home_disk_gib: crate::domain::image::sold_home_disk_gib(),
+                home_disk_gib: crate::domain::image::sold_home_disk_gib([]),
             }),
             "{}",
             host.name
@@ -553,16 +564,6 @@ async fn a_purchase_burst_spreads_over_hosts_and_pressure_hibernates_only_idle_c
                 && reading.cpu_usage_microseconds == 2_000_000),
         "{readings:?}"
     );
-    // And kept those guests' awake minutes for billing: at least the minutes
-    // they were read in.
-    let awake = sqlx::query_scalar!(
-        r#"SELECT COALESCE(sum(bit_count(minutes)), 0)::bigint AS "awake!" FROM hosted_runtime_awake_hour WHERE computer_id = ANY($1)"#,
-        &pressured.iter().map(|id| id.as_uuid()).collect::<Vec<_>>(),
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert!(awake >= 12, "{awake}");
 
     // Its agent has a reminder in five minutes: the next pass wakes it,
     // through the admission it freed.
@@ -644,7 +645,7 @@ async fn operator_admits(repo: &PgComputerRepo, host: HostId, now: DateTime<Utc>
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn a_wake_storm_restores_through_the_hosts_bounded_queue(pool: PgPool) {
     insert_team(&pool).await;
-    let repo = PgComputerRepo::new(pool.clone(), policy());
+    let repo = PgComputerRepo::new(pool.clone());
     let clock = MovingClock::new();
     let fleets = SimFleets {
         a: SimHost::new("sim-a", &clock),

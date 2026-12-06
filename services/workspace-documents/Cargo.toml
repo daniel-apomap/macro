@@ -42,7 +42,7 @@ serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 subtle.workspace = true
-sync_service_bebop_schema = { path = "../sync-service/bebop-schema" }
+sync_service_bebop_schema = { path = "../sync_service/bebop-schema" }
 tokio = { workspace = true, features = ["signal", "sync", "time", "net"] }
 tokio-util = { workspace = true, features = ["io"] }
 thiserror.workspace = true

@@ -12,7 +12,6 @@ export function MeetingCopyButton(props: {
   disabled?: boolean;
   compact?: boolean;
 }) {
-  const [copied, setCopied] = createSignal(false);
   const [error, setError] = createSignal(false);
   const [copying, setCopying] = createSignal(false);
   let disposed = false;
@@ -23,12 +22,10 @@ export function MeetingCopyButton(props: {
   async function copy() {
     if (copying()) return false;
     setCopying(true);
-    setCopied(false);
     setError(false);
     try {
       await props.onCopy();
       if (disposed) return false;
-      setCopied(true);
       return true;
     } catch {
       if (!disposed) setError(true);
@@ -70,9 +67,6 @@ export function MeetingCopyButton(props: {
           </Show>
         </CopyButton>
       </HeaderIsland>
-      <span role="status" class="sr-only">
-        {copied() ? t('calls.linkCopied') : ''}
-      </span>
       <Show when={error()}>
         <p role="status" class="mt-2 text-xs">
           {props.url

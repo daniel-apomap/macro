@@ -20,9 +20,23 @@ pub(super) struct FakeResources {
     checked: Arc<Mutex<Vec<String>>>,
     /// Every entity id whose receipt reached `properties`, in call order.
     read_properties: Arc<Mutex<Vec<String>>>,
+    /// The answers of successive `audience` reads; once they run out, the
+    /// read fails.
+    pub(super) audiences: Arc<Mutex<std::collections::VecDeque<Vec<MacroUserIdStr<'static>>>>>,
 }
 
 impl InitiativeResources for FakeResources {
+    fn initial_property_values(
+        &self,
+        _: MacroUserIdStr<'static>,
+        _: InitiativeId,
+        _: Vec<uuid::Uuid>,
+    ) -> ResourceFuture<
+        '_,
+        HashMap<uuid::Uuid, models_properties::service::property_value::PropertyValue>,
+    > {
+        panic!("unexpected import property verification")
+    }
     fn initialize(&self, _id: InitiativeId) -> ResourceFuture<'_, ()> {
         Box::pin(async {
             if self.fail_initialization {
@@ -44,6 +58,13 @@ impl InitiativeResources for FakeResources {
     }
     fn purge(&self, _receipt: EntityAccessReceipt<EditAccessLevel>) -> ResourceFuture<'_, ()> {
         Box::pin(async { Ok(()) })
+    }
+    fn audience(&self, _id: InitiativeId) -> ResourceFuture<'_, Vec<MacroUserIdStr<'static>>> {
+        Box::pin(async {
+            self.audiences.lock().unwrap().pop_front().ok_or_else(|| {
+                InitiativeError::Internal(rootcause::report!("audience unavailable"))
+            })
+        })
     }
     fn project_tasks(&self, _id: InitiativeId) -> ResourceFuture<'_, Vec<String>> {
         Box::pin(async { Ok(self.tasks.clone()) })
@@ -231,7 +252,7 @@ async fn failed_property_initialization_compensates_project_and_description() {
         .return_once(|_, _, _| Box::pin(async { Ok(detail(Vec::new())) }));
     repo.expect_delete()
         .times(1)
-        .return_once(|_| Box::pin(async { Ok(()) }));
+        .return_once(|_| Box::pin(async { Ok(Vec::new()) }));
     let events = Arc::new(super::events::Events::default());
     let svc = InitiativeServiceImpl::new(
         repo,

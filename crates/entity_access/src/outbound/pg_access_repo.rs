@@ -16,7 +16,7 @@ use crate::domain::{
     models::{
         AccessError, AccessLevel, AgentSessionParent, BotId, CallChannelInfo, ChannelRoleResult,
         CheckFailure, CrmEntityAccess, EmailThreadsAccess, EntityAudience, EntityType,
-        UserTeamInfo,
+        ImportAccess, UserTeamInfo,
     },
     ports::AccessRepository,
 };
@@ -194,6 +194,46 @@ impl AccessRepository for PgAccessRepository {
             }
         }
         Ok(levels)
+    }
+
+    #[tracing::instrument(
+        err,
+        skip(self, user_id, entities),
+        fields(entity_count = entities.len(), source_id_count = tracing::field::Empty)
+    )]
+    async fn get_entities_share_provenance(
+        &self,
+        user_id: &MacroUserId<Lowercase<'_>>,
+        entities: &[(Uuid, EntityType)],
+    ) -> Result<Vec<crate::domain::models::EntityShareProvenance>, AccessError> {
+        let source_ids = self.user_source_ids(Some(user_id)).await?;
+        queries::share_provenance::get_entities_share_provenance(
+            &self.pool,
+            user_id,
+            &source_ids,
+            entities,
+        )
+        .await
+        .map_err(AccessError::from)
+    }
+
+    #[tracing::instrument(err, skip(self, viewer))]
+    async fn get_outside_team_people(
+        &self,
+        viewer: &MacroUserId<Lowercase<'_>>,
+        entity_id: Uuid,
+        entity_type: EntityType,
+        limit: u8,
+    ) -> Result<Vec<MacroUserIdStr<'static>>, AccessError> {
+        queries::outside_team_people::get_outside_team_people(
+            &self.pool,
+            viewer,
+            entity_id,
+            entity_type,
+            limit,
+        )
+        .await
+        .map_err(AccessError::from)
     }
 
     #[tracing::instrument(err, skip(self, user_id), fields(source_id_count = tracing::field::Empty))]
@@ -614,6 +654,35 @@ impl AccessRepository for PgAccessRepository {
         )
     }
 
+    #[tracing::instrument(err, skip_all, fields(database_count = database_ids.len(), source_id_count = tracing::field::Empty))]
+    async fn get_databases_access(
+        &self,
+        database_ids: &[Uuid],
+        user_id: &MacroUserId<Lowercase<'_>>,
+    ) -> Result<std::collections::HashMap<Uuid, AccessLevel>, AccessError> {
+        if database_ids.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        let source_ids = self.user_source_ids(Some(user_id)).await?;
+        Ok(
+            queries::database_access::get_databases_access(&self.pool, database_ids, &source_ids)
+                .await?,
+        )
+    }
+
+    #[tracing::instrument(err, skip_all, fields(form_count = form_ids.len(), source_id_count = tracing::field::Empty))]
+    async fn get_forms_access(
+        &self,
+        form_ids: &[Uuid],
+        user_id: &MacroUserId<Lowercase<'_>>,
+    ) -> Result<std::collections::HashMap<Uuid, AccessLevel>, AccessError> {
+        if form_ids.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        let source_ids = self.user_source_ids(Some(user_id)).await?;
+        Ok(queries::form_access::get_forms_access(&self.pool, form_ids, &source_ids).await?)
+    }
+
     #[tracing::instrument(err, skip(self, user_id), fields(source_id_count = tracing::field::Empty))]
     async fn get_scheduled_action_access(
         &self,
@@ -929,6 +998,44 @@ impl AccessRepository for PgAccessRepository {
         )
     }
 
+    #[tracing::instrument(err, skip(self, user_id))]
+    async fn get_import_pipeline_access(
+        &self,
+        pipeline_id: Uuid,
+        user_id: &MacroUserId<Lowercase<'_>>,
+    ) -> Result<ImportAccess<Option<AccessLevel>>, AccessError> {
+        Ok(queries::import_access::import_pipeline_access(
+            &self.pool,
+            pipeline_id,
+            user_id.as_ref(),
+        )
+        .await?)
+    }
+
+    #[tracing::instrument(err, skip(self, user_id))]
+    async fn get_import_crm_company_access(
+        &self,
+        company_id: Uuid,
+        user_id: &MacroUserId<Lowercase<'_>>,
+    ) -> Result<ImportAccess<Option<CrmEntityAccess>>, AccessError> {
+        Ok(
+            queries::import_access::import_company_access(&self.pool, company_id, user_id.as_ref())
+                .await?,
+        )
+    }
+
+    #[tracing::instrument(err, skip(self, user_id))]
+    async fn get_import_crm_contact_access(
+        &self,
+        contact_id: Uuid,
+        user_id: &MacroUserId<Lowercase<'_>>,
+    ) -> Result<ImportAccess<Option<CrmEntityAccess>>, AccessError> {
+        Ok(
+            queries::import_access::import_contact_access(&self.pool, contact_id, user_id.as_ref())
+                .await?,
+        )
+    }
+
     #[tracing::instrument(err, skip_all)]
     async fn get_merged_crm_company_ids(
         &self,
@@ -999,6 +1106,68 @@ impl AccessRepository for PgAccessRepository {
         .await?)
     }
 
+    #[tracing::instrument(err, skip(self, user_id), fields(source_id_count = tracing::field::Empty))]
+    async fn get_relationship_access(
+        &self,
+        entity_id: &Uuid,
+        entity_type: EntityType,
+        user_id: &MacroUserId<Lowercase<'_>>,
+    ) -> Result<Option<AccessLevel>, AccessError> {
+        if !matches!(
+            entity_type,
+            EntityType::Document | EntityType::EmailThread | EntityType::Call
+        ) {
+            return Err(AccessError::BadRequest(
+                "relationship access covers documents, email threads and calls",
+            ));
+        }
+        let source_ids = self.user_source_ids(Some(user_id)).await?;
+        tracing::Span::current().record("source_id_count", source_ids.0.len());
+        let level = match entity_type {
+            EntityType::EmailThread => {
+                queries::thread_access::get_thread_relationship_access(
+                    &self.pool,
+                    entity_id,
+                    &source_ids,
+                    user_id,
+                )
+                .await?
+            }
+            EntityType::Call => {
+                queries::call_access::get_call_relationship_access(
+                    &self.pool,
+                    entity_id,
+                    &source_ids,
+                )
+                .await?
+            }
+            _ => {
+                queries::document_access::get_document_relationship_access(
+                    &self.pool,
+                    entity_id,
+                    &source_ids,
+                    user_id,
+                )
+                .await?
+            }
+        };
+        Ok(level)
+    }
+
+    #[tracing::instrument(err, skip(self, user_id))]
+    async fn get_channel_relationship_role(
+        &self,
+        channel_id: &Uuid,
+        user_id: &MacroUserId<Lowercase<'_>>,
+    ) -> Result<ChannelRoleResult, AccessError> {
+        Ok(queries::channel_role::get_channel_relationship_role(
+            &self.pool,
+            channel_id,
+            user_id.as_ref(),
+        )
+        .await?)
+    }
+
     #[tracing::instrument(err, skip(self))]
     async fn get_entity_users(
         &self,
@@ -1042,6 +1211,26 @@ impl AccessRepository for PgAccessRepository {
     }
 
     #[tracing::instrument(err, skip(self))]
+    async fn get_entity_users_uncached(
+        &self,
+        entity_id: &Uuid,
+        entity_type: EntityType,
+    ) -> Result<Vec<MacroUserIdStr<'static>>, AccessError> {
+        // The CRM listings have no process cache, and a pipeline's team
+        // grants reach only members with CRM access, as the cached listing
+        // decides.
+        if matches!(
+            entity_type,
+            EntityType::CrmCompany | EntityType::CrmContact | EntityType::CrmPipeline
+        ) {
+            return self.get_entity_users(entity_id, entity_type).await;
+        }
+        queries::get_entity_users_uncached(&self.pool, entity_id, entity_type)
+            .await
+            .map_err(anyhow_access_error)
+    }
+
+    #[tracing::instrument(err, skip(self))]
     async fn get_direct_entity_users(
         &self,
         entity_id: &Uuid,
@@ -1062,6 +1251,117 @@ impl AccessRepository for PgAccessRepository {
                     .map_err(|error| anyhow_access_error(anyhow::anyhow!(error)))
             })
             .collect()
+    }
+
+    #[tracing::instrument(err, skip(self))]
+    async fn get_entity_users_at_least(
+        &self,
+        entity_id: &Uuid,
+        entity_type: EntityType,
+        min_level: AccessLevel,
+    ) -> Result<Vec<MacroUserIdStr<'static>>, AccessError> {
+        Ok(queries::entity_accessor::entity_users_at_least(
+            &self.pool,
+            entity_id,
+            entity_type,
+            min_level,
+        )
+        .await?)
+    }
+
+    #[tracing::instrument(err, skip(self))]
+    async fn get_entity_granted_teams(
+        &self,
+        entity_id: &Uuid,
+        entity_type: EntityType,
+        min_level: Option<AccessLevel>,
+    ) -> Result<Vec<Uuid>, AccessError> {
+        Ok(
+            queries::entity_teams::granted_teams(&self.pool, entity_id, entity_type, min_level)
+                .await?,
+        )
+    }
+
+    #[tracing::instrument(err, skip(self))]
+    async fn get_channel_team(&self, channel_id: &Uuid) -> Result<Option<Uuid>, AccessError> {
+        Ok(queries::entity_teams::channel_team(&self.pool, channel_id).await?)
+    }
+
+    #[tracing::instrument(err, skip(self))]
+    async fn get_crm_entity_team(
+        &self,
+        entity_id: &Uuid,
+        entity_type: EntityType,
+    ) -> Result<Option<Uuid>, AccessError> {
+        Ok(queries::entity_teams::crm_team(&self.pool, entity_id, entity_type).await?)
+    }
+
+    #[tracing::instrument(err, skip(self, users), fields(user_count = users.len()))]
+    async fn get_crm_team_viewers(
+        &self,
+        entity_id: &Uuid,
+        entity_type: EntityType,
+        team_id: &Uuid,
+        users: &[MacroUserIdStr<'static>],
+    ) -> Result<Vec<MacroUserIdStr<'static>>, AccessError> {
+        let users: Vec<String> = users.iter().map(|user| user.as_ref().to_owned()).collect();
+        let viewers = queries::entity_teams::crm_team_viewers(
+            &self.pool,
+            entity_id,
+            entity_type,
+            team_id,
+            &users,
+        )
+        .await?;
+        Ok(viewers
+            .into_iter()
+            .filter_map(|user| {
+                MacroUserIdStr::parse_from_str(&user)
+                    .ok()
+                    .map(|user| user.into_owned())
+            })
+            .collect())
+    }
+
+    #[tracing::instrument(err, skip(self, principal_id))]
+    async fn is_entity_user(
+        &self,
+        entity_id: &Uuid,
+        entity_type: EntityType,
+        principal_id: &str,
+    ) -> Result<bool, AccessError> {
+        Ok(queries::entity_accessor::is_entity_user(
+            &self.pool,
+            entity_id,
+            entity_type,
+            principal_id,
+        )
+        .await?)
+    }
+
+    #[tracing::instrument(err, skip(self, principal_id))]
+    async fn is_direct_entity_user(
+        &self,
+        entity_id: &Uuid,
+        entity_type: EntityType,
+        principal_id: &str,
+    ) -> Result<bool, AccessError> {
+        Ok(queries::entity_accessor::is_direct_entity_user(
+            &self.pool,
+            entity_id,
+            entity_type,
+            principal_id,
+        )
+        .await?)
+    }
+
+    #[tracing::instrument(err, skip(self, principal_id))]
+    async fn is_channel_user(
+        &self,
+        channel_id: &Uuid,
+        principal_id: &str,
+    ) -> Result<bool, AccessError> {
+        Ok(queries::entity_accessor::is_channel_user(&self.pool, channel_id, principal_id).await?)
     }
 
     #[tracing::instrument(err, skip(self))]
@@ -1093,6 +1393,7 @@ impl AccessRepository for PgAccessRepository {
         Ok(row.map(|r| CallChannelInfo {
             channel_id: r.channel_id,
             share_permission_id: r.share_permission_id,
+            imported: r.imported,
         }))
     }
 
@@ -1111,6 +1412,7 @@ impl AccessRepository for PgAccessRepository {
         Ok(row.map(|r| CallChannelInfo {
             channel_id: r.channel_id,
             share_permission_id: r.share_permission_id,
+            imported: r.imported,
         }))
     }
 

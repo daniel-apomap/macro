@@ -15,7 +15,7 @@ fn power_refused() -> Event {
 fn gave_up_with(failure: Failure) -> ComputerState {
     ComputerState {
         failure: Some(failure),
-        ..billed(Phase::Crashed {
+        ..running_on(Phase::Crashed {
             restarts: 0,
             retry: None,
         })
@@ -33,7 +33,7 @@ fn an_agent_that_reports_online_after_its_deadline_recovers_its_computer() {
     assert_eq!(online.phase, Phase::Running);
     assert_eq!(online.failure, None);
     assert!(!online.awaiting_agent);
-    assert!(online.macrod_connected);
+    assert!(online.daemon_connected);
     assert!(!online.first_start());
     assert!(!effects.iter().any(|effect| matches!(
         effect,
@@ -44,25 +44,25 @@ fn an_agent_that_reports_online_after_its_deadline_recovers_its_computer() {
 #[test]
 fn a_giving_up_computer_keeps_its_live_macrod_connection() {
     let running = ComputerState {
-        macrod_connected: true,
-        ..billed(Phase::Running)
+        daemon_connected: true,
+        ..running_on(Phase::Running)
     };
 
     let (failed, _) = apply(&running, power_refused());
 
     assert!(matches!(failed.phase, Phase::Crashed { retry: None, .. }));
-    assert!(failed.macrod_connected);
+    assert!(failed.daemon_connected);
 }
 
 #[test]
 fn macrod_reconnecting_recovers_a_computer_whose_power_effect_gave_up() {
-    let (failed, _) = apply(&billed(Phase::Running), power_refused());
+    let (failed, _) = apply(&running_on(Phase::Running), power_refused());
 
     let (recovered, effects) = apply(&failed, Event::MacrodConnected);
 
     assert_eq!(recovered.phase, Phase::Running);
     assert_eq!(recovered.failure, None);
-    assert!(recovered.macrod_connected);
+    assert!(recovered.daemon_connected);
     assert_eq!(effects, vec![]);
 }
 
@@ -70,7 +70,7 @@ fn macrod_reconnecting_recovers_a_computer_whose_power_effect_gave_up() {
 fn macrod_reconnecting_recovers_a_computer_that_kept_crashing() {
     let crashing = ComputerState {
         recent_crashes: vec![now() - Duration::minutes(4), now() - Duration::minutes(2)],
-        ..billed(Phase::Running)
+        ..running_on(Phase::Running)
     };
     let (failed, _) = apply(&crashing, Event::VmCrashed);
     assert_eq!(failed.failure, Some(Failure::KeptCrashing));
@@ -134,12 +134,7 @@ fn macrod_reconnecting_does_not_recover_an_agent_that_never_started() {
 
 #[test]
 fn give_ups_whose_cause_cannot_pass_ignore_signs_of_life() {
-    for failure in [
-        Failure::AgentUnsupported,
-        Failure::SetupExhausted,
-        Failure::Create,
-        Failure::HostLost,
-    ] {
+    for failure in [Failure::SetupExhausted, Failure::Create, Failure::HostLost] {
         let failed = gave_up_with(failure);
         for event in [Event::MacrodConnected, Event::AgentOnline] {
             let (after, _) = apply(&failed, event.clone());
@@ -164,28 +159,4 @@ fn a_computer_turned_off_stays_failed_when_macrod_connects() {
     let (after, _) = apply(&off, Event::MacrodConnected);
 
     assert!(matches!(after.phase, Phase::Crashed { retry: None, .. }));
-}
-
-/// A macrod that can't take an agent is no recovery for an agent's computer:
-/// handing it the agent would only miss the deadline again and release it.
-#[test]
-fn a_macrod_that_cannot_take_an_agent_fails_the_give_up_it_would_have_ended() {
-    let (failed, _) = apply(&agent_setting_up(), power_refused());
-
-    let (after, effects) = apply(&failed, Event::MacrodConnectedWithoutAgentHandOff);
-
-    assert!(matches!(after.phase, Phase::Crashed { retry: None, .. }));
-    assert_eq!(after.failure, Some(Failure::AgentUnsupported));
-    assert!(!effects.contains(&Effect::DeliverAgent));
-    assert_eq!(after.first_start_failures, failed.first_start_failures);
-}
-
-#[test]
-fn a_macrod_that_cannot_take_an_agent_still_recovers_a_person_computer() {
-    let (failed, _) = apply(&billed(Phase::Running), power_refused());
-
-    let (after, _) = apply(&failed, Event::MacrodConnectedWithoutAgentHandOff);
-
-    assert_eq!(after.phase, Phase::Running);
-    assert_eq!(after.failure, None);
 }

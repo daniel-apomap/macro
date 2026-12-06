@@ -14,7 +14,7 @@ import Pencil from '@icon/system/regular/pencil-simple.svg';
 import LinkText from '@icon/system/regular/text-t.svg';
 import { mergeRegister } from '@lexical/utils';
 import type { GetUnfurlResponse } from '@service-unfurl/generated/schemas/getUnfurlResponse';
-import { Button, Surface } from '@ui';
+import { Button, CopyButton, Surface } from '@ui';
 import {
   COMMAND_PRIORITY_CRITICAL,
   COMMAND_PRIORITY_HIGH,
@@ -185,15 +185,16 @@ export function FloatingLinkMenu(props: {
     openExternalUrl(url);
   };
 
+  // The copy button stays in the menu and confirms in place.
   const copyLink = async () => {
-    if (!pendingLinkInfo()) return;
+    if (!pendingLinkInfo()) return false;
     try {
       await navigator.clipboard.writeText(pendingLinkInfo()!.url || '');
+      return true;
     } catch {
-      toast.failure(t('markdownControls.copyLinkFailed'));
-      return;
+      toast.failure('Could not copy link');
+      return false;
     }
-    toast.success(t('markdownControls.linkCopied'));
   };
 
   const handleEditClick = () => {
@@ -468,15 +469,16 @@ export function FloatingLinkMenu(props: {
                 >
                   <Pencil class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
                 </Button>
-                <Button
+                <CopyButton
                   onClick={copyLink}
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={t('entityActions.copyLinkCommand')}
-                  tooltip={t('entityActions.copyLinkCommand')}
-                >
-                  <Copy class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
-                </Button>
+                  tooltip="Copy link"
+                  aria-label="Copy link"
+                  icon={
+                    <Copy class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
+                  }
+                />
                 <Button
                   onClick={handleUnlink}
                   variant="ghost"

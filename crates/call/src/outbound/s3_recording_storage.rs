@@ -174,9 +174,18 @@ impl RecordingStorage for S3RecordingStorage {
         }))
     }
 
-    async fn recording_url(&self, call_id: &Uuid, recording_key: &str) -> anyhow::Result<String> {
+    async fn recording_url(
+        &self,
+        call_id: &Uuid,
+        recording_key: &str,
+        part: Option<i16>,
+    ) -> anyhow::Result<String> {
         if self.workspace_playback {
-            return Ok(format!("/dss/call/record/{call_id}/recording"));
+            let path = format!("/dss/call/record/{call_id}/recording");
+            return Ok(match part {
+                Some(index) => format!("{path}?part={index}"),
+                None => path,
+            });
         }
 
         let object_key = recording_object_key(recording_key);

@@ -9,6 +9,7 @@ export const primaryProfile = `
     FROM macro_user_email_verification WHERE email = u.email OFFSET 0
   ) v ON v.macro_user_id = m.id
   WHERE u.id = 'macro|' || u.email AND v.is_verified AND NOT u."isAgent"
+    AND u."deactivatedAt" IS NULL
     AND NOT EXISTS (
       SELECT 1 FROM "BlockedEmail" b
       WHERE b.email IN (u.email, regexp_replace(u.email, '[+][^@]*@', '@'))

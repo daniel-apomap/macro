@@ -1,6 +1,6 @@
 import { DOCS_BASE } from '@app/constants/docs-links';
 import { t } from '@app/lib/i18n';
-import { useAddInboxFlow, useEmailLinksStatus } from '@core/email-link';
+import { type useAddInboxFlow, useEmailLinksStatus } from '@core/email-link';
 import { fireAndForget } from '@core/util/fireAndForget';
 import EmptyStateInboxTrayGraphic from '@design/empty-state-inbox-tray.svg';
 import EmptyStateNoFilterMatchGraphic from '@design/empty-state-no-filter-match.svg';
@@ -9,10 +9,11 @@ import { EmptyStatePanel, FilteredHiddenBanner } from '@ui';
 import { Match, Switch } from 'solid-js';
 import { useHomeView } from '../home-view-context';
 
-export function HomeEmptyState() {
+export function HomeEmptyState(props: {
+  onConnect: ReturnType<typeof useAddInboxFlow>;
+}) {
   const { state, setFacets } = useHomeView();
   const emailActive = useEmailLinksStatus();
-  const startAddInbox = useAddInboxFlow();
   const searchText = () => state.search.trim();
   const hasActiveFilters = () =>
     Object.values(state.facets).some((optionIds) => optionIds.length > 0);
@@ -52,7 +53,7 @@ export function HomeEmptyState() {
           description={t('workspaceHome.welcomeHomeDescription')}
           primaryAction={{
             label: t('workspaceHome.connectEmail'),
-            onClick: () => fireAndForget(startAddInbox(), 'add-inbox'),
+            onClick: () => fireAndForget(props.onConnect(), 'add-inbox'),
           }}
           documentationUrl={`${DOCS_BASE}/product/home`}
         />

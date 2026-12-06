@@ -40,7 +40,7 @@ into the fork is in the [upgrade runbook](../../infra/k8s/self-host/upgrade/READ
   with `infra/k8s/self-host/web/Dockerfile`, keeping the Dockerfile outside
   the context. Call background assets come from the locked LiveKit
   dependency and `vendor/mediapipe-selfie-segmenter/`; no CDN is needed.
-- **Transcription**: `git -c core.autocrlf=false archive HEAD:services/transcription | docker build --build-arg TRANSCRIPTION_REQUIREMENTS=requirements-selfhost.txt -t workspace-call-transcriber:<sha> -`.
+- **Transcription**: `git -c core.autocrlf=false archive HEAD:services/transcription_service | docker build --build-arg TRANSCRIPTION_REQUIREMENTS=requirements-selfhost.txt -t workspace-call-transcriber:<sha> -`.
 
 ## Publish
 

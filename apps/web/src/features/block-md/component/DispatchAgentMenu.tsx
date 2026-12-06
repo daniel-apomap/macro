@@ -263,16 +263,12 @@ export function useDispatchAgentAction() {
     return generate(blockId, docName, content, threads);
   });
 
-  const executeAction = async (
-    action: AgentAction,
-    options: { silent?: boolean } = {}
-  ) => {
+  // Copy is offered as the pill's CopyButton, which checks in place, or as a
+  // menu copy row, which closes; neither toasts on success.
+  const executeAction = async (action: AgentAction) => {
     try {
       const prompt = await buildPrompt();
       await action.execute(prompt);
-      if (action.key === 'copy' && !options.silent) {
-        toast.success(t('markdownControls.promptCopied'));
-      }
       setLastUsedKey(action.key);
       return true;
     } catch (e) {
@@ -287,7 +283,7 @@ export function useDispatchAgentAction() {
     isTask,
     lastUsed,
     executeAction,
-    executeLastUsed: () => executeAction(lastUsed(), { silent: true }),
+    executeLastUsed: () => executeAction(lastUsed()),
   };
 }
 
@@ -303,7 +299,7 @@ export function useDispatchAgentSplitFileActions(): {
     },
     icon: COPY_ACTION.icon,
     copy: true,
-    action: () => executeAction(COPY_ACTION, { silent: true }),
+    action: () => executeAction(COPY_ACTION),
   };
 
   return {
@@ -380,9 +376,7 @@ export function DispatchAgentButton(
       </ButtonGroup>
       <Dropdown.Content>
         <Dropdown.Group>
-          <Dropdown.CopyItem
-            onCopy={() => executeAction(COPY_ACTION, { silent: true })}
-          >
+          <Dropdown.CopyItem onCopy={() => executeAction(COPY_ACTION)}>
             <span class="flex-1 truncate">{COPY_ACTION.name}</span>
           </Dropdown.CopyItem>
           <Show when={isTask()}>

@@ -1,0 +1,37 @@
+# transcription
+
+The call transcription agent: a Python LiveKit agent, `macro-transcriber`, that
+joins a call's room, transcribes each participant and posts segments to cloud
+storage. LiveKit Cloud builds it from the `Dockerfile`. Dispatching it and
+storing transcripts is `crates/call`. Check: `python -m unittest` here, after
+`pip install -r requirements.txt` (PR CI: `code_check_transcription.yml`).
+
+## Deploys
+
+- Dev deploys on each push to `main` that changes this directory, prod on each
+  published release (after cloud storage), both through `lk agent deploy` with
+  a pinned CLI and the `cloud-storage-service` Doppler config's `LIVEKIT_*`
+  credentials. Never deploy by hand without explicit permission.
+- Every release rebuilds prod, and `requirements.txt` leaves most dependencies
+  unpinned, so a release can ship newer ones than dev ran. Pin one that breaks.
+- The agent's runtime env (`MACRO_API_URL`, `INTERNAL_CALL_SECRET`) lives in
+  LiveKit Cloud secrets (`lk agent secrets`), not Doppler; deploys leave it.
+
+## Gotchas
+
+- `lk` reads `livekit.toml`, which deploys copy from the environment's file; it
+  refuses credentials for any other project.
+- The workflows are generated: change `deploy_transcription_agent.rs` in
+  `xtask_workflows` (`LK_VERSION`, `LK_SHA256`), then `cargo x workflows`.
+
+`transcriber.py` runs an STT-only LiveKit agent and posts finalized segments
+to the private DSS call API. Keep the existing hosted AssemblyAI path as the
+default. `CALL_TRANSCRIPTION_PROVIDER=mistral` uses `mistral_speech.py`, a
+direct Voxtral plugin, with the LiveKit worker's local Silero model and no
+session recording or voice embeddings. Never fall back to hosted inference.
+
+Use the [self-hosted transcription component](../../infra/k8s/self-host/meetings/transcription/README.md)
+for the lean worker image, secret injection and network policy. Run
+`python -m unittest -v test_transcriber` in this directory with the selected
+requirements installed. Use generated test audio only, and do not send it to
+an external provider without approval.

@@ -2,8 +2,10 @@
 
 use std::io::{Cursor, Write};
 
-use documents_hex::domain::docx_export::DocxExportStore;
+use documents_hex::domain::docx_export::{DocxExportStore, UploadWithoutParts};
 use model::document::BomPart;
+use model_owner::Owner;
+use s3_key::build_original_docx_key;
 use sha2::{Digest, Sha256};
 
 use crate::api::context::ApiContext;
@@ -52,6 +54,19 @@ async fn store_export(
     Ok(key)
 }
 
+/// The key of the document's kept original upload, when there is one.
+#[tracing::instrument(skip_all, fields(document_id = %document_id, kept), err)]
+async fn kept_original_key(
+    s3: &S3,
+    owner: &Owner,
+    document_id: &str,
+) -> anyhow::Result<Option<String>> {
+    let key = build_original_docx_key(owner, document_id);
+    let kept = s3.exists(&key).await?;
+    tracing::Span::current().record("kept", kept);
+    Ok(kept.then_some(key))
+}
+
 impl DocxExportStore for ApiContext {
     type Err = DocxExportError;
 
@@ -72,6 +87,31 @@ impl DocxExportStore for ApiContext {
             .service
             .document_download_url(&key)
             .await?)
+    }
+
+    async fn without_parts(&self, document_id: &str) -> Result<UploadWithoutParts, Self::Err> {
+        let document = macro_db_client::document::get_basic_document(&self.db, document_id)
+            .await
+            .map_err(anyhow::Error::from)?;
+        if let Some(key) = kept_original_key(&self.s3_client, &document.owner, document_id).await? {
+            return Ok(UploadWithoutParts::KeptOriginal(
+                self.documents_state
+                    .service
+                    .document_download_url(&key)
+                    .await
+                    .map_err(anyhow::Error::from)?,
+            ));
+        }
+        let created_at = sqlx::query_scalar!(
+            r#"SELECT "createdAt" FROM "Document" WHERE id = $1"#,
+            document_id,
+        )
+        .fetch_one(&self.db)
+        .await
+        .map_err(anyhow::Error::from)?;
+        Ok(UploadWithoutParts::NotKept {
+            created_at: created_at.and_utc(),
+        })
     }
 }
 

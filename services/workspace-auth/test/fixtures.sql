@@ -5,7 +5,7 @@ CREATE TABLE "User" (
   name text, "group" text, "tutorialComplete" boolean DEFAULT false,
   "hasChromeExt" boolean DEFAULT false, "aiDataConsent" boolean DEFAULT false,
   "createdAt" timestamptz DEFAULT now(), "organizationId" integer,
-  "isAgent" boolean NOT NULL DEFAULT false, language text
+  "isAgent" boolean NOT NULL DEFAULT false, "deactivatedAt" timestamptz, language text
 );
 CREATE TABLE macro_user (id uuid PRIMARY KEY, email text NOT NULL, has_trialed boolean DEFAULT false);
 CREATE TABLE macro_user_email_verification (

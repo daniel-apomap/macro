@@ -107,6 +107,24 @@ export function useReturnFocusToRow() {
   };
 }
 
+/**
+ * Puts focus back on the control that opened a merge when it closes without
+ * one and the control is still there; a merge, or a control gone, hands focus
+ * to `otherwise`.
+ */
+export function returnFocusToOpener(
+  opener: HTMLElement,
+  otherwise?: (keptId: string | undefined) => void
+) {
+  return (keptId: string | undefined) => {
+    if (keptId === undefined && opener.isConnected) {
+      opener.focus();
+      return;
+    }
+    otherwise?.(keptId);
+  };
+}
+
 /** Whether this admin may merge records: the rollout flag and their role. */
 export function useCanMerge() {
   const flag = useFeatureFlag(enableCrmMerge);
@@ -173,10 +191,13 @@ export function CrmMergeSelectionButton(props: {
         <Button
           variant="secondary"
           class="p-1 px-2 bg-surface"
-          onClick={() =>
+          onClick={(event) =>
             openMerge(current(), {
               onMerged: props.onMerged,
-              returnFocus: soup && returnFocusToRow(soup, current()),
+              returnFocus: returnFocusToOpener(
+                event.currentTarget,
+                soup && returnFocusToRow(soup, current())
+              ),
             })
           }
         >

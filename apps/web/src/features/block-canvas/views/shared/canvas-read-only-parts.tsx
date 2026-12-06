@@ -23,6 +23,7 @@ import {
   useContext,
 } from 'solid-js';
 import { CANVAS_SURFACE_CLASS, CANVAS_SURFACE_SELECTOR } from '../../constants';
+import { createFewArtifacts } from '../../primitives/create-few-artifacts';
 import { ArtifactPresentation } from '../artifact-presentation';
 import { CanvasArtifactView } from '../artifact-view';
 import { CanvasMediaView } from '../embedded-items';
@@ -59,6 +60,7 @@ function createCanvasReadOnlyView(props: CanvasReadOnlyViewProps) {
   onCleanup(unsubscribeCamera);
 
   const framing = createCanvasFraming(editor, () => host);
+  const fewArtifacts = createFewArtifacts(editor);
   const focus = () =>
     host
       ?.querySelector<HTMLElement>(CANVAS_SURFACE_SELECTOR)
@@ -87,6 +89,7 @@ function createCanvasReadOnlyView(props: CanvasReadOnlyViewProps) {
     frameWithin: framing.frameWithin,
     activeArtifact,
     setActiveArtifact,
+    fewArtifacts,
     presenting,
     setPresenting,
   };
@@ -189,6 +192,7 @@ function Surface(surfaceProps: {
             <CanvasArtifactView
               {...p}
               active={view.activeArtifact() === p.item.id}
+              alwaysLive={view.fewArtifacts()}
               onEnter={() => view.setActiveArtifact(p.item.id)}
               onExit={() => view.setActiveArtifact(undefined)}
               onPresent={() => view.setPresenting(p.item.id)}

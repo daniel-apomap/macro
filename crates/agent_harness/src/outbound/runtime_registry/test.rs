@@ -338,7 +338,6 @@ async fn a_close_waits_for_its_own_connected_write() {
         connection: RuntimeConnection::connect(runtime.clone()),
         accepts: RuntimeAccepts {
             agents_changed: true,
-            apply_agent: false,
         },
     };
     registry
@@ -399,7 +398,6 @@ async fn a_dial_that_binds_an_agent_tells_its_runtime_its_agents_changed() {
         connection: RuntimeConnection::connect(runtime.clone()),
         accepts: RuntimeAccepts {
             agents_changed: true,
-            apply_agent: false,
         },
     };
 
@@ -456,7 +454,6 @@ async fn a_dial_that_binds_nothing_sends_its_runtime_nothing() {
         connection: RuntimeConnection::connect(runtime.clone()),
         accepts: RuntimeAccepts {
             agents_changed: true,
-            apply_agent: false,
         },
     };
 
