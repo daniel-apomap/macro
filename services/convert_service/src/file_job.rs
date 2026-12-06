@@ -15,7 +15,8 @@ use std::{
 const MAX_INPUT: u64 = 25 * 1024 * 1024;
 const MAX_OUTPUT: u64 = 100 * 1024 * 1024;
 
-pub(super) fn convert(source: &Path, target: &Path) -> anyhow::Result<()> {
+#[tokio::main(flavor = "current_thread")]
+pub(super) async fn convert(source: &Path, target: &Path) -> anyhow::Result<()> {
     let from = resolve_file_type(None, source.to_str().context("invalid input path")?)?;
     let to = resolve_file_type(None, target.to_str().context("invalid output path")?)?;
     let filter = get_lok_filter_from_file_types(&from, &to)?;
@@ -42,7 +43,8 @@ pub(super) fn convert(source: &Path, target: &Path) -> anyhow::Result<()> {
         to.as_str(),
         &filter,
         conversion_timeout(&from, &to),
-    )?;
+    )
+    .await?;
 
     let converted = File::open(&output)?;
     ensure!(
