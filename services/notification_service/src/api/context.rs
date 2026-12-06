@@ -66,6 +66,16 @@ impl ApiContext {
                     db.clone(),
                 ),
             ),
+            agent_session_settings: AgentSessionSettings::new(
+                notification::outbound::agent_session_settings::PgAgentSessionNotificationSettingsRepository(
+                    db.clone(),
+                ),
+                crate::ping::outbound::entity_access::EntityAccessLinks(
+                    entity_access::domain::service::EntityAccessServiceImpl::new(
+                        entity_access::outbound::PgAccessRepository::new(db.clone()),
+                    ),
+                ),
+            ),
             db,
             port,
             environment,
