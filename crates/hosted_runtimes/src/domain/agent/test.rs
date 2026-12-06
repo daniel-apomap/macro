@@ -45,6 +45,7 @@ fn enrollment_round_trips_through_json() {
     let enrollment = AgentEnrollment {
         agent_user_id: MacroUserIdStr::try_from("macro|ada-agent@macro.com".to_owned()).unwrap(),
         env: AgentEnv::new(values).unwrap(),
+        browser_network_key: None,
     };
     let json = serde_json::to_value(&enrollment).unwrap();
     assert_eq!(
@@ -56,6 +57,95 @@ fn enrollment_round_trips_through_json() {
     );
     let back: AgentEnrollment = serde_json::from_value(json).unwrap();
     assert_eq!(back, enrollment);
+}
+
+/// The browser network key travels beside the environment, never in it: a
+/// reader of only `agent_user_id` and `env` (an older harness) never sees
+/// it.
+#[test]
+fn the_browser_network_key_is_a_field_of_its_own() {
+    let enrollment = AgentEnrollment {
+        agent_user_id: MacroUserIdStr::try_from("macro|ada-agent@macro.com".to_owned()).unwrap(),
+        env: AgentEnv::default(),
+        browser_network_key: Some(AgentSecret::new("mbn_secret_value".to_owned())),
+    };
+    let json = serde_json::to_value(&enrollment).unwrap();
+    assert_eq!(json["browser_network_key"], "mbn_secret_value");
+    assert_eq!(json["env"], serde_json::json!({}));
+    assert!(!format!("{enrollment:?}").contains("mbn_secret_value"));
+
+    #[derive(serde::Deserialize)]
+    struct OlderReader {
+        env: std::collections::BTreeMap<String, String>,
+    }
+    let older: OlderReader = serde_json::from_value(json).unwrap();
+    assert!(older.env.is_empty());
+}
+
+/// `agent.deliver` keeps the browser network key out of the agent's file
+/// and gives the browser network only what it reads; without a key the
+/// browser network gets nothing.
+#[test]
+fn delivery_gives_the_browser_network_its_key_and_addresses_apart() {
+    use teammate_guest_protocol::command::{AgentCommand, Environment};
+
+    let env = AgentEnv::new(BTreeMap::from([
+        (
+            AgentEnvKey::new("MACRO_API_KEY").unwrap(),
+            "mk_agent".to_owned(),
+        ),
+        (
+            AgentEnvKey::new("MACRO_GATEWAY").unwrap(),
+            "https://gateway.test".to_owned(),
+        ),
+        (
+            AgentEnvKey::new("MACRO_AGENT_NAME").unwrap(),
+            "Ada".to_owned(),
+        ),
+    ]))
+    .unwrap();
+    let enrollment = AgentEnrollment {
+        agent_user_id: MacroUserIdStr::try_from("macro|ada-agent@macro.com".to_owned()).unwrap(),
+        env: env.clone(),
+        browser_network_key: Some(AgentSecret::new("mbn_secret_value".to_owned())),
+    };
+
+    assert_eq!(
+        enrollment.deliver_command(),
+        AgentCommand::Deliver {
+            environment: Environment(BTreeMap::from([
+                ("MACRO_AGENT_NAME".to_owned(), "Ada".to_owned()),
+                ("MACRO_API_KEY".to_owned(), "mk_agent".to_owned()),
+                (
+                    "MACRO_GATEWAY".to_owned(),
+                    "https://gateway.test".to_owned()
+                ),
+            ])),
+            browser_network: Environment(BTreeMap::from([
+                ("MACRO_API_KEY".to_owned(), "mk_agent".to_owned()),
+                (
+                    "MACRO_BROWSER_NETWORK_KEY".to_owned(),
+                    "mbn_secret_value".to_owned()
+                ),
+                (
+                    "MACRO_GATEWAY".to_owned(),
+                    "https://gateway.test".to_owned()
+                ),
+            ])),
+        }
+    );
+
+    let without_key = AgentEnrollment {
+        browser_network_key: None,
+        ..enrollment
+    };
+    let AgentCommand::Deliver {
+        browser_network, ..
+    } = without_key.deliver_command()
+    else {
+        panic!("not a delivery");
+    };
+    assert_eq!(browser_network, Environment(BTreeMap::new()));
 }
 
 #[test]

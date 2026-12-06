@@ -9,10 +9,6 @@ export default {
     'Der Computer konnte nicht gekauft werden. Versuchen Sie es erneut.',
   powerOnFailed: 'Der Computer konnte nicht eingeschaltet werden.',
   powerOffFailed: 'Der Computer konnte nicht ausgeschaltet werden.',
-  cancelFailed: 'Der Computer konnte nicht gekündigt werden.',
-  keepFailed: 'Die Kündigung konnte nicht rückgängig gemacht werden.',
-  restoreFailed:
-    'Der Computer konnte nicht wiederhergestellt werden. Versuchen Sie es erneut.',
   releaseFailed:
     'Der Computer konnte nicht freigegeben werden. Versuchen Sie es erneut.',
   title: 'Macro-Computer',
@@ -20,18 +16,7 @@ export default {
     'Die Computer Ihres Teams konnten nicht geladen werden. Laden Sie diese Seite neu.',
   getComputer: 'Macro-Computer kaufen',
   continue: 'Weiter',
-  included: 'Inklusive',
-  cancelOn: 'Die Kündigung von „{{name}}“ wird am {{date}} wirksam.',
-  cancelAtPeriodEnd:
-    'Die Kündigung von „{{name}}“ wird am Ende dieses Abrechnungszeitraums wirksam.',
-  keeping: '„{{name}}“ wird behalten.',
-  restored: '„{{name}}“ wurde wiederhergestellt',
   released: '„{{name}}“ wurde freigegeben',
-  billingHint:
-    'Computer werden über Ihr Teamabonnement abgerechnet. Sie verwalten sie unter „Einstellungen“ → „Rechner“.',
-  cancels: 'Kündigung zum {{date}}',
-  keptUntil: 'Wird bis {{date}} aufbewahrt',
-  pastDue: 'Zahlung überfällig',
   claudeCreditsFailed:
     'Der Wechsel zu Macro-Guthaben ist fehlgeschlagen. Versuchen Sie es erneut.',
   claudeSignIn: 'Mit Claude anmelden',
@@ -78,9 +63,6 @@ export default {
     'Alle, die diesen Computer verwenden, können diese Anmeldung nutzen. Sie können den Zugriff jederzeit in den Einstellungen auf claude.ai widerrufen.',
   claudeCredits: 'Claude: Macro-Guthaben',
   buying: 'Kauf läuft',
-  standard: 'Standard',
-  large: 'Groß',
-  xl: 'XL',
   stepCreating: 'Computer wird erstellt',
   stepBooting: 'Computer startet',
   stepConnecting: 'Verbindung zu Macro wird hergestellt',
@@ -104,7 +86,6 @@ export default {
   retryFailed:
     'Der erneute Versuch ist fehlgeschlagen. Versuchen Sie es noch einmal.',
   releasedStatus: 'Freigegeben',
-  offerSpecs: '{{cpus}} vCPU · {{memory}} GB · {{disk}} GB',
   usageCpu: 'CPU',
   usageMemoryName: 'Arbeitsspeicher',
   usagePercent: '{{percent}} %',
@@ -116,10 +97,6 @@ export default {
     'Arbeitsspeicherverbrauch der letzten 24 Stunden, ohne den mit dem Systemabbild geteilten Speicher',
   usageMemoryHint:
     'Arbeitsspeicher, den nur dieser Computer nutzt. Mit dem Systemabbild geteilter Speicher zählt nicht mit.',
-  computerSpecs: '{{size}} · {{cpus}} vCPU · {{memory}} GB · {{disk}} GB',
-  priceMonthly: '{{amount}}/Monat',
-  priceYearly: '{{amount}}/Jahr',
-  priceInterval: '{{amount}}/{{interval}}',
   setupProgress: '{{step}} ({{position}} von {{total}})',
   more: 'Weitere Aktionen für „{{name}}“',
   finishSetup: 'Einrichtung abschließen',
@@ -136,14 +113,6 @@ export default {
   switchToAccountBody:
     'Claude Code nutzt auf diesem Computer statt Macro-Guthaben das Claude-Konto, mit dem Sie sich anmelden. Das gilt für alle im Team, die den Computer nutzen.',
   continueToSignIn: 'Weiter',
-  cancelAtEnd: 'Zum Periodenende kündigen',
-  undoCancel: 'Kündigung zurücknehmen',
-  restore: 'Wiederherstellen',
-  restoreTitle: '„{{name}}“ wiederherstellen?',
-  restoreBody:
-    'Der Computer wird wieder über Ihr Teamabonnement abgerechnet. Der anteilige Betrag für den Rest des Abrechnungszeitraums wird jetzt fällig. Der Computer bleibt ausgeschaltet, sein Datenträger bleibt erhalten.',
-  restoreBodyComped:
-    'Der Computer bleibt kostenlos inbegriffen. Er bleibt ausgeschaltet, sein Datenträger bleibt erhalten.',
   releaseNow: 'Jetzt freigeben',
   releaseDeletesAgents: {
     one: '{{count}} Agent auf diesem Computer wird gelöscht',
@@ -155,17 +124,10 @@ export default {
   defaultAgentName: 'Agent von {{name}}',
   defaultAgentNameFallback: 'Agent',
   name: 'Name',
-  sizeTitle: 'Macro-Computer kaufen',
   buy: 'Kaufen',
   buyReadyHeadsUp:
     'Der Computer ist in wenigen Sekunden bereit und erscheint in der Liste der Computer Ihres Teams.',
   gettingIt: 'Computer wird gekauft …',
-  tryAgainPriced: 'Erneut versuchen · {{price}}',
-  updateCard: 'Karte aktualisieren',
-  declined:
-    'Ihre Karte wurde abgelehnt. Es wurde nichts berechnet oder eingerichtet. Aktualisieren Sie Ihre Karte oder versuchen Sie es erneut, wenn Ihre Bank die Zahlung freigegeben hat.',
-  declinedCaption:
-    'Bei einem erneuten Versuch wird die hinterlegte Karte erneut belastet. Größe und Name bleiben erhalten.',
   noRoom:
     'Für einen Computer der Größe {{size}} ist derzeit kein Platz. Es wurde nichts berechnet. Wählen Sie eine andere Größe.',
   buyHeadsUp:
@@ -178,14 +140,8 @@ export default {
   stepConfigureAgentShort: 'Agent',
   stepBringAiShort: 'Ihre KI',
   stepCreateAgentShort: 'Erstellen',
-  loadingSizes: 'Computergrößen werden geladen',
-  noSizes: 'Derzeit sind keine Computergrößen verfügbar.',
-  noSizesReason:
-    'Auf den Hosts von Macro ist kein Platz für einen neuen Computer. Versuchen Sie es später erneut.',
   setupProgressLabel: 'Einrichtungsfortschritt',
-  stageBilling: 'Abrechnung wird aktualisiert …',
   stageSignIn: 'Bei Claude anmelden',
-  stageBillingDone: 'Abrechnung aktualisiert',
   stepCreatingDone: 'Computer erstellt',
   stepBootingDone: 'Computer gestartet',
   stepConnectingDone: 'Mit Macro verbunden',
@@ -204,7 +160,6 @@ export default {
     'Der Computer konnte nicht eingerichtet werden. Sie können die Einrichtung ohne Aufpreis wiederholen. Wenden Sie sich an den Support, wenn sie erneut fehlschlägt.',
   setupFailedDetails:
     'Sie können die Einrichtung ohne Aufpreis wiederholen. Wenden Sie sich an den Support, wenn sie erneut fehlschlägt.',
-  failedBilling: 'Abrechnung konnte nicht aktualisiert werden',
   failedCreating: 'Computer konnte nicht erstellt werden',
   failedBooting: 'Computer konnte nicht gestartet werden',
   failedConnecting: 'Computer konnte nicht mit Macro verbunden werden',
@@ -216,8 +171,6 @@ export default {
   retrySetup: 'Einrichtung wiederholen',
   setupFailedTitle: 'Einrichtung fehlgeschlagen',
   signInSkipped: 'Nicht erforderlich: Der Agent nutzt Macro-Guthaben.',
-  buyAfterSizesLoad:
-    'Der Kauf ist möglich, sobald die verfügbaren Größen geladen sind.',
   setupContinuesInBackground:
     'Sie können dieses Fenster schließen. Die Einrichtung läuft weiter. Den Fortschritt sehen Sie beim Computer in der Liste.',
   signInWaitingBody:
@@ -254,8 +207,6 @@ export default {
   setupFailedNotice: '„{{computer}}“ konnte nicht eingerichtet werden',
   useForThisAgent: 'Für diesen Agenten verwenden',
   done: 'Erledigt',
-  fromPrice: 'Ab {{price}}',
-  fromPriceLower: 'ab {{price}}',
   getComputerValue: 'Ein gehosteter Computer für die Agenten Ihres Teams.',
   getComputerValueShort: 'Gehostet und immer eingeschaltet',
   factAlwaysOn: 'Immer eingeschaltet, ohne Ruhezustand',
@@ -272,15 +223,8 @@ export default {
   trialBillingAction: 'Zur Abrechnung',
   errorPurchaseConflict:
     'Diese Größe ist gerade nicht mehr verfügbar oder ein früherer Kaufversuch wird noch bestätigt.',
-  errorPaymentFailed: 'Die Zahlungsmethode Ihres Teams wurde abgelehnt.',
-  errorNotPurchasable:
-    'Mit dem Abonnement Ihres Teams können Sie keinen Computer hinzufügen. Prüfen Sie die Abrechnung oder wenden Sie sich an den Support.',
   errorComputersUnavailable:
     'Computer sind derzeit nicht verfügbar. Versuchen Sie es später erneut.',
-  offersFailed:
-    'Die Computergrößen konnten nicht geladen werden. Versuchen Sie es erneut.',
-  offersTimedOut:
-    'Das Laden der Computergrößen hat zu lange gedauert. Versuchen Sie es erneut.',
   errorBillingProvider:
     'Der Abrechnungsdienst von Macro hat nicht geantwortet. Versuchen Sie es gleich noch einmal.',
   errorTimedOut:
@@ -289,12 +233,8 @@ export default {
     'Macro ist nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.',
   errorSalesUnavailable:
     'Computer können derzeit nicht gekauft werden. Versuchen Sie es später erneut.',
-  errorNotRestorable:
-    'Dieser Computer kann nicht mehr wiederhergestellt werden.',
   errorNameMismatch:
     'Der eingegebene Name stimmt nicht mit diesem Computer überein.',
-  sizeLegend: 'Computergröße',
-  readyInMinutes: 'in wenigen Minuten bereit',
   runAgentsTitle: 'Coding-Agenten auf einem Macro-Computer ausführen',
   newComputer: 'Neuer Macro-Computer',
   onComputer: 'Auf einem Macro-Computer',

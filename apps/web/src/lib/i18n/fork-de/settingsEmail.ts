@@ -162,4 +162,7 @@ export default {
   },
   blockSender: '{{sender}} blockieren',
   unblockSender: 'Blockierung für {{sender}} aufheben',
+  connectImap: 'IMAP-Postfach verbinden',
+  connectImapDescription:
+    'Eingehende E-Mails per IMAP lesen und per SMTP senden.',
 } satisfies NonNullable<PartialDictionary['settingsEmail']>;

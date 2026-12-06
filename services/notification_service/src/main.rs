@@ -260,6 +260,9 @@ pub async fn main() -> anyhow::Result<()> {
     let ping_entity_access = entity_access::domain::service::EntityAccessServiceImpl::new(
         entity_access::outbound::PgAccessRepository::new(db.clone()),
     );
+    // Settings for an agent session are only for sessions the user can see.
+    let agent_session_access =
+        ping::outbound::entity_access::EntityAccessLinks(ping_entity_access.clone());
     // Pings are flag-gated per sender.
     let ping_flags = ping::outbound::flags::NotificationFlags::new(
         config.environment,

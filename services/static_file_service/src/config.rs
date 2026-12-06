@@ -1,4 +1,5 @@
 use anyhow::Context;
+use database_env_vars::DatabaseUrl;
 use macro_auth::InternalApiKey;
 pub use macro_env::Environment;
 use macro_env_var::env_vars;
@@ -36,6 +37,9 @@ pub struct Config {
     /// Where file metadata lives (`dynamodb` or `postgres`)
     #[macro_config_default(MetadataBackend::DynamoDb)]
     pub static_file_metadata_backend: MetadataBackend,
+    /// MacroDB, read only for the user API key lookup: the files stay in
+    /// DynamoDB and S3.
+    pub database_url: DatabaseUrl,
 }
 
 impl Config {

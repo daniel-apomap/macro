@@ -5,7 +5,7 @@ import { ConnectorIcon } from '@core/connectors/ConnectorIcon';
 import { createConnectAction } from '@core/connectors/connect-action';
 import { ENABLE_EMAIL } from '@core/constant/featureFlags';
 import { useEmailLinks } from '@core/email-link';
-import { OutlookBetaBadge } from '@core/email-link/OutlookBetaBadge';
+import { BetaBadge } from '@core/email-link/BetaBadge';
 import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { openExternalUrl } from '@core/util/url';
@@ -13,17 +13,19 @@ import ClaudeIcon from '@icon/claude-color.svg';
 import GmailIcon from '@icon/gmail-color.svg';
 import OutlookIcon from '@icon/outlook-color.svg';
 import DesktopIcon from '@icon/system/regular/desktop.svg';
-import { useOutlookAvailable } from '@queries/auth/outlook-link';
+import EnvelopeIcon from '@icon/system/regular/envelope.svg?component-solid';
+import {
+  useImapAvailable,
+  useOutlookAvailable,
+} from '@queries/auth/outlook-link';
 import {
   GITHUB_CONNECTOR_KEY,
   useRemoveConnectorMutation,
 } from '@queries/connectors';
 import { useUserTeamsQuery } from '@queries/team/teams';
 import type { Team as TeamSummary } from '@service-auth/generated/schemas/team';
-import {
-  type Link as EmailLink,
-  SyncStatus,
-} from '@service-email/generated/schemas';
+import type { Link as EmailLink } from '@service-email/generated/schemas/link';
+import { SyncStatus } from '@service-email/generated/schemas/syncStatus';
 import { type Accessor, Match, Show, Switch } from 'solid-js';
 import { match } from 'ts-pattern';
 import {
@@ -73,28 +75,51 @@ function agentToolStatus(
   );
 }
 
+const CONNECT_LABELS = {
+  GMAIL: 'settingsIntegrations.connectGoogle',
+  OUTLOOK: 'settingsIntegrations.connectOutlook',
+  IMAP: 'settingsIntegrations.connectImap',
+} as const satisfies Record<EmailLink['provider'], string>;
+
 function emailItem(
   provider: EmailLink['provider'],
   links: Accessor<EmailLink[]>,
   actions: IntegrationItem['Actions']
 ): IntegrationItem {
-  const outlook = provider === 'OUTLOOK';
+  const details = {
+    GMAIL: {
+      id: 'gmail',
+      name: 'Gmail',
+      icon: <GmailIcon />,
+      descriptionKey: 'settingsIntegrations.gmailSync' as const,
+    },
+    OUTLOOK: {
+      id: 'outlook',
+      name: 'Outlook',
+      icon: <OutlookIcon />,
+      descriptionKey: 'settingsIntegrations.outlookSync' as const,
+    },
+    IMAP: {
+      id: 'imap',
+      name: 'IMAP / SMTP',
+      icon: <EnvelopeIcon />,
+      descriptionKey: 'settingsIntegrations.imapSync' as const,
+    },
+  }[provider];
   return {
-    id: outlook ? 'outlook' : 'gmail',
-    name: outlook ? 'Outlook' : 'Gmail',
-    badge: outlook ? <OutlookBetaBadge /> : undefined,
+    id: details.id,
+    name: details.name,
+    badge: provider === 'GMAIL' ? undefined : <BetaBadge />,
     kind: 'native',
-    icon: outlook ? <OutlookIcon /> : <GmailIcon />,
+    icon: details.icon,
     get description() {
       if (links().length > 0)
         return links()
           .map((link) => link.email_address)
           .join(', ');
-      return outlook
-        ? t('settingsIntegrations.outlookSync')
-        : t('settingsIntegrations.gmailSync');
+      return t(details.descriptionKey);
     },
-    categories: ['Email', 'Calendar'],
+    categories: provider === 'IMAP' ? ['Email'] : ['Email', 'Calendar'],
     get status() {
       if (
         links().some(
@@ -125,27 +150,26 @@ export function useEmailItems(
   const { query } = useEmailLinks();
   const connectInbox = useConnectInbox();
   const outlookOffered = useOutlookAvailable();
+  const imapOffered = useImapAvailable();
   const links = () => (query.isSuccess ? query.data.links : []);
   const linksFor = (provider: EmailLink['provider']) =>
-    links().filter((link) =>
-      provider === 'OUTLOOK'
-        ? link.provider === 'OUTLOOK'
-        : link.provider !== 'OUTLOOK'
-    );
+    links().filter((link) => link.provider === provider);
   const actionsFor = (provider: EmailLink['provider']) => () => (
     <>
-      <Show when={provider !== 'OUTLOOK' || outlookOffered()}>
+      <Show
+        when={
+          provider === 'GMAIL' ||
+          (provider === 'OUTLOOK' && outlookOffered()) ||
+          (provider === 'IMAP' && imapOffered())
+        }
+      >
         <ConnectAction
           label={
             linksFor(provider).length > 0
               ? t('settingsIntegrations.addAccount')
               : t('settingsIntegrations.connect')
           }
-          ariaLabel={
-            provider === 'OUTLOOK'
-              ? t('settingsIntegrations.connectOutlook')
-              : t('settingsIntegrations.connectGoogle')
-          }
+          ariaLabel={t(CONNECT_LABELS[provider])}
           onClick={() => connectInbox(provider)}
         />
       </Show>
@@ -169,10 +193,13 @@ export function useEmailItems(
     () => linksFor('OUTLOOK'),
     actionsFor('OUTLOOK')
   );
-  return () =>
-    outlookOffered() || linksFor('OUTLOOK').length > 0
-      ? [gmail, outlook]
-      : [gmail];
+  const imap = emailItem('IMAP', () => linksFor('IMAP'), actionsFor('IMAP'));
+  return () => {
+    const items = [gmail];
+    if (outlookOffered() || linksFor('OUTLOOK').length) items.push(outlook);
+    if (imapOffered() || linksFor('IMAP').length) items.push(imap);
+    return items;
+  };
 }
 
 /**
@@ -199,10 +226,6 @@ export function useGithubItem(
     remove.mutate(
       { key: GITHUB_CONNECTOR_KEY },
       {
-        onSuccess: () =>
-          toast.success(
-            t('settingsIntegrations.disconnectedNamed', { app: 'GitHub' })
-          ),
         onError: () =>
           toast.failure(t('settingsIntegrations.githubDisconnectFailed')),
       }
@@ -253,11 +276,26 @@ export function useGithubItem(
           />
         </Match>
         <Match when={capability()?.status === 'action-required'}>
-          <ConnectAction
-            label={t('settingsIntegrations.reconnect')}
-            ariaLabel={t('settingsIntegrations.githubReconnect')}
-            onClick={startConnect}
-            loading={busy()}
+          {/* Disconnect stays here: reconnecting as a different GitHub
+              account is refused until the dead link is removed. */}
+          <ConnectionRowActions
+            primary={
+              <ConnectAction
+                label={t('settingsIntegrations.reconnect')}
+                ariaLabel={t('settingsIntegrations.githubReconnect')}
+                onClick={startConnect}
+                loading={busy()}
+              />
+            }
+            items={[
+              {
+                label: t('settingsIntegrations.disconnect'),
+                icon: 'disconnect',
+                danger: true,
+                disabled: remove.isPending,
+                onSelect: disconnect,
+              },
+            ]}
           />
         </Match>
       </Switch>

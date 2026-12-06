@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: mocks.invoke,
   convertFileSrc: (path: string) => path,
+  Channel: class {},
 }));
 vi.mock('@app/lib/analytics', () => ({ analytics: { track: vi.fn() } }));
 vi.mock('@core/component/Toast/Toast', () => ({
@@ -108,6 +109,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
   mocks.userInfo.mockReturnValue({ id: USER_ID });
+  mocks.invoke.mockResolvedValue(undefined);
   vi.stubGlobal('fetch', mocks.fetch);
   mocks.contentHash.mockResolvedValue('cd'.repeat(32));
   mocks.hashFile.mockResolvedValue('cd'.repeat(32));
@@ -213,7 +215,7 @@ describe('native shared document upload', () => {
     );
     expect(mocks.invoke).toHaveBeenCalledWith(
       'upload_staged_file_to_presigned_url',
-      {
+      expect.objectContaining({
         source: 'share',
         token: 'share-stage-test',
         uploadUrl: 'https://example.com/upload',
@@ -221,7 +223,7 @@ describe('native shared document upload', () => {
         checksumSha256: btoa(
           String.fromCharCode(...new Uint8Array(32).fill(171))
         ),
-      }
+      })
     );
     expect(mocks.browserPut).not.toHaveBeenCalled();
     expect(mocks.deleteDocument).not.toHaveBeenCalled();

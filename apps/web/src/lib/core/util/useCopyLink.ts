@@ -2,21 +2,16 @@ import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { useReferralCode } from '@core/context/user';
 
-export type CopyLinkOptions = {
-  /** Extra toast detail shown under the confirmation. */
-  subtext?: string;
-  /** Skip the toast when the caller confirms the copy itself. */
-  silent?: boolean;
-};
-
 /**
- * Returns a function that copies a link tagged with the user's referral code
- * and confirms it with a toast.
+ * Returns a function that copies a link tagged with the user's referral code.
+ * It resolves to whether the link reached the clipboard and reports only
+ * failures: its callers are on-screen copy controls (`CopyButton`), which
+ * confirm success in place.
  */
 export function useCopyLink() {
   const referralCode = useReferralCode();
 
-  return async (link: string, options: CopyLinkOptions = {}) => {
+  return async (link: string) => {
     const url = new URL(link);
     const code = referralCode();
     if (code) url.searchParams.set('referral_code', code);
@@ -25,11 +20,6 @@ export function useCopyLink() {
     } catch {
       toast.failure(t('workspaceDrive.shareCopyLinkFailed'));
       return false;
-    }
-    if (!options.silent) {
-      toast.success(t('entityActions.toastLinkCopied'), {
-        subtext: options.subtext,
-      });
     }
     return true;
   };

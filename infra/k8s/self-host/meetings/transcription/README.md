@@ -14,7 +14,7 @@ recording bucket or agent harness.
    applicable retention terms and notice to all participants. Supply
    `workspace-call-transcription` with `mistral-api-key` and a separate random
    `internal-call-secret`. Only the worker gets the Mistral speech key.
-2. Build the lean worker from `services/transcription` with
+2. Build the lean worker from `services/transcription_service` with
    `--build-arg TRANSCRIPTION_REQUIREMENTS=requirements-selfhost.txt`, replace
    the placeholder image with the reviewed digest and set one replica in the
    test overlay. The worker uses `voxtral-mini-transcribe-realtime-2602` and a

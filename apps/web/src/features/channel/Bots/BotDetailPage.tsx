@@ -178,7 +178,6 @@ export function BotDetail(props: { botId: string; onBack: () => void }) {
         );
       } else {
         setInitialChannelIds([...channelIds()]);
-        toast.success(t('settingsBots.updated'));
       }
     } catch {
       toast.failure(t('settingsBots.updateFailed'));

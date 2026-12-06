@@ -64,6 +64,5 @@ export default {
   revokeTitle: 'Zugriff zur Kontoverwaltung widerrufen',
   revokeConfirm:
     '{{name}} verliert sofort den Zugriff auf Ihr Konto. Bereits erstellte Inhalte bleiben erhalten.',
-  revoked: 'Zugriff widerrufen',
   revokeFailed: 'Zugriff konnte nicht widerrufen werden',
 } satisfies NonNullable<PartialDictionary['accountManager']>;

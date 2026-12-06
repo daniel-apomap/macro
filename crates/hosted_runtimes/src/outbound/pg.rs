@@ -12,23 +12,48 @@ use uuid::Uuid;
 use crate::domain::ids::ComputerId;
 use crate::domain::image::GuestImage;
 use crate::domain::lifecycle::{
-    Billing, BillingPolicy, ComputerState, Context, Effect, EffectWorker, Event, HostId, TimerKind,
-    provision, transition,
+    ComputerState, Context, Effect, EffectWorker, Event, HostId, TimerKind, provision, transition,
 };
 use crate::domain::models::{
-    Computer, ComputerRecord, Funding, Host, HostAllocation, HostRegistration, NewReservation,
-    Reservation, Reserved, SanitizedReason,
+    Computer, ComputerRecord, Host, HostAllocation, HostRegistration, NewReservation, Reservation,
+    Reserved, SanitizedReason,
 };
 use crate::domain::ports::{Applied, ComputerRepo, DueTimer, PendingEffect, ReserveError};
-use crate::domain::size::{ComputerResources, ComputerSize};
+use crate::domain::spec::ComputerResources;
 use crate::domain::telemetry::invite_purchase_phase;
 
 mod agents;
+
+/// What a computer runs, from its row's three columns: a bundle with its
+/// digest, and the release it was when it was one. A release with no bundle
+/// (written before bundles were recorded) is unknown, as is no bundle.
+pub(crate) fn running_runtime(
+    bundle: Option<String>,
+    digest: Option<String>,
+    release: Option<String>,
+) -> Result<Option<crate::domain::runtime_update::RunningRuntime>, PgComputerError> {
+    let (Some(commit), Some(digest)) = (bundle, digest) else {
+        return Ok(None);
+    };
+    let release = release
+        .map(|text| {
+            crate::domain::runtime_release::parse_version(&text)
+                .map_err(|error| PgComputerError::Corrupt(error.to_string()))
+        })
+        .transpose()?;
+    Ok(Some(crate::domain::runtime_update::RunningRuntime {
+        bundle: crate::domain::runtime_update::BundleIdentity { commit, digest },
+        release,
+    }))
+}
 pub use agents::PgComputerAgents;
 mod admission;
 mod apply;
 mod effect_signals;
 pub use effect_signals::PgEffectSignals;
+mod guest_commands;
+mod guests;
+pub use guests::PgGuests;
 mod hosts;
 mod image_upgrades;
 mod moves;
@@ -36,6 +61,7 @@ mod records;
 mod release_channels;
 pub use release_channels::PgReleaseChannels;
 mod reservations;
+mod rollout;
 mod row;
 mod runtime_updates;
 mod usage;
@@ -64,7 +90,7 @@ pub enum PgComputerError {
     /// A row violates a field rule; this diagnostic cannot contain stored values.
     #[error("{0}")]
     InvalidRow(#[from] SanitizedReason),
-    /// Only fleet and billing effects are stored in the outbox.
+    /// Only fleet and agent effects are stored in the outbox.
     #[error("{0:?} effects are not stored in the outbox")]
     NotAnOutboxWorker(EffectWorker),
     /// The host row's overcommit settings are incoherent.
@@ -123,11 +149,12 @@ fn host_name(name: &str) -> Result<crate::domain::models::HostName, PgComputerEr
 }
 
 /// The outbox's `computer_effect_worker`: the workers that lease effects.
+/// The type still has `billing`, the worker of billed computers, whose rows
+/// nothing leases; the follow-up migration deletes them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "computer_effect_worker", rename_all = "snake_case")]
 enum OutboxWorker {
     Fleet,
-    Billing,
     Agents,
 }
 
@@ -136,7 +163,6 @@ impl TryFrom<EffectWorker> for OutboxWorker {
     fn try_from(worker: EffectWorker) -> Result<Self, Self::Error> {
         match worker {
             EffectWorker::Fleet => Ok(Self::Fleet),
-            EffectWorker::Billing => Ok(Self::Billing),
             EffectWorker::Agents => Ok(Self::Agents),
             EffectWorker::Timers => Err(PgComputerError::NotAnOutboxWorker(worker)),
         }
@@ -148,13 +174,11 @@ impl TryFrom<EffectWorker> for OutboxWorker {
 pub struct PgComputerRepo {
     pool: PgPool,
     guards: PgPool,
-    policy: BillingPolicy,
 }
 
 impl PgComputerRepo {
-    /// Build a repository with a separate pool for long-lived guards, applying
-    /// transitions under the deployment's billing `policy`.
-    pub fn new(pool: PgPool, policy: BillingPolicy) -> Self {
+    /// Build a repository with a separate pool for long-lived guards.
+    pub fn new(pool: PgPool) -> Self {
         // Guards outlive provider calls; keep their waiters off the
         // pool used to persist the outcome while the guard is held.
         let guards = sqlx::postgres::PgPoolOptions::new()
@@ -165,11 +189,7 @@ impl PgComputerRepo {
             )
             .idle_timeout(COMPUTER_GUARD_IDLE_TIMEOUT)
             .connect_lazy_with(pool.connect_options().as_ref().clone());
-        Self {
-            pool,
-            guards,
-            policy,
-        }
+        Self { pool, guards }
     }
 }
 
@@ -199,11 +219,6 @@ type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 impl ComputerRepo for PgComputerRepo {
     type Err = PgComputerError;
     type EnrollmentGuard = sqlx::Transaction<'static, sqlx::Postgres>;
-    type BillingGuard = sqlx::Transaction<'static, sqlx::Postgres>;
-
-    fn policy(&self) -> BillingPolicy {
-        self.policy
-    }
 
     #[tracing::instrument(skip(self), err)]
     async fn lock_enrollment(
@@ -218,17 +233,23 @@ impl ComputerRepo for PgComputerRepo {
         Ok(guard)
     }
 
-    #[tracing::instrument(skip(self), err)]
-    async fn lock_billing(
+    #[tracing::instrument(skip(self, secret_hash), err)]
+    async fn record_guest_secret(
         &self,
         computer_id: ComputerId,
-    ) -> Result<Self::BillingGuard, PgComputerError> {
-        let mut guard = self.guards.begin().await?;
-        let key = format!("hosted-billing:{computer_id}");
-        sqlx::query!("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", key)
-            .execute(&mut *guard)
-            .await?;
-        Ok(guard)
+        generation: crate::domain::enrollment::EnrollmentGeneration,
+        secret_hash: [u8; 32],
+    ) -> Result<(), PgComputerError> {
+        self.insert_guest_secret(computer_id, generation, secret_hash)
+            .await
+    }
+
+    #[tracing::instrument(skip(self), err)]
+    async fn revoke_guest_credentials(
+        &self,
+        computer_id: ComputerId,
+    ) -> Result<(), PgComputerError> {
+        self.revoke_guests(computer_id).await
     }
 
     #[tracing::instrument(skip(self, reservation), fields(computer_id = %reservation.id), err)]
@@ -241,11 +262,10 @@ impl ComputerRepo for PgComputerRepo {
         self.insert_reservation(reservation, now, expires_at).await
     }
 
-    #[tracing::instrument(skip(self, billing), err)]
+    #[tracing::instrument(skip(self), err)]
     async fn convert_reservation(
         &self,
         reservation_id: ComputerId,
-        billing: Billing,
         now: DateTime<Utc>,
     ) -> Result<Option<Computer>, PgComputerError> {
         let mut tx = self.pool.begin().await?;
@@ -259,8 +279,8 @@ impl ComputerRepo for PgComputerRepo {
             ReservationRow,
             r#"
             DELETE FROM computer_reservation WHERE id = $1
-            RETURNING id, team_id, host_id, size AS "size: ComputerSize", vcpus, memory_gib, disk_gib, catalog_entry, price_id, comp_reason, name,
-                      purchase_key, created_by, extra_items, provision_traceparent, expires_at, created_at, agent_user_id
+            RETURNING id, team_id, host_id, vcpus, memory_gib, disk_gib, catalog_entry, name,
+                      purchase_key, created_by, provision_traceparent, expires_at, created_at, agent_user_id
             "#,
             reservation_id.as_uuid(),
         )
@@ -280,7 +300,6 @@ impl ComputerRepo for PgComputerRepo {
         )
         .await?;
         let (mut state, effects) = provision(
-            billing,
             crate::domain::setup::SetupTimeline::started(reservation.created_at),
             reservation.provision_traceparent.clone(),
             reservation.agent.is_some(),
@@ -289,7 +308,6 @@ impl ComputerRepo for PgComputerRepo {
                 enrollment_generation: Default::default(),
                 now,
                 host_has_room,
-                policy: self.policy,
             },
         );
         let generation = effects
@@ -300,38 +318,32 @@ impl ComputerRepo for PgComputerRepo {
             })
             .unwrap_or_default();
         let waiting_for_capacity = state.waiting_for_capacity();
-        let (phase, payment) = (state.phase.clone(), state.payment_progress());
+        let phase = state.phase.clone();
         let finished_setup = state
             .setup
             .as_mut()
-            .map(|setup| setup.advance(&phase, false, waiting_for_capacity, payment, now))
+            .map(|setup| setup.advance(&phase, false, waiting_for_capacity, now))
             .unwrap_or_default();
-        let (price_id, comp_reason) = match &reservation.funding {
-            Funding::Stripe { price_id } => (Some(price_id.as_str()), None),
-            Funding::Comped { reason } => (None, Some(reason.as_str())),
-        };
         sqlx::query!(
             r#"
             INSERT INTO hosted_runtime
-                (id, team_id, name, size, vcpus, memory_gib, disk_gib, catalog_entry, price_id,
+                (id, team_id, name, vcpus, memory_gib, disk_gib, catalog_entry,
                  comp_reason, purchase_key, host_id, awake, state, enrollment_generation,
                  created_by, created_at, updated_at, agent_user_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
             "#,
             reservation.id.as_uuid(),
             reservation.team_id,
             reservation.name.as_str(),
-            reservation.size as ComputerSize,
             i32::try_from(reservation.resources.vcpus.get())?,
             i32::try_from(reservation.resources.memory_gib.get())?,
             i32::try_from(reservation.resources.disk_gib.get())?,
             reservation.catalog_entry.as_str(),
-            price_id,
-            comp_reason,
+            rollout::COMP_REASON,
             reservation.purchase_key.as_str(),
             reservation.host.into_inner(),
             state.is_awake(),
-            serde_json::to_value(&state)?,
+            rollout::stored_state(&state)?,
             i64::from(generation.get()),
             reservation.created_by.as_ref(),
             reservation.created_at,
@@ -348,10 +360,8 @@ impl ComputerRepo for PgComputerRepo {
             id: reservation.id,
             team_id: reservation.team_id,
             name: reservation.name,
-            size: reservation.size,
             resources: reservation.resources,
             catalog_entry: reservation.catalog_entry,
-            funding: reservation.funding,
             host: reservation.host,
             state,
             harness_id: None,
@@ -389,8 +399,8 @@ impl ComputerRepo for PgComputerRepo {
         sqlx::query_as!(
             ReservationRow,
             r#"
-            SELECT id, team_id, host_id, size AS "size: ComputerSize", vcpus, memory_gib, disk_gib, catalog_entry, price_id, comp_reason, name,
-                   purchase_key, created_by, extra_items, provision_traceparent, expires_at, created_at, agent_user_id
+            SELECT id, team_id, host_id, vcpus, memory_gib, disk_gib, catalog_entry, name,
+                   purchase_key, created_by, provision_traceparent, expires_at, created_at, agent_user_id
             FROM computer_reservation WHERE id = $1
             "#,
             reservation_id.as_uuid(),
@@ -405,8 +415,8 @@ impl ComputerRepo for PgComputerRepo {
         let rows = sqlx::query_as!(
             ReservationRow,
             r#"
-            SELECT id, team_id, host_id, size AS "size: ComputerSize", vcpus, memory_gib, disk_gib, catalog_entry, price_id, comp_reason, name,
-                   purchase_key, created_by, extra_items, provision_traceparent, expires_at, created_at, agent_user_id
+            SELECT id, team_id, host_id, vcpus, memory_gib, disk_gib, catalog_entry, name,
+                   purchase_key, created_by, provision_traceparent, expires_at, created_at, agent_user_id
             FROM computer_reservation WHERE team_id = $1 ORDER BY created_at
             "#,
             team_id,
@@ -424,8 +434,8 @@ impl ComputerRepo for PgComputerRepo {
         let rows = sqlx::query_as!(
             ReservationRow,
             r#"
-            SELECT id, team_id, host_id, size AS "size: ComputerSize", vcpus, memory_gib, disk_gib, catalog_entry, price_id, comp_reason, name,
-                   purchase_key, created_by, extra_items, provision_traceparent, expires_at, created_at, agent_user_id
+            SELECT id, team_id, host_id, vcpus, memory_gib, disk_gib, catalog_entry, name,
+                   purchase_key, created_by, provision_traceparent, expires_at, created_at, agent_user_id
             FROM computer_reservation WHERE created_at <= $1 ORDER BY created_at LIMIT $2
             "#,
             created_before,
@@ -444,7 +454,7 @@ impl ComputerRepo for PgComputerRepo {
         now: DateTime<Utc>,
     ) -> Result<Option<Applied>, PgComputerError> {
         let mut tx = self.pool.begin().await?;
-        let applied = Self::apply_locked(&mut tx, computer_id, &event, now, self.policy).await?;
+        let applied = Self::apply_locked(&mut tx, computer_id, &event, now).await?;
         tx.commit().await?;
         Ok(applied)
     }
@@ -456,7 +466,7 @@ impl ComputerRepo for PgComputerRepo {
         Ok(sqlx::query_as!(
             ComputerRow,
             r#"
-            SELECT id, team_id, host_id, name, size AS "size: ComputerSize", vcpus, memory_gib, disk_gib, catalog_entry, price_id, comp_reason, state, harness_id, created_by,
+            SELECT id, team_id, host_id, name, vcpus, memory_gib, disk_gib, catalog_entry, state, harness_id, created_by,
                    created_at, enrolled_at, enrollment_generation, setup_completed_at, default_agent_id, image, hibernated_at
             FROM hosted_runtime
             WHERE id = $1
@@ -472,7 +482,7 @@ impl ComputerRepo for PgComputerRepo {
         let rows = sqlx::query_as!(
             ComputerRow,
             r#"
-            SELECT id, team_id, host_id, name, size AS "size: ComputerSize", vcpus, memory_gib, disk_gib, catalog_entry, price_id, comp_reason, state, harness_id, created_by,
+            SELECT id, team_id, host_id, name, vcpus, memory_gib, disk_gib, catalog_entry, state, harness_id, created_by,
                    created_at, enrolled_at, enrollment_generation, setup_completed_at, default_agent_id, image, hibernated_at
             FROM hosted_runtime
             WHERE team_id = $1
@@ -501,7 +511,7 @@ impl ComputerRepo for PgComputerRepo {
         sqlx::query_as!(
             ComputerRow,
             r#"
-            SELECT id, team_id, host_id, name, size AS "size: ComputerSize", vcpus, memory_gib, disk_gib, catalog_entry, price_id, comp_reason, state, harness_id, created_by,
+            SELECT id, team_id, host_id, name, vcpus, memory_gib, disk_gib, catalog_entry, state, harness_id, created_by,
                    created_at, enrolled_at, enrollment_generation, setup_completed_at, default_agent_id, image, hibernated_at
             FROM hosted_runtime
             WHERE harness_id = $1
@@ -602,14 +612,50 @@ impl ComputerRepo for PgComputerRepo {
         computer_id: ComputerId,
         image: &GuestImage,
     ) -> Result<(), PgComputerError> {
+        // A new image boots its own runtime (the guest resets its runtime
+        // selection when the system image changes), so the release last
+        // applied no longer runs, and refusals before it no longer count.
         sqlx::query!(
-            "UPDATE hosted_runtime SET image = $2 WHERE id = $1",
+            r#"
+            UPDATE hosted_runtime
+            SET image = $2,
+                runtime_version = CASE WHEN image IS DISTINCT FROM $2 THEN NULL
+                                       ELSE runtime_version END,
+                runtime_bundle = CASE WHEN image IS DISTINCT FROM $2 THEN NULL
+                                      ELSE runtime_bundle END,
+                runtime_digest = CASE WHEN image IS DISTINCT FROM $2 THEN NULL
+                                      ELSE runtime_digest END,
+                image_changed_at = CASE WHEN image IS DISTINCT FROM $2 THEN now()
+                                        ELSE image_changed_at END
+            WHERE id = $1
+            "#,
             computer_id.as_uuid(),
             image.as_str(),
         )
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    async fn record_first_runtime(
+        &self,
+        computer_id: ComputerId,
+        installed: &crate::domain::runtime_update::RunningRuntime,
+    ) -> Result<bool, PgComputerError> {
+        let recorded = sqlx::query!(
+            r#"
+            UPDATE hosted_runtime
+            SET runtime_bundle = $2, runtime_digest = $3, runtime_version = $4
+            WHERE id = $1 AND runtime_bundle IS NULL AND runtime_version IS NULL
+            "#,
+            computer_id.as_uuid(),
+            installed.bundle.commit,
+            installed.bundle.digest,
+            installed.release.as_ref().map(ToString::to_string),
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(recorded.rows_affected() == 1)
     }
 
     async fn set_default_agent(
@@ -638,7 +684,7 @@ impl ComputerRepo for PgComputerRepo {
             UPDATE hosted_runtime
             SET setup_completed_at = COALESCE(setup_completed_at, $2)
             WHERE id = $1
-            RETURNING id, team_id, host_id, name, size AS "size: ComputerSize", vcpus, memory_gib, disk_gib, catalog_entry, price_id, comp_reason, state, harness_id, created_by,
+            RETURNING id, team_id, host_id, name, vcpus, memory_gib, disk_gib, catalog_entry, state, harness_id, created_by,
                       created_at, enrolled_at, enrollment_generation, setup_completed_at, default_agent_id, image, hibernated_at
             "#,
             computer_id.as_uuid(),
@@ -675,11 +721,10 @@ impl ComputerRepo for PgComputerRepo {
     ) -> Result<Vec<PendingEffect>, PgComputerError> {
         let worker = OutboxWorker::try_from(worker)?;
         let hosts = host_uuids(&scope);
-        // Quarantine stops fleet work, but a billing item removal still runs:
-        // it only ever stops a charge, and its item is in the effect. Taking
-        // back an agent reads only the computer's agent link.
+        // Quarantine stops fleet work, but taking back an agent reads only
+        // the computer's agent link.
         let healthy_ids = match worker {
-            OutboxWorker::Billing | OutboxWorker::Agents => {
+            OutboxWorker::Agents => {
                 sqlx::query_scalar!(
                     r#"
                     SELECT DISTINCT effect.computer_id AS "computer_id!"
@@ -787,22 +832,10 @@ impl ComputerRepo for PgComputerRepo {
                 ComputerId::new_from_uuid(deleted.computer_id),
                 &event,
                 now,
-                self.policy,
             )
             .await?;
         }
         tx.commit().await?;
-        Ok(())
-    }
-
-    async fn defer_effect(&self, id: i64, run_after: DateTime<Utc>) -> Result<(), PgComputerError> {
-        sqlx::query!(
-            "UPDATE hosted_runtime_effect SET run_after = $2 WHERE id = $1",
-            id,
-            run_after,
-        )
-        .execute(&self.pool)
-        .await?;
         Ok(())
     }
 
@@ -839,13 +872,14 @@ impl ComputerRepo for PgComputerRepo {
         let rows = sqlx::query!(
             r#"
             SELECT computer_id, kind AS "kind: TimerKind", fire_at FROM hosted_runtime_timer
-            WHERE fire_at <= $1 AND computer_id = ANY($3)
+            WHERE fire_at <= $1 AND computer_id = ANY($3) AND kind::TEXT <> ALL($4)
             ORDER BY fire_at
             LIMIT $2
             "#,
             now,
             i64::from(limit),
             &healthy_ids,
+            &rollout::BILLED_TIMER_KINDS.map(str::to_owned),
         )
         .fetch_all(&self.pool)
         .await?;
@@ -888,7 +922,6 @@ impl ComputerRepo for PgComputerRepo {
             timer.computer_id,
             &timer.kind.event(instance_status),
             now,
-            self.policy,
         )
         .await?;
         tx.commit().await?;
@@ -900,7 +933,7 @@ impl ComputerRepo for PgComputerRepo {
     }
 
     #[tracing::instrument(skip(self), err)]
-    async fn postpone_macrod_timers(
+    async fn postpone_daemon_timers(
         &self,
         host: HostId,
         deadline: DateTime<Utc>,
@@ -912,7 +945,7 @@ impl ComputerRepo for PgComputerRepo {
             .filter_map(|record| record.healthy().map(|computer| computer.id.as_uuid()))
             .collect();
         sqlx::query!(
-            "UPDATE hosted_runtime_timer t SET fire_at = $2 FROM hosted_runtime c WHERE t.computer_id = c.id AND c.host_id = $1 AND t.kind = 'macrod_missing' AND t.computer_id = ANY($3)",
+            "UPDATE hosted_runtime_timer t SET fire_at = $2 FROM hosted_runtime c WHERE t.computer_id = c.id AND c.host_id = $1 AND t.kind = 'daemon_missing' AND t.computer_id = ANY($3)",
             host.into_inner(),
             deadline,
             &healthy_ids,

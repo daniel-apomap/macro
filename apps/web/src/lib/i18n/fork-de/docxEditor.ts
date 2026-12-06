@@ -93,4 +93,6 @@ export default {
     'Dieses Dokument wird noch verarbeitet. Versuchen Sie in Kürze, es erneut zu öffnen.',
   editorError: 'Im Dokumenteditor ist ein Fehler aufgetreten.',
   downloadFailed: 'Dieses Dokument konnte nicht heruntergeladen werden.',
+  originalUnavailable:
+    'Die Originaldatei ist nicht mehr verfügbar. Laden Sie sie erneut hoch.',
 } satisfies Required<NonNullable<PartialDictionary['docxEditor']>>;

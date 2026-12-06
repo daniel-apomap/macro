@@ -164,7 +164,6 @@ function DatabaseTitleMenu(
             openBulkEditModal({
               view: 'rename',
               entities: [entity()],
-              onFinish: () => toast.success(t('entityActions.toastRenamed')),
               onError: () =>
                 toast.failure(t('entityActions.toastRenameFailed')),
             });

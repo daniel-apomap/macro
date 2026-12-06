@@ -1,6 +1,7 @@
 import { inEnglish, t } from '@app/lib/i18n';
 import type shortcutMessages from '@app/lib/i18n/locales/en/settings-shortcuts';
 import { IS_MAC } from '@core/constant/isMac';
+import { isDesktopPlatform } from '@core/util/platform';
 import { cn, Hotkey } from '@ui';
 import { createMemo, createSignal, For, Index, type JSX, Show } from 'solid-js';
 import { SettingsPage, SettingsSection, SettingsSurface } from './primitives';
@@ -940,6 +941,21 @@ const shortcutSections: ShortcutSection[] = [
         codes: ['AltLeft', 'BracketRight'],
         descriptionKey: 'settingsShortcuts.splitForward',
       },
+      ...(isDesktopPlatform() && IS_MAC
+        ? [
+            {
+              keys: ['cmd+arrowleft'],
+              codes: ['MetaLeft', 'ArrowLeft'],
+              descriptionKey: 'settingsShortcuts.backInSplitDesktop' as const,
+            },
+            {
+              keys: ['cmd+arrowright'],
+              codes: ['MetaLeft', 'ArrowRight'],
+              descriptionKey:
+                'settingsShortcuts.forwardInSplitDesktop' as const,
+            },
+          ]
+        : []),
       {
         keys: ['shift+arrowleft'],
         codes: ['ShiftLeft', 'ArrowLeft'],
@@ -1038,11 +1054,6 @@ const shortcutSections: ShortcutSection[] = [
         keys: ['shift+enter'],
         codes: ['ShiftLeft', 'Enter'],
         descriptionKey: 'settingsShortcuts.openItemNewSplit',
-      },
-      {
-        keys: ['opt+enter'],
-        codes: ['AltLeft', 'Enter'],
-        descriptionKey: 'settingsShortcuts.openInsteadOfPreview',
       },
       {
         keys: ['arrowup'],

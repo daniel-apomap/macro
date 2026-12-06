@@ -104,6 +104,7 @@ impl SearchHandlerState {
             crate::outbound::operator_names::OperatorNamesPgSource {
                 db: self.db.clone(),
                 people: self.people_names.clone(),
+                calendar: self.calendar_event_labels.clone(),
             },
         )
     }

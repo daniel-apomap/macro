@@ -96,16 +96,22 @@ sfs_map = []
 sfs_delete = []
 
 [dependencies]
+async-trait = { workspace = true }
+imap_engine = { workspace = true }
+log = { workspace = true }
+mailparse = { workspace = true }
 agent_correlation = { path = "../../crates/agent_correlation", features = ["http", "postgres"] }
 agent_credentials = { path = "../../crates/agent_credentials", features = ["postgres"] }
 agent_mailbox = { path = "../../crates/agent_mailbox", features = ["inbound", "outbound"] }
 calendar_events = { path = "../../crates/calendar_events", features = ["gateway-refresh", "google", "inbound", "postgres", "schema"] }
+computer_wake_client = { path = "../../crates/computer_wake_client" }
 anyhow = { workspace = true }
 authentication_service_client = { path = "../../crates/authentication_service_client" }
 macro_aws_config = { path = "../../crates/macro_aws_config", features = ["s3", "sqs"] }
 aws-sdk-s3 = { workspace = true }
 aws-sdk-secretsmanager = { workspace = true }
 aws-sdk-sqs = { workspace = true }
+aws-sdk-kms = { workspace = true }
 axum = { workspace = true }
 axum-extra = { workspace = true }
 base64 = { workspace = true }
@@ -187,6 +193,7 @@ sqs_client = { path = "../../crates/sqs_client", default-features = false, featu
 ] }
 sqs_worker = { path = "../../crates/sqs_worker" }
 static_file_service_client = { path = "../../crates/static_file_service_client" }
+strum = { workspace = true }
 strum_macros = { workspace = true }
 system_properties = { path = "../../crates/system_properties" }
 thiserror = { workspace = true }
@@ -199,6 +206,7 @@ tower-http = { workspace = true, features = [
 ] }
 tracing = { workspace = true }
 unicode-segmentation = { workspace = true }
+upstream_error = { path = "../../crates/upstream_error" }
 url = { workspace = true }
 urlencoding = { workspace = true }
 utoipa = { workspace = true }

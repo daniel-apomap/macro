@@ -9,7 +9,7 @@ SELECT 1 / (:'profile_role' <> :'settings_role')::integer;
 GRANT CONNECT ON DATABASE :"DBNAME" TO :"profile_role", :"settings_role";
 GRANT USAGE ON SCHEMA public TO :"profile_role", :"settings_role";
 
-GRANT SELECT (id, email, macro_user_id, "isAgent") ON public."User"
+GRANT SELECT (id, email, macro_user_id, "isAgent", "deactivatedAt") ON public."User"
   TO :"profile_role", :"settings_role";
 GRANT SELECT (id, email) ON public.macro_user TO :"profile_role", :"settings_role";
 GRANT SELECT (macro_user_id, email, is_verified) ON public.macro_user_email_verification

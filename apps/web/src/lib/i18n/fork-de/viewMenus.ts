@@ -22,7 +22,6 @@ export default {
   callViews: 'Anrufansichten',
   reviewViews: 'Review-Ansichten',
   agentViews: 'Agentenansichten',
-  monthCalendar: 'Monatskalender',
   vaultViews: 'Tresoransichten',
   calendarOwner: 'Kalenderinhaber',
   schedulingViews: 'Ansichten zur Terminplanung',

@@ -1,13 +1,13 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
-  stagesTitle: 'Phasen',
+  stagesTitle: 'Standardphasen für neue Pipelines',
   stagesDescription:
-    'Die verfügbaren Phasen für Unternehmen. Neue Pipelines beginnen mit diesen Phasen.',
+    'Neue Pipelines beginnen mit diesen Phasen. Änderungen wirken sich auf keine bestehende Pipeline aus; die Phasen einer Pipeline bearbeiten Sie über ihr Feld „Phase“.',
   stagesOwnerOnly:
-    'Die verfügbaren Phasen für Unternehmen. Neue Pipelines beginnen mit diesen Phasen. Nur der Teameigentümer kann sie ändern.',
+    'Neue Pipelines beginnen mit diesen Phasen. Änderungen wirken sich auf keine bestehende Pipeline aus; die Phasen einer Pipeline bearbeiten Sie über ihr Feld „Phase“. Nur der Teameigentümer kann sie ändern.',
   stagesAdminOnly:
-    'Die verfügbaren Phasen für Unternehmen. Neue Pipelines beginnen mit diesen Phasen. Nur Teamadmins können sie ändern.',
+    'Neue Pipelines beginnen mit diesen Phasen. Änderungen wirken sich auf keine bestehende Pipeline aus; die Phasen einer Pipeline bearbeiten Sie über ihr Feld „Phase“. Nur Team-Admins können sie ändern.',
   stageName: 'Phasenname',
   stageNewName: 'Name der neuen Phase',
   stageAdd: 'Phase hinzufügen',
@@ -25,14 +25,13 @@ export default {
   stageDelete: 'Phase löschen',
   stageDeleteNamed: '„{{name}}“ löschen',
   stageDeleteDescription:
-    'Unternehmen in der Phase „{{name}}“ erscheinen anschließend unter „Keine Phase“. Pipelines behalten ihre eigenen Phasen.',
+    'Neue Pipelines beginnen nicht mehr mit {{name}}. Bestehende Pipelines behalten ihre Phasen.',
   stagesCustomize: 'Anpassen',
-  stagesReset: 'Phasen zurücksetzen',
+  stagesReset: 'Standardphasen zurücksetzen',
   stagesResetDefaults: 'Auf Standard zurücksetzen',
   stagesResetDescription:
-    'Ihr Team verwendet wieder die Standardphasen von Macro. Unternehmen behalten ihre gespeicherten Phasenwerte. Phasen mit Standardnamen werden wie bisher angezeigt.',
-  stagesUnavailable:
-    'Die Phasen konnten nicht geladen werden. Laden Sie die Seite erneut.',
+    'Neue Pipelines beginnen wieder mit den Standardphasen von Macro. Bestehende Pipelines behalten ihre Phasen.',
+  stagesUnavailable: 'Die Phasen konnten nicht geladen werden.',
   settingsNoTeam:
     'Treten Sie einem Team bei oder erstellen Sie eines, um das CRM einzurichten.',
   emailSync: 'E-Mail-Synchronisierung',
@@ -95,7 +94,6 @@ export default {
   policyCompany: 'Unternehmen',
   policyThread: 'Thread',
   policyDomainDescription: 'Diese Domain und ihre Subdomains',
-  policyAddressDescription: 'Diese E-Mail-Adresse',
   policyContactDescription:
     'Alle derzeit hinterlegten Adressen dieses Kontakts',
   policyCompanyDescription:
@@ -241,10 +239,7 @@ export default {
   privacyRestoreThread: 'Entfernen',
   privacyRestoreThreadLabel:
     '„{{subject}}“ aus den ausgeschlossenen Threads entfernen',
-  privacyThreadIncluded: 'Thread aus den ausgeschlossenen Threads entfernt.',
   privacyIncludeThread: 'Aus den ausgeschlossenen Threads entfernen',
-  privacyExcludedThread:
-    'Vom CRM ausgeschlossen. Aus den ausgeschlossenen Threads entfernen',
   privacyThreadNotOwned: 'Dieser Thread ist nicht in Ihrem Postfach.',
   privacyThreadNotShared: 'Ihre E-Mails sind nicht für das CRM freigegeben.',
   privacyThreadOtherMailbox:
@@ -645,4 +640,5 @@ export default {
     one: '{{names}} wurde mit „{{name}}“ zusammengeführt.',
     other: '{{names}} wurden mit „{{name}}“ zusammengeführt.',
   },
+  stagesResetConfirm: 'Zurücksetzen',
 } satisfies NonNullable<PartialDictionary['crm']>;

@@ -169,9 +169,7 @@ use system_properties::{
 use tokio_util::task::TaskTracker;
 use webhook::{
     domain::service::WebhookServiceImpl,
-    domain::stream::WebhookEventStreamServiceImpl,
     inbound::axum_router::WebhookRouterState as MacroWebhookRouterState,
-    inbound::stream_router::WebhookStreamRouterState,
     outbound::{
         http_validator::ReqwestWebhookValidationClient,
         pg_repository::PgRepository as PgWebhookRepo,
@@ -213,7 +211,6 @@ pub(crate) type DssEmailService = EmailServiceImpl<
 /// CRM router state.
 pub(crate) type DssCrmStageService = crm::domain::stages::CrmStageServiceImpl<
     crm::outbound::companies_repo::CompaniesRepositoryImpl,
-    crm::outbound::stage_definitions::PropertiesStageDefinitionStore<PropertiesService>,
 >;
 
 pub(crate) type DssPipelineService = crm::domain::pipelines::PipelineServiceImpl<
@@ -222,7 +219,7 @@ pub(crate) type DssPipelineService = crm::domain::pipelines::PipelineServiceImpl
     >,
     DatabasesServiceType,
     EntityAccessService,
-    crm::outbound::stage_definitions::PropertiesStageDefinitionStore<PropertiesService>,
+    crm::outbound::companies_repo::CompaniesRepositoryImpl,
 >;
 pub(crate) type DssPipelineState = crm::inbound::pipelines::PipelineRouterState<
     DssPipelineService,
@@ -243,6 +240,15 @@ pub(crate) type DssMergeService = crm::domain::record_merge::service::RecordMerg
 >;
 pub(crate) type DssMergeState = crm::inbound::record_merge::MergeRouterState<
     DssMergeService,
+    EntityAccessService,
+    AuthorizationService,
+>;
+
+pub(crate) type DssRemovalService = crm::domain::mailbox_removal::service::MailboxRemovalService<
+    crm::outbound::companies_repo::CompaniesRepositoryImpl,
+>;
+pub(crate) type DssRemovalState = crm::inbound::mailbox_removal::RemovalRouterState<
+    DssRemovalService,
     EntityAccessService,
     AuthorizationService,
 >;
@@ -642,17 +648,10 @@ pub(crate) type DssCallWebhookState = WebhookRouterState<DssCallService>;
 /// Type alias for the internal call router state.
 pub(crate) type DssCallInternalState = InternalCallRouterState<DssCallService>;
 
-/// Chat service used by the unified entity mutation adapter.
+/// Chat service used by the unified entity mutation adapter and owner-checked
+/// permanent deletes. It publishes chat lifecycle events, which is how search,
+/// activity and event subscribers learn a chat changed or is gone.
 pub(crate) type DssChatMutationService = chat::domain::service::ChatServiceImpl<
-    chat::outbound::postgres::PgChatRepo<PgBotsRepo>,
-    (),
-    EntityAccessManagementService,
->;
-
-/// Chat service for owner-checked permanent deletes. Unlike
-/// [`DssChatMutationService`] it publishes chat events, which is how search
-/// and activity learn a chat is gone.
-pub(crate) type DssChatPurgeService = chat::domain::service::ChatServiceImpl<
     chat::outbound::postgres::PgChatRepo<PgBotsRepo>,
     (),
     EntityAccessManagementService,
@@ -661,7 +660,7 @@ pub(crate) type DssChatPurgeService = chat::domain::service::ChatServiceImpl<
 
 /// State of `DELETE /internal/owned/{entity_type}/{entity_id}`.
 pub(crate) type DssOwnedPurgeState =
-    super::internal::OwnedPurgeState<DssDocumentPurger, DssChatPurgeService, ProjectService>;
+    super::internal::OwnedPurgeState<DssDocumentPurger, DssChatMutationService, ProjectService>;
 
 /// Concrete unified entity mutation service wired into GraphQL.
 pub(crate) type DssEntityMutationService =
@@ -994,8 +993,14 @@ pub(crate) type CalWebhookServiceType = CalWebhookServiceImpl<AnalyticsClientSin
 pub(crate) type DssCalWebhookState = CalWebhookRouterState<CalWebhookServiceType>;
 
 /// Type alias for the product webhook service.
-pub(crate) type DssWebhookService =
-    WebhookServiceImpl<PgWebhookRepo, ReqwestWebhookValidationClient, DssEventBroker>;
+pub(crate) type DssWebhookService = WebhookServiceImpl<
+    PgWebhookRepo,
+    ReqwestWebhookValidationClient,
+    DssEventBroker,
+    event_stream::outbound::preview_flag::FeatureFlagPreview<
+        feature_flags::outbound::posthog::PostHogFeatureFlags,
+    >,
+>;
 
 /// Type alias for the product webhook rate limiter.
 pub(crate) type DssWebhookRateLimiter =
@@ -1005,16 +1010,42 @@ pub(crate) type DssWebhookRateLimiter =
 pub(crate) type DssWebhookState =
     MacroWebhookRouterState<DssWebhookService, DssWebhookRateLimiter, AuthorizationService>;
 
-/// Type alias for the service backing the webhook-event SSE endpoint.
-pub(crate) type DssSseStreamService = WebhookEventStreamServiceImpl<
-    EntityAccessService,
-    PgWebhookRepo,
+/// Type alias for the audience resolver shared by event stream fan-out and
+/// replay.
+pub(crate) type DssEventAudienceResolver = event_stream::domain::access::AudienceResolver<
+    event_stream::outbound::entity_access::EntityAccessDirectory<EntityAccessService>,
+    event_stream::outbound::pg_teams::PgTeamDirectory,
     crate::outbound::stream_contacts::ContactsStreamChecker<DssContactReads>,
+    crate::outbound::event_stream::InstallationClaims<
+        github::outbound::pg_installation_claims::PgGithubInstallationClaims,
+        github::outbound::pg_github_sync_repo::PgGithubSyncRepo,
+    >,
 >;
 
-/// Type alias for the webhook-event SSE router state.
-pub(crate) type DssSseStreamState =
-    WebhookStreamRouterState<DssSseStreamService, AuthorizationService>;
+/// Type alias for the service behind the public event stream endpoints.
+pub(crate) type DssEventStreamService = event_stream::domain::stream::StreamService<
+    event_stream::outbound::entity_access::EntityAccessDirectory<EntityAccessService>,
+    event_stream::outbound::pg_teams::PgTeamDirectory,
+    crate::outbound::stream_contacts::ContactsStreamChecker<DssContactReads>,
+    crate::outbound::event_stream::InstallationClaims<
+        github::outbound::pg_installation_claims::PgGithubInstallationClaims,
+        github::outbound::pg_github_sync_repo::PgGithubSyncRepo,
+    >,
+    event_stream::outbound::preview_flag::FeatureFlagPreview<
+        feature_flags::outbound::posthog::PostHogFeatureFlags,
+    >,
+    event_stream::outbound::stream_limiter::LeaseStreamLimiter<
+        rate_limit::RedisConcurrencyLimitAdapter,
+    >,
+>;
+
+/// Type alias for the event stream router state (`/events/stream`, its
+/// `/webhook/events/stream` alias, `/events/catalog`).
+pub(crate) type DssSseStreamState = event_stream::inbound::stream_router::EventStreamRouterState<
+    DssEventStreamService,
+    crate::outbound::event_stream::RepoBotOwners<bots::outbound::pg_bots_repo::PgBotsRepo>,
+    AuthorizationService,
+>;
 
 /// Type alias for the dictation router state; shares the webhook Redis limiter.
 pub(crate) type DssDictationState = dictation::inbound::axum_router::DictationRouterState<
@@ -1071,11 +1102,26 @@ pub(crate) struct ApiContext {
     pub slack_state: DssSlackState,
     pub external_chat_state: crate::external_chat::State,
     pub initiative_state: DssInitiativeState,
+    /// Shared initiative service used by project-template application.
+    pub initiative_service: Arc<InitiativeServiceType>,
+    /// Shared ledger and bounded, separate guard pool for template application.
+    pub project_template_applications:
+        Arc<project_templates::outbound::application::PgProjectApplications>,
+    /// The `enable-whole-day-dates` rollout for whole days a template writes.
+    pub whole_day_dates: Arc<dyn properties::domain::ports::WholeDayDates>,
     pub initiative_activity_state: DssInitiativeActivityState,
     pub graphql_crm_context: graphql_crm::CrmGraphqlContext,
     pub graphql_crm_mutation_context: graphql_crm::CrmMutationContext,
     pub graphql_initiative_context: graphql_initiative::InitiativeGraphqlContext,
     pub graphql_time_tracking_context: graphql_time_tracking::TimeTrackingGraphqlContext,
+    /// An agent teammate's mailbox for its team's admins, read through
+    /// email_service.
+    pub graphql_team_agent_mail_context: graphql_team_agent_mail::TeamAgentMailGraphqlContext,
+    pub graphql_passwords_context: graphql_passwords::PasswordsGraphqlContext,
+    /// This process's fan-out of agent mail hints, for
+    /// `teamAgentMailUpdates`.
+    pub graphql_team_agent_mail_hints: graphql_team_agent_mail::TeamAgentMailHints,
+    pub graphql_password_vault_hints: graphql_passwords::PasswordVaultHints,
     pub graphql_time_report_context: graphql_time_tracking::TimeReportGraphqlContext,
     pub graphql_database_rows_context: graphql_databases::DatabaseRowsGraphqlContext,
     /// The databases service's reads of the rows that reference a project.
@@ -1085,7 +1131,6 @@ pub(crate) struct ApiContext {
     pub graphql_calendar_context: graphql_calendar::CalendarGraphqlContext,
     pub graphql_calendar_mutation_context: graphql_calendar::CalendarGraphqlMutationContext,
     pub graphql_work_feed_context: complete_graph::WorkFeedGraphqlContext,
-    pub graphql_registered_work_context: complete_graph::RegisteredWorkGraphqlContext,
     pub graphql_notification_inbox_context: complete_graph::NotificationInboxGraphqlContext,
     pub graphql_active_notification_ids_context:
         complete_graph::ActiveNotificationIdsGraphqlContext,
@@ -1171,6 +1216,7 @@ pub(crate) struct ApiContext {
     pub pipeline_state: DssPipelineState,
     pub pipeline_workflow_state: DssPipelineWorkflowState,
     pub merge_state: DssMergeState,
+    pub removal_state: DssRemovalState,
 }
 
 env_var! {
@@ -1189,8 +1235,9 @@ impl From<&ApiContext> for PropertiesHandlerState {
     }
 }
 
-/// Team property definitions another feature manages from its own settings,
-/// which the generic property writes (REST and GraphQL) refuse.
+/// Team property definitions another feature owns, which the generic property
+/// writes (REST and GraphQL) refuse: the CRM's "Deal Stage", which companies
+/// held their own Stage on, stays as it is until the cleanup release drops it.
 pub(crate) fn managed_team_property_definitions() -> [String; 1] {
     [crm::domain::stages::CRM_TEAM_STAGE_DEFINITION_NAME.to_string()]
 }
@@ -1254,5 +1301,11 @@ impl FromRef<ApiContext>
 {
     fn from_ref(ctx: &ApiContext) -> Self {
         FromRef::from_ref(&ctx.soup_router_state)
+    }
+}
+
+impl FromRef<ApiContext> for entity_registry::NonUserOwners {
+    fn from_ref(ctx: &ApiContext) -> Self {
+        ctx.documents_state.non_user_owners
     }
 }

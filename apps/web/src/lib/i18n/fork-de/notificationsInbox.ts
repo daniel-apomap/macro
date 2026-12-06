@@ -76,7 +76,6 @@ export default {
     other:
       'Bisher {{count}} Benachrichtigungen entfernt. Der Vorgang läuft noch.',
   },
-  clearedNothing: 'Keine Benachrichtigungen zum Entfernen',
   clearFailed: 'Die Benachrichtigungen konnten nicht entfernt werden',
 
   loading: 'Benachrichtigungen werden geladen',

@@ -82,7 +82,7 @@ export function Notifications() {
       analytics.track('notifications_toggled');
       await platformSettings.toggle(enabled);
       if (enabled && !platformSettings.isEnabled()) {
-        toast.failure(notificationsBlockedMessage());
+        toast.failure(inEnglish(notificationsBlockedMessage));
       }
     } catch (error) {
       console.error('Could not update notification permission', error);

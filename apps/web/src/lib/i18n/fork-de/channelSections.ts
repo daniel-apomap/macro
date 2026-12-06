@@ -73,11 +73,6 @@ export default {
   deleteConfirmBody: 'Kanäle und Nachrichten werden nicht gelöscht.',
   deleteSharedConfirmBody:
     'Dieser Abschnitt wird für alle entfernt. Kanäle und Nachrichten werden nicht gelöscht.',
-  created: '„{{name}}“ wurde erstellt',
-  updated: '„{{name}}“ wurde aktualisiert',
-  deleted: '„{{name}}“ wurde gelöscht',
-  movedChannel: '{{channel}} wurde nach „{{name}}“ verschoben',
-  removedChannel: '{{channel}} wurde aus „{{name}}“ entfernt',
   unnamedChannel: 'Kanal ohne Namen',
   deleteLabelFailed: 'Das Label konnte nicht gelöscht werden',
   moveChannelFailed: 'Der Kanal konnte nicht verschoben werden',
@@ -196,10 +191,6 @@ export default {
   addSelectedChannels: {
     one: '{{count}} Kanal hinzufügen',
     other: '{{count}} Kanäle hinzufügen',
-  },
-  addedChannels: {
-    one: '{{count}} Kanal hinzugefügt',
-    other: '{{count}} Kanäle hinzugefügt',
   },
   addChannelsFailed: {
     one: '{{count}} Kanal konnte nicht hinzugefügt werden. Versuchen Sie es erneut.',

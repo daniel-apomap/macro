@@ -1,7 +1,6 @@
 use super::*;
 use crate::config::{HarnessCredentials, MacroApi};
 use harness_id::HarnessId;
-use webhook::domain::models::WebhookFilter;
 
 fn test_client(storage_url: &str) -> EventStreamClient {
     EventStreamClient::new(
@@ -76,7 +75,7 @@ async fn connect_yields_typed_envelopes_and_skips_keep_alives_and_junk() {
     let client = test_client(&url);
     let mut stream = client
         .connect::<Envelope>(
-            &[WebhookFilter {
+            &[StreamFilter {
                 events: vec!["agent_trigger.new".to_owned()],
                 ids: None,
             }],
@@ -135,7 +134,7 @@ async fn connect_resumes_after_the_cursor_it_is_given() {
     let cursor = cursor_at(std::time::SystemTime::now());
     test_client(&url)
         .connect::<Envelope>(
-            &[WebhookFilter {
+            &[StreamFilter {
                 events: vec!["agent_trigger.new".to_owned()],
                 ids: None,
             }],
@@ -317,6 +316,56 @@ async fn a_heartbeat_that_arrived_while_the_caller_was_busy_is_not_a_stall() {
 
 /// New server, old macrod: the heartbeat's `{}` data does not decode as a
 /// trigger envelope, which older macrod skips with a debug log.
+/// A newer service adds a top-level `traceparent` to an agent teammate's
+/// events; macrod reads the trigger envelope around it unchanged.
+#[tokio::test]
+async fn a_trigger_with_a_traceparent_still_decodes() {
+    use agent_trigger::domain::broker_events::{
+        AgentSessionRequestedEvent, AgentTriggerTopicEvent, NewAgentSessionEvent,
+    };
+
+    let event: crate::trigger::TriggerEvent =
+        macro_event_broker::Event::new(AgentTriggerTopicEvent::New(
+            NewAgentSessionEvent::Requested(AgentSessionRequestedEvent {
+                repo_url: None,
+                bot_id: bot_id::BotId::TEST_A,
+                session_id: agent_session::domain::model::AgentSessionId::new_from_uuid(
+                    macro_uuid::Uuid::now_v7(),
+                ),
+                owner: "macro|requester@example.com".to_owned(),
+                origin: trigger_context::TriggerOrigin::Unknown,
+                context: None,
+                runtime_user: None,
+            }),
+        ));
+    let mut data = serde_json::to_value(&event).expect("serializable");
+    data.as_object_mut().expect("an object").insert(
+        "traceparent".to_owned(),
+        "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01".into(),
+    );
+    let response: &'static str = Box::leak(
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n\
+             id: evt-1\nevent: agent_trigger.new\ndata: {data}\n\n"
+        )
+        .into_boxed_str(),
+    );
+    let (url, _) = serve(vec![TEAM_HARNESS, response]).await;
+    let mut stream = test_client(&url)
+        .connect::<crate::trigger::TriggerEvent>(
+            &[StreamFilter {
+                events: vec!["agent_trigger.new".to_owned()],
+                ids: None,
+            }],
+            None,
+        )
+        .await
+        .expect("open the stream");
+
+    let decoded = stream.next_event().await.expect("read").expect("an event");
+    assert_eq!(decoded, StreamNext::Event(event));
+}
+
 #[test]
 fn a_heartbeat_is_not_a_trigger_envelope() {
     assert!(serde_json::from_str::<crate::trigger::TriggerEvent>("{}").is_err());
@@ -469,4 +518,42 @@ async fn serve_delayed(
         }
     });
     (format!("http://{addr}"), requests)
+}
+
+/// The daemon's filter and scope read as the server's own types.
+#[test]
+fn the_wire_types_parse_as_the_servers() {
+    let filters = vec![
+        StreamFilter {
+            events: vec!["agent_trigger.new".to_owned()],
+            ids: Some(vec!["bot-1".to_owned()]),
+        },
+        StreamFilter {
+            events: vec!["*".to_owned()],
+            ids: None,
+        },
+    ];
+    let json = serde_json::to_string(&filters).unwrap();
+    let parsed: Vec<event_stream::domain::filters::WebhookFilter> =
+        serde_json::from_str(&json).unwrap();
+    assert_eq!(parsed[0].ids.as_deref(), Some(&["bot-1".to_owned()][..]));
+    assert_eq!(parsed[1].ids, None);
+
+    for scope in [StreamScope::User, StreamScope::Team] {
+        let server: event_stream::domain::models::WebhookScope = scope.to_string().parse().unwrap();
+        assert_eq!(server.to_string(), scope.to_string());
+    }
+}
+
+/// The heartbeat names mirror the server's, which the daemon cannot link.
+#[test]
+fn heartbeat_names_match_the_servers() {
+    assert_eq!(
+        STREAM_HEARTBEAT_HEADER,
+        event_stream::domain::models::STREAM_HEARTBEAT_HEADER
+    );
+    assert_eq!(
+        STREAM_HEARTBEAT_EVENT,
+        event_stream::domain::models::STREAM_HEARTBEAT_EVENT
+    );
 }

@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use agent_client_protocol::schema::v1::SessionId;
 
+use agent_runtime_protocol::domain::credential::PresentedCredential;
 use agent_runtime_protocol::domain::ports::{Transport, TransportSender};
 use agent_runtime_protocol::domain::schema::v0::{ToRuntimeMessage, ToServerMessage};
 use agent_session::domain::connection::{
@@ -37,6 +38,11 @@ mod test;
 
 /// How long a dialed-in runtime has to list the sessions it still serves.
 const LIVE_SESSIONS_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long a session's bind waits for its runtime to present the credential
+/// its running agent holds, before provisioning a new one. The runtime asks
+/// herdr about one agent; a bind holds the prompt that triggered it.
+const SESSION_CREDENTIAL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// ACP sessions a runtime that just dialed in for `harness` still serves.
 #[derive(Debug, Clone)]
@@ -151,34 +157,6 @@ where
             .get(&harness)
             .map(|entry| Arc::clone(&entry.connection))?;
         Some(connection.probe_models().await)
-    }
-
-    /// Hand `harness`'s live runtime an agent teammate's environment, with
-    /// the setup trace its start joins. Returns whether this process holds a
-    /// connection for it.
-    pub async fn apply_agent(
-        &self,
-        harness: HarnessId,
-        environment: agent_runtime_protocol::domain::schema::v0::AgentEnvironment,
-        traceparent: Option<String>,
-    ) -> bool {
-        let Some(connection) = self
-            .connections
-            .get(&harness)
-            .map(|entry| Arc::clone(&entry.connection))
-        else {
-            return false;
-        };
-        match connection.apply_agent(environment, traceparent).await {
-            Ok(()) => {
-                tracing::info!(%harness, "handed this harness's runtime its agent");
-                true
-            }
-            Err(error) => {
-                tracing::warn!(%harness, error = ?error, "could not hand this harness's runtime its agent");
-                false
-            }
-        }
     }
 }
 
@@ -459,6 +437,41 @@ where
             .get(&harness)
             .map(|entry| Arc::clone(&entry.connection))?;
         Some(connection.bind(session).await)
+    }
+
+    async fn session_credential(
+        &self,
+        bot: BotId,
+        session: &SessionId,
+    ) -> Option<PresentedCredential> {
+        let harness = match self.bindings.harness_for(bot).await {
+            Ok(harness) => harness?,
+            Err(error) => {
+                tracing::warn!(error = ?error, %bot, "bot-to-harness resolution failed");
+                return None;
+            }
+        };
+        let connection = self
+            .registry
+            .connections
+            .get(&harness)
+            .map(|entry| Arc::clone(&entry.connection))?;
+        match tokio::time::timeout(
+            SESSION_CREDENTIAL_TIMEOUT,
+            connection.session_credential(session),
+        )
+        .await
+        {
+            Ok(Ok(credential)) => credential,
+            Ok(Err(error)) => {
+                tracing::warn!(error = %error, "the runtime could not present its agent's credential");
+                None
+            }
+            Err(_) => {
+                tracing::warn!("the runtime did not present its agent's credential in time");
+                None
+            }
+        }
     }
 
     async fn bound_harness(&self, bot: BotId) -> anyhow::Result<Option<HarnessId>> {

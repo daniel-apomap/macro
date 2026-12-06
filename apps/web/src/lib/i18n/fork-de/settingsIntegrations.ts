@@ -383,4 +383,6 @@ export default {
     one: '{{count}} Mitglied in Slack',
     other: '{{count}} Mitglieder in Slack',
   },
+  connectImap: 'IMAP-Postfach verbinden',
+  imapSync: 'E-Mails über Ihren bestehenden Mailserver lesen und senden.',
 };

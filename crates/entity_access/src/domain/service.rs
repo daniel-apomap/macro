@@ -10,13 +10,13 @@ use std::{
 use crate::domain::{
     models::{
         AccessError, AccessLevel, AgentSessionParent, BotAccessScope, BotId, CallChannelInfo,
-        ChannelRoleResult, CheckFailure, CrmEntityAccess, Entity, EntityAccessAuth,
-        EntityAccessReceipt, EntityAudience, EntityPermission, EntityType, RequiredPermission,
-        TeamRole, UserTeamInfo, ViewAccessLevel,
+        CallListReach, ChannelRoleResult, CheckFailure, CrmEntityAccess, CrmPermissionWithTeam,
+        Entity, EntityAccessAuth, EntityAccessReceipt, EntityAudience, EntityPermission,
+        EntityType, ImportAccess, RequiredPermission, TeamRole, UserTeamInfo, ViewAccessLevel,
     },
     ports::{
         AccessRepository, AccessibleDatabases, AccessibleForms, AccessiblePipelines,
-        EntityAccessService, EntityAudienceLookup, ScheduledActionGrants,
+        EntityAccessService, EntityAudienceLookup, EntityTeamAccess, ScheduledActionGrants,
     },
 };
 use futures::{StreamExt, stream};
@@ -169,8 +169,9 @@ where
     }
 
     /// What a lookup for the whole batch settles for each of `entities`: every
-    /// document, and the email threads the user owns. `None` leaves the entity
-    /// to its own lookup, as does a batch lookup that fails.
+    /// document, the email threads the user owns, and the databases and forms
+    /// a grant reaches. `None` leaves the entity to its own lookup, as does a
+    /// batch lookup that fails.
     async fn batch_settled_permissions(
         &self,
         user_id: &MacroUserId<Lowercase<'_>>,
@@ -187,9 +188,19 @@ where
             .filter_map(|entity| Uuid::parse_str(&entity.entity_id).ok())
             .collect::<Vec<_>>();
 
+        let uuids_of = |entity_type: EntityType| {
+            entities
+                .iter()
+                .filter(|entity| entity.entity_type == entity_type)
+                .filter_map(|entity| Uuid::parse_str(&entity.entity_id).ok())
+                .collect::<Vec<_>>()
+        };
+        let database_ids = uuids_of(EntityType::Database);
+        let form_ids = uuids_of(EntityType::Form);
+
         // A batch read that fails settles nothing: each of its entities takes
         // its own lookup instead.
-        let (document_levels, owned_threads) = futures::join!(
+        let (document_levels, owned_threads, database_levels, form_levels) = futures::join!(
             async {
                 if document_ids.is_empty() {
                     return None;
@@ -214,7 +225,39 @@ where
                     .ok()
                     .map(|owned| owned.into_iter().collect::<HashSet<_>>())
             },
+            async {
+                if database_ids.is_empty() {
+                    return None;
+                }
+                self.repo
+                    .get_databases_access(&database_ids, user_id)
+                    .await
+                    .inspect_err(|error| {
+                        tracing::warn!(?error, "bulk database access check failed");
+                    })
+                    .ok()
+            },
+            async {
+                if form_ids.is_empty() {
+                    return None;
+                }
+                self.repo
+                    .get_forms_access(&form_ids, user_id)
+                    .await
+                    .inspect_err(|error| {
+                        tracing::warn!(?error, "bulk form access check failed");
+                    })
+                    .ok()
+            },
         );
+        // A database or form the batch found no grant on may still answer to
+        // its own lookup (a public form), so only a grant settles one.
+        let granted = |levels: &Option<HashMap<Uuid, AccessLevel>>, id: &str| {
+            let level = *levels.as_ref()?.get(&Uuid::parse_str(id).ok()?)?;
+            Some(Ok(EntityPermission::AccessLevel {
+                access_level: level,
+            }))
+        };
 
         entities
             .iter()
@@ -236,6 +279,8 @@ where
                             access_level: AccessLevel::Owner,
                         }))
                 }
+                EntityType::Database => granted(&database_levels, &entity.entity_id),
+                EntityType::Form => granted(&form_levels, &entity.entity_id),
                 _ => None,
             })
             .collect()
@@ -309,6 +354,102 @@ where
     /// Looks up both the active `calls` table and the archived `call_records`
     /// table. Returns `NotFound` if neither has a matching row, or
     /// `BadRequest` if the id is not a valid UUID.
+    /// The audience behind `get_users_by_entity` and its uncached variant.
+    async fn users_by_entity(
+        &self,
+        entity_id: &str,
+        entity_type: EntityType,
+        freshness: Freshness,
+    ) -> Result<Vec<MacroUserIdStr<'static>>, AccessError> {
+        match entity_type {
+            // Agent sessions grant their owner directly and their originating
+            // channel as a channel source, both of which the generic accessor
+            // query expands.
+            // A database's audience is exactly its `entity_access` rows, so it
+            // resolves the same way a document's does. So is a form's: a public
+            // audience is anyone with the link, which no list can name.
+            EntityType::ForeignEntity
+            | EntityType::Document
+            | EntityType::Chat
+            | EntityType::Project
+            | EntityType::EmailThread
+            | EntityType::AgentSession
+            | EntityType::Initiative
+            | EntityType::CrmCompany
+            | EntityType::CrmContact
+            | EntityType::CrmPipeline
+            | EntityType::Database
+            | EntityType::ExternalChat
+            | EntityType::Form => {
+                let entity_id = Uuid::parse_str(entity_id).map_err(|_| {
+                    AccessError::BadRequest("invalid entity_id for get_users_by_entity")
+                })?;
+
+                self.entity_users(&entity_id, entity_type, freshness).await
+            }
+            // A row's audience is its database's: rows carry no grants.
+            EntityType::DatabaseRow => {
+                let row_id = Uuid::parse_str(entity_id).map_err(|_| {
+                    AccessError::BadRequest("invalid row_id for get_users_by_entity")
+                })?;
+                match self.repo.get_database_row_database(&row_id).await? {
+                    Some(database_id) => {
+                        self.entity_users(&database_id, EntityType::Database, freshness)
+                            .await
+                    }
+                    None => Ok(Vec::new()),
+                }
+            }
+            EntityType::Channel => {
+                let channel_id = Uuid::parse_str(entity_id).map_err(|_| {
+                    AccessError::BadRequest("invalid channel_id for get_users_by_entity")
+                })?;
+                self.channel_users(&channel_id, freshness).await
+            }
+            EntityType::Call => match self.resolve_call_channel_id(entity_id).await? {
+                Some(channel_id) => self.channel_users(&channel_id, freshness).await,
+                None => {
+                    let call_id = Uuid::parse_str(entity_id).map_err(|_| {
+                        AccessError::BadRequest("invalid call_id for get_users_by_entity")
+                    })?;
+                    self.repo
+                        .get_direct_entity_users(&call_id, EntityType::Call)
+                        .await
+                }
+            },
+            _ => Err(AccessError::BadRequest(
+                "get_users_by_entity does not support this entity type",
+            )),
+        }
+    }
+
+    async fn entity_users(
+        &self,
+        entity_id: &Uuid,
+        entity_type: EntityType,
+        freshness: Freshness,
+    ) -> Result<Vec<MacroUserIdStr<'static>>, AccessError> {
+        match freshness {
+            Freshness::Cached => self.repo.get_entity_users(entity_id, entity_type).await,
+            Freshness::Uncached => {
+                self.repo
+                    .get_entity_users_uncached(entity_id, entity_type)
+                    .await
+            }
+        }
+    }
+
+    async fn channel_users(
+        &self,
+        channel_id: &Uuid,
+        freshness: Freshness,
+    ) -> Result<Vec<MacroUserIdStr<'static>>, AccessError> {
+        match freshness {
+            Freshness::Cached => self.repo.get_channel_users(channel_id).await,
+            Freshness::Uncached => self.repo.get_current_channel_users(channel_id).await,
+        }
+    }
+
     async fn resolve_call_channel_id(&self, call_id: &str) -> Result<Option<Uuid>, AccessError> {
         let call_uuid = Uuid::from_str(call_id)
             .map_err(|_| AccessError::BadRequest("Invalid call ID format"))?;
@@ -503,6 +644,45 @@ where
         let entity_permission = self
             .get_entity_permission(Some(user_id), entity_id, entity_type, user_org_id)
             .await?;
+
+        if !entity_permission.satisfies::<T>() {
+            return Err(AccessError::Unauthorized);
+        }
+
+        Ok(EntityAccessReceipt {
+            auth: EntityAccessAuth::Authenticated(MacroUserIdStr(user_id.clone().into_owned())),
+            entity: Entity {
+                entity_id: entity_id.to_string(),
+                entity_type,
+            },
+            entity_permission,
+            _marker: PhantomData,
+        })
+    }
+
+    #[tracing::instrument(err(level = Level::DEBUG), skip(self, user_id))]
+    async fn generate_relationship_access_receipt<T: RequiredPermission>(
+        &self,
+        user_id: &MacroUserId<Lowercase<'_>>,
+        entity_id: &Uuid,
+        entity_type: EntityType,
+    ) -> Result<EntityAccessReceipt<T>, AccessError> {
+        let entity_permission = match entity_type {
+            EntityType::Channel => channel_role_result_to_permission(
+                self.repo
+                    .get_channel_relationship_role(entity_id, user_id)
+                    .await?,
+            )?,
+            EntityType::Document | EntityType::EmailThread | EntityType::Call => {
+                let access_level = self
+                    .repo
+                    .get_relationship_access(entity_id, entity_type, user_id)
+                    .await?
+                    .ok_or(AccessError::Unauthorized)?;
+                EntityPermission::AccessLevel { access_level }
+            }
+            _ => return Err(AccessError::BadRequest("Unsupported entity type")),
+        };
 
         if !entity_permission.satisfies::<T>() {
             return Err(AccessError::Unauthorized);
@@ -991,6 +1171,75 @@ where
         ))
     }
 
+    #[tracing::instrument(err(level = Level::DEBUG), skip(self, user_id))]
+    async fn generate_import_pipeline_receipt<T: RequiredPermission>(
+        &self,
+        user_id: &MacroUserId<Lowercase<'_>>,
+        pipeline_id: Uuid,
+    ) -> Result<ImportAccess<Result<EntityAccessReceipt<T>, AccessError>>, AccessError> {
+        let found = self
+            .repo
+            .get_import_pipeline_access(pipeline_id, user_id)
+            .await?;
+        Ok(ImportAccess {
+            membership: found.membership,
+            access: found
+                .access
+                .ok_or(AccessError::Unauthorized)
+                .and_then(|access_level| {
+                    EntityAccessReceipt::try_new_authenticated_user(
+                        MacroUserIdStr(user_id.clone().into_owned()),
+                        Entity {
+                            entity_id: pipeline_id.to_string(),
+                            entity_type: EntityType::CrmPipeline,
+                        },
+                        EntityPermission::AccessLevel { access_level },
+                    )
+                }),
+        })
+    }
+
+    #[tracing::instrument(err(level = Level::DEBUG), skip(self, user_id))]
+    async fn get_import_crm_entity_permission_with_team(
+        &self,
+        user_id: &MacroUserId<Lowercase<'_>>,
+        entity_id: Uuid,
+        entity_type: EntityType,
+    ) -> Result<ImportAccess<Result<CrmPermissionWithTeam, AccessError>>, AccessError> {
+        let found = match entity_type {
+            EntityType::CrmCompany => {
+                self.repo
+                    .get_import_crm_company_access(entity_id, user_id)
+                    .await?
+            }
+            EntityType::CrmContact => {
+                self.repo
+                    .get_import_crm_contact_access(entity_id, user_id)
+                    .await?
+            }
+            _ => {
+                return Err(AccessError::BadRequest(
+                    "get_import_crm_entity_permission_with_team supports only CRM records",
+                ));
+            }
+        };
+        Ok(ImportAccess {
+            membership: found.membership,
+            access: found
+                .access
+                .map(|access| {
+                    (
+                        EntityPermission::AccessLevel {
+                            access_level: access.access_level,
+                        },
+                        access.team_id,
+                        access.team_role,
+                    )
+                })
+                .ok_or(AccessError::Unauthorized),
+        })
+    }
+
     #[tracing::instrument(err(level = Level::DEBUG), skip_all)]
     async fn merged_crm_company_ids(
         &self,
@@ -1013,33 +1262,141 @@ where
         entity_id: &str,
         entity_type: EntityType,
     ) -> Result<Vec<MacroUserIdStr<'static>>, AccessError> {
+        self.users_by_entity(entity_id, entity_type, Freshness::Cached)
+            .await
+    }
+
+    #[tracing::instrument(err(level = Level::DEBUG), skip(self))]
+    async fn get_users_by_entity_uncached(
+        &self,
+        entity_id: &str,
+        entity_type: EntityType,
+    ) -> Result<Vec<MacroUserIdStr<'static>>, AccessError> {
+        self.users_by_entity(entity_id, entity_type, Freshness::Uncached)
+            .await
+    }
+
+    #[tracing::instrument(err(level = Level::DEBUG), skip(self))]
+    async fn get_users_by_entity_at_least(
+        &self,
+        entity_id: &str,
+        entity_type: EntityType,
+        min_level: AccessLevel,
+    ) -> Result<Vec<MacroUserIdStr<'static>>, AccessError> {
         match entity_type {
-            // Agent sessions grant their owner directly and their originating
-            // channel as a channel source, both of which the generic accessor
-            // query expands.
-            // A database's audience is exactly its `entity_access` rows, so it
-            // resolves the same way a document's does. So is a form's: a public
-            // audience is anyone with the link, which no list can name.
-            EntityType::ForeignEntity
-            | EntityType::Document
+            // Grants carry their level: one set-based read.
+            EntityType::Document
             | EntityType::Chat
             | EntityType::Project
-            | EntityType::EmailThread
             | EntityType::AgentSession
             | EntityType::Initiative
-            | EntityType::CrmCompany
-            | EntityType::CrmContact
             | EntityType::CrmPipeline
             | EntityType::Database
             | EntityType::ExternalChat
             | EntityType::Form => {
-                let entity_id = Uuid::parse_str(entity_id).map_err(|_| {
-                    AccessError::BadRequest("invalid entity_id for get_users_by_entity")
-                })?;
-
-                self.repo.get_entity_users(&entity_id, entity_type).await
+                let entity_id = parse_accessor_entity_id(entity_id)?;
+                self.repo
+                    .get_entity_users_at_least(&entity_id, entity_type, min_level)
+                    .await
             }
-            // A row's audience is its database's: rows carry no grants.
+            // A row's audience is its database's.
+            EntityType::DatabaseRow => {
+                let row_id = parse_accessor_entity_id(entity_id)?;
+                match self.repo.get_database_row_database(&row_id).await? {
+                    Some(database_id) => {
+                        self.repo
+                            .get_entity_users_at_least(
+                                &database_id,
+                                EntityType::Database,
+                                min_level,
+                            )
+                            .await
+                    }
+                    None => Ok(Vec::new()),
+                }
+            }
+            // Channels, calls, email threads, CRM and foreign entities derive
+            // levels differently; ask each accessor's level.
+            _ => {
+                let mut admitted = Vec::new();
+                for user in self
+                    .get_users_by_entity_uncached(entity_id, entity_type)
+                    .await?
+                {
+                    let level = self
+                        .get_access_level(Some(&user.0), entity_id, entity_type)
+                        .await?;
+                    if level.is_some_and(|level| level >= min_level) {
+                        admitted.push(user);
+                    }
+                }
+                Ok(admitted)
+            }
+        }
+    }
+
+    #[tracing::instrument(err(level = Level::DEBUG), skip(self, principal_id))]
+    async fn is_accessor(
+        &self,
+        principal_id: &str,
+        entity_id: &str,
+        entity_type: EntityType,
+    ) -> Result<bool, AccessError> {
+        let principal = MacroUserIdStr::parse_from_str(principal_id)
+            .map_err(|_| AccessError::BadRequest("invalid principal_id"))?;
+        let principal = principal.as_ref();
+        // Each arm mirrors the matching arm of `users_by_entity`, and none
+        // reads a process cache.
+        match entity_type {
+            EntityType::Document
+            | EntityType::Chat
+            | EntityType::Project
+            | EntityType::AgentSession
+            | EntityType::Initiative
+            | EntityType::CrmPipeline
+            | EntityType::Database
+            | EntityType::ExternalChat
+            | EntityType::Form => {
+                let entity_id = parse_accessor_entity_id(entity_id)?;
+                self.repo
+                    .is_entity_user(&entity_id, entity_type, principal)
+                    .await
+            }
+            // An email thread's audience is its grants plus the inbox owner
+            // and delegates. The owner lookup is not worth duplicating as an
+            // exact query (a thread has one owner and few delegates), so after
+            // the grant check misses, test membership in the listed set.
+            EntityType::EmailThread => {
+                let entity_id = parse_accessor_entity_id(entity_id)?;
+                if self
+                    .repo
+                    .is_entity_user(&entity_id, entity_type, principal)
+                    .await?
+                {
+                    return Ok(true);
+                }
+                Ok(contains_principal(
+                    &self
+                        .repo
+                        .get_entity_users_uncached(&entity_id, entity_type)
+                        .await?,
+                    principal,
+                ))
+            }
+            // CRM records reach their owning team under hidden-row rules, and
+            // foreign entities their stored-for user or team. An exact query
+            // would duplicate those rules, and the lists are one team at most,
+            // so test membership in them.
+            EntityType::CrmCompany | EntityType::CrmContact | EntityType::ForeignEntity => {
+                let entity_id = parse_accessor_entity_id(entity_id)?;
+                Ok(contains_principal(
+                    &self
+                        .repo
+                        .get_entity_users_uncached(&entity_id, entity_type)
+                        .await?,
+                    principal,
+                ))
+            }
             EntityType::DatabaseRow => {
                 let row_id = Uuid::parse_str(entity_id).map_err(|_| {
                     AccessError::BadRequest("invalid row_id for get_users_by_entity")
@@ -1047,26 +1404,26 @@ where
                 match self.repo.get_database_row_database(&row_id).await? {
                     Some(database_id) => {
                         self.repo
-                            .get_entity_users(&database_id, EntityType::Database)
+                            .is_entity_user(&database_id, EntityType::Database, principal)
                             .await
                     }
-                    None => Ok(Vec::new()),
+                    None => Ok(false),
                 }
             }
             EntityType::Channel => {
                 let channel_id = Uuid::parse_str(entity_id).map_err(|_| {
                     AccessError::BadRequest("invalid channel_id for get_users_by_entity")
                 })?;
-                self.repo.get_channel_users(&channel_id).await
+                self.repo.is_channel_user(&channel_id, principal).await
             }
             EntityType::Call => match self.resolve_call_channel_id(entity_id).await? {
-                Some(channel_id) => self.repo.get_channel_users(&channel_id).await,
+                Some(channel_id) => self.repo.is_channel_user(&channel_id, principal).await,
                 None => {
                     let call_id = Uuid::parse_str(entity_id).map_err(|_| {
                         AccessError::BadRequest("invalid call_id for get_users_by_entity")
                     })?;
                     self.repo
-                        .get_direct_entity_users(&call_id, EntityType::Call)
+                        .is_direct_entity_user(&call_id, EntityType::Call, principal)
                         .await
                 }
             },
@@ -1080,9 +1437,9 @@ where
     async fn get_call_list_viewers(
         &self,
         call_id: &Uuid,
-        channel_id: Option<Uuid>,
+        reach: CallListReach,
     ) -> Result<Vec<MacroUserIdStr<'static>>, AccessError> {
-        if channel_id.is_none() {
+        if reach == CallListReach::OwnGrant {
             return self
                 .repo
                 .get_direct_entity_users(call_id, EntityType::Call)
@@ -1133,6 +1490,22 @@ impl<R: AccessRepository> ScheduledActionGrants for EntityAccessServiceImpl<R> {
     ) -> Result<Vec<Uuid>, AccessError> {
         self.repo.accessible_scheduled_action_ids(user_id).await
     }
+}
+
+/// Whether an audience lookup may use the adapter's process cache.
+#[derive(Clone, Copy, Debug)]
+enum Freshness {
+    Cached,
+    Uncached,
+}
+
+fn parse_accessor_entity_id(entity_id: &str) -> Result<Uuid, AccessError> {
+    Uuid::parse_str(entity_id)
+        .map_err(|_| AccessError::BadRequest("invalid entity_id for get_users_by_entity"))
+}
+
+fn contains_principal(users: &[MacroUserIdStr<'_>], principal: &str) -> bool {
+    users.iter().any(|user| user.as_ref() == principal)
 }
 
 fn channel_role_result_to_permission(
@@ -1193,6 +1566,104 @@ pub(crate) const GRANT_AUDIENCE_KINDS: [EntityType; 9] = [
     EntityType::Form,
 ];
 
+impl<R: AccessRepository> EntityTeamAccess for EntityAccessServiceImpl<R> {
+    #[tracing::instrument(err(level = Level::DEBUG), skip(self))]
+    async fn get_teams_by_entity(
+        &self,
+        entity_id: &str,
+        entity_type: EntityType,
+        min_level: Option<AccessLevel>,
+    ) -> Result<Vec<Uuid>, AccessError> {
+        let id = Uuid::parse_str(entity_id)
+            .map_err(|_| AccessError::BadRequest("invalid entity_id for get_teams_by_entity"))?;
+        // Each arm mirrors the same arm of `users_by_entity`: the teams that
+        // hold, as a team, the access its users have.
+        let mut teams = match entity_type {
+            EntityType::ForeignEntity
+            | EntityType::Document
+            | EntityType::Chat
+            | EntityType::Project
+            | EntityType::EmailThread
+            | EntityType::AgentSession
+            | EntityType::Initiative
+            | EntityType::CrmPipeline
+            | EntityType::Database
+            | EntityType::ExternalChat
+            | EntityType::Form => {
+                self.repo
+                    .get_entity_granted_teams(&id, entity_type, min_level)
+                    .await?
+            }
+            EntityType::DatabaseRow => match self.repo.get_database_row_database(&id).await? {
+                Some(database_id) => {
+                    self.repo
+                        .get_entity_granted_teams(&database_id, EntityType::Database, min_level)
+                        .await?
+                }
+                None => Vec::new(),
+            },
+            // Channels and CRM records carry no team-level grant: under an
+            // access floor they reach no team.
+            EntityType::Channel
+            | EntityType::Call
+            | EntityType::CrmCompany
+            | EntityType::CrmContact
+                if min_level.is_some() =>
+            {
+                Vec::new()
+            }
+            EntityType::Channel => self.repo.get_channel_team(&id).await?.into_iter().collect(),
+            // A call outside a channel is reached only by its direct users.
+            EntityType::Call => match self.resolve_call_channel_id(entity_id).await? {
+                Some(channel_id) => self
+                    .repo
+                    .get_channel_team(&channel_id)
+                    .await?
+                    .into_iter()
+                    .collect(),
+                None => Vec::new(),
+            },
+            EntityType::CrmCompany | EntityType::CrmContact => self
+                .repo
+                .get_crm_entity_team(&id, entity_type)
+                .await?
+                .into_iter()
+                .collect(),
+            _ => {
+                return Err(AccessError::BadRequest(
+                    "get_teams_by_entity does not support this entity type",
+                ));
+            }
+        };
+        teams.sort_unstable();
+        teams.dedup();
+        Ok(teams)
+    }
+
+    #[tracing::instrument(err(level = Level::DEBUG), skip(self, users), fields(user_count = users.len()))]
+    async fn get_team_crm_viewers(
+        &self,
+        entity_id: &str,
+        entity_type: EntityType,
+        team_id: Uuid,
+        users: &[MacroUserIdStr<'static>],
+    ) -> Result<Vec<MacroUserIdStr<'static>>, AccessError> {
+        match entity_type {
+            EntityType::CrmCompany | EntityType::CrmContact | EntityType::CrmPipeline
+                if !users.is_empty() =>
+            {
+                let id = Uuid::parse_str(entity_id).map_err(|_| {
+                    AccessError::BadRequest("invalid entity_id for get_team_crm_viewers")
+                })?;
+                self.repo
+                    .get_crm_team_viewers(&id, entity_type, &team_id, users)
+                    .await
+            }
+            _ => Ok(Vec::new()),
+        }
+    }
+}
+
 impl<R: AccessRepository> EntityAudienceLookup for EntityAccessServiceImpl<R> {
     #[tracing::instrument(
         err(level = Level::DEBUG),
@@ -1214,7 +1685,7 @@ impl<R: AccessRepository> EntityAudienceLookup for EntityAccessServiceImpl<R> {
                     continue;
                 };
                 let users = self
-                    .get_call_list_viewers(&call_id, call.channel_id)
+                    .get_call_list_viewers(&call_id, call.list_reach())
                     .await?;
                 audiences.push(EntityAudience {
                     entity_ids: vec![entity_id.to_string()],
@@ -1271,8 +1742,11 @@ impl<R: AccessRepository> EntityAudienceLookup for EntityAccessServiceImpl<R> {
                 .collect()
         };
 
-        // A single entity keeps its cached per-entity lookup.
-        if let [id] = ids.as_slice() {
+        // A single entity usually keeps its cached per-entity lookup.
+        // Initiative patches also need the current TEAM link audience.
+        if let [id] = ids.as_slice()
+            && entity_type != EntityType::Initiative
+        {
             let canonical_id = id.to_string();
             let users = self.get_users_by_entity(&canonical_id, entity_type).await?;
             return Ok(vec![EntityAudience {
@@ -1306,5 +1780,91 @@ impl<R: AccessRepository> EntityAudienceLookup for EntityAccessServiceImpl<R> {
             AccessError::BadRequest("invalid channel_id for get_current_channel_users")
         })?;
         self.repo.get_current_channel_users(&channel_id).await
+    }
+
+    #[tracing::instrument(err(level = Level::DEBUG), skip(self))]
+    async fn get_current_entity_users(
+        &self,
+        entity_type: EntityType,
+        entity_id: &str,
+    ) -> Result<Vec<MacroUserIdStr<'static>>, AccessError> {
+        if entity_type == EntityType::Channel {
+            return self.get_current_channel_users(entity_id).await;
+        }
+        if !GRANT_AUDIENCE_KINDS.contains(&entity_type) {
+            return self.get_users_by_entity(entity_id, entity_type).await;
+        }
+        // An id that is not a UUID can hold no grant.
+        let Ok(id) = Uuid::parse_str(entity_id) else {
+            return Ok(Vec::new());
+        };
+        // The grouped lookup has no cache, unlike the per-entity one.
+        Ok(self
+            .repo
+            .get_entity_grant_audiences(&[id], entity_type)
+            .await?
+            .into_iter()
+            .flat_map(|audience| audience.users)
+            .collect())
+    }
+}
+
+impl<R: AccessRepository> crate::domain::ports::OutsideTeamPeopleLookup
+    for EntityAccessServiceImpl<R>
+{
+    #[tracing::instrument(err(level = Level::DEBUG), skip(self, receipt), fields(entity_type = %receipt.entity().entity_type))]
+    async fn get_outside_team_people(
+        &self,
+        receipt: &EntityAccessReceipt<crate::domain::models::EditAccessLevel>,
+    ) -> Result<Vec<MacroUserIdStr<'static>>, AccessError> {
+        let viewer = receipt.get_authenticated_user()?;
+        let entity = receipt.entity();
+        match entity.entity_type {
+            EntityType::Document | EntityType::Initiative => {}
+            _ => {
+                return Err(AccessError::BadRequest(
+                    "only documents and projects list people outside the team",
+                ));
+            }
+        }
+        // An id that is not a UUID can hold no grant.
+        let Ok(entity_id) = Uuid::parse_str(&entity.entity_id) else {
+            return Ok(Vec::new());
+        };
+        self.repo
+            .get_outside_team_people(
+                &viewer.0,
+                entity_id,
+                entity.entity_type,
+                crate::domain::models::MAX_OUTSIDE_TEAM_PEOPLE,
+            )
+            .await
+    }
+}
+
+impl<R: AccessRepository> crate::domain::ports::EntityShareProvenanceLookup
+    for EntityAccessServiceImpl<R>
+{
+    #[tracing::instrument(
+        err(level = Level::DEBUG),
+        skip(self, user_id, entities),
+        fields(entity_count = entities.len())
+    )]
+    async fn get_entities_share_provenance(
+        &self,
+        user_id: &MacroUserId<Lowercase<'_>>,
+        entities: &[(Uuid, EntityType)],
+    ) -> Result<Vec<crate::domain::models::EntityShareProvenance>, AccessError> {
+        if entities.len() > crate::domain::models::MAX_SHARE_PROVENANCE_ENTITIES {
+            return Err(AccessError::BadRequest(
+                "share provenance request exceeds maximum batch size",
+            ));
+        }
+        if entities.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.repo
+            .get_entities_share_provenance(user_id, entities)
+            .await
     }
 }

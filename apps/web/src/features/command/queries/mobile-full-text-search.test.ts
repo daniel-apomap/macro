@@ -305,6 +305,23 @@ it('holds back words a minus leaves out alone, and says it waits for a word', ()
   });
 });
 
+it('says minus-words wait beside a tag named with several words', () => {
+  createRoot((dispose) => {
+    const lookup: SearchOperatorLookup = {
+      ...LOOKUP,
+      tags: (name) =>
+        name.toLowerCase() === 'team offsite'
+          ? [{ propertyId: 'tags', optionId: 'offsite' }]
+          : [],
+    };
+    const [query] = createSignal('tag:team offsite -birds');
+    const search = createMobileFullTextSearch(query, () => lookup);
+    expect(capture.options?.enabled?.()).toBe(false);
+    expect(search.waits()).toBe('left-out');
+    dispose();
+  });
+});
+
 it('waits rather than failing when the service refuses a search for want of a word', () => {
   createRoot((dispose) => {
     const [query] = createSignal('from:ana');
@@ -328,6 +345,24 @@ it('reads a refused minus-word search as waiting without typed search', () => {
     capture.serviceError = new Error('boom');
     expect(search.error()).toBe(capture.serviceError);
     expect(search.waits()).toBeUndefined();
+    dispose();
+  });
+});
+
+it('lists nothing for operators that match nothing, without reading the feed', () => {
+  createRoot((dispose) => {
+    const [query] = createSignal('type:pdf type:task');
+    const search = createMobileFullTextSearch(query, () => LOOKUP);
+    Object.assign(capture.browseState, { isPending: true, hasNextPage: true });
+    expect(capture.options?.enabled?.()).toBe(false);
+    expect(capture.browse?.options().enabled).toBe(false);
+    expect(search.isSettling()).toBe(false);
+    expect(search.hasNextPage()).toBe(false);
+    expect(search.data()).toEqual([]);
+    Object.assign(capture.browseState, {
+      isPending: false,
+      hasNextPage: undefined,
+    });
     dispose();
   });
 });

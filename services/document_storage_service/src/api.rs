@@ -20,6 +20,7 @@ use utoipa_swagger_ui::SwaggerUi;
 
 // Utilities
 pub(crate) mod context;
+mod project_templates;
 mod saved_views;
 mod sync;
 mod task_templates;
@@ -506,12 +507,11 @@ fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVeri
         )
         .nest(
             "/webhook",
-            webhook::inbound::axum_router::webhook_router(state.webhook_state.clone()).merge(
-                webhook::inbound::stream_router::webhook_stream_router(
-                    state.sse_stream_state.clone(),
-                ),
-            ),
+            webhook::inbound::axum_router::webhook_router(state.webhook_state.clone()),
         )
+        .merge(event_stream::inbound::stream_router::event_stream_router(
+            state.sse_stream_state.clone(),
+        ))
         .nest(
             "/crm",
             crm::inbound::axum_router::crm_router(state.crm_state.clone())
@@ -524,6 +524,9 @@ fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVeri
                 ))
                 .merge(crm::inbound::record_merge::router(
                     state.merge_state.clone(),
+                ))
+                .merge(crm::inbound::mailbox_removal::router(
+                    state.removal_state.clone(),
                 )),
         )
         .merge(
@@ -565,6 +568,7 @@ fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVeri
         .nest("/recents", recents::router())
         .nest("/saved_views", saved_views::router())
         .nest("/task_templates", task_templates::router())
+        .nest("/project_templates", project_templates::router())
         .nest(
             "/passwords",
             passwords::inbound::router::router(state.passwords_state.clone()).merge(

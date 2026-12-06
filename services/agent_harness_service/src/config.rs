@@ -42,6 +42,10 @@ macro_env_var::env_vars!(
     pub struct LivekitApiKey;
     /// LiveKit project secret; never leaves the speech gateway.
     pub struct LivekitApiSecret;
+    /// The teammates control plane's operator key: the only credential
+    /// `POST /internal/admin` accepts. Held by this service, the deploy
+    /// workflows and operators; no other service has it.
+    pub struct TeammatesOperatorKey;
     /// CapSolver account key `/brain/captcha` solves with; never leaves the
     /// gateway. Required and non-blank: agent teammates can always solve.
     pub struct CapsolverApiKey;
@@ -57,6 +61,10 @@ macro_env_var::env_vars!(
     /// teammates' Gemini 4 Hydrogen calls with (the same key `crates/agent`
     /// runs Gemini on); never leaves the gateway.
     pub struct GoogleGenerativeAiApiKey;
+    /// KMS key (alias or ARN) that encrypts the sign-ins of the residential
+    /// proxies agent teammates' browsers exit through. Its key policy only
+    /// allows the `agent-browser-proxy` encryption context.
+    pub struct AgentBrowserProxyKmsKeyId;
 );
 
 macro_env_var::maybe_env_vars!(
@@ -171,15 +179,6 @@ pub struct Config {
     /// Dev only: comma-separated Macro user ids that get computers without the
     /// PostHog flag. Refused in production.
     pub computers_rollout_allowlist: Option<String>,
-    /// Days a Macro computer whose billing ended keeps its disk before it is
-    /// destroyed; the timers the fleet operator fires use it. The same value
-    /// authentication_service reads.
-    #[macro_config_default(14)]
-    pub computer_retention_days: u32,
-    /// Days a Macro computer keeps running on a past-due subscription before
-    /// it is turned off.
-    #[macro_config_default(7)]
-    pub computer_past_due_grace_days: u32,
     /// Dedicated OAuth encryption key; absent deployments keep Codex unavailable.
     pub codex_oauth_kms_key_id: CodexOauthKmsKeyId,
     /// Comma-separated Kafka bootstrap servers.
@@ -210,10 +209,6 @@ pub struct Config {
     /// sandboxes advertise no models and managed sessions cannot prompt.
     #[macro_config_default(String::new())]
     pub anthropic_api_key: String,
-    /// LiveKit project key for agent call speech.
-    pub livekit_api_key: LivekitApiKey,
-    /// LiveKit project secret for agent call speech.
-    pub livekit_api_secret: LivekitApiSecret,
     /// Opt-in for the Gemini 4 catalog, pending replay and billing readiness.
     #[macro_config_default(false)]
     pub enable_gemini_4_models: bool,
@@ -299,6 +294,12 @@ pub struct Config {
     /// harness that cannot store a patch cannot show a session's changes,
     /// and that is worth failing at boot rather than on the first capture.
     pub agent_session_changes_bucket: String,
+    /// S3 bucket holding the teammate runtime release catalog and bundles
+    /// under `agent-runtime-bundles/`. The release rollout pass reads release
+    /// records from it and presigns bundle downloads for guests. Required in
+    /// every environment: with no release channel rows nothing is read, but
+    /// a harness that could not roll a channel out is worth failing at boot.
+    pub teammate_runtime_bucket: String,
     /// S3 bucket of pull request patches, owned by document-storage-service and
     /// shared with it, so a session capture reuses the patch a pull request
     /// viewer stored for the same base and head.
@@ -499,6 +500,15 @@ impl FirecrackerFleetSettings {
 #[derive(macro_config::MacroConfig)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub struct HostedBrainKeys {
+    /// KMS key for agent browser proxy sign-ins (see
+    /// [`AgentBrowserProxyKmsKeyId`]).
+    pub agent_browser_proxy_kms_key_id: AgentBrowserProxyKmsKeyId,
+    /// LiveKit project key for agent call speech.
+    pub livekit_api_key: LivekitApiKey,
+    /// LiveKit project secret for agent call speech.
+    pub livekit_api_secret: LivekitApiSecret,
+    /// The teammates control plane operator key.
+    pub teammates_operator_key: TeammatesOperatorKey,
     /// Fireworks key for agent teammates' CAPTCHA model calls.
     pub firework_api_key: FireworkApiKey,
     /// OpenAI key for agent teammates' brains on OpenAI models.
@@ -549,17 +559,6 @@ impl Config {
         hosted_runtimes::outbound::rollout_allowlist::configured(
             self.computers_rollout_allowlist.as_deref(),
             self.environment,
-        )
-        .map_err(|error| macro_config::MacroConfigError::Deserialize(error.to_string()))
-    }
-
-    /// Macro computers' retention and past-due grace.
-    pub fn computer_billing_policy(
-        &self,
-    ) -> macro_config::MacroConfigResult<hosted_runtimes::domain::lifecycle::BillingPolicy> {
-        hosted_runtimes::domain::lifecycle::BillingPolicy::from_days(
-            self.computer_retention_days,
-            self.computer_past_due_grace_days,
         )
         .map_err(|error| macro_config::MacroConfigError::Deserialize(error.to_string()))
     }

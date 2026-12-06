@@ -14,35 +14,35 @@ import { createMemo, For, Show } from 'solid-js';
 
 const SETUP_MESSAGES = {
   connect: {
-    title: 'Connect your calendar',
-    description:
-      'Connect a Google or Microsoft account to show your calendar events.',
-    action: 'Connect calendar',
+    title: () => t('calendar.setupConnectTitle'),
+    description: () => t('calendar.setupConnectDescription'),
+    action: () => t('calendar.setupConnectAction'),
   },
   permission: {
-    title: 'Enable calendar',
-    description: 'Grant calendar access to show your events in Macro.',
-    action: 'Grant access',
+    title: () => t('calendar.setupPermissionTitle'),
+    description: () => t('calendar.setupPermissionDescription'),
+    action: () => t('calendar.setupPermissionAction'),
   },
   disabled: {
-    title: 'Calendar is off',
-    description: 'Grant calendar access again to show your events in Macro.',
-    action: 'Turn on',
+    title: () => t('calendar.setupDisabledTitle'),
+    description: () => t('calendar.setupDisabledDescription'),
+    action: () => t('calendar.setupDisabledAction'),
   },
   reauth: {
-    title: 'Reconnect calendar',
-    description: 'Reconnect your account to resume calendar sync.',
-    action: 'Reconnect',
+    title: () => t('calendar.setupReauthTitle'),
+    description: () => t('calendar.setupReauthDescription'),
+    action: () => t('calendar.setupReconnect'),
   },
   stopped: {
-    title: 'Calendar stopped syncing',
-    description: 'Reconnect to show its events in Macro again.',
-    action: 'Reconnect',
+    title: () => t('calendar.setupStoppedTitle'),
+    description: () => t('calendar.setupStoppedDescription'),
+    action: () => t('calendar.setupReconnect'),
   },
 } as const;
 
 function isWorkingCalendar(link: EmailLink) {
   return (
+    link.provider !== 'IMAP' &&
     link.is_sync_active &&
     !link.calendar_disabled &&
     !link.needs_calendar_permission &&
@@ -75,7 +75,7 @@ function useCalendarSetup(props: SetupProps) {
   const ownLinks = () =>
     linksQuery.isSuccess
       ? (linksQuery.data?.links ?? []).filter(
-          (link) => link.macro_id === userId()
+          (link) => link.macro_id === userId() && link.provider !== 'IMAP'
         )
       : [];
 
@@ -127,8 +127,8 @@ function useCalendarSetup(props: SetupProps) {
   const setupTitle = () => {
     const stopped = setupState() === 'stopped' ? stoppedLink() : undefined;
     return stopped
-      ? `Calendar for ${stopped.email_address} stopped syncing`
-      : setupMessage().title;
+      ? t('calendar.setupStoppedTitleFor', { address: stopped.email_address })
+      : setupMessage().title();
   };
 
   // The permission and disabled states both sit on a working mailbox —
@@ -152,6 +152,7 @@ function useCalendarSetup(props: SetupProps) {
           state === 'permission' || state === 'disabled' || state === 'stopped'
             ? 'calendar'
             : 'gmail_and_calendar',
+        purpose: 'calendar',
       }),
       'add-inbox'
     );
@@ -222,7 +223,7 @@ export function SetupBanner(props: SetupProps) {
             <div class="flex min-w-0 flex-1 flex-col gap-0.5">
               <span class="font-medium text-ink">{setup.setupTitle()}</span>
               <span class="text-ink-muted">
-                {setup.setupMessage().description}
+                {setup.setupMessage().description()}
               </span>
             </div>
             <Button
@@ -231,7 +232,7 @@ export function SetupBanner(props: SetupProps) {
               class={props.fullWidth ? 'self-start' : 'shrink-0'}
               onClick={setup.startSetup}
             >
-              {setup.setupMessage().action}
+              {setup.setupMessage().action()}
             </Button>
           </div>
         </div>

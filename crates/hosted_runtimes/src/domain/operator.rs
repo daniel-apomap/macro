@@ -11,21 +11,28 @@ use crate::domain::claude_sign_in::{self, ClaudeSignInNotices, ClaudeSignInPass,
 use crate::domain::enrollment::{Enrollment, EnrollmentGeneration, EnrollmentIssueError};
 use crate::domain::ids::{ComputerId, PairingId};
 use crate::domain::lifecycle::{
-    Backoff, Effect, EffectWorker, Event, Failure, HostId, MACROD_GRACE, Phase, TimerKind, backoff,
+    Backoff, DAEMON_GRACE, Effect, EffectWorker, Event, Failure, HostId, Phase, TimerKind, backoff,
 };
 use crate::domain::models::HostRecord;
-use crate::domain::models::{Computer, ComputerRecord};
+use crate::domain::models::{Computer, ComputerRecord, ComputerStatus};
 use crate::domain::ports::{
-    ComputerRepo, DefaultAgent, Fleet, FleetEnrollment, FleetError, FleetHandle, FleetInstance,
-    Fleets, Harnesses, HostScope, InstanceStatus, PendingEffect, SetupNotice, SetupNotices,
+    Applied, ComputerRepo, DefaultAgent, Fleet, FleetEnrollment, FleetError, FleetHandle,
+    FleetInstance, Fleets, Harnesses, HostScope, InstanceStatus, PendingEffect, SetupNotice,
+    SetupNotices,
 };
 use crate::domain::service::{Clock, ComputerError};
 
+mod agent_redelivery;
+mod computer_admin;
 mod effects;
+mod goldens;
+pub use goldens::GoldensPass;
 mod hosts;
 mod image_upgrade;
 pub use image_upgrade::start_image_upgrade;
 mod moves;
+mod release_rollout;
+pub use release_rollout::ReleaseRollout;
 mod relief;
 #[cfg(feature = "outbound")]
 mod runtime_update;
@@ -83,6 +90,16 @@ pub struct ComputerOperator<Repo, Machines, Registry, Time, SetupNotifier> {
     staging_requested: std::sync::Mutex<
         std::collections::HashSet<(crate::domain::image_upgrade::UpgradeId, HostId)>,
     >,
+    /// Hosts this replica asked to build each upgrade's goldens.
+    goldens_requested: std::sync::Mutex<
+        std::collections::HashSet<(crate::domain::image_upgrade::UpgradeId, HostId)>,
+    >,
+    /// Images new computers are created from, whose goldens the goldens
+    /// pass keeps ready on every admitting Firecracker host.
+    golden_images: Vec<crate::domain::image::GuestImage>,
+    /// Goldens the goldens pass last found failed, so it logs a failure
+    /// when it starts and when it clears, not on every pass.
+    failed_goldens: std::sync::Mutex<std::collections::HashSet<goldens::GoldenKey>>,
 }
 
 #[derive(Default)]
@@ -125,6 +142,9 @@ where
             relief: relief::Relief::default(),
             upgrade_holder: uuid::Uuid::now_v7(),
             staging_requested: std::sync::Mutex::default(),
+            goldens_requested: std::sync::Mutex::default(),
+            golden_images: Vec::new(),
+            failed_goldens: std::sync::Mutex::default(),
         };
         // Fleet connectivity is independent of the harness's other routes.
         // Keep the operator so its periodic passes can recover registration.
@@ -132,7 +152,9 @@ where
         Ok(operator)
     }
 
-    /// Fire due timers; returns how many fired.
+    /// Fire due timers; returns how many were due. A timer whose computer
+    /// can't be read stays due for the next pass: never fired as if the
+    /// computer had no instance, which reads a database blip as macrod gone.
     pub async fn fire_timers(&self) -> Result<usize, ComputerError> {
         let hosts = self.driven_hosts().await?;
         let now = self.clock.now();
@@ -144,15 +166,20 @@ where
         let count = due.len();
         for timer in due {
             let computer_id = timer.computer_id;
-            let computer = self
-                .repo
-                .get(computer_id)
-                .await
-                .ok()
-                .flatten()
-                .and_then(|record| record.into_healthy().ok());
+            let computer = match self.repo.get(computer_id).await {
+                Ok(record) => record.and_then(|record| record.into_healthy().ok()),
+                Err(error) => {
+                    tracing::warn!(
+                        computer_id = %computer_id,
+                        kind = timer.kind.as_ref(),
+                        error = ?error,
+                        "could not read a due timer's computer; it fires next pass"
+                    );
+                    continue;
+                }
+            };
             let instance_status = match (&computer, timer.kind) {
-                (Some(computer), TimerKind::MacrodMissing) => {
+                (Some(computer), TimerKind::DaemonMissing) => {
                     let fleet = self.fleet_for(computer.host).await?;
                     fleet
                         .instances()
@@ -215,31 +242,45 @@ where
             .map_err(internal)
     }
 
-    /// Whether the team finished the guided setup of the computer `harness_id`
-    /// runs on; `None` when it is not a computer's.
-    pub async fn setup_completed(
+    /// Where the computer `harness_id` runs on stands in its setup; `None`
+    /// when it is not a computer's.
+    pub async fn computer_setup(
         &self,
         harness_id: HarnessId,
-    ) -> Result<Option<bool>, ComputerError> {
+    ) -> Result<Option<ComputerSetup>, ComputerError> {
         let Some(computer_id) = self.computer_of(harness_id).await? else {
             return Ok(None);
         };
-        Ok(Some(
-            self.computer(computer_id)
-                .await?
-                .setup_completed_at
-                .is_some(),
-        ))
+        if self
+            .repo
+            .agent_of(computer_id)
+            .await
+            .map_err(internal)?
+            .is_some()
+        {
+            return Ok(Some(ComputerSetup::AgentTeammate));
+        }
+        let completed = self
+            .computer(computer_id)
+            .await?
+            .setup_completed_at
+            .is_some();
+        Ok(Some(if completed {
+            ComputerSetup::Completed
+        } else {
+            ComputerSetup::Unfinished
+        }))
     }
 
-    /// macrod connected on `harness_id`, able to take an agent teammate or
-    /// not: whether it is a computer's, and whether connecting bound the
-    /// computer's first agent to it.
+    /// macrod connected on `harness_id`: whether it is a person's computer,
+    /// and whether connecting bound the computer's first agent to it. An
+    /// agent teammate's computer runs no macrod: its presence is the guest
+    /// daemon's socket ([`Self::guest_connected`]), so a macrod there changes
+    /// nothing.
     #[tracing::instrument(skip(self), err)]
     pub async fn macrod_connected(
         &self,
         harness_id: HarnessId,
-        applies_agent: bool,
     ) -> Result<MacrodConnected, ComputerError> {
         self.relief.macrod_connected(harness_id);
         let Some(computer_id) = self.computer_of(harness_id).await? else {
@@ -249,7 +290,7 @@ where
         use tracing::Instrument;
         let span = tracing::info_span!("computer.macrod.connected", computer_id = %computer.id, team_id = %computer.team_id, first = computer.enrolled_at.is_none());
         super::telemetry::adopt(&span, &computer.state);
-        self.record_macrod_connected(harness_id, computer, applies_agent)
+        self.record_macrod_connected(harness_id, computer)
             .instrument(span)
             .await
     }
@@ -258,26 +299,82 @@ where
         &self,
         harness_id: HarnessId,
         computer: Computer,
-        applies_agent: bool,
     ) -> Result<MacrodConnected, ComputerError> {
+        if self.is_agent_computer(computer.id).await? {
+            tracing::warn!(computer_id = %computer.id, "macrod connected on an agent teammate's computer; its presence is the guest daemon");
+            return Ok(MacrodConnected::Computer);
+        }
         let now = self.clock.now();
-        let event = if applies_agent {
-            Event::MacrodConnected
-        } else {
-            if computer.state.awaiting_agent
-                && !crate::domain::lifecycle::gave_up(&computer.state.phase)
-            {
-                tracing::error!(
-                    computer_id = %computer.id,
-                    "computer macrod cannot take an agent teammate"
-                );
-            }
-            Event::MacrodConnectedWithoutAgentHandOff
-        };
         self.repo
             .set_harness(computer.id, harness_id)
             .await
             .map_err(internal)?;
+        let first = self
+            .record_connected(&computer, Event::MacrodConnected, now)
+            .await?;
+        let mut connected = MacrodConnected::Computer;
+        // A convenience: the span records a failure, and setup carries on.
+        if first
+            && let Ok(DefaultAgent::Created { .. }) =
+                self.create_default_agent(&computer, harness_id).await
+        {
+            connected = MacrodConnected::AgentBound;
+        }
+        Ok(connected)
+    }
+
+    /// The teammate guest daemon's socket on `computer_id` was admitted:
+    /// the presence of an agent teammate's computer, as macrod's connection
+    /// is a person's.
+    #[tracing::instrument(skip(self), err)]
+    pub async fn guest_connected(&self, computer_id: ComputerId) -> Result<(), ComputerError> {
+        let computer = self.computer(computer_id).await?;
+        use tracing::Instrument;
+        let span = tracing::info_span!("computer.guest.connected", computer_id = %computer.id, team_id = %computer.team_id, first = computer.enrolled_at.is_none());
+        super::telemetry::adopt(&span, &computer.state);
+        self.record_connected(&computer, Event::GuestConnected, self.clock.now())
+            .instrument(span)
+            .await
+            .map(|_| ())
+    }
+
+    /// `computer_id`'s guest installed `installed` as its first runtime,
+    /// before its agent first started: record it as what the computer runs,
+    /// so the release rollout doesn't send it the same bundle again.
+    /// Whether it was recorded (not when the computer already records one).
+    #[tracing::instrument(
+        name = "computer.guest.first_runtime_recorded",
+        skip_all,
+        fields(
+            computer_id = %computer_id,
+            bundle = %installed.bundle.commit,
+            release = installed.release.as_ref().map(tracing::field::display),
+            recorded = tracing::field::Empty,
+        ),
+        err
+    )]
+    pub async fn record_first_runtime(
+        &self,
+        computer_id: ComputerId,
+        installed: &crate::domain::runtime_update::RunningRuntime,
+    ) -> Result<bool, ComputerError> {
+        let recorded = self
+            .repo
+            .record_first_runtime(computer_id, installed)
+            .await
+            .map_err(internal)?;
+        tracing::Span::current().record("recorded", recorded);
+        Ok(recorded)
+    }
+
+    /// Apply a connection `event`, mark the computer enrolled and remove its
+    /// one-time enrollment; whether this was its first connection.
+    async fn record_connected(
+        &self,
+        computer: &Computer,
+        event: Event,
+        now: DateTime<Utc>,
+    ) -> Result<bool, ComputerError> {
         self.repo
             .mark_enrolled(computer.id, now)
             .await
@@ -286,60 +383,41 @@ where
             .apply(computer.id, event, now)
             .await
             .map_err(internal)?;
-        let mut connected = MacrodConnected::Computer;
-        if computer.enrolled_at.is_none() {
+        let first = computer.enrolled_at.is_none();
+        if first {
             super::telemetry::provisioned(
                 (now - computer.created_at).num_milliseconds() as f64 / 1000.0,
             );
-            // A convenience: the span records a failure, and setup carries on.
-            // An agent teammate's computer is the agent's; it gets no coding agent.
-            if let Ok(Some(DefaultAgent::Created { .. })) = self
-                .create_default_agent_unless_teammate(&computer, harness_id)
-                .await
-            {
-                connected = MacrodConnected::AgentBound;
-            }
         }
-        // The pairing is claimed, so the code is useless; remove it anyway.
+        // The enrollment's secret is used, so the copy is useless; remove it anyway.
         let fleet = self.fleet_for(computer.host).await?;
         fleet
             .clear_enrollment(computer.id)
             .await
             .inspect_err(|error| tracing::warn!(computer_id = %computer.id, error = ?error, "could not clear enrollment"))
             .ok();
-        Ok(connected)
+        Ok(first)
+    }
+
+    async fn is_agent_computer(&self, computer_id: ComputerId) -> Result<bool, ComputerError> {
+        Ok(self
+            .repo
+            .agent_of(computer_id)
+            .await
+            .map_err(internal)?
+            .is_some())
     }
 
     /// Give the team its first agent on a computer that just became ready.
     /// Only the first connection asks, so an agent the team deleted or moved
-    /// is never recreated.
+    /// is never recreated. An agent teammate's computer gets none: it runs
+    /// no macrod.
     #[tracing::instrument(
         name = "computer.default_agent",
         skip_all,
         fields(computer_id = %computer.id, team_id = %computer.team_id, harness_id = %harness_id, outcome = tracing::field::Empty),
         err
     )]
-    /// The default coding agent, on computers bought without an agent teammate.
-    async fn create_default_agent_unless_teammate(
-        &self,
-        computer: &Computer,
-        harness_id: HarnessId,
-    ) -> Result<Option<DefaultAgent>, ComputerError> {
-        if self
-            .repo
-            .agent_of(computer.id)
-            .await
-            .map_err(internal)?
-            .is_some()
-        {
-            tracing::info!(computer_id = %computer.id, "an agent teammate's computer gets no default coding agent");
-            return Ok(None);
-        }
-        self.create_default_agent(computer, harness_id)
-            .await
-            .map(Some)
-    }
-
     async fn create_default_agent(
         &self,
         computer: &Computer,
@@ -361,16 +439,57 @@ where
         Ok(outcome)
     }
 
-    /// Record a lost macrod connection for the guest harness.
+    /// Record a lost macrod connection for a person's computer harness.
     #[tracing::instrument(skip(self), err)]
     pub async fn macrod_disconnected(&self, harness_id: HarnessId) -> Result<(), ComputerError> {
-        if let Some(computer_id) = self.computer_of(harness_id).await? {
-            self.repo
-                .apply(computer_id, Event::MacrodDisconnected, self.clock.now())
-                .await
-                .map_err(internal)?;
+        let Some(computer_id) = self.computer_of(harness_id).await? else {
+            return Ok(());
+        };
+        if self.is_agent_computer(computer_id).await? {
+            return Ok(());
         }
+        self.repo
+            .apply(computer_id, Event::MacrodDisconnected, self.clock.now())
+            .await
+            .map_err(internal)?;
         Ok(())
+    }
+
+    /// Record that the guest daemon's socket on `computer_id` closed.
+    #[tracing::instrument(skip(self), err)]
+    pub async fn guest_disconnected(&self, computer_id: ComputerId) -> Result<(), ComputerError> {
+        self.repo
+            .apply(computer_id, Event::GuestDisconnected, self.clock.now())
+            .await
+            .map_err(internal)?;
+        Ok(())
+    }
+
+    /// An operator's retry of a computer that gave up: what the team's Retry
+    /// does, except that it is not the team's, so giving up again pages.
+    /// The lifecycle refuses a computer that has not given up.
+    #[tracing::instrument(name = "computer.operator_retry", skip(self), fields(%computer_id), err)]
+    pub async fn retry(&self, computer_id: ComputerId) -> Result<ComputerStatus, ComputerError> {
+        self.computer(computer_id).await?;
+
+        let now = self.clock.now();
+        let applied = self
+            .repo
+            .apply(computer_id, Event::OperatorRetry, now)
+            .await
+            .map_err(internal)?
+            .ok_or(ComputerError::NotFound)?;
+        let computer = match applied {
+            Applied::Changed(computer) => *computer,
+            Applied::Rejected(rejected) => return Err(rejected.into()),
+        };
+
+        let counts = self
+            .repo
+            .agent_counts(&[computer_id])
+            .await
+            .map_err(internal)?;
+        Ok(computer.status(counts.get(&computer_id).copied().unwrap_or(0), now))
     }
 
     async fn computer(&self, computer_id: ComputerId) -> Result<Computer, ComputerError> {
@@ -393,6 +512,19 @@ pub enum MacrodConnected {
     Computer,
     /// A computer's macrod connected and its first agent was bound to it.
     AgentBound,
+}
+
+/// Where a computer stands in its setup, as [`Operator::computer_setup`]
+/// reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComputerSetup {
+    /// An agent teammate's computer: the teammate flow sets it up, and the
+    /// agent runs on Macro's model access, never a Claude sign-in.
+    AgentTeammate,
+    /// The team has not finished the guided setup yet.
+    Unfinished,
+    /// The team finished the guided setup.
+    Completed,
 }
 
 impl MacrodConnected {

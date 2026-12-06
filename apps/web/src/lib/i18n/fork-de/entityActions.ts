@@ -63,13 +63,7 @@ export default {
     'Die Anfrage konnte nicht beantwortet werden',
   toastAutoArchiveFailed:
     'Automatische Archivierung konnte nicht geändert werden',
-  toastDiscardedDrafts: {
-    one: 'Entwurf verworfen',
-    other: '{{count}} Entwürfe verworfen',
-  },
   toastDiscardDraftFailed: 'Entwurf konnte nicht verworfen werden',
-  toastMentionsOnly: 'Sie werden nur bei @Erwähnungen benachrichtigt',
-  toastAllMessages: 'Sie werden bei allen Nachrichten benachrichtigt',
   toastNotificationLevelFailed:
     'Benachrichtigungen konnten nicht aktualisiert werden',
   toastMarkedDoneNotificationsUnsaved: {
@@ -132,18 +126,13 @@ export default {
   prReopen: 'Pull Request wieder öffnen',
   prActions: 'Pull-Request-Aktionen',
   prMoreActions: 'Weitere Pull-Request-Aktionen',
-  toastPrReopened: '„{{name}}“ wieder geöffnet',
   toastPrReopenFailed: 'Pull Request konnte nicht wieder geöffnet werden',
-  toastPrReadyForReview: 'Bereit zur Prüfung: {{name}}',
   toastPrReadyForReviewFailed:
     'Pull Request konnte nicht als prüfbereit markiert werden',
-  toastPrConvertedToDraft: 'In Entwurf umgewandelt: {{name}}',
   toastPrConvertToDraftFailed:
     'Pull Request konnte nicht in einen Entwurf umgewandelt werden',
-  toastPrClosed: '„{{name}}“ geschlossen',
   toastPrCloseFailed: 'Pull Request konnte nicht geschlossen werden',
   toastProjectActionLoadFailed: 'Projektaktion konnte nicht geöffnet werden',
-  toastProjectRenamed: 'Projekt umbenannt',
   toastProjectsDeleted: {
     one: 'Projekt gelöscht',
     other: '{{count}} Projekte gelöscht',

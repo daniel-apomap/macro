@@ -79,7 +79,7 @@ where
                         let work = async {
                             use tracing::Instrument;
                             let computer = self.computer(pending.computer_id).await?;
-                            let span = tracing::info_span!("computer.fleet.work", computer_id = %pending.computer_id, team_id = %computer.team_id, size = computer.size.as_ref());
+                            let span = tracing::info_span!("computer.fleet.work", computer_id = %pending.computer_id, team_id = %computer.team_id, catalog_entry = computer.catalog_entry.as_str());
                             crate::domain::telemetry::adopt(&span, &computer.state);
                             self.run_one(pending).instrument(span).await
                         };
@@ -186,7 +186,7 @@ where
 
     #[tracing::instrument(
         skip(self, pending),
-        fields(effect_id = pending.id, computer_id = %pending.computer_id, attempts = i64::from(pending.attempts), effect, team_id, size, otel.status_code),
+        fields(effect_id = pending.id, computer_id = %pending.computer_id, attempts = i64::from(pending.attempts), effect, team_id, catalog_entry, otel.status_code),
         err
     )]
     pub(super) async fn run_one(&self, pending: PendingEffect) -> Result<(), ComputerError> {
@@ -208,7 +208,7 @@ where
         let computer = self.computer(pending.computer_id).await?;
         crate::domain::telemetry::resume(computer.state.provision_traceparent.as_deref());
         tracing::Span::current().record("team_id", tracing::field::display(computer.team_id));
-        tracing::Span::current().record("size", computer.size.as_ref());
+        tracing::Span::current().record("catalog_entry", computer.catalog_entry.as_str());
         let phase = serde_json::to_value(&pending.effect).map_err(internal)?;
         let phase = phase
             .get("effect")
@@ -321,6 +321,7 @@ where
                 };
                 let enrollment = CreateEnrollment {
                     harnesses: &self.harnesses,
+                    guests: &self.repo,
                     deployment: self.deployment.as_ref(),
                     computer: &computer,
                     generation: *generation,
@@ -357,16 +358,20 @@ where
             Effect::Restart { .. } => {
                 fleet_completion(fleet()?.start(computer_id).await, None, Failure::Power)
             }
-            Effect::RestartMacrod { .. } => {
+            Effect::RestartDaemon { .. } => {
                 let computer = self.computer(computer_id).await?;
-                if computer.state.macrod_connected
-                    || computer.state.macrod_misses < crate::domain::lifecycle::MAX_MACROD_MISSES
+                if computer.state.daemon_connected
+                    || computer.state.daemon_misses < crate::domain::lifecycle::MAX_DAEMON_MISSES
                     || !matches!(computer.state.phase, Phase::Booting | Phase::Running)
                 {
                     return Ok(None);
                 }
+                let role = match self.repo.agent_of(computer_id).await.map_err(internal)? {
+                    Some(_) => crate::domain::enrollment::ComputerRole::Agent,
+                    None => crate::domain::enrollment::ComputerRole::Person,
+                };
                 fleet_completion(
-                    fleet()?.restart_macrod(computer_id).await,
+                    fleet()?.restart_daemon(computer_id, role).await,
                     None,
                     Failure::Power,
                 )
@@ -383,6 +388,10 @@ where
             Effect::RevokeHarness => {
                 let computer = self.computer(computer_id).await?;
                 self.harnesses.revoke(&computer).await.map_err(internal)?;
+                self.repo
+                    .revoke_guest_credentials(computer_id)
+                    .await
+                    .map_err(internal)?;
                 Ok(None)
             }
             Effect::DeliverAgent => {
@@ -392,13 +401,8 @@ where
                 if !computer.state.awaiting_agent || !computer.state.is_live() {
                     return Ok(None);
                 }
-                let Some(harness_id) = computer.harness_id else {
-                    return Err(ComputerError::Internal(rootcause::report!(
-                        "a connected computer has no harness"
-                    )));
-                };
                 self.harnesses
-                    .deliver_agent(harness_id, computer_id, computer.enrollment_generation)
+                    .deliver_agent(computer_id, computer.enrollment_generation)
                     .await
                     .map_err(internal)?;
                 Ok(Some(Event::AgentDelivered))
@@ -426,14 +430,9 @@ where
                     .map_err(internal)?;
                 Ok(None)
             }
-            Effect::RemoveBillingItem { .. }
-            | Effect::RefundPurchase { .. }
-            | Effect::Charge
-            | Effect::SettleCharge { .. }
-            | Effect::ScheduleTimer { .. }
-            | Effect::UndoAgentInvite => Err(ComputerError::Internal(rootcause::report!(
-                "a non-fleet effect reached the fleet worker"
-            ))),
+            Effect::ScheduleTimer { .. } | Effect::UndoAgentInvite => Err(ComputerError::Internal(
+                rootcause::report!("a non-fleet effect reached the fleet worker"),
+            )),
         }
     }
 }
@@ -466,14 +465,10 @@ fn effect_failure(effect: &Effect) -> Option<Failure> {
         Effect::Start { .. }
         | Effect::Stop { .. }
         | Effect::Restart { .. }
-        | Effect::RestartMacrod { .. }
+        | Effect::RestartDaemon { .. }
         | Effect::Destroy { .. }
         | Effect::RevokeHarness
         | Effect::PageOperator { .. }
-        | Effect::RemoveBillingItem { .. }
-        | Effect::RefundPurchase { .. }
-        | Effect::Charge
-        | Effect::SettleCharge { .. }
         | Effect::ScheduleTimer { .. } => Some(Failure::Power),
         // The agent's own deadline fails its start, not the hand-off.
         Effect::NotifySetup { .. } | Effect::UndoAgentInvite | Effect::DeliverAgent => None,
@@ -526,13 +521,9 @@ fn effect_host(effect: &Effect) -> Option<HostId> {
         | Effect::Start { host }
         | Effect::Stop { host }
         | Effect::Restart { host }
-        | Effect::RestartMacrod { host }
+        | Effect::RestartDaemon { host }
         | Effect::Destroy { host } => Some(*host),
-        Effect::RemoveBillingItem { .. }
-        | Effect::RefundPurchase { .. }
-        | Effect::Charge
-        | Effect::SettleCharge { .. }
-        | Effect::RevokeHarness
+        Effect::RevokeHarness
         | Effect::ScheduleTimer { .. }
         | Effect::PageOperator { .. }
         | Effect::NotifySetup { .. }
@@ -541,15 +532,18 @@ fn effect_host(effect: &Effect) -> Option<HostId> {
     }
 }
 
-struct CreateEnrollment<'a, Registry> {
+struct CreateEnrollment<'a, Registry, Guests> {
     harnesses: &'a Registry,
+    guests: &'a Guests,
     deployment: &'a dyn crate::domain::enrollment::DeploymentSource,
     computer: &'a Computer,
     generation: EnrollmentGeneration,
     role: crate::domain::enrollment::ComputerRole,
 }
 
-impl<Registry: Harnesses> FleetEnrollment for CreateEnrollment<'_, Registry> {
+impl<Registry: Harnesses, Guests: ComputerRepo> FleetEnrollment
+    for CreateEnrollment<'_, Registry, Guests>
+{
     async fn claimed(&self, pairing: PairingId) -> Result<bool, EnrollmentIssueError> {
         self.harnesses
             .pairing_claimed(pairing)
@@ -571,6 +565,19 @@ impl<Registry: Harnesses> FleetEnrollment for CreateEnrollment<'_, Registry> {
             .create_hosted_pairing(self.computer)
             .await
             .map_err(|_| EnrollmentIssueError)?;
+        // The caller holds the enrollment guard, which the claim takes too,
+        // so a guest never claims against a secret being replaced.
+        let guest_secret = match self.role {
+            crate::domain::enrollment::ComputerRole::Agent => {
+                let secret = crate::domain::enrollment::GuestSecret::generate();
+                self.guests
+                    .record_guest_secret(self.computer.id, self.generation, secret.hash())
+                    .await
+                    .map_err(|_| EnrollmentIssueError)?;
+                Some(secret)
+            }
+            crate::domain::enrollment::ComputerRole::Person => None,
+        };
         Ok(Enrollment {
             computer_id: self.computer.id,
             generation: self.generation,
@@ -580,6 +587,7 @@ impl<Registry: Harnesses> FleetEnrollment for CreateEnrollment<'_, Registry> {
             deployment,
             traceparent: crate::domain::telemetry::traceparent(),
             role: self.role,
+            guest_secret,
         })
     }
 }

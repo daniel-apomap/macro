@@ -111,7 +111,6 @@ export function SignatureSection(props: {
           clearSignatureState(linkId);
           editorApi?.setContent(result.settings.signature ?? '');
         }
-        toast.success(t('settingsEmail.signatureImported'));
       } else if (result.reason === 'no_signature') {
         toast.failure(t('settingsEmail.signatureNotFound'));
       } else if (result.reason === 'unresolved_images') {

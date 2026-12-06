@@ -19,7 +19,6 @@ export default {
   youAreDrivingElsewhere: 'Sie steuern den Computer in einem anderen Tab',
   takeOverHere: 'Hier übernehmen',
   someoneIsDriving: '„{{name}}“ steuert den Computer',
-  agentPaused: '„{{name}}“ pausiert · Werkzeuge angehalten',
   agentStillWorking: '„{{name}}“ ist nicht pausiert und arbeitet weiter',
 
   takeOver: 'Übernehmen',

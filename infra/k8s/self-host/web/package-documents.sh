@@ -11,7 +11,7 @@ if [ -z "${WORKSPACE_DOCUMENTS_BIN:-}" ]; then
 fi
 cp "$WORKSPACE_DOCUMENTS_BIN" "$staging/documents/workspace_documents"
 cp infra/k8s/self-host/web/documents.Dockerfile "$staging/documents/Dockerfile"
-bun build services/lexical-service/src/server.ts --target=bun --external loro-crdt --outfile="$staging/lexical/lexical.js"
+bun build services/lexical_service/src/server.ts --target=bun --external loro-crdt --outfile="$staging/lexical/lexical.js"
 cp -RL node_modules/loro-crdt "$staging/lexical/node_modules/loro-crdt"
 cp infra/k8s/self-host/web/lexical.Dockerfile "$staging/lexical/Dockerfile"
 docker build -t workspace-documents:local "$staging/documents"

@@ -24,6 +24,7 @@ import {
 import { heicConversionService } from '@core/heic/service';
 import { openFilePicker, openFolderPicker } from '@core/util/filePicker';
 import { humanFileSize } from '@core/util/humanFileSize';
+import { NativeRequestTooLargeError } from '@core/util/platformFetch';
 import { holdAutomaticReload } from '@core/util/reloadForNewerBuild';
 import {
   createStaticUploadFile,
@@ -227,7 +228,12 @@ async function uploadToDSS(
   file: UploadFile,
   options: DssUploadFileOptions
 ): Promise<DssUploadSuccessResult> {
-  if (isNativeStagedUpload(file) && !file.sha256) {
+  // Rust hashes desktop files; iOS staged media has no digest to give.
+  if (
+    isNativeStagedUpload(file) &&
+    !file.sha256 &&
+    file.source !== 'desktop-file'
+  ) {
     throw new UploadError(
       file,
       'dss',
@@ -428,9 +434,24 @@ function handleUploadError(error: Error): void {
     );
     return;
   }
+  const original = error instanceof UploadError ? error.originalError : error;
+  if (original instanceof NativeRequestTooLargeError) {
+    toast.failure(original.message);
+    return;
+  }
   if (error instanceof UploadError) {
     toast.failure(t('workspaceDrive.uploadFailed', { name: error.fileName }));
     return;
+  }
+  if (
+    error instanceof FileSizeExceededError ||
+    error instanceof UnsupportedFileTypeError ||
+    error instanceof DirectoryFileCountExceededError ||
+    error instanceof DirectoryFileSizeExceededError
+  ) {
+    toast.failure(error.toString());
+  } else {
+    toast.failure('Upload failed. Please try again.');
   }
   if (error instanceof FileSizeExceededError) {
     toast.failure(

@@ -372,4 +372,6 @@ export default {
     one: '{{count}} source members',
     other: '{{count}} source members',
   },
+  connectImap: 'Connect an IMAP inbox',
+  imapSync: 'Read and send email through your existing mail server.',
 };

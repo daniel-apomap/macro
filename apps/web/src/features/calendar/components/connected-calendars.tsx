@@ -49,20 +49,22 @@ export function ConnectedCalendars(props: {
   const accountList = () => (accountNeedingPermission() ? [] : props.accounts);
   return (
     <SettingsSection
-      title={t('settingsCalendar.connectedCalendars')}
+      title={t('calendar.connectedCalendars')}
       target="Connected calendars"
-      description={t('settingsCalendar.connectedCalendarsDescription')}
+      description={t('calendar.connectedCalendarsDescription')}
     >
       <SettingsCard>
         <SettingsRow
-          label={t('settingsCalendar.calendarAccounts')}
+          label={t('calendar.calendarAccounts')}
           description={
             <Show
               when={accountNeedingPermission()}
-              fallback={t('settingsCalendar.calendarAccountsDescription')}
+              fallback={t('calendar.calendarAccountsDescription')}
             >
               {(account) =>
-                t('settingsCalendar.grantAccess', { email: account().email })
+                t('calendar.calendarAccountsGrantAccess', {
+                  email: account().email,
+                })
               }
             </Show>
           }
@@ -79,8 +81,8 @@ export function ConnectedCalendars(props: {
                 >
                   <PlusIcon class="size-4" />
                   {props.connecting
-                    ? t('settingsCalendar.connecting')
-                    : t('settingsCalendar.connectAccount')}
+                    ? t('calendar.connectingAccount')
+                    : t('calendar.connectAccountButton')}
                 </Button>
               </Show>
             }
@@ -93,15 +95,15 @@ export function ConnectedCalendars(props: {
                 onClick={() => props.onEnable(account())}
               >
                 {props.connecting
-                  ? t('settingsCalendar.connecting')
-                  : t('settingsEmail.connect')}
+                  ? t('calendar.connectingAccount')
+                  : t('calendar.connectAccountAction')}
               </Button>
             )}
           </Show>
         </SettingsRow>
         <Show when={props.loading}>
           <p role="status" class="px-6 py-4 text-sm text-ink-muted">
-            {t('settingsCalendar.loadingCalendars')}
+            {t('calendar.loadingCalendars')}
           </p>
         </Show>
         <Show when={props.error}>
@@ -109,9 +111,9 @@ export function ConnectedCalendars(props: {
             role="alert"
             class="flex items-center justify-between gap-3 px-6 py-4 text-sm text-ink-muted"
           >
-            {t('settingsCalendar.calendarsUnavailable')}
+            {t('calendar.calendarsLoadFailed')}
             <Button size="sm" variant="secondary" onClick={props.onRetry}>
-              {t('common.retry')}
+              {t('calendar.retry')}
             </Button>
           </div>
         </Show>
@@ -150,7 +152,7 @@ export function ConnectedCalendars(props: {
                   </Checkbox>
                   <Show when={account().calendars.length}>
                     <CalendarColorPicker
-                      label={t('settingsCalendar.accountColor', {
+                      label={t('calendar.accountDefaultColor', {
                         email: account().email,
                       })}
                       color={
@@ -177,16 +179,16 @@ export function ConnectedCalendars(props: {
                       }
                     >
                       {account().needsPermission
-                        ? t('settingsCalendar.connectCalendar')
-                        : t('settingsCalendar.disconnect')}
+                        ? t('calendar.connectAccountCalendar')
+                        : t('calendar.disconnectAccount')}
                     </Button>
                   </Show>
                 </div>
                 <Show when={!account().calendars.length}>
                   <p class="mt-2 pl-7 text-xs text-ink-muted">
                     {account().needsPermission
-                      ? t('settingsCalendar.connectSingleCalendar')
-                      : t('settingsCalendar.calendarsPendingSync')}
+                      ? t('calendar.accountNeedsAccess')
+                      : t('calendar.accountCalendarsAfterSync')}
                   </p>
                 </Show>
                 <div class="mt-2 flex flex-col gap-1 pl-7">
@@ -204,24 +206,28 @@ export function ConnectedCalendars(props: {
                           <Checkbox.Label class="min-w-0 text-sm text-ink-muted">
                             <span class="break-words">{calendar().name}</span>
                             <Show when={calendar().isSubscription}>
-                              <SubscriptionMark class="ml-1.5 inline-flex align-middle" />
+                              <SubscriptionMark
+                                label={t('calendar.subscriptionCalendar')}
+                                class="ml-1.5 inline-flex align-middle"
+                              />
                             </Show>
                             <Show when={calendar().isPrimary}>
                               {' '}
                               <span class="ml-1 text-xs text-ink-extra-muted">
-                                {t('settingsEmail.primary')}
+                                {t('calendar.primaryCalendar')}
                               </span>
                             </Show>
                             <Show when={calendar().syncError}>
-                              <span class="block text-xs text-failure">
-                                {t('settingsCalendar.syncFailed')}{' '}
-                                {calendar().syncError}
-                              </span>
+                              {(error) => (
+                                <span class="block text-xs text-failure">
+                                  {t('calendar.syncFailed', { error: error() })}
+                                </span>
+                              )}
                             </Show>
                           </Checkbox.Label>
                         </Checkbox>
                         <CalendarColorPicker
-                          label={t('settingsCalendar.calendarColor', {
+                          label={t('calendar.calendarColorFor', {
                             calendar: calendar().name,
                             email: account().email,
                           })}
@@ -241,10 +247,10 @@ export function ConnectedCalendars(props: {
                             label={
                               <>
                                 <span aria-hidden="true">
-                                  {t('settingsCalendar.busy')}
+                                  {t('calendar.countsAsBusy')}
                                 </span>
                                 <span class="sr-only">
-                                  {t('settingsCalendar.countsAsBusy', {
+                                  {t('calendar.calendarCountsAsBusy', {
                                     calendar: calendar().name,
                                   })}
                                 </span>
@@ -267,13 +273,13 @@ export function ConnectedCalendars(props: {
       </SettingsCard>
       <Show when={props.accounts.some((account) => account.calendars.length)}>
         <p class="px-6 text-xs text-ink-extra-muted">
-          {t('settingsCalendar.calendarVisibilityHelp')}
+          {t('calendar.connectedCalendarsNote')}
         </p>
         <Show when={props.busyError}>
           <p role="alert" class="px-6 text-xs text-ink-muted">
-            {t('settingsCalendar.busyUnavailable')}{' '}
+            {t('calendar.busyCalendarsLoadFailed')}{' '}
             <button type="button" class="underline" onClick={props.onBusyRetry}>
-              {t('common.retry')}
+              {t('calendar.retry')}
             </button>
           </p>
         </Show>

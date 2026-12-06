@@ -1,13 +1,6 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
-  inviteTitle: 'Agenten einladen',
-  nameIt: 'Name des Agenten',
-  defaultName: 'Macronaught',
-  tooLong: {
-    one: 'Verwenden Sie höchstens {{count}} Zeichen',
-    other: 'Verwenden Sie höchstens {{count}} Zeichen',
-  },
   voice: 'Stimme',
   chooseVoice: 'Stimme auswählen',
   loadingVoices: 'Stimmen werden geladen …',
@@ -31,27 +24,7 @@ export default {
   voiceInvalid: 'Diese Stimme ist nicht verfügbar. Wählen Sie eine andere aus.',
   voiceSaveFailed:
     'Die Stimme konnte nicht gespeichert werden. Ihre Auswahl bleibt erhalten. Versuchen Sie es erneut.',
-  giveItAComputer: 'Computer für den Agenten',
-  chargeAdded:
-    'Ein eigener Computer, der rund um die Uhr läuft. Zu Ihrem Team-Abo kommen für den Rest des Abrechnungszeitraums anteilig {{price}} hinzu. Der Platz für den Agenten kostet nichts extra.',
-  chargeIncluded:
-    'Ein eigener Computer, der rund um die Uhr läuft. Weder der Computer noch der Platz für den Agenten kosten in Ihrem Team-Abo extra.',
-  sizesFailed: 'Die verfügbaren Computergrößen konnten nicht geladen werden.',
   tryAgain: 'Erneut versuchen',
-  nameRequired: 'Geben Sie Ihrem Agenten einen Namen, um fortzufahren.',
-  add: 'Agenten hinzufügen',
-  addPriced: 'Agenten hinzufügen · {{price}}',
-  declined:
-    'Ihre Karte wurde abgelehnt. Es wurde nichts berechnet oder eingerichtet. Aktualisieren Sie Ihre Karte oder versuchen Sie es erneut, wenn Ihre Bank die Zahlung freigegeben hat.',
-  updateCard: 'Karte aktualisieren',
-  noSizeForSale:
-    'Alle Computergrößen sind derzeit ausverkauft. Versuchen Sie es später erneut.',
-  noRoom:
-    'Derzeit ist keine Kapazität für einen Computer der Größe {{size}} frei. Es wurde nichts berechnet. Wählen Sie eine andere Größe.',
-  notStarted:
-    '{{name}} konnte auf dem zugewiesenen Computer nicht starten. Wählen Sie „Agenten hinzufügen“, um den Agenten ohne Mehrkosten auf demselben Computer zu starten.',
-  refunded:
-    '{{name}} konnte auch beim erneuten Versuch nicht starten. Die Abbuchung wurde rückgängig gemacht und der Computer freigegeben. Wählen Sie „Agenten hinzufügen“, um mit einem neuen Computer zu starten. Ihnen wird nichts doppelt berechnet.',
   inviteInProgress: 'Der Agent wird noch hinzugefügt. Warten Sie einen Moment.',
   invalid:
     'Prüfen Sie den Namen, die Aufgabenbeschreibung und die Persönlichkeit.',
@@ -74,16 +47,11 @@ export default {
   retrySetup: 'Erneut versuchen',
   retryFailed:
     'Die Einrichtung von {{name}} konnte nicht erneut gestartet werden. Versuchen Sie es erneut.',
-  readyNotice: '{{name}} ist bereit',
   readyNoticeBody: 'Senden Sie {{name}} eine Nachricht, um loszulegen.',
-  failedNotice: '{{name}} konnte nicht eingerichtet werden',
   failedNoticeBody:
     'Versuchen Sie es in der Mitgliederliste in der Zeile von {{name}} erneut.',
-  messageAgent: 'Nachricht an {{name}}',
   openDirectMessageFailed:
     'Die Unterhaltung konnte nicht geöffnet werden. Versuchen Sie es erneut.',
-  connectClaude: 'Claude-Abo verbinden',
-  reconnectClaude: 'Claude-Abo erneut verbinden',
   dmSettingUp:
     '{{name}} wird noch eingerichtet und antwortet, sobald die Einrichtung abgeschlossen ist.',
   dmSetupFailed:

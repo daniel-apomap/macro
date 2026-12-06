@@ -3,6 +3,7 @@ import {
   enableAsanaImport,
   enableAttioImport,
   enableClickupImport,
+  enableGoogleDriveImport,
   type RemoteFlag,
 } from '@core/constant/featureFlags';
 import IconAirtable from '@icon/import/airtable.svg';
@@ -68,6 +69,8 @@ export const IMPORT_CATEGORIES: Record<ImportCategory, ImportCategoryConfig> = {
           return t('settingsIntegrations.importDocs');
         },
         icon: IconGoogleDrive as ImportIcon,
+        ledger: 'google_drive',
+        ledgerFlag: enableGoogleDriveImport,
       },
       {
         appSlug: 'dropbox',

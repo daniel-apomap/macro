@@ -2,7 +2,7 @@ import {
   TurnOffCalendarDialog,
   type TurnOffCalendarTarget,
 } from '@app/features/calendar/components/TurnOffCalendarDialog';
-import { t } from '@app/lib/i18n';
+import { formatLocale, t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import {
   ENABLE_INBOX_RESYNC,
@@ -14,21 +14,22 @@ import {
   useEmailLinks,
   useEmailLinksStatus,
 } from '@core/email-link';
+import { BetaBadge } from '@core/email-link/BetaBadge';
 import {
   calendarConsentScopes,
   reconnectScopes,
 } from '@core/email-link/consent';
-import { OutlookBetaBadge } from '@core/email-link/OutlookBetaBadge';
-import type { EmailProvider } from '@core/email-link/ProviderDialog';
 import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
 import { fireAndForget } from '@core/util/fireAndForget';
 import GmailIcon from '@icon/gmail-color.svg';
 import OutlookIcon from '@icon/outlook-color.svg';
 import ArrowsClockwiseIcon from '@icon/system/regular/arrows-clockwise.svg?component-solid';
 import CalendarSlashIcon from '@icon/system/regular/calendar-slash.svg?component-solid';
+import EnvelopeIcon from '@icon/system/regular/envelope.svg?component-solid';
 import { Telemetry } from '@macro-inc/observability';
 import {
   fetchEmailConnectionProviders,
+  useImapAvailable,
   useOutlookAvailable,
 } from '@queries/auth/outlook-link';
 import {
@@ -37,13 +38,14 @@ import {
   getBackfillProgress,
 } from '@queries/email/backfill';
 import { useRemoveInboxMutation } from '@queries/email/link';
-import {
-  type Link as EmailLink,
-  SyncStatus,
-} from '@service-email/generated/schemas';
+import type { Link as EmailLink } from '@service-email/generated/schemas/link';
+import type { MailboxIssue } from '@service-email/generated/schemas/mailboxIssue';
+import { SyncStatus } from '@service-email/generated/schemas/syncStatus';
+import type { UserProvider } from '@service-email/generated/schemas/userProvider';
 import { cn, Dialog, Panel, Tooltip } from '@ui';
 import { createMemo, createSignal, For, Match, Show, Switch } from 'solid-js';
 import { match } from 'ts-pattern';
+import { ImapMailboxSettings } from './ImapMailboxSettings';
 import { InboxSettingsOperations } from './InboxSettingsOperations';
 import { ConnectAction } from './integration-ui';
 import {
@@ -58,12 +60,12 @@ import { clearSignatureState } from './SignatureSection';
  * Outlook checks that new connections are open first. Repeated clicks while a
  * connection is starting are ignored.
  */
-export function useConnectInbox(): (provider?: EmailProvider) => void {
+export function useConnectInbox(): (provider?: UserProvider) => void {
   const startAddInbox = useAddInboxFlow();
   // Not a disabled state: disabling the opener drops focus to <body>, which
   // is where closing the provider chooser would then return it.
   let addingInbox = false;
-  const connectEmail = (provider?: EmailProvider) =>
+  const connectEmail = (provider?: UserProvider) =>
     Telemetry.span('email.link.connect', async (span) => {
       span.setAttr('email.link.provider', provider ?? 'choose');
       try {
@@ -135,12 +137,21 @@ export function EmailCard(props: { class?: string } = {}) {
 
   const onConnectEmail = useConnectInbox();
   const outlookOffered = useOutlookAvailable();
+  const imapOffered = useImapAvailable();
   const hasInbox = () =>
     Boolean(inboxes().primary) || inboxes().others.length > 0;
   const handleResyncInbox = async (linkId: string) => {
     setResyncingIds((prev) => new Set(prev).add(linkId));
     await resyncInbox(linkId).match(
       (res) => {
+        if (res.provider_retry_at) {
+          toast.alert(
+            `Paused by your provider until ${PROVIDER_RETRY_FORMAT().format(
+              new Date(res.provider_retry_at)
+            )}`
+          );
+          return;
+        }
         toast.success(
           res.already_in_progress
             ? t('settingsEmail.syncInProgress')
@@ -288,7 +299,7 @@ export function EmailCard(props: { class?: string } = {}) {
             <IntegrationRow
               icon={<OutlookIcon />}
               title={t('settingsEmail.connectOutlook')}
-              badge={<OutlookBetaBadge />}
+              badge={<BetaBadge />}
               description={t('settingsEmail.connectOutlookDescription')}
             >
               <ConnectAction
@@ -299,11 +310,28 @@ export function EmailCard(props: { class?: string } = {}) {
             </IntegrationRow>
           </SettingsSurface>
         </Show>
+        <Show when={imapOffered()}>
+          <SettingsSurface>
+            <IntegrationRow
+              icon={<EnvelopeIcon />}
+              title={t('settingsEmail.connectImap')}
+              badge={<BetaBadge />}
+              description={t('settingsEmail.connectImapDescription')}
+            >
+              <ConnectAction
+                label={t('settingsEmail.connect')}
+                ariaLabel={t('settingsEmail.connectImap')}
+                onClick={() => onConnectEmail('IMAP')}
+              />
+            </IntegrationRow>
+          </SettingsSurface>
+        </Show>
       </div>
 
       <TurnOffCalendarDialog
         target={turnOffCalendarTarget()}
         onClose={() => setTurnOffCalendarTarget(null)}
+        english
       />
 
       <Dialog
@@ -358,6 +386,26 @@ async function outlookAvailable(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// The Email settings card is not translated yet, so its text stays English.
+const PROVIDER_RETRY_FORMAT = () =>
+  new Intl.DateTimeFormat(formatLocale(), {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+
+function mailboxIssueText(issue: MailboxIssue): string {
+  const generic =
+    'Mailbox sync needs attention. Macro keeps retrying; reconnect the inbox if it continues.';
+  return match(issue)
+    .with(
+      'credentials_unreadable',
+      () =>
+        "Macro can't read this mailbox's saved password. Reconnect to continue."
+    )
+    .with('unknown', () => generic)
+    .exhaustive(() => generic);
 }
 
 function isSyncFailure(status: SyncStatus): boolean {
@@ -477,9 +525,14 @@ function ProviderIcon(props: { provider: EmailLink['provider'] }) {
       aria-hidden="true"
       class="flex size-9 shrink-0 items-center justify-center [&_svg]:size-6"
     >
-      <Show when={props.provider === 'OUTLOOK'} fallback={<GmailIcon />}>
-        <OutlookIcon />
-      </Show>
+      <Switch fallback={<EnvelopeIcon />}>
+        <Match when={props.provider === 'OUTLOOK'}>
+          <OutlookIcon />
+        </Match>
+        <Match when={props.provider === 'GMAIL'}>
+          <GmailIcon />
+        </Match>
+      </Switch>
     </span>
   );
 }
@@ -511,44 +564,78 @@ function InboxRow(props: {
               <Chip label={t('settingsEmail.shared')} />
             </Show>
           </div>
+          <span class="flex items-center gap-2 text-xs text-ink-muted">
+            {match(props.link.provider)
+              .with('GMAIL', () => 'Gmail')
+              .with('OUTLOOK', () => 'Outlook / Microsoft 365')
+              .with('IMAP', () => 'IMAP / SMTP')
+              .exhaustive(() => 'Other email')}
+            <Show when={props.link.provider !== 'GMAIL'}>
+              <BetaBadge />
+            </Show>
+          </span>
           <Show
-            when={props.link.provider === 'OUTLOOK'}
-            fallback={<span class="text-xs text-ink-muted">Gmail</span>}
+            when={
+              (!props.link.needs_reauth ||
+                props.link.mailbox_issue === 'credentials_unreadable') &&
+              props.link.mailbox_issue
+            }
           >
-            <span class="flex items-center gap-2 text-xs text-ink-muted">
-              Outlook / Microsoft 365
-              <OutlookBetaBadge />
-            </span>
+            {(issue) => (
+              <span class="text-xs text-failure">
+                {mailboxIssueText(issue())}
+              </span>
+            )}
           </Show>
-          <Show when={ENABLE_INBOX_SYNC_STATUS}>
-            <Switch
-              fallback={
-                <Show when={props.link.sync_status !== SyncStatus.UP_TO_DATE}>
-                  <span
-                    class="flex items-center gap-1 text-xs"
-                    classList={{
-                      'text-failure': isSyncFailure(props.link.sync_status),
-                      'text-ink-muted': !isSyncFailure(props.link.sync_status),
-                    }}
-                  >
-                    <Show when={props.link.sync_status === SyncStatus.SYNCING}>
-                      <ArrowsClockwiseIcon class="size-3 animate-spin" />
-                    </Show>
-                    {syncStatusLabel(props.link.sync_status)}
-                  </span>
-                </Show>
-              }
-            >
-              {/* Live backfill progress (connection gateway) wins over the coarse
+          <Show when={props.link.unreadable_messages}>
+            {(count) => (
+              <span class="text-xs text-ink-muted">
+                {count() === 1
+                  ? '1 message could not be read'
+                  : `${count()} messages could not be read`}
+              </span>
+            )}
+          </Show>
+          <Show when={ENABLE_INBOX_SYNC_STATUS && !props.link.mailbox_issue}>
+            <div class="min-h-5 min-w-24">
+              <Switch
+                fallback={
+                  <Show when={props.link.sync_status !== SyncStatus.UP_TO_DATE}>
+                    <span
+                      class="flex items-center gap-1 text-xs"
+                      classList={{
+                        'text-failure': isSyncFailure(props.link.sync_status),
+                        'text-ink-muted': !isSyncFailure(
+                          props.link.sync_status
+                        ),
+                      }}
+                    >
+                      <Show
+                        when={props.link.sync_status === SyncStatus.SYNCING}
+                      >
+                        <ArrowsClockwiseIcon class="size-3 animate-spin" />
+                      </Show>
+                      {syncStatusLabel(props.link.sync_status)}
+                    </span>
+                  </Show>
+                }
+              >
+                {/* Live backfill progress (connection gateway) wins over the coarse
                   sync_status while a backfill is actively running. */}
-              <Match when={getBackfillProgress(props.link.id)}>
-                {(progress) => <BackfillProgressBar progress={progress()} />}
-              </Match>
-            </Switch>
+                <Match when={getBackfillProgress(props.link.id)}>
+                  {(progress) => <BackfillProgressBar progress={progress()} />}
+                </Match>
+              </Switch>
+            </div>
           </Show>
         </div>
         <div class="flex max-w-full flex-wrap items-center gap-2 shrink-0">
-          <Show when={props.link.needs_reauth}>
+          <Show
+            when={
+              props.link.needs_reauth &&
+              (props.link.provider !== 'IMAP' || props.isOwn)
+            }
+          >
             <Button
               variant="primary"
               size="md"
@@ -560,9 +647,27 @@ function InboxRow(props: {
               {t('settingsEmail.reconnect')}
             </Button>
           </Show>
+          {/* A delegate can't reconnect an IMAP inbox: the password is the
+              owner's. */}
+          <Show
+            when={
+              props.link.needs_reauth &&
+              props.link.provider === 'IMAP' &&
+              !props.isOwn
+            }
+          >
+            <span class="text-xs text-ink-muted">
+              Ask the inbox owner to reconnect.
+            </span>
+          </Show>
           {/* Explicitly enabling calendar also restores mailbox access when
               the Google grant has expired. */}
-          <Show when={props.link.needs_calendar_permission}>
+          <Show
+            when={
+              props.link.provider !== 'IMAP' &&
+              props.link.needs_calendar_permission
+            }
+          >
             <Button
               variant="secondary"
               size="md"
@@ -582,6 +687,7 @@ function InboxRow(props: {
           <Show
             when={
               props.isOwn &&
+              props.link.provider !== 'IMAP' &&
               (!props.link.needs_calendar_permission ||
                 props.link.has_calendar_data)
             }
@@ -598,6 +704,13 @@ function InboxRow(props: {
                 <CalendarSlashIcon class="size-4" />
               </Button>
             </Tooltip>
+          </Show>
+          <Show when={props.isOwn && props.link.provider === 'IMAP'}>
+            <ImapMailboxSettings
+              linkId={props.link.id}
+              emailAddress={props.link.email_address}
+              onReconnect={props.onReconnect}
+            />
           </Show>
           <Show when={ENABLE_INBOX_RESYNC}>
             <Tooltip label={t('settingsEmail.forceSync')}>

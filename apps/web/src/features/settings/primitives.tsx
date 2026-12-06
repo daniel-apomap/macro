@@ -244,7 +244,10 @@ export function SettingsCard(props: {
  */
 export function SettingsRow(props: {
   label: JSX.Element;
-  /** Stable settings search target, independent of the displayed label. */
+  /**
+   * The settings search target, when the label is translated or not a plain
+   * string. Defaults to the label.
+   */
   target?: string;
   description?: JSX.Element;
   children?: JSX.Element;

@@ -91,11 +91,11 @@ export function RuntimeName(props: { harness: RegisteredHarness }) {
       dot={
         <StatusDot
           state={props.harness.connected ? 'connected' : 'disconnected'}
-          label={t(
+          label={
             props.harness.connected
-              ? 'runtimeSharing.online'
-              : 'runtimeSharing.offline'
-          )}
+              ? t('settingsAgentManagement.connected')
+              : t('runtimeSharing.offline')
+          }
         />
       }
       name={props.harness.name}
@@ -259,11 +259,11 @@ function PairedRuntimeRow(props: {
       dot={
         <StatusDot
           state={props.harness.connected ? 'connected' : 'disconnected'}
-          label={t(
+          label={
             props.harness.connected
-              ? 'runtimeSharing.online'
-              : 'runtimeSharing.offline'
-          )}
+              ? t('settingsAgentManagement.connected')
+              : t('runtimeSharing.offline')
+          }
         />
       }
       meta={

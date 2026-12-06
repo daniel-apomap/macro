@@ -26,7 +26,6 @@ export default {
   createdBy: 'Erstellt von „{{name}}“',
   createdByGone: 'Von einer anderen Routine erstellt',
   keep: 'Als eigene Routine behalten',
-  kept: 'Als eigene Routine übernommen',
   deleteNote: {
     one: 'Die {{count}} erstellte Unterroutine wird ebenfalls gelöscht.',
     other: 'Die {{count}} erstellten Unterroutinen werden ebenfalls gelöscht.',

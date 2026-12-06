@@ -27,8 +27,6 @@ export function CrmEmptyState(
     queryFilters,
     searchText,
     setSearchText,
-    stageFilter,
-    ownerFilter,
   } = useCrmWorkspace();
   const { openCreateCompany, openCreateContact } = useCrmContext();
   const peopleSearch = () => queryFilters.state.include.crmContactSearch;
@@ -110,13 +108,7 @@ export function CrmEmptyState(
           onClearSearch={() => setSearchText('')}
         />
       </Match>
-      <Match
-        when={
-          (props.filtered && !activeTab()?.startsWith('list:')) ||
-          stageFilter().length > 0 ||
-          ownerFilter().length > 0
-        }
-      >
+      <Match when={props.filtered && !activeTab()?.startsWith('list:')}>
         <CrmListEmpty
           filtered
           title={t('workspaceProfiles.crmNoFilteredCompanies')}

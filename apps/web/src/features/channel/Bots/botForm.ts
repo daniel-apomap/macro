@@ -6,18 +6,18 @@ const botFormSchema = z.object({
   name: z
     .string()
     .trim()
-    .min(1, () => t('settingsBots.nameRequired'))
-    .max(128, () => t('settingsBots.nameTooLong')),
+    .min(1, { error: () => t('settingsBots.nameRequired') })
+    .max(128, { error: () => t('settingsBots.nameTooLong') }),
   handle: z
     .string()
     .trim()
-    .min(1, () => t('settingsBots.handleRequired'))
-    .max(64, () => t('settingsBots.handleTooLong'))
-    .regex(/^[a-z0-9_-]+$/, () => t('settingsBots.handleInvalid')),
+    .min(1, { error: () => t('settingsBots.handleRequired') })
+    .max(64, { error: () => t('settingsBots.handleTooLong') })
+    .regex(/^[a-z0-9_-]+$/, { error: () => t('settingsBots.handleInvalid') }),
   description: z
     .string()
     .trim()
-    .max(500, () => t('settingsBots.descriptionTooLong')),
+    .max(500, { error: () => t('settingsBots.descriptionTooLong') }),
   avatarUrl: z.string().trim(),
   hasAgent: z.boolean(),
 });

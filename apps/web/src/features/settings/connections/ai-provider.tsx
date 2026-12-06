@@ -108,10 +108,6 @@ export function AiProviderPage(props: {
         remove.mutate(
           { key },
           {
-            onSuccess: () =>
-              toast.success(
-                t('settingsIntegrations.disconnectedNamed', { app: copy.title })
-              ),
             onError: () =>
               toast.failure(t('settingsIntegrations.disconnectFailed')),
           }

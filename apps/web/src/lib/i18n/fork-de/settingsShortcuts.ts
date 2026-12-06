@@ -69,4 +69,6 @@ export default {
   numberedList: 'Nummerierte Liste',
   bulletedList: 'Aufzählung',
   quote: 'Zitat',
+  backInSplitDesktop: 'Im aktuellen Split zurück (Desktop-App)',
+  forwardInSplitDesktop: 'Im aktuellen Split vorwärts (Desktop-App)',
 };

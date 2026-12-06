@@ -81,7 +81,6 @@ export default {
   emptyChat: 'Beginnen Sie das Gespräch.',
   leave: 'Anruf verlassen',
   copyLink: 'Meetinglink kopieren',
-  linkCopied: 'Meetinglink kopiert',
   linkCopyFailed:
     'Der Anruflink konnte nicht geladen werden. Versuchen Sie es erneut.',
   showPlayer: 'Schwebendes Anruffenster anzeigen',
@@ -90,7 +89,6 @@ export default {
   team: 'Team',
   channel: 'Kanal',
   shareWithTeam: 'Für das Team freigeben',
-  channelOnly: 'Nur im Kanal',
   private: 'Privat',
   creatorTeamDescription:
     'Nach dem Anruf für das Team der Person freigeben, die den Anruf gestartet hat.',
