@@ -1745,6 +1745,12 @@ pub async fn run() -> anyhow::Result<()> {
             .map(|operator| operator as Arc<dyn computers::guest::GuestPresenceEvents>),
         desired_runtime: guest_desired_runtime.clone(),
     });
+    let teammate_teams = teammates::HarnessTeams::new(pool.clone(), Arc::clone(&entity_access));
+    let teammate_work_log = teammates::work_log(
+        pool.clone(),
+        Arc::clone(&entity_access),
+        teammate_teams.clone(),
+    );
     let brain_tasks = tokio_util::task::TaskTracker::new();
     let browser_proxy_tasks = tokio_util::task::TaskTracker::new();
     let (anthropic_gateway, speech, browser_proxies) = if let Some(keys) = &hosted_brain_keys {
@@ -1834,13 +1840,7 @@ pub async fn run() -> anyhow::Result<()> {
             keys.firework_api_key.as_ref(),
             brain_tasks.clone(),
         )?;
-        // Teammates' work log, with a worker that logs take-overs.
-        let teammate_teams = teammates::HarnessTeams::new(pool.clone(), Arc::clone(&entity_access));
-        let teammate_work_log = teammates::work_log(
-            pool.clone(),
-            Arc::clone(&entity_access),
-            teammate_teams.clone(),
-        );
+        // Only the hosted profile runs the worker that logs take-overs.
         teammates::spawn_worker(
             teammates::TakeOverSync {
                 work_log: Arc::clone(&teammate_work_log),

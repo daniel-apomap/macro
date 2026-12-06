@@ -10,7 +10,7 @@ use models_search_cursor::{SearchCursorOption, SearchMethodCursor};
 use super::{
     QueryClock, SearchError, SearchHandlerState, SearchPaginationParams, check_filter_lengths,
     draw_search_allowance, draws_api_key_allowance, drop_wordless_terms, page_size, read_query,
-    search_caller, split_search_terms, take_search_turn, time_zone, validated_query,
+    search_caller, split_operator_terms, take_search_turn, time_zone, validated_query,
 };
 use crate::api::search::{
     crm_company::{enrich_crm_companies, resolve_crm_team_receipt, search_company_names},
@@ -22,7 +22,7 @@ pub(super) fn requested(req: &UnifiedSearchRequest) -> bool {
         return false;
     }
     let filters = SearchEntityFilters::from(req.filters.clone());
-    !filters.should_include_emails && !reaches_beyond_email(&filters, false, false)
+    !filters.should_include_emails && !reaches_beyond_email(&filters, false, false, false)
 }
 
 #[tracing::instrument(
@@ -60,7 +60,7 @@ pub(super) async fn search(
     }
     let viewer = &user.macro_user_id.0;
     let terms = drop_wordless_terms(
-        split_search_terms(std::slice::from_ref(&input)),
+        split_operator_terms(std::slice::from_ref(&input)),
         req.match_type,
     );
     let clock = QueryClock {

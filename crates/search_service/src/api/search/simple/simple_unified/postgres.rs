@@ -6,7 +6,7 @@ mod response;
 use super::{
     DEFAULT_PAGE_SIZE, QueryClock, SearchError, SearchHandlerState, SearchPaginationParams,
     draw_search_allowance, draws_api_key_allowance, drop_wordless_terms, read_query, search_caller,
-    split_search_terms, take_search_turn, time_zone, trimmed_query,
+    split_operator_terms, take_search_turn, time_zone, trimmed_query,
 };
 use crate::domain::postgres::{
     Kind, KindFilter, MessageStart, Position, PostgresSearchError, PropertyCondition,
@@ -133,7 +133,7 @@ fn search_query(req: UnifiedSearchRequest, viewer: &str) -> Result<SearchQuery, 
     let query = validated_query(&req)?.to_string();
     let names = !matches!(req.search_on, SearchOn::Content);
     let bodies = !matches!(req.search_on, SearchOn::Name);
-    let terms = drop_wordless_terms(split_search_terms(&[query]), req.match_type);
+    let terms = drop_wordless_terms(split_operator_terms(&[query]), req.match_type);
     let clock = QueryClock {
         now: chrono::Utc::now(),
         zone: time_zone(req.time_zone.as_deref()).ok_or(SearchError::InvalidTimeZone)?,
