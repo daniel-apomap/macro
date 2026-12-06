@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH receipt AS MATERIALIZED (\n                SELECT expires_at FROM workspace_call_capture WHERE call_id = $1 FOR UPDATE\n            )\n            UPDATE call_records SET summary = $2 WHERE id = $1 AND ended_at = $3\n              AND NOT EXISTS (\n                  SELECT 1 FROM receipt WHERE expires_at <= clock_timestamp()\n              )\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f26c83765f3ce742bab3fedbb4cf291347882d1ee5260ce64ca5b7ca0d194d52"
+}
