@@ -6,7 +6,19 @@ cluster's `pilot-release-overlay` records what is installed.
 ## Required for managed employee mail and calendar
 
 The employee form verifies provider access. That alone does not populate
-Mail or Calendar. Use the existing screens as the release check:
+Mail or Calendar.
+
+- **Mail:** upstream now ships an IMAP/SMTP engine (`crates/imap_engine`,
+  run by `email_service`). The pilot does not run `email_service`. To use it:
+  move its SQS queues to `pg_queue`, replace the KMS credential cipher with
+  a cluster-held key behind the engine's `CredentialCipher` port, serve
+  attachments without the CloudFront signer, add manifests and grants, and
+  let the employee form create the employee's IMAP inbox through an
+  internal, admin-authorized connect route.
+- **Calendar:** upstream supports Google and Microsoft only. CalDAV needs a
+  new provider in `calendar_events` and a deployed `calendar_service`.
+
+Use the existing screens as the release check:
 
 - Receive a message at a test employee's provider inbox, open it in Macro,
   reply from Macro, and confirm the recipient receives it exactly once.
