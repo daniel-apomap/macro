@@ -7,6 +7,7 @@ import {
   workspaceAccess,
 } from './access-session.mjs';
 import { workspaceFeatureKeys } from './features.mjs';
+import { verifyEmployeeConnection } from './employee-connections.mjs';
 import { jsonObject, reply, RequestError } from './http.mjs';
 import { workspaceProfile } from './profile.mjs';
 import { settingsRoute } from './settings.mjs';
@@ -222,6 +223,9 @@ export function workspaceAuth(config) {
           origin: config.origin,
           reader: config.macroDb,
           writer: config.settingsDb,
+          authDb: config.authDb,
+          credentialKey: config.credentialKey,
+          verifyConnection: config.verifyConnection ?? verifyEmployeeConnection,
           features,
           deliverInvite: config.deliverInvite,
         });

@@ -1,5 +1,27 @@
 export default {
   employees: 'Employees',
+  createEmployee: 'Create employee',
+  employeeFirstName: 'First name',
+  employeeAddressVerified:
+    'I confirmed that this work address belongs to the employee. Their login codes will go here.',
+  employeeLastName: 'Last name',
+  employeeFailed: 'Employee setup failed. Check the settings and try again.',
+  manageConnection: 'Mail and calendar',
+  managedByAdministrator:
+    'Your workspace administrator manages your mailbox and calendar in Employees.',
+  retryEmployeeLogin: 'Finish workspace login setup',
+  currentConnection: 'Saved connection: {{provider}} · {{url}}',
+  connectionProvider: 'Company mailbox and calendar provider',
+  chooseProvider: 'Select a provider to replace the saved connection',
+  configureLater: 'Set up later',
+  connectionHint:
+    'Use an existing provider mailbox with this work address. Enter app passwords, not the main account password. Macro checks the inbox, outgoing mail and calendar write permission before saving.',
+  mailAppPassword: 'Mail app password (IMAP and SMTP)',
+  calendarCollection: 'Calendar collection URL (CalDAV)',
+  calendarAppPassword:
+    'Calendar app password (leave blank to use the mail app password)',
+  savingEmployee: 'Saving…',
+  verifySave: 'Verify and save',
   employeesDescription: 'Employees and invitations for {{team}}.',
   inviteEmployee: 'Invite employee',
   addAddress: 'Add another address',

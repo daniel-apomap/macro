@@ -11,6 +11,7 @@ import {
 } from './account.mjs';
 import { getAiModels, putAiModels } from './ai-models.mjs';
 import { getFeatures, putFeatures } from './features.mjs';
+import { createEmployee, employeeSettings, retryLogin, updateConnection } from './employees.mjs';
 import { RequestError, uuidPattern } from './http.mjs';
 import {
   acceptInvite,
@@ -55,6 +56,10 @@ const routes = new Map([
   ['GET /auth/team/user/invites', getUserInvites],
   ['GET /auth/team/invites', getTeamInvites],
   ['POST /auth/team/invite', inviteToTeam],
+  ['POST /auth/workspace/employees', createEmployee],
+  ['POST /auth/workspace/employees/settings', employeeSettings],
+  ['PUT /auth/workspace/employees/connection', updateConnection],
+  ['POST /auth/workspace/employees/retry-login', retryLogin],
   ['GET /auth/workspace/features', getFeatures],
   ['PUT /auth/workspace/features', putFeatures],
   ['GET /auth/workspace/ai-models', getAiModels],

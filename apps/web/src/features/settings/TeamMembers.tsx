@@ -1,6 +1,7 @@
 import { ListSkeleton } from '@app/components/view-shell/ListSkeleton';
 import { SearchBar } from '@app/components/view-shell/SearchBar';
 import { isUpgrade } from '@app/features/paywall/plans';
+import { EmployeeDialog } from '@app/features/workspace-settings/employee-dialog';
 import { useFeatureFlag } from '@app/lib/analytics/posthog';
 import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
@@ -125,11 +126,6 @@ function AgentMenu(props: TeamAgentMenuProps) {
   );
 }
 
-function MemberName(props: { memberId: string }) {
-  const displayName = () => getDisplayName(tryMacroId(props.memberId));
-  return <span class="font-medium">{displayName()}</span>;
-}
-
 /** Team › Members: the roster, roles and seats, and how people join. */
 export function TeamMembers(props: { team: TeamSummary }) {
   const labels = createMemo(() => {
@@ -143,12 +139,15 @@ export function TeamMembers(props: { team: TeamSummary }) {
       };
     }
     return {
-      title: 'Members',
-      description: `Invite people to ${props.team.name} and manage their roles.`,
-      invite: 'Invite Human',
+      title: t('settingsNav.tabTeamMembers'),
+      description: t('teamMembers.pageDescription', { team: props.team.name }),
+      invite: t('teamMembers.inviteHuman'),
     };
   });
   const userId = useUserId();
+  const [employeeDialog, setEmployeeDialog] = createSignal<{
+    email?: string;
+  }>();
   const {
     teamQuery,
     role: currentUserRole,
@@ -260,6 +259,10 @@ export function TeamMembers(props: { team: TeamSummary }) {
   });
 
   const canManageMemberRemovals = () => isAdminOrOwner();
+  const canCreateEmployees = () =>
+    import.meta.env.MODE === 'selfhost' && isAdminOrOwner();
+  const canEditEmployeeConnection = (role: TeamRole) =>
+    canCreateEmployees() && (isOwner() || role === TeamRole.member);
 
   // The team's auto-join domain doubles as the toggle state: a string means
   // auto-join is on for that domain, null/undefined means it's off.
@@ -267,8 +270,8 @@ export function TeamMembers(props: { team: TeamSummary }) {
   const autoJoinDescription = () => {
     const domain = autoJoinDomain();
     return domain
-      ? `New sign-ups with an @${domain} email automatically join this team.`
-      : "Automatically add new sign-ups whose email matches the team owner's domain.";
+      ? t('teamMembers.autoJoinActive', { domain })
+      : t('teamMembers.autoJoinDescription');
   };
 
   const handleToggleAutoJoin = () => {
@@ -411,6 +414,14 @@ export function TeamMembers(props: { team: TeamSummary }) {
               </Show>
               {/* One button per kind of invite, each opening its flow. */}
               <div class="flex items-center gap-2">
+                <Show when={canCreateEmployees()}>
+                  <Button
+                    variant="primary"
+                    onClick={() => setEmployeeDialog({})}
+                  >
+                    {t('workspaceAdmin.createEmployee')}
+                  </Button>
+                </Show>
                 <Button
                   variant="secondary"
                   class="text-[15px]"
@@ -426,7 +437,7 @@ export function TeamMembers(props: { team: TeamSummary }) {
                     onClick={() => setShowInviteModal('agent')}
                   >
                     <PlusIcon class="size-4" />
-                    Invite Agent
+                    {t('teamMembers.inviteAgent')}
                   </Button>
                 </Show>
               </div>
@@ -438,8 +449,8 @@ export function TeamMembers(props: { team: TeamSummary }) {
           <Show when={showMemberSearch()}>
             <SearchBar
               size="sm"
-              label="Filter members"
-              placeholder="Filter members"
+              label={t('teamMembers.filterMembers')}
+              placeholder={t('teamMembers.filterMembers')}
               value={memberQuery()}
               onValueChange={setMemberQuery}
               onEscape={() => setMemberQuery('')}
@@ -460,13 +471,13 @@ export function TeamMembers(props: { team: TeamSummary }) {
               class="flex items-center gap-2 text-xs text-ink-muted"
               role="status"
             >
-              <span>Couldn't load scheduled plan changes.</span>
+              <span>{t('teamMembers.planChangesUnavailable')}</span>
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => teamQuery.refetch()}
               >
-                Try again
+                {t('teamMembers.tryAgain')}
               </Button>
             </div>
           </Show>
@@ -484,7 +495,7 @@ export function TeamMembers(props: { team: TeamSummary }) {
               fallback={
                 <SettingsCard>
                   <div class="px-6 py-8 text-center text-sm text-ink-muted">
-                    No members match “{memberQuery()}”
+                    {t('teamMembers.noMemberMatch', { query: memberQuery() })}
                   </div>
                 </SettingsCard>
               }
@@ -506,6 +517,21 @@ export function TeamMembers(props: { team: TeamSummary }) {
                       summary={memberSummary(member())}
                       menu={
                         <Show when={canManageMemberRemovals()}>
+                          <Show when={canEditEmployeeConnection(member().role)}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                const id = tryMacroId(member().user_id);
+                                if (id)
+                                  setEmployeeDialog({
+                                    email: macroIdToEmail(id),
+                                  });
+                              }}
+                            >
+                              {t('workspaceAdmin.manageConnection')}
+                            </Button>
+                          </Show>
                           <MemberMenu
                             name={memberName(member())}
                             email={memberEmail(member())}
@@ -621,7 +647,10 @@ export function TeamMembers(props: { team: TeamSummary }) {
             (invitesQuery.data?.invites?.length ?? 0) > 0
           }
         >
-          <SettingsSection title="Pending invites">
+          <SettingsSection
+            title={t('teamMembers.pendingInvites')}
+            target="Pending invites"
+          >
             <SettingsCard>
               <For each={invitesQuery.data?.invites ?? []}>
                 {(invite) => (
@@ -647,10 +676,11 @@ export function TeamMembers(props: { team: TeamSummary }) {
         </Show>
 
         <Show when={isAdminOrOwner()}>
-          <SettingsSection title="Invite settings">
+          <SettingsSection title={t('teamMembers.inviteSettings')}>
             <SettingsCard>
               <SettingsRow
-                label="Auto-join on domain"
+                label={t('teamMembers.autoJoin')}
+                target="Auto-join on domain"
                 description={autoJoinDescription()}
                 hideDescriptionOnMobile
               >
@@ -665,8 +695,9 @@ export function TeamMembers(props: { team: TeamSummary }) {
               </SettingsRow>
 
               <SettingsRow
-                label="Members can invite"
-                description="Let every team member invite people. When off, only admins and the owner can send invites."
+                label={t('teamMembers.membersCanInvite')}
+                target="Members can invite"
+                description={t('teamMembers.membersCanInviteDescription')}
                 hideDescriptionOnMobile
               >
                 <ToggleSwitch
@@ -687,19 +718,19 @@ export function TeamMembers(props: { team: TeamSummary }) {
       <ConfirmDialog
         open={!!showRemoveModal()}
         onOpenChange={(open) => !open && setShowRemoveModal(null)}
-        title="Remove Member"
+        title={t('teamMembers.removeMember')}
         tone="danger"
-        confirmLabel="Remove"
+        confirmLabel={t('workspaceDrive.remove')}
         pending={removeUserMutation.isPending}
         onConfirm={handleRemoveMember}
         body={
-          <>
-            Are you sure you want to remove{' '}
-            <Show when={showRemoveModal()}>
-              {(member) => <MemberName memberId={member().user_id} />}
-            </Show>{' '}
-            from the team?
-          </>
+          <Show when={showRemoveModal()}>
+            {(member) =>
+              t('teamMembers.removeMemberDescription', {
+                name: getDisplayName(tryMacroId(member().user_id)),
+              })
+            }
+          </Show>
         }
       />
       <ConfirmDialog
@@ -717,20 +748,36 @@ export function TeamMembers(props: { team: TeamSummary }) {
       <ConfirmDialog
         open={!!showCancelInviteModal()}
         onOpenChange={(open) => !open && setShowCancelInviteModal(null)}
-        title="Cancel Invitation"
+        title={t('teamMembers.cancelInvitation')}
         tone="danger"
-        confirmLabel="Cancel Invite"
-        cancelLabel="Keep"
+        confirmLabel={t('teamMembers.cancelInviteConfirm')}
+        cancelLabel={t('teamMembers.keepInvite')}
         pending={deleteInviteMutation.isPending}
         onConfirm={handleCancelInvite}
         body={
-          <>
-            Are you sure you want to cancel the invitation for{' '}
-            <span class="font-medium">{showCancelInviteModal()?.email}</span>?
-          </>
+          <Show when={showCancelInviteModal()}>
+            {(invite) =>
+              t('teamMembers.cancelInviteDescription', {
+                email: invite().email,
+              })
+            }
+          </Show>
         }
       />
 
+      <Show when={isAdminOrOwner() && employeeDialog()} keyed>
+        {(target) => (
+          <EmployeeDialog
+            teamId={props.team.id}
+            owner={isOwner()}
+            email={target.email}
+            onClose={() => setEmployeeDialog(undefined)}
+            onSaved={() =>
+              fireAndForget(teamQuery.refetch(), 'employee-roster')
+            }
+          />
+        )}
+      </Show>
       <AgentVoiceDialog
         teamId={props.team.id}
         agent={canChangeVoice() ? voiceAgent() : undefined}

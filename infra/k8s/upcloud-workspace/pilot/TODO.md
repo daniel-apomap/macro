@@ -3,12 +3,26 @@
 This list covers the company web pilot, not every upstream API. The
 cluster's `pilot-release-overlay` records what is installed.
 
+## Required for managed employee mail and calendar
+
+The employee form verifies provider access. That alone does not populate
+Mail or Calendar. Use the existing screens as the release check:
+
+- Receive a message at a test employee's provider inbox, open it in Macro,
+  reply from Macro, and confirm the recipient receives it exactly once.
+- Create an event at the provider and see it in Macro. Create and edit an
+  event in Macro and confirm the changes at the provider. Reopening must not
+  duplicate the event or lose its time zone.
+- Repeat with a second employee. Neither employee can read the other's
+  private messages or events or change their provider credentials. Replacing
+  credentials must not let an old sync process continue publishing changes.
+
 ## Deliberately deferred
 
 - Macro's password manager (Passwords). Leave the vault, route and browser
   flag off. Workspace sign-in does not use it.
-- Email inbox, contacts, calendar and scheduling. CRM email ingestion
-  depends on the inbox.
+- Contact sync, scheduling, and CRM email ingestion. Ingestion depends on a
+  working inbox and is separate from permission to view CRM.
 - Desktop and mobile apps, [native and SDK sign-in](../../../../services/workspace-auth/README.md),
   and public MCP with OAuth.
 - Operator dashboards, monitoring and alerts (upload failures, queue delays,
@@ -48,9 +62,9 @@ cluster's `pilot-release-overlay` records what is installed.
   attachments and agent-finished notifications do not.
   [In-app notifications](../../self-host/notifications/README.md) have no mail
   digests, mobile push or replay after a missed live update.
-- **Identity and calls:** no directory provisioning, domain auto-join,
-  additional team creation or team deletion. Enrollment and offboarding are
-  operator actions; offboarding does not disconnect a live call or revoke
+- **Identity and calls:** no directory sync, domain auto-join,
+  additional team creation or team deletion. The operator bootstraps the first
+  login and offboards employees. Offboarding does not disconnect a live call or revoke
   standalone invite links. One media server, capped at 32 per room.
 
 ## Still to verify

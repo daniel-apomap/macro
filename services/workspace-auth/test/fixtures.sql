@@ -7,7 +7,8 @@ CREATE TABLE "User" (
   "createdAt" timestamptz DEFAULT now(), "organizationId" integer,
   "isAgent" boolean NOT NULL DEFAULT false, language text
 );
-CREATE TABLE macro_user (id uuid PRIMARY KEY, email text NOT NULL, has_trialed boolean DEFAULT false);
+CREATE TABLE macro_user (id uuid PRIMARY KEY, email text NOT NULL, has_trialed boolean DEFAULT false,
+  username text UNIQUE, stripe_customer_id text UNIQUE);
 CREATE TABLE macro_user_email_verification (
   macro_user_id uuid, email text UNIQUE, is_verified boolean, PRIMARY KEY(macro_user_id, email)
 );

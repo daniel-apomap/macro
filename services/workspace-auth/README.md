@@ -4,8 +4,8 @@ This service implements a subset of the existing Macro web auth contract. The
 browser uses the same-origin `/auth` routes. The service checks the live Better
 Auth cookie against its session database, then checks the current verified
 primary account binding and block list in MacroDB. Macro access JWTs and API
-tokens cannot authorize these routes. Better Auth enrollment and offboarding
-remain operator commands. This service is for a dedicated self-host MacroDB,
+tokens cannot authorize these routes. The operator bootstraps the first login
+and handles workspace-wide offboarding. This service is for a dedicated self-host MacroDB,
 not a database shared with the hosted auth service.
 
 ## Private gateway session check
@@ -103,6 +103,36 @@ that row or reset `closed`, including when restoring a backup.
 
 ## Invitation behavior
 
+**Create employee** is separate from an invitation. A current owner or admin
+of the unbilled company team enters a verified work address, names, and CRM
+choice. Only an owner can create another admin. The guarded database function
+creates new identities only; it cannot rebind an existing account or alias.
+Membership, seats, auto-join channels, and the provisioning receipt commit in
+one MacroDB transaction. Better Auth enrollment uses that exact new subject.
+If the identity database is unavailable after commit, repeat the same request
+or use **Mail and calendar → Finish workspace login setup** on the roster.
+Login still requires the code delivered to the employee's mailbox.
+
+Connection settings take the employee's primary email as the IMAP/SMTP/CalDAV
+username. For Zoho EU use a paid business mailbox with IMAP enabled and copy
+the writable collection URL from Calendar → Settings → Synchronize → CalDAV.
+For mailbox.org copy the CalDAV collection URL from the calendar properties.
+Supply a mail app password; supply a separate calendar app password if needed.
+**Verify and save** checks IMAP INBOX, SMTP authentication and CalDAV calendar
+write privileges without changing a provider record. The mailbox must already
+exist. This saves an admin-managed connection, not a Google/Outlook OAuth
+link or a running mail/calendar synchronizer.
+
+Supply a random 32-byte key (standard Base64) from the installation's secret
+manager via `workspace-employee-credentials/encryption-key` to auth pods only.
+Keep that key with the database recovery material, outside Git. Changing it
+requires re-encrypting saved connections or having an admin re-enter them.
+Without a key, creation without a connection still works; credential writes
+fail closed. Enable `auth/employee-connections` in the Cilium overlay for
+provider egress. Neither plaintext nor ciphertext is returned to the browser.
+Replacing a connection requires fresh secrets. Never paste passwords into
+logs, examples, support messages or deployment manifests.
+
 The self-hosted roster invitation accepts an optional boolean `crm_access`
 on each address. New invitations default to false. A resend without a choice
 keeps the saved choice. Acceptance creates the ordinary membership with that
@@ -113,7 +143,8 @@ This permission does not change email contribution or independent shares.
 
 - Invitation sends and acceptance work only on existing unbilled teams. The
   service does not grant login, buy a seat or create an account. An operator
-  must provision, verify and enroll a new address before it can sign in.
+  must enroll an invited address separately unless an admin created its
+  employee account instead.
   Invitation links open the existing `/app/team-invite` page. The ID is not
   a credential. The recipient's current, matching primary mailbox is required.
 - The web client accepts with `GET`. Forward `Sec-Fetch-Site`, `Sec-Fetch-Mode`

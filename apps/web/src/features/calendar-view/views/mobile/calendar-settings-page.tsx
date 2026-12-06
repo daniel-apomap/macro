@@ -12,6 +12,7 @@ import { usePending } from '@app/observability/flow';
 import { MobileHeader } from '@components/app/mobile-header/mobile-header';
 import { toast } from '@core/component/Toast/Toast';
 import { useUserId } from '@core/context/user';
+import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
 import { useAndroidBackNavigation } from '@core/mobile/androidBack';
 import { fireAndForget } from '@core/util/fireAndForget';
 import CaretRight from '@icon/system/regular/caret-right.svg';
@@ -182,51 +183,53 @@ export function MobileCalendarSettingsPage(props: { onBack: () => void }) {
                   />
                 </CalendarSettingsGroup>
                 <CalendarTimeZoneSettingsGroup />
-                <CalendarSettingsGroup title={t('calendar.accounts')}>
-                  <For each={controls.accounts()}>
-                    {(account) => (
-                      <CalendarSettingsRow>
-                        <div class="min-w-0 flex-1">
-                          <div class="truncate text-base">
-                            {account.emailAddress}
+                <Show when={!workspaceManagedConnections}>
+                  <CalendarSettingsGroup title={t('calendar.accounts')}>
+                    <For each={controls.accounts()}>
+                      {(account) => (
+                        <CalendarSettingsRow>
+                          <div class="min-w-0 flex-1">
+                            <div class="truncate text-base">
+                              {account.emailAddress}
+                            </div>
+                            <div class="text-sm text-ink-muted">
+                              {account.provider === 'GMAIL'
+                                ? t('calendar.googleCalendar')
+                                : t('calendar.outlookCalendar')}
+                            </div>
                           </div>
-                          <div class="text-sm text-ink-muted">
-                            {account.provider === 'GMAIL'
-                              ? t('calendar.googleCalendar')
-                              : t('calendar.outlookCalendar')}
-                          </div>
-                        </div>
-                        <Button
-                          variant={
-                            account.action === 'turnOff'
-                              ? 'danger-ghost'
-                              : 'ghost'
-                          }
-                          size="sm"
-                          onClick={() => controls.runAccountAction(account)}
-                        >
-                          {account.action === 'turnOff'
-                            ? t('calendar.turnOff')
-                            : account.action === 'reconnect'
-                              ? t('calendar.reconnect')
-                              : t('calendar.enable')}
-                        </Button>
-                      </CalendarSettingsRow>
-                    )}
-                  </For>
-                  <CalendarSettingsRow>
-                    <Button
-                      variant="ghost"
-                      fullWidth
-                      size="md"
-                      class="justify-start"
-                      onClick={controls.connectAnotherAccount}
-                    >
-                      <Plus class="size-5" />
-                      {t('viewMenus.connectAnotherAccount')}
-                    </Button>
-                  </CalendarSettingsRow>
-                </CalendarSettingsGroup>
+                          <Button
+                            variant={
+                              account.action === 'turnOff'
+                                ? 'danger-ghost'
+                                : 'ghost'
+                            }
+                            size="sm"
+                            onClick={() => controls.runAccountAction(account)}
+                          >
+                            {account.action === 'turnOff'
+                              ? t('calendar.turnOff')
+                              : account.action === 'reconnect'
+                                ? t('calendar.reconnect')
+                                : t('calendar.enable')}
+                          </Button>
+                        </CalendarSettingsRow>
+                      )}
+                    </For>
+                    <CalendarSettingsRow>
+                      <Button
+                        variant="ghost"
+                        fullWidth
+                        size="md"
+                        class="justify-start"
+                        onClick={controls.connectAnotherAccount}
+                      >
+                        <Plus class="size-5" />
+                        {t('viewMenus.connectAnotherAccount')}
+                      </Button>
+                    </CalendarSettingsRow>
+                  </CalendarSettingsGroup>
+                </Show>
                 <CalendarSettingsGroup title={t('calendar.availability')}>
                   <AvailabilityPhoneTime
                     edge="start"

@@ -82,6 +82,7 @@ try {
         ...config,
         macroDb,
         settingsDb,
+        credentialKey: process.env.WORKSPACE_EMPLOYEE_CREDENTIAL_KEY,
         featureProfiles: [
           ...(process.env.WORKSPACE_FEATURES_TASKS === 'true' ? ['tasks'] : []),
           ...(process.env.WORKSPACE_FEATURES_CRM_MERGE === 'true'

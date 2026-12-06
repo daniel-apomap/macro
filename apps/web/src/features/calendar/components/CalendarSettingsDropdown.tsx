@@ -1,5 +1,6 @@
 import { ViewSidebar } from '@app/components/view-shell';
 import { useAddInboxFlow } from '@core/email-link';
+import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
 import { fireAndForget } from '@core/util/fireAndForget';
 import CaretRightIcon from '@icon/system/regular/caret-right.svg';
 import CheckIcon from '@icon/system/regular/check.svg';
@@ -244,46 +245,48 @@ function DesktopCalendarSettings(props: {
           </Dropdown.Sub>
         </Dropdown.Group>
 
-        <Dropdown.Group>
-          <Dropdown.GroupLabel>Accounts</Dropdown.GroupLabel>
-          <For each={controls.accounts()}>
-            {(account) => (
-              <Dropdown.Item
-                closeOnSelect
-                onSelect={() => controls.runAccountAction(account)}
-              >
-                <span class="min-w-0 flex-1 truncate">
-                  {account.emailAddress}
-                </span>
-                <span
-                  class="shrink-0 text-xs font-medium"
-                  classList={{
-                    'text-accent': account.action !== 'turnOff',
-                    'text-failure': account.action === 'turnOff',
-                  }}
+        <Show when={!workspaceManagedConnections}>
+          <Dropdown.Group>
+            <Dropdown.GroupLabel>Accounts</Dropdown.GroupLabel>
+            <For each={controls.accounts()}>
+              {(account) => (
+                <Dropdown.Item
+                  closeOnSelect
+                  onSelect={() => controls.runAccountAction(account)}
                 >
-                  {match(account.action)
-                    .with('enable', () => 'Enable')
-                    .with('reconnect', () => 'Reconnect')
-                    .with('turnOff', () => 'Turn off')
-                    .exhaustive()}
+                  <span class="min-w-0 flex-1 truncate">
+                    {account.emailAddress}
+                  </span>
+                  <span
+                    class="shrink-0 text-xs font-medium"
+                    classList={{
+                      'text-accent': account.action !== 'turnOff',
+                      'text-failure': account.action === 'turnOff',
+                    }}
+                  >
+                    {match(account.action)
+                      .with('enable', () => 'Enable')
+                      .with('reconnect', () => 'Reconnect')
+                      .with('turnOff', () => 'Turn off')
+                      .exhaustive()}
+                  </span>
+                </Dropdown.Item>
+              )}
+            </For>
+            <Dropdown.Item
+              closeOnSelect
+              onSelect={controls.connectAnotherAccount}
+            >
+              <PlusIcon class="size-3.5 shrink-0 text-ink-muted" />
+              <span class="flex min-w-0 flex-1 flex-col">
+                <span class="truncate">Connect another account</span>
+                <span class="truncate text-xs text-ink-muted">
+                  Email and calendar together
                 </span>
-              </Dropdown.Item>
-            )}
-          </For>
-          <Dropdown.Item
-            closeOnSelect
-            onSelect={controls.connectAnotherAccount}
-          >
-            <PlusIcon class="size-3.5 shrink-0 text-ink-muted" />
-            <span class="flex min-w-0 flex-1 flex-col">
-              <span class="truncate">Connect another account</span>
-              <span class="truncate text-xs text-ink-muted">
-                Email and calendar together
               </span>
-            </span>
-          </Dropdown.Item>
-        </Dropdown.Group>
+            </Dropdown.Item>
+          </Dropdown.Group>
+        </Show>
       </Dropdown.Content>
     </Dropdown>
   );

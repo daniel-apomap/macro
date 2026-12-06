@@ -2,6 +2,7 @@ import {
   TurnOffCalendarDialog,
   type TurnOffCalendarTarget,
 } from '@app/features/calendar/components/TurnOffCalendarDialog';
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import {
   ENABLE_INBOX_RESYNC,
@@ -19,6 +20,7 @@ import {
 } from '@core/email-link/consent';
 import { OutlookBetaBadge } from '@core/email-link/OutlookBetaBadge';
 import type { EmailProvider } from '@core/email-link/ProviderDialog';
+import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
 import { fireAndForget } from '@core/util/fireAndForget';
 import GmailIcon from '@icon/gmail-color.svg';
 import OutlookIcon from '@icon/outlook-color.svg';
@@ -67,7 +69,7 @@ export function useConnectInbox(): (provider?: EmailProvider) => void {
       try {
         if (provider === 'OUTLOOK' && !(await outlookAvailable())) {
           span.setAttr('email.link.outcome', 'outlook_unavailable');
-          toast.failure('New Outlook connections are temporarily unavailable.');
+          toast.failure(t('settingsEmail.outlookUnavailable'));
           return;
         }
         await span.run(() => startAddInbox({ provider }));
@@ -88,6 +90,12 @@ export function useConnectInbox(): (provider?: EmailProvider) => void {
  * Workspace account, or an Outlook account when the server offers Outlook.
  */
 export function EmailCard(props: { class?: string } = {}) {
+  if (workspaceManagedConnections)
+    return (
+      <p class={cn('px-6 text-sm text-ink-muted', props.class)}>
+        {t('workspaceAdmin.managedByAdministrator')}
+      </p>
+    );
   const email = useEmail();
   const userId = useUserId();
 
@@ -98,9 +106,9 @@ export function EmailCard(props: { class?: string } = {}) {
   const removeInboxMutation = useRemoveInboxMutation({
     onSuccess: (_data, linkId) => {
       clearSignatureState(linkId);
-      toast.success('Inbox removed');
+      toast.success(t('settingsEmail.inboxRemoved'));
     },
-    onError: () => toast.failure('Failed to remove inbox. Please try again.'),
+    onError: () => toast.failure(t('settingsEmail.inboxRemoveFailed')),
   });
   const [removeTarget, setRemoveTarget] = createSignal<{
     id: string;
@@ -135,11 +143,11 @@ export function EmailCard(props: { class?: string } = {}) {
       (res) => {
         toast.success(
           res.already_in_progress
-            ? 'Sync already in progress'
-            : 'Re-sync started'
+            ? t('settingsEmail.syncInProgress')
+            : t('settingsEmail.syncStarted')
         );
       },
-      () => toast.failure('Failed to start re-sync')
+      () => toast.failure(t('settingsEmail.syncFailed'))
     );
     setResyncingIds((prev) => {
       const next = new Set(prev);
@@ -263,14 +271,14 @@ export function EmailCard(props: { class?: string } = {}) {
             icon={<GmailIcon />}
             title={
               hasInbox()
-                ? 'Connect another Google Workspace account'
-                : 'Connect a Google Workspace account'
+                ? t('settingsEmail.connectAnotherGoogle')
+                : t('settingsEmail.connectGoogle')
             }
-            description="Sync a Gmail or Google Workspace inbox into Macro Email."
+            description={t('settingsEmail.connectGoogleDescription')}
           >
             <ConnectAction
-              label="Connect"
-              ariaLabel="Connect a Google Workspace account"
+              label={t('settingsEmail.connect')}
+              ariaLabel={t('settingsEmail.connectGoogle')}
               onClick={() => onConnectEmail('GMAIL')}
             />
           </IntegrationRow>
@@ -279,13 +287,13 @@ export function EmailCard(props: { class?: string } = {}) {
           <SettingsSurface>
             <IntegrationRow
               icon={<OutlookIcon />}
-              title="Connect an Outlook account"
+              title={t('settingsEmail.connectOutlook')}
               badge={<OutlookBetaBadge />}
-              description="Sync an Outlook.com or Microsoft 365 inbox into Macro Email."
+              description={t('settingsEmail.connectOutlookDescription')}
             >
               <ConnectAction
-                label="Connect"
-                ariaLabel="Connect an Outlook account"
+                label={t('settingsEmail.connect')}
+                ariaLabel={t('settingsEmail.connectOutlook')}
                 onClick={() => onConnectEmail('OUTLOOK')}
               />
             </IntegrationRow>
@@ -309,32 +317,28 @@ export function EmailCard(props: { class?: string } = {}) {
         <Panel depth={2} class="rounded-xl">
           <Panel.Header class="px-6">
             <Dialog.Title class="text-ink text-sm font-semibold">
-              Remove inbox
+              {t('settingsEmail.removeInbox')}
             </Dialog.Title>
           </Panel.Header>
           <Panel.Body class="p-6 font-sans flex flex-col gap-3">
             <Dialog.Description class="text-ink-muted text-sm/tight font-normal">
               <Show
                 when={removeTarget()?.isOwn}
-                fallback={
-                  <>
-                    Remove access to{' '}
-                    <span class="text-ink">{removeTarget()?.email}</span>? The
-                    inbox and its data stay with its owner.
-                  </>
-                }
+                fallback={t('settingsEmail.removeSharedDescription', {
+                  email: removeTarget()?.email ?? '',
+                })}
               >
-                Remove <span class="text-ink">{removeTarget()?.email}</span>?
-                This clears all of its email data from Macro and cannot be
-                undone.
+                {t('settingsEmail.removeOwnDescription', {
+                  email: removeTarget()?.email ?? '',
+                })}
               </Show>
             </Dialog.Description>
             <div class="pt-3 justify-end items-center gap-3 inline-flex">
               <Button variant="ghost" onClick={() => setRemoveTarget(null)}>
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button variant="secondary" onClick={handleRemoveInbox}>
-                Remove
+                {t('workspaceDrive.remove')}
               </Button>
             </div>
           </Panel.Body>
@@ -367,15 +371,14 @@ function isSyncFailure(status: SyncStatus): boolean {
 function syncStatusLabel(status: SyncStatus): string {
   return match(status)
     .with(SyncStatus.SYNCING, () => 'Syncing…')
-    .with(SyncStatus.UP_TO_DATE, () => 'Up to date')
-    .with(SyncStatus.ERROR, () => 'Error — re-sync')
-    .with(SyncStatus.NEEDS_REAUTH, () => 'Reconnect to resume sync')
-    .with(
-      SyncStatus.MAILBOX_UNAVAILABLE,
-      () => 'No Outlook mailbox for this account'
+    .with(SyncStatus.UP_TO_DATE, () => t('settingsEmail.upToDate'))
+    .with(SyncStatus.ERROR, () => t('settingsEmail.syncError'))
+    .with(SyncStatus.NEEDS_REAUTH, () => t('settingsEmail.reconnectToSync'))
+    .with(SyncStatus.MAILBOX_UNAVAILABLE, () =>
+      t('settingsEmail.noOutlookMailbox')
     )
-    .with(SyncStatus.INACTIVE, () => 'Disabled')
-    .exhaustive(() => 'Unknown sync status');
+    .with(SyncStatus.INACTIVE, () => t('settingsEmail.disabled'))
+    .exhaustive(() => t('settingsEmail.unknownStatus'));
 }
 
 // Live backfill progress bar. `completed`/`total` are the connection-gateway
@@ -384,12 +387,17 @@ function syncStatusLabel(status: SyncStatus): string {
 // Rough "time left" from the recent backfill rate. Rounds up and bins into
 // s / m / h so the estimate doesn't visibly jitter between progress events.
 function formatEta(seconds: number): string {
-  if (seconds < 60) return `~${Math.max(1, Math.ceil(seconds))}s left`;
+  if (seconds < 60)
+    return t('settingsEmail.etaSeconds', {
+      seconds: Math.max(1, Math.ceil(seconds)),
+    });
   const minutes = Math.ceil(seconds / 60);
-  if (minutes < 60) return `~${minutes}m left`;
+  if (minutes < 60) return t('settingsEmail.etaMinutes', { minutes });
   const hours = Math.floor(minutes / 60);
   const remMinutes = minutes % 60;
-  return remMinutes > 0 ? `~${hours}h ${remMinutes}m left` : `~${hours}h left`;
+  return remMinutes > 0
+    ? t('settingsEmail.etaHoursMinutes', { hours, minutes: remMinutes })
+    : t('settingsEmail.etaHours', { hours });
 }
 
 function BackfillProgressBar(props: { progress: BackfillProgress }) {
@@ -408,12 +416,14 @@ function BackfillProgressBar(props: { progress: BackfillProgress }) {
     <div class="flex w-60 flex-col gap-2">
       <span class="flex items-center gap-1.5 text-xs text-ink-muted">
         <ArrowsClockwiseIcon class="size-3 shrink-0 animate-spin" />
-        Backfilling…
+        {t('settingsEmail.backfilling')}
       </span>
       <div class="flex items-center gap-6 whitespace-nowrap text-xs text-ink-muted">
         <span>
-          {props.progress.completed.toLocaleString()} of{' '}
-          {props.progress.total.toLocaleString()} threads
+          {t('settingsEmail.backfillProgress', {
+            completed: props.progress.completed,
+            count: props.progress.total,
+          })}
         </span>
         <Show when={etaLabel()}>{(label) => <span>{label()}</span>}</Show>
       </div>
@@ -447,13 +457,15 @@ function DisabledPrimaryRow(props: { email: string; onEnable: () => void }) {
           <span class="ph-no-capture text-sm truncate text-ink-muted">
             {props.email}
           </span>
-          <Chip label="Primary" />
-          <Chip label="Disabled" />
+          <Chip label={t('settingsEmail.primary')} />
+          <Chip label={t('settingsEmail.disabled')} />
         </div>
-        <span class="text-xs text-ink-muted">Sync disabled</span>
+        <span class="text-xs text-ink-muted">
+          {t('settingsEmail.syncDisabled')}
+        </span>
       </div>
       <Button variant="secondary" size="md" onClick={props.onEnable}>
-        Enable
+        {t('settingsEmail.enable')}
       </Button>
     </SettingsSurface>
   );
@@ -493,10 +505,10 @@ function InboxRow(props: {
               {props.link.email_address}
             </span>
             <Show when={props.isPrimary}>
-              <Chip label="Primary" />
+              <Chip label={t('settingsEmail.primary')} />
             </Show>
             <Show when={!props.isPrimary && !props.isOwn}>
-              <Chip label="Shared" />
+              <Chip label={t('settingsEmail.shared')} />
             </Show>
           </div>
           <Show
@@ -541,9 +553,11 @@ function InboxRow(props: {
               variant="primary"
               size="md"
               onClick={props.onReconnect}
-              aria-label={`Reconnect ${props.link.email_address}`}
+              aria-label={t('settingsEmail.reconnectAccount', {
+                email: props.link.email_address,
+              })}
             >
-              Reconnect
+              {t('settingsEmail.reconnect')}
             </Button>
           </Show>
           {/* Explicitly enabling calendar also restores mailbox access when
@@ -553,9 +567,11 @@ function InboxRow(props: {
               variant="secondary"
               size="md"
               onClick={props.onEnableCalendar}
-              aria-label={`Enable calendar for ${props.link.email_address}`}
+              aria-label={t('settingsEmail.enableCalendarFor', {
+                email: props.link.email_address,
+              })}
             >
-              Enable calendar
+              {t('settingsEmail.enableCalendar')}
             </Button>
           </Show>
           {/* Only the owner sees this: turning calendar off deletes the
@@ -570,19 +586,21 @@ function InboxRow(props: {
                 props.link.has_calendar_data)
             }
           >
-            <Tooltip label="Turn off calendar">
+            <Tooltip label={t('settingsEmail.disableCalendar')}>
               <Button
                 variant="secondary"
                 size="icon-sm"
                 onClick={props.onTurnOffCalendar}
-                aria-label={`Turn off calendar for ${props.link.email_address}`}
+                aria-label={t('settingsEmail.disableCalendarFor', {
+                  email: props.link.email_address,
+                })}
               >
                 <CalendarSlashIcon class="size-4" />
               </Button>
             </Tooltip>
           </Show>
           <Show when={ENABLE_INBOX_RESYNC}>
-            <Tooltip label="Force sync">
+            <Tooltip label={t('settingsEmail.forceSync')}>
               <Button
                 variant="secondary"
                 size="icon-sm"
@@ -592,20 +610,24 @@ function InboxRow(props: {
                     props.link.sync_status === SyncStatus.SYNCING)
                 }
                 onClick={props.onResync}
-                aria-label={`Force sync ${props.link.email_address}`}
+                aria-label={t('settingsEmail.forceSyncFor', {
+                  email: props.link.email_address,
+                })}
               >
                 <ArrowsClockwiseIcon class="size-4" />
               </Button>
             </Tooltip>
           </Show>
-          <Tooltip label="Remove inbox">
+          <Tooltip label={t('settingsEmail.removeInbox')}>
             <Button
               variant="ghost"
               size="md"
               onClick={props.onRemove}
-              aria-label={`Remove ${props.link.email_address}`}
+              aria-label={t('settingsEmail.removeAccount', {
+                email: props.link.email_address,
+              })}
             >
-              Remove
+              {t('workspaceDrive.remove')}
             </Button>
           </Tooltip>
         </div>

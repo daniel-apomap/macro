@@ -1,5 +1,28 @@
 export default {
   employees: 'Mitarbeitende',
+  createEmployee: 'Mitarbeitende anlegen',
+  employeeFirstName: 'Vorname',
+  employeeAddressVerified:
+    'Ich habe geprüft, dass diese Geschäftsadresse der Person gehört. Die Anmeldecodes werden an diese Adresse gesendet.',
+  employeeLastName: 'Nachname',
+  employeeFailed:
+    'Einrichtung fehlgeschlagen. Prüfen Sie die Einstellungen und versuchen Sie es erneut.',
+  manageConnection: 'Postfach und Kalender',
+  managedByAdministrator:
+    'Die Administration Ihres Arbeitsbereichs verwaltet Ihr Postfach und Ihren Kalender unter „Mitarbeitende“.',
+  retryEmployeeLogin: 'Einrichtung der Anmeldung abschließen',
+  currentConnection: 'Gespeicherte Verbindung: {{provider}} · {{url}}',
+  connectionProvider: 'Anbieter für geschäftliches Postfach und Kalender',
+  chooseProvider: 'Anbieter wählen, um die gespeicherte Verbindung zu ersetzen',
+  configureLater: 'Später einrichten',
+  connectionHint:
+    'Verwenden Sie ein bestehendes Postfach mit dieser Geschäftsadresse. Geben Sie App-Passwörter statt des Kontopassworts ein. Macro prüft Posteingang, Postausgang und Schreibzugriff auf den Kalender vor dem Speichern.',
+  mailAppPassword: 'App-Passwort für E-Mail (IMAP und SMTP)',
+  calendarCollection: 'Kalenderadresse (CalDAV)',
+  calendarAppPassword:
+    'App-Passwort für Kalender (leer lassen, um das E-Mail-App-Passwort zu verwenden)',
+  savingEmployee: 'Wird gespeichert…',
+  verifySave: 'Prüfen und speichern',
   employeesDescription: 'Mitarbeitende und Einladungen für {{team}}.',
   inviteEmployee: 'Mitarbeitende einladen',
   addAddress: 'Weitere Adresse hinzufügen',

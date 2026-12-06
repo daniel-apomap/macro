@@ -18,4 +18,82 @@ export default {
   remove: 'Aus dem Team entfernen',
   removeLockedOwner: 'Der Teaminhaber kann nicht entfernt werden',
   removeLockedSelf: 'Sie können sich nicht selbst entfernen',
+  pageDescription:
+    'Laden Sie Personen zu {{team}} ein und verwalten Sie ihre Rollen.',
+  inviteHuman: 'Person einladen',
+  inviteAgent: 'Agenten einladen',
+  filterMembers: 'Mitglieder filtern',
+  planChangesUnavailable:
+    'Geplante Tarifänderungen konnten nicht geladen werden.',
+  tryAgain: 'Erneut versuchen',
+  noMemberMatch: 'Keine Mitglieder passen zu „{{query}}“',
+  pendingInvites: 'Offene Einladungen',
+  inviteSettings: 'Einladungseinstellungen',
+  autoJoin: 'Automatischer Beitritt per Domain',
+  autoJoinActive:
+    'Neue Konten mit einer E-Mail-Adresse unter @{{domain}} treten diesem Team automatisch bei.',
+  autoJoinDescription:
+    'Neue Konten treten automatisch bei, wenn ihre E-Mail-Domain der des Teaminhabers entspricht.',
+  membersCanInvite: 'Mitglieder können einladen',
+  membersCanInviteDescription:
+    'Alle Teammitglieder können Personen einladen. Ist die Option aus, können das nur Admins und der Teaminhaber.',
+  removeMember: 'Mitglied entfernen',
+  removeMemberDescription:
+    'Möchten Sie {{name}} wirklich aus dem Team entfernen?',
+  cancelInvitation: 'Einladung zurückziehen',
+  cancelInvite: 'Einladung zurückziehen',
+  cancelInviteConfirm: 'Einladung zurückziehen',
+  keepInvite: 'Beibehalten',
+  cancelInviteDescription:
+    'Möchten Sie die Einladung für {{email}} wirklich zurückziehen?',
+  invitedAs: 'Rolle: {{role}} · gesendet: {{date}}',
+  unknownDate: 'Datum unbekannt',
+  resendInvite: 'Einladung erneut senden',
+  resendInviteLater:
+    'Eine Stunde nach der letzten E-Mail können Sie die Einladung erneut senden',
+  copied: 'Kopiert',
+  inviteLinkCopied: 'Einladungslink kopiert',
+  inviteLinkCopyFailed: 'Einladungslink konnte nicht kopiert werden',
+  copyInviteLink: 'Einladungslink kopieren',
+  inviteLink: 'Einladungslink',
+  inviteLinkLoadFailed: 'Der Einladungslink konnte nicht geladen werden.',
+  inviteLinkDescription:
+    'Alle mit dem Link können Ihrem Team beitreten. Teilen Sie ihn in Slack oder per E-Mail.',
+  inviteLinkSettings: 'Einstellungen für den Einladungslink',
+  resetLink: 'Link zurücksetzen',
+  turnOffLink: 'Deaktivieren',
+  createLink: 'Link erstellen',
+  copyLink: 'Link kopieren',
+  resetInviteLink: 'Einladungslink zurücksetzen',
+  turnOffInviteLink: 'Einladungslink deaktivieren',
+  resetInviteLinkDescription:
+    'Der bisherige Link wird ungültig und ein neuer wird kopiert. Wer bereits beigetreten ist, bleibt im Team.',
+  turnOffInviteLinkDescription:
+    'Der bisherige Link wird ungültig. Wer bereits beigetreten ist, bleibt im Team.',
+  emailPlaceholder: 'E-Mail-Adresse eingeben',
+  invalidEmail: 'Ungültige E-Mail-Adresse',
+  duplicateEmail: 'Diese E-Mail-Adresse wurde bereits hinzugefügt',
+  addAnother: 'Weitere hinzufügen',
+  incomingInvite: '{{name}} hat Sie in ein Team eingeladen',
+  incomingRole: 'Rolle: {{role}}',
+  decline: 'Ablehnen',
+  join: 'Beitreten',
+  invitations: 'Einladungen',
+  invitationsDescription: 'Sie wurden in ein Team eingeladen.',
+  inviteOptional: 'Mitglieder einladen (optional)',
+  inviteTitle: 'Ins Team einladen',
+  headsUpTitle: 'Kündigen Sie die Einladung an',
+  inviteByEmail: 'Per E-Mail einladen',
+  sendInvites: {
+    one: 'Einladung senden',
+    other: '{{count}} Einladungen senden',
+  },
+  inviteSentTo: 'Einladung gesendet an:',
+  multipleInvitesSent: {
+    one: 'Einladungen an {{count}} Person gesendet',
+    other: 'Einladungen an {{count}} Personen gesendet',
+  },
+  headsUpDescription:
+    'Einladungen von Macro können leicht übersehen werden. Teilen Sie den Einladungslink in Slack, per Nachricht oder per eigener E-Mail.',
+  done: 'Fertig',
 } satisfies NonNullable<PartialDictionary['teamMembers']>;

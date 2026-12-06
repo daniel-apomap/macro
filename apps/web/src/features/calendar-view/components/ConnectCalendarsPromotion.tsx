@@ -7,6 +7,7 @@ import {
 } from '@app/features/sidebar-promotion/sidebar-promotion';
 import { useUserId } from '@core/context/user';
 import { useAddInboxFlow } from '@core/email-link';
+import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { useOutlookAvailable } from '@queries/auth/outlook-link';
 import { Show, untrack } from 'solid-js';
@@ -42,6 +43,7 @@ type CardState = z.infer<typeof cardStateSchema>;
  * do, instead of inviting another account.
  */
 export function ConnectCalendarsPromotion(props: { class?: string }) {
+  if (workspaceManagedConnections) return null;
   const accounts = useLoadedCalendarAccounts();
   const userId = useUserId();
   const startAddInbox = useAddInboxFlow();

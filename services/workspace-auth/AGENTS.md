@@ -13,7 +13,7 @@ not a second way to authenticate.
   accepts same-origin Fetch Metadata in place of an absent `Origin`.
 - `smtp.mjs` accepts implicit TLS or mandatory STARTTLS. Never allow a relay
   URL to override certificate verification or fall back to plaintext.
-- `profile.mjs` binds an operator-enrolled UUID and the current verified primary
+- `profile.mjs` binds the enrolled UUID and the current verified primary
   address to an existing human MacroDB profile. Email alone is not a binding.
 - `settings.mjs` allowlists same-origin browser settings. Use the current
   Better Auth session and MacroDB binding, not the Macro access token.
@@ -36,6 +36,10 @@ not a second way to authenticate.
   to `comms_channel_agents`.
 - Store CRM access on the invitation until acceptance, then set it on the new
   membership atomically; owners and admins retain access regardless of the bit.
+- Keep employee creation separate from invitations: authorize the live admin,
+  create a new primary identity only, and use the exact subject to retry login
+  enrollment. Never return employee app passwords or grant an operator DB login
+  to the HTTP server. Only send credentials over TLS to the fixed provider hosts.
 - `features.mjs` stores workspace values for the web flags listed in
   `feature-flags.json`, the one catalog the web app's Settings → Features
   page also imports. Add a key only after the checks in the

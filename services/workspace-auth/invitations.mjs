@@ -32,7 +32,7 @@ function expectedTeam(value) {
   return value.toLowerCase();
 }
 
-function requireUnbilledTeam(team) {
+export function requireUnbilledTeam(team) {
   if (team.enterprise || team.paying || team.subscription_id !== null) {
     throw new RequestError(
       422,
@@ -41,7 +41,7 @@ function requireUnbilledTeam(team) {
   }
 }
 
-function normalizedAddress(value) {
+export function normalizedAddress(value) {
   if (typeof value !== 'string')
     throw new RequestError(400, 'Invalid invitation address');
   const address = value.trim().toLowerCase();
@@ -299,47 +299,53 @@ export async function acceptInvite({ req, origin, profile, writer, inviteId }) {
         'The invitation needs a current team administrator to resend it',
       );
 
-    const roster = await db.query(
-      'SELECT 1 FROM team_user WHERE team_id = $1 LIMIT 500',
-      [team.id],
+    await addTeamMembership(
+      db,
+      team,
+      profile.id,
+      'member',
+      consumed.workspace_crm_access,
     );
-    if (roster.rowCount >= 500)
-      throw new RequestError(422, 'Team has reached the supported size');
-    const added = await db.query(
-      `INSERT INTO team_user (user_id, team_id, team_role, crm_access) VALUES ($1, $2, 'member', $3)
+    return [204];
+  });
+}
+
+export async function addTeamMembership(db, team, userId, role, crmAccess) {
+  const roster = await db.query(
+    'SELECT 1 FROM team_user WHERE team_id = $1 LIMIT 500',
+    [team.id],
+  );
+  if (roster.rowCount >= 500)
+    throw new RequestError(422, 'Team has reached the supported size');
+  const added = await db.query(
+    `INSERT INTO team_user (user_id, team_id, team_role, crm_access) VALUES ($1, $2, $3, $4)
        ON CONFLICT (user_id) DO NOTHING`,
-      [profile.id, team.id, consumed.workspace_crm_access],
-    );
-    if (added.rowCount !== 1)
-      throw new RequestError(409, 'You already belong to a team');
+    [userId, team.id, role, crmAccess],
+  );
+  if (added.rowCount !== 1)
+    throw new RequestError(409, 'You already belong to a team');
 
+  await db.query('UPDATE team SET seat_count = seat_count + 1 WHERE id = $1', [
+    team.id,
+  ]);
+
+  // Follow the team's existing channel policy, in the same transaction as
+  // the membership and invite consumption. Do not join opt-in channels.
+  const { rows: channels } = await db.query(
+    'SELECT id, auto_join_team FROM comms_channels WHERE team_id = $1 LIMIT 501',
+    [team.id],
+  );
+  if (channels.length > 500)
+    throw new RequestError(422, 'Team channel list exceeds the supported size');
+  const autoJoin = channels.filter((channel) => channel.auto_join_team);
+  if (autoJoin.length) {
     await db.query(
-      'UPDATE team SET seat_count = seat_count + 1 WHERE id = $1',
-      [team.id],
-    );
-
-    // Follow the team's existing channel policy, in the same transaction as
-    // the membership and invite consumption. Do not join opt-in channels.
-    const { rows: channels } = await db.query(
-      'SELECT id, auto_join_team FROM comms_channels WHERE team_id = $1 LIMIT 501',
-      [team.id],
-    );
-    if (channels.length > 500)
-      throw new RequestError(
-        422,
-        'Team channel list exceeds the supported size',
-      );
-    const autoJoin = channels.filter((channel) => channel.auto_join_team);
-    if (autoJoin.length) {
-      await db.query(
-        `INSERT INTO comms_channel_participants (channel_id, user_id, role)
+      `INSERT INTO comms_channel_participants (channel_id, user_id, role)
          SELECT id, $2, 'member' FROM unnest($1::uuid[]) AS channels(id)
          ON CONFLICT (channel_id, user_id) DO UPDATE
          SET role = EXCLUDED.role, joined_at = now(), left_at = NULL
          WHERE comms_channel_participants.left_at IS NOT NULL`,
-        [autoJoin.map(({ id }) => id), profile.id],
-      );
-    }
-    return [204];
-  });
+      [autoJoin.map(({ id }) => id), userId],
+    );
+  }
 }

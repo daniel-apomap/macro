@@ -30,7 +30,9 @@ The installation's owner decided these; do not reopen them.
 - **UI:** keep the upstream views. Employee administration is the self-hosted
   exception: reuse the single company team's roster and roles. Only owners and
   admins configure employee mailbox and calendar connections; do not make
-  employees connect their own accounts. Provider provisioning is not yet implemented.
+  employees connect their own accounts. Workspace-auth enrolls new employees and
+  stores verified EU provider credentials in `workspace_employees`. Provider
+  mailbox creation and upstream Mail/Calendar synchronization are not implemented.
   When replacing a dependency, compare the same
   upstream request and expected data, including ordering and access changes.
 - **Never hide a missing feature.** Missing backends fail with errors; make

@@ -1,5 +1,7 @@
 import { DOCS_BASE } from '@app/constants/docs-links';
+import { t } from '@app/lib/i18n';
 import { useAddInboxFlow, useEmailLinksStatus } from '@core/email-link';
+import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
 import { fireAndForget } from '@core/util/fireAndForget';
 import EmptyStateEmailGraphic from '@design/empty-state-email.svg';
 import EmptyStateInboxTrayGraphic from '@design/empty-state-inbox-tray.svg';
@@ -109,6 +111,14 @@ export function EmailEmptyState() {
   // so they center in it instead of hugging the sidebar.
   return (
     <Switch>
+      <Match when={workspaceManagedConnections && !emailActive()}>
+        <EmptyStatePanel
+          centered
+          graphic={EmptyStateEmailGraphic}
+          title={t('nav.email')}
+          description={t('workspaceAdmin.managedByAdministrator')}
+        />
+      </Match>
       <Match when={!emailActive()}>
         <EmptyStatePanel
           centered

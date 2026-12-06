@@ -1,8 +1,10 @@
 import type { CalendarOccurrenceData } from '@app/features/calendar/hooks/use-calendar-occurrence-data';
 import { isCalendarRangeSupported } from '@app/features/calendar/utils/calendar-supported-range';
+import { t } from '@app/lib/i18n';
 import { useUserId } from '@core/context/user';
 import { useAddInboxFlow } from '@core/email-link';
 import { calendarStoppedSyncing } from '@core/email-link/consent';
+import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { useVisibleCalendarsQuery } from '@queries/calendar/calendars';
 import { useEmailLinksQuery } from '@queries/email/link';
@@ -199,32 +201,41 @@ export function SetupBanner(props: SetupProps) {
   const setup = useCalendarSetup(props);
   return (
     <Show when={setup.besideGrid()}>
-      <div class={props.includeBanner ? 'order-first shrink-0' : 'shrink-0'}>
-        <div
-          role="status"
-          class={cn(
-            'mb-2 flex gap-3 border border-accent bg-accent-bg px-3 py-2 text-xs',
-            props.fullWidth
-              ? 'mx-2 flex-col items-start rounded-(--calendar-phone-card-radius)'
-              : 'mx-2 items-center rounded-lg'
-          )}
-        >
-          <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span class="font-medium text-ink">{setup.setupTitle()}</span>
-            <span class="text-ink-muted">
-              {setup.setupMessage().description}
-            </span>
-          </div>
-          <Button
-            variant="primary"
-            size="sm"
-            class={props.fullWidth ? 'self-start' : 'shrink-0'}
-            onClick={setup.startSetup}
+      <Show
+        when={!workspaceManagedConnections}
+        fallback={
+          <p role="status" class="px-3 py-2 text-sm text-ink-muted">
+            {t('workspaceAdmin.managedByAdministrator')}
+          </p>
+        }
+      >
+        <div class={props.includeBanner ? 'order-first shrink-0' : 'shrink-0'}>
+          <div
+            role="status"
+            class={cn(
+              'mb-2 flex gap-3 border border-accent bg-accent-bg px-3 py-2 text-xs',
+              props.fullWidth
+                ? 'mx-2 flex-col items-start rounded-(--calendar-phone-card-radius)'
+                : 'mx-2 items-center rounded-lg'
+            )}
           >
-            {setup.setupMessage().action}
-          </Button>
+            <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span class="font-medium text-ink">{setup.setupTitle()}</span>
+              <span class="text-ink-muted">
+                {setup.setupMessage().description}
+              </span>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              class={props.fullWidth ? 'self-start' : 'shrink-0'}
+              onClick={setup.startSetup}
+            >
+              {setup.setupMessage().action}
+            </Button>
+          </div>
         </div>
-      </div>
+      </Show>
     </Show>
   );
 }

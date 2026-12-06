@@ -66,6 +66,13 @@ GRANT EXECUTE ON FUNCTION workspace_auth.create_first_team(UUID, TEXT, TEXT, UUI
   TO :"settings_role";
 GRANT EXECUTE ON FUNCTION workspace_auth.remove_team_member(TEXT, UUID, TEXT, UUID, TEXT)
   TO :"settings_role";
+GRANT USAGE ON SCHEMA workspace_employees TO :"settings_role";
+GRANT EXECUTE ON FUNCTION workspace_employees.create_profile(uuid,uuid,uuid,text,text,text)
+  TO :"settings_role";
+GRANT SELECT (user_id,team_id,subject,creation_id,login_pending,provider,calendar_url),
+      INSERT (user_id,team_id,subject,creation_id,login_pending,provider,calendar_url,sealed_credentials),
+      UPDATE (login_pending,provider,calendar_url,sealed_credentials)
+  ON workspace_employees.account TO :"settings_role";
 -- Workspace feature values. The writer also serves their reads, because the
 -- reader has no usage on this schema.
 GRANT SELECT (key, enabled), INSERT (key, enabled, updated_by),

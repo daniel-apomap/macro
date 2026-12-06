@@ -27,6 +27,7 @@ import { enableCalendarTeamOoo } from '@core/constant/featureFlags';
 import { useUserId } from '@core/context/user';
 import { touchHandler } from '@core/directive/touchHandler';
 import { useAddInboxFlow } from '@core/email-link';
+import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
 import { fireAndForget } from '@core/util/fireAndForget';
 import BackIcon from '@icon/system/regular/caret-left.svg';
 import CopyIcon from '@icon/system/regular/copy.svg';
@@ -113,20 +114,22 @@ function MobileBookingLinks() {
       <Show
         when={personal.canTakeBookings() !== false}
         fallback={
-          <ViewSidebar.Item
-            onClick={(e) => {
-              e.preventDefault();
-              fireAndForget(
-                connect({ scopes: 'gmail_and_calendar' }),
-                'calendar-connect'
-              );
-            }}
-          >
-            <span class="min-w-0 flex-1 truncate">
-              {t('calendar.connectCalendar')}
-            </span>
-            <PlusIcon class="size-5" />
-          </ViewSidebar.Item>
+          <Show when={!workspaceManagedConnections}>
+            <ViewSidebar.Item
+              onClick={(e) => {
+                e.preventDefault();
+                fireAndForget(
+                  connect({ scopes: 'gmail_and_calendar' }),
+                  'calendar-connect'
+                );
+              }}
+            >
+              <span class="min-w-0 flex-1 truncate">
+                {t('calendar.connectCalendar')}
+              </span>
+              <PlusIcon class="size-5" />
+            </ViewSidebar.Item>
+          </Show>
         }
       >
         <For
@@ -219,19 +222,21 @@ export function MobileCalendarSidebar() {
                 >
                   <div class="flex items-center justify-between px-3 text-xs font-medium text-ink-extra-muted">
                     <span>{t('calendar.calendars')}</span>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t('calendar.connectAccount')}
-                      onClick={() =>
-                        fireAndForget(
-                          connect({ scopes: 'gmail_and_calendar' }),
-                          'calendar-connect'
-                        )
-                      }
-                    >
-                      <PlusIcon class="size-5" />
-                    </Button>
+                    <Show when={!workspaceManagedConnections}>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t('calendar.connectAccount')}
+                        onClick={() =>
+                          fireAndForget(
+                            connect({ scopes: 'gmail_and_calendar' }),
+                            'calendar-connect'
+                          )
+                        }
+                      >
+                        <PlusIcon class="size-5" />
+                      </Button>
+                    </Show>
                   </div>
                   <For each={groups()}>
                     {(group) => (

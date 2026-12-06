@@ -2,6 +2,7 @@ import { useSoupView } from '@app/features/next-soup/soup-view/soup-view-context
 import { t } from '@app/lib/i18n';
 import { CollapsibleHeaderItem } from '@components/app/split-layout/components/CollapsibleItem';
 import { useAddInboxFlow } from '@core/email-link';
+import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
 import CaretDownIcon from '@icon/system/regular/caret-down.svg';
 import PlusIcon from '@icon/system/regular/plus.svg';
 import TrayIcon from '@icon/system/regular/tray.svg';
@@ -48,13 +49,17 @@ export function InboxSelector() {
       onOnly={picker.selectOnly}
       placeholder={t('viewMenus.searchInboxes')}
       preserveOrder
-      action={{
-        get label() {
-          return t('viewMenus.connectAnotherAccount');
-        },
-        icon: () => <PlusIcon class="size-4" />,
-        onSelect: () => addInbox(),
-      }}
+      action={
+        workspaceManagedConnections
+          ? undefined
+          : {
+              get label() {
+                return t('viewMenus.connectAnotherAccount');
+              },
+              icon: () => <PlusIcon class="size-4" />,
+              onSelect: () => addInbox(),
+            }
+      }
     >
       <Combobox.Trigger
         as={Button}
@@ -95,7 +100,8 @@ export function InboxSelector() {
     </Button>
   );
 
-  const showConnectButton = () => picker.options().length === 1;
+  const showConnectButton = () =>
+    !workspaceManagedConnections && picker.options().length === 1;
 
   return (
     <CollapsibleHeaderItem

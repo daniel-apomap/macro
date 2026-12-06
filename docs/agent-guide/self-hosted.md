@@ -22,7 +22,18 @@ member can create or switch to a second team. Use projects and channels to
 organize work within the company.
 
 On the desktop rail, owners and admins can open **Employees** for the same
-roster as **Settings → Team → Members**. Use **Invite employee** to choose CRM
+roster as **Settings → Team → Members**. Choose **Create employee** to set up
+a new workspace login and team membership for a verified work address. CRM
+access is off for new ordinary employees unless selected. The optional
+provider section verifies and saves credentials for an existing Zoho EU or
+mailbox.org mailbox and writable calendar. Use **Mail and calendar** on the
+employee's row to replace them. Creating the provider mailbox itself and
+synchronizing provider contents into the upstream Mail and Calendar screens
+are separate; the creation form does neither.
+Personal Email and Calendar connection settings refer employees to their
+administrator. Hosted Google and Outlook consent flows do not run on this build.
+
+Use **Invite employee** for an existing workspace login to choose CRM
 access beside each address. Leave it unchecked for a member without Customers.
 Other invitation entry points default to no CRM access. When the employee
 accepts, their membership starts with the selected permission. Use the

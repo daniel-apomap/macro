@@ -139,6 +139,7 @@ export async function workspace(t, {
     readFileSync(new URL('20261205171801_workspace_invite_crm_access.sql', migrations), 'utf8')
   );
 
+  await db.query(readFileSync(new URL('20261205182702_workspace_managed_employees.sql', migrations), 'utf8'));
   function provision() {
     const cliUrl = new URL(url);
     const password =

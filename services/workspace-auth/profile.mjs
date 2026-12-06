@@ -44,8 +44,8 @@ export async function workspaceProfile(pool, subject, email) {
   return rows[0];
 }
 
-// Enrollment is an operator action, never an HTTP endpoint. Binding id to the
-// workspace UUID prevents a deleted/recreated profile inheriting a session.
+// The operator CLI and guarded employee creation enroll an exact subject;
+// no endpoint may enroll an arbitrary caller-supplied UUID or existing email.
 export async function enroll(authDb, macroDb, subject, email) {
   if (!(await workspaceProfile(macroDb, subject, email))) {
     throw new Error('No matching verified human primary profile');

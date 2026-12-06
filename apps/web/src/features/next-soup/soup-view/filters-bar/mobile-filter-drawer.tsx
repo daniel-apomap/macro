@@ -28,6 +28,7 @@ import { MobileDrawer } from '@components/app/mobile/MobileDrawer';
 import { useSplitPanelOrThrow } from '@components/app/split-layout/layoutUtils';
 import { useUserId } from '@core/context/user';
 import { useAddInboxFlow } from '@core/email-link';
+import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
 import { useContactFilterOptions } from '@core/user/use-contact-filter-options';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { useSelectedFirst } from '@core/util/useSelectedFirst';
@@ -367,17 +368,19 @@ export const MobileFilterDrawer = (props: {
                   );
                 }}
               </For>
-              <MobileDrawer.Item
-                type="button"
-                onClick={() => fireAndForget(addInbox(), 'add-inbox')}
-              >
-                <span class="size-4 flex items-center justify-center shrink-0">
-                  <PlusIcon class="size-4 text-ink-muted" />
-                </span>
-                <span class="flex-1 truncate">
-                  {t('viewMenus.connectAnotherAccount')}
-                </span>
-              </MobileDrawer.Item>
+              <Show when={!workspaceManagedConnections}>
+                <MobileDrawer.Item
+                  type="button"
+                  onClick={() => fireAndForget(addInbox(), 'add-inbox')}
+                >
+                  <span class="size-4 flex items-center justify-center shrink-0">
+                    <PlusIcon class="size-4 text-ink-muted" />
+                  </span>
+                  <span class="flex-1 truncate">
+                    {t('viewMenus.connectAnotherAccount')}
+                  </span>
+                </MobileDrawer.Item>
+              </Show>
             </FilterDrawer.Section>
           </Show>
 

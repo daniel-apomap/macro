@@ -1,4 +1,5 @@
 import { ROUTER_BASE_CONCAT, toBaseRelative } from '@app/constants/routerBase';
+import { t } from '@app/lib/i18n';
 import { updateUserAuth } from '@core/auth';
 import {
   createNativeAuthSession,
@@ -49,6 +50,7 @@ import {
 import { selectEmailProvider } from './ProviderDialog';
 import { rememberInboxLinkReturn } from './return-layout';
 import { requestShareInboxConfirmation } from './share-conflict';
+import { workspaceManagedConnections } from './workspace-managed';
 
 const [emailRefetchInterval, setEmailRefetchInterval] = createSignal<
   number | undefined
@@ -429,6 +431,10 @@ export function useAddInboxFlow() {
   };
 
   return async (options?: AddInboxOptions) => {
+    if (workspaceManagedConnections) {
+      toast.alert(t('workspaceAdmin.managedByAdministrator'));
+      return;
+    }
     const scopes = options?.scopes ?? 'gmail';
     const provider = options?.provider ?? (await selectEmailProvider(owner));
     if (!provider) return;

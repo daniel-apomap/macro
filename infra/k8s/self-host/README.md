@@ -112,6 +112,11 @@ or rate limits see one client.
 
 ## Members
 
+Use the operator procedure below for the first owner. Once the company team
+exists, owners and admins can use **Employees → Create employee** for new
+logins. See [employee setup](../../../services/workspace-auth/README.md#invitation-behavior)
+for the optional EU mailbox connection key and network policy.
+
 1. For a new member, verify the address out of band and run
    `cargo run -p seed_cli --example create_workspace_member -- --verified-email ADDRESS`
    with a provisioning `DATABASE_URL`. It prints the root UUID. Reuse the

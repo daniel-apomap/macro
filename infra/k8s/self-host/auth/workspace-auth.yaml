@@ -18,6 +18,9 @@ spec:
           imagePullPolicy: IfNotPresent
           envFrom: [{secretRef: {name: workspace-auth-config}}]
           env:
+            - name: WORKSPACE_EMPLOYEE_CREDENTIAL_KEY
+              valueFrom:
+                secretKeyRef: {name: workspace-employee-credentials, key: encryption-key, optional: true}
             - {name: WORKSPACE_TRUST_GATEWAY, value: "true"}
             - {name: NODE_EXTRA_CA_CERTS, value: /trust/ca.crt}
             - {name: BETTER_AUTH_TELEMETRY, value: "0"}

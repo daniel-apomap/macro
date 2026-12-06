@@ -1,0 +1,247 @@
+import { randomUUIDv7 } from 'node:crypto';
+import { jsonObject, RequestError, uuidPattern } from './http.mjs';
+import {
+  connectionSettings,
+  protectEmployeeConnection,
+} from './employee-connections.mjs';
+import {
+  addTeamMembership,
+  normalizedAddress,
+  requireUnbilledTeam,
+} from './invitations.mjs';
+import { transaction } from './macrodb.mjs';
+import { enroll, primaryProfile } from './profile.mjs';
+import { lockAdminTeam } from './team.mjs';
+
+function name(value) {
+  if (
+    typeof value !== 'string' ||
+    !value.trim() ||
+    value.length > 100 ||
+    /\p{Cc}/u.test(value)
+  )
+    throw new RequestError(400, 'Enter a first and last name');
+  return value.trim();
+}
+
+async function admin(ctx, db, id) {
+  if (typeof id !== 'string' || !uuidPattern.test(id))
+    throw new RequestError(400, 'Invalid team');
+  const { team, role } = await lockAdminTeam(db, ctx.profile, id);
+  requireUnbilledTeam(team);
+  return role;
+}
+
+async function editableMember(db, teamId, email, actorRole) {
+  const {
+    rows: [member],
+  } = await db.query(
+    `SELECT human.subject, member.team_role AS role
+     FROM team_user member
+     CROSS JOIN LATERAL (SELECT m.id AS subject ${primaryProfile} AND u.id = member.user_id) human
+     WHERE member.user_id = $1 AND member.team_id = $2 FOR SHARE OF member`,
+    [`macro|${email}`, teamId],
+  );
+  if (!member || (actorRole !== 'owner' && member.role !== 'member'))
+    throw new RequestError(403, 'Cannot manage this employee');
+  return member;
+}
+
+async function saved(db, email, teamId) {
+  const {
+    rows: [row],
+  } = await db.query(
+    `SELECT subject, creation_id, login_pending, provider, calendar_url
+     FROM workspace_employees.account WHERE user_id = $1 AND team_id = $2`,
+    [`macro|${email}`, teamId],
+  );
+  return row;
+}
+
+// Neither the API nor its DB login can return a credential envelope. A blank
+// password isn't a request to reveal or reuse the previous provider's secret.
+export async function employeeSettings(ctx) {
+  const body = await jsonObject(ctx.req, ['teamId', 'email']);
+  const email = normalizedAddress(body.email);
+  return transaction(ctx.writer, async (db) => {
+    const role = await admin(ctx, db, body.teamId);
+    await editableMember(db, body.teamId, email, role);
+    const row = await saved(db, email, body.teamId);
+    return [
+      200,
+      {
+        provider: row?.provider ?? null,
+        calendarUrl: row?.calendar_url ?? null,
+        loginPending: row?.login_pending ?? false,
+      },
+    ];
+  });
+}
+
+async function saveConnection(db, teamId, email, subject, settings, sealed) {
+  const { rowCount } = await db.query(
+    `INSERT INTO workspace_employees.account (team_id,user_id,subject,provider,calendar_url,sealed_credentials)
+     VALUES ($1,$2,$3,$4,$5,$6)
+     ON CONFLICT (user_id) DO UPDATE SET provider=$4,calendar_url=$5,sealed_credentials=$6
+     WHERE workspace_employees.account.team_id=$1 AND workspace_employees.account.subject=$3`,
+    [
+      teamId,
+      `macro|${email}`,
+      subject,
+      settings.provider,
+      settings.calendarUrl,
+      sealed,
+    ],
+  );
+  if (rowCount !== 1) throw new RequestError(409, 'Employee membership changed');
+}
+
+export async function updateConnection(ctx) {
+  const body = await jsonObject(ctx.req, ['teamId', 'email', 'connection']);
+  const email = normalizedAddress(body.email);
+  const settings = connectionSettings(body.connection);
+  const authorize = async (db) =>
+    editableMember(db, body.teamId, email, await admin(ctx, db, body.teamId));
+  const { subject } = await transaction(ctx.writer, authorize);
+  const sealed = await protectEmployeeConnection(
+    ctx.credentialKey,
+    settings,
+    subject,
+    body.teamId,
+  );
+  await ctx.verifyConnection(settings, email);
+  return transaction(ctx.writer, async (db) => {
+    if ((await authorize(db)).subject !== subject)
+      throw new RequestError(409, 'Employee changed');
+    await saveConnection(db, body.teamId, email, subject, settings, sealed);
+    return [200, { saved: true }];
+  });
+}
+
+export async function createEmployee(ctx) {
+  const body = await jsonObject(ctx.req, [
+    'teamId',
+    'requestId',
+    'email',
+    'firstName',
+    'lastName',
+    'role',
+    'crmAccess',
+    'connection',
+  ]);
+  const email = normalizedAddress(body.email);
+  const first = name(body.firstName),
+    last = name(body.lastName);
+  if (
+    !uuidPattern.test(body.requestId) ||
+    !['admin', 'member'].includes(body.role) ||
+    typeof body.crmAccess !== 'boolean'
+  )
+    throw new RequestError(400, 'Invalid employee role or access');
+  const authorize = async (db) => {
+    const role = await admin(ctx, db, body.teamId);
+    if (body.role === 'admin' && role !== 'owner')
+      throw new RequestError(403, 'Only the owner can create an admin');
+    const row = await saved(db, email, body.teamId);
+    if (row && row.creation_id !== body.requestId)
+      throw new RequestError(409, 'Employee already exists');
+    return row;
+  };
+  const existing = await transaction(ctx.writer, authorize);
+  const proposed = existing?.subject ?? randomUUIDv7();
+  const settings = body.connection
+    ? connectionSettings(body.connection)
+    : undefined;
+  let sealed;
+  if (settings && !existing) {
+    sealed = await protectEmployeeConnection(
+      ctx.credentialKey,
+      settings,
+      proposed,
+      body.teamId,
+    );
+    await ctx.verifyConnection(settings, email);
+  }
+  try {
+    const row = await transaction(ctx.writer, async (db) => {
+      const prior = await authorize(db);
+      if (prior) return prior;
+      await db.query(
+        'SELECT workspace_employees.create_profile($1,$2,$3,$4,$5,$6)',
+        [ctx.profile.subject, body.teamId, proposed, email, first, last],
+      );
+      await addTeamMembership(
+        db,
+        { id: body.teamId },
+        `macro|${email}`,
+        body.role,
+        body.crmAccess,
+      );
+      await db.query(
+        `INSERT INTO workspace_employees.account(user_id,team_id,subject,creation_id,login_pending)
+         VALUES($1,$2,$3,$4,true)`,
+        [`macro|${email}`, body.teamId, proposed, body.requestId],
+      );
+      if (settings)
+        await saveConnection(
+          db,
+          body.teamId,
+          email,
+          proposed,
+          settings,
+          sealed,
+        );
+      return { subject: proposed, login_pending: true };
+    });
+    if (row.login_pending) {
+      try {
+        await finishLogin(ctx, email, body.teamId, row.subject);
+      } catch (error) {
+        if (error instanceof RequestError) throw error;
+        throw new RequestError(
+          503,
+          'The employee was created but login setup did not finish. Retry, or use Mail and calendar on their roster row.',
+        );
+      }
+    }
+    return [200, { saved: true }];
+  } catch (e) {
+    if (e.code === '23505' || e.code === 'WA409')
+      throw new RequestError(409, 'Employee address is not available');
+    if (e.code === 'WA403')
+      throw new RequestError(403, 'Employee creation is not authorized');
+    throw e;
+  }
+}
+
+// The two databases cannot commit together. The roster receipt survives an
+// auth database outage; retry enrollment only for that same bound subject.
+async function finishLogin(ctx, email, teamId, subject) {
+  await transaction(ctx.writer, async (db) => {
+    const role = await admin(ctx, db, teamId);
+    const member = await editableMember(db, teamId, email, role);
+    const account = await saved(db, email, teamId);
+    if (
+      account?.subject !== subject ||
+      member.subject !== subject ||
+      !account.creation_id
+    )
+      throw new RequestError(409, 'Employee membership changed');
+    if (!account.login_pending) return;
+    await enroll(ctx.authDb, ctx.reader, subject, email);
+    await db.query(
+      `UPDATE workspace_employees.account SET login_pending=false WHERE user_id=$1 AND subject=$2`,
+      [`macro|${email}`, subject],
+    );
+  });
+}
+
+export async function retryLogin(ctx) {
+  const body = await jsonObject(ctx.req, ['teamId', 'email']);
+  const email = normalizedAddress(body.email);
+  const { subject } = await transaction(ctx.writer, async (db) =>
+    editableMember(db, body.teamId, email, await admin(ctx, db, body.teamId)),
+  );
+  await finishLogin(ctx, email, body.teamId, subject);
+  return [200, { saved: true }];
+}

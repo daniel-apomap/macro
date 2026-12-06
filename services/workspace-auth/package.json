@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "better-auth": "1.7.28",
+    "fast-xml-parser": "5.12.1",
+    "imapflow": "2.12.2",
     "jose": "6.2.18",
     "nodemailer": "10.6.1",
     "pg": "8.23.1",

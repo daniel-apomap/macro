@@ -14,6 +14,8 @@
   [self-hosted web guide](../../docs/agent-guide/self-hosted.md).
 - Keep self-hosted roster CRM choices per invitee and off by default. Existing
   members use the upstream member access switch, not a local display preference.
+- Keep employee mail/calendar credentials in the submitting form only. Never
+  persist them in query caches, browser storage or telemetry; edits use fresh secrets.
 - Keep self-hosted call backgrounds on the assets packaged by
   `scripts/selfhost-background-assets.ts`; do not open the gateway's browser
   policy to the processor's public CDN defaults.

@@ -26,6 +26,13 @@ auth pods. Finish the auth rollout before enabling the new client: old auth
 pods accept invitations with the upstream CRM-on membership default. Pause
 invitation acceptance across the transition if there are pending invitations.
 
+For managed employee creation, apply `workspace_managed_employees` and run the
+new auth grants before replacing the auth and web images. Use the private
+credential Secret and optional provider egress component described in
+[workspace auth](../../services/workspace-auth/README.md#invitation-behavior).
+Qualify sign-in, first membership, CRM denial, duplicate creation, and retry
+after a login database failure before promoting the new employee flow.
+
 - Use `nix develop`, or `nvm install && nvm use` for Node 24 LTS. Run
   `CHECK_BASE=<previous-release-commit> just check` so the check covers the
   whole release on a shallow clone.

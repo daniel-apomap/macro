@@ -1,0 +1,19 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: workspace-employee-provider-egress}
+spec:
+  endpointSelector:
+    matchLabels: {app: workspace-auth}
+  egress:
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system}
+          matchExpressions: [{key: "k8s:k8s-app", operator: In, values: [kube-dns, coredns]}]
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+          rules: {dns: [{matchPattern: "*"}]}
+    - toFQDNs: [{matchName: imappro.zoho.eu}, {matchName: imap.mailbox.org}]
+      toPorts: [{ports: [{port: "993", protocol: TCP}]}]
+    - toFQDNs: [{matchName: smtppro.zoho.eu}, {matchName: smtp.mailbox.org}]
+      toPorts: [{ports: [{port: "465", protocol: TCP}]}]
+    - toFQDNs: [{matchName: calendar.zoho.eu}, {matchName: dav.mailbox.org}]
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
