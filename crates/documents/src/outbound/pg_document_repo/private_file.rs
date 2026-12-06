@@ -65,15 +65,16 @@ impl<B: BotFacts + 'static> PrivateUploadRepo for PgDocumentRepo<B> {
         .fetch_optional(tx.as_mut())
         .await?;
 
-        let Some(content) =
-            state.and_then(|state| DocumentContent::from_db_columns(&state, location))
+        let Some(state) = state
+            .as_deref()
+            .and_then(DocumentContentState::from_db_value)
         else {
             return Ok(None);
         };
         Ok(Some(Publication {
             tx,
             id: document.document_id.clone(),
-            state: content.state,
+            state,
         }))
     }
 }

@@ -296,7 +296,9 @@ impl<
         match locked.state() {
             DocumentContentState::Ready => return Ok(()),
             DocumentContentState::Pending => {}
-            DocumentContentState::Unknown => return Err(PrivateUploadError::Stale),
+            DocumentContentState::Unknown | DocumentContentState::Failed => {
+                return Err(PrivateUploadError::Stale);
+            }
         }
 
         let id = &document.document_id;
