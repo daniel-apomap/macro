@@ -53,16 +53,6 @@ pub fn pool_size(configured: u32, built_in: (u32, u32)) -> (u32, u32) {
     }
 }
 
-#[cfg(test)]
-mod test {
-    #[test]
-    fn a_configured_pool_size_caps_both_bounds() {
-        assert_eq!(super::pool_size(0, (3, 20)), (3, 20));
-        assert_eq!(super::pool_size(6, (3, 20)), (3, 6));
-        assert_eq!(super::pool_size(2, (3, 20)), (2, 2));
-    }
-}
-
 /// Build the self-hosted surfaces the configuration turns on.
 pub(crate) async fn compose(
     config: &crate::config::Config,
@@ -136,4 +126,14 @@ pub(crate) fn router() -> Router<crate::api::context::ApiContext> {
                 file_urls::MAX_UPLOAD_BYTES,
             )),
         )
+}
+
+#[cfg(test)]
+mod test {
+    #[test]
+    fn a_configured_pool_size_caps_both_bounds() {
+        assert_eq!(super::pool_size(0, (3, 20)), (3, 20));
+        assert_eq!(super::pool_size(6, (3, 20)), (3, 6));
+        assert_eq!(super::pool_size(2, (3, 20)), (2, 2));
+    }
 }
