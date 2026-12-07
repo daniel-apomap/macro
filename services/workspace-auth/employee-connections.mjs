@@ -311,6 +311,48 @@ export async function verifyEmployeeConnection(settings, email) {
   }
 }
 
+// Ask the email service to create or reconnect the employee's IMAP inbox
+// from the connection just saved. It reads and opens the sealed row itself;
+// nothing secret crosses this call. Without a configured email service the
+// saved connection stays unused, as before.
+export function employeeMail(baseUrl, internalKey) {
+  if (!baseUrl) return undefined;
+  if (!internalKey)
+    throw new Error('WORKSPACE_EMAIL_SERVICE_URL needs INTERNAL_API_KEY');
+  const target = new URL('/internal/workspace-employees/mail', baseUrl);
+  return async (email, teamId) => {
+    let response;
+    try {
+      response = await fetch(target, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(60000),
+        headers: {
+          'content-type': 'application/json',
+          'x-internal-auth-key': internalKey,
+        },
+        body: JSON.stringify({ userId: `macro|${email}`, teamId }),
+      });
+    } catch {
+      throw new RequestError(
+        503,
+        'The connection was saved, but Mail could not be set up yet. Save again to retry.'
+      );
+    }
+    const body = await response.json().catch(() => ({}));
+    if (response.ok) return body;
+    if (response.status === 422)
+      throw new RequestError(
+        422,
+        'The connection was saved, but the mail server refused the app password for Mail.'
+      );
+    throw new RequestError(
+      503,
+      'The connection was saved, but Mail could not be set up yet. Save again to retry.'
+    );
+  };
+}
+
 export async function protectEmployeeConnection(key, settings, subject, team) {
   if (!key || !/^[A-Za-z0-9+/]{43}=$/.test(key))
     throw new RequestError(

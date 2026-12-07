@@ -4,6 +4,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import pg from 'pg';
 import { isSessionCheckPath, sessionCheckHeader } from './access-session.mjs';
 import { authOptions, workspaceAuth } from './auth.mjs';
+import { employeeMail } from './employee-connections.mjs';
 import { enroll, offboard } from './profile.mjs';
 import { deliverWorkspaceInvite, workspaceRelay } from './smtp.mjs';
 
@@ -83,6 +84,11 @@ try {
         macroDb,
         settingsDb,
         credentialKey: process.env.WORKSPACE_EMPLOYEE_CREDENTIAL_KEY,
+        // Optional: create employees' Mail inboxes in the email service.
+        connectMail: employeeMail(
+          process.env.WORKSPACE_EMAIL_SERVICE_URL,
+          process.env.INTERNAL_API_KEY,
+        ),
         featureProfiles: [
           ...(process.env.WORKSPACE_FEATURES_TASKS === 'true' ? ['tasks'] : []),
           ...(process.env.WORKSPACE_FEATURES_CRM_MERGE === 'true'

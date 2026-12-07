@@ -116,8 +116,15 @@ export async function updateConnection(ctx) {
     if ((await authorize(db)).subject !== subject)
       throw new RequestError(409, 'Employee changed');
     await saveConnection(db, body.teamId, email, subject, settings, sealed);
-    return [200, { saved: true }];
   });
+  await connectMail(ctx, email, body.teamId);
+  return [200, { saved: true }];
+}
+
+// After the transaction commits, so the email service reads the new row.
+// A failure leaves the saved connection; saving again retries.
+async function connectMail(ctx, email, teamId) {
+  if (ctx.connectMail) await ctx.connectMail(email, teamId);
 }
 
 export async function createEmployee(ctx) {
@@ -206,6 +213,7 @@ export async function createEmployee(ctx) {
         );
       }
     }
+    if (settings) await connectMail(ctx, email, body.teamId);
     return [200, { saved: true }];
   } catch (e) {
     if (e.code === '23505' || e.code === 'WA409')

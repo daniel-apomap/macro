@@ -124,7 +124,16 @@ Supply a mail app password; supply a separate calendar app password if needed.
 **Verify and save** checks IMAP INBOX, SMTP authentication and CalDAV calendar
 write privileges without changing a provider record. The mailbox must already
 exist. This saves an admin-managed connection, not a Google/Outlook OAuth
-link or a running mail/calendar synchronizer.
+link.
+
+With the [mail component](../../infra/k8s/self-host/mail/README.md)
+installed, set `WORKSPACE_EMAIL_SERVICE_URL` (`http://workspace-email:8080`)
+and `INTERNAL_API_KEY` on the auth pods. After each successful save (create or
+update) auth asks the email service to create or reconnect the employee's
+Mail inbox from the saved row; only the user and team cross that call. If
+that step fails the connection stays saved and the dialog says so; saving
+again retries. Replacing the password reconnects the same inbox and stops
+its previous synchronization. Calendar synchronization is separate work.
 
 Supply a random 32-byte key (standard Base64) from the installation's secret
 manager via `workspace-employee-credentials/encryption-key` to auth pods only.

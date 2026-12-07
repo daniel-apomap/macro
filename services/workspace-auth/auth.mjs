@@ -227,6 +227,7 @@ export function workspaceAuth(config) {
           authDb: config.authDb,
           credentialKey: config.credentialKey,
           verifyConnection: config.verifyConnection ?? verifyEmployeeConnection,
+          connectMail: config.connectMail,
           features,
           deliverInvite: config.deliverInvite,
         });
