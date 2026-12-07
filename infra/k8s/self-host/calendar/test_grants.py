@@ -135,7 +135,9 @@ def run(dsn, repo):
             ("workspace_queue.messages", "DELETE"),
             ("workspace_queue.dead_letters", "INSERT"),
         ):
-            granted = psql(sql=f"SELECT has_table_privilege('{role}', '{table}', '{privilege}');").stdout.strip()
+            # The dead-letter INSERT is granted per column.
+            check = "has_any_column_privilege" if privilege == "INSERT" else "has_table_privilege"
+            granted = psql(sql=f"SELECT {check}('{role}', '{table}', '{privilege}');").stdout.strip()
             assert granted == "t", f"{table} {privilege} is not granted"
         for sql in (
             "INSERT INTO email_links (id) VALUES (gen_random_uuid());",
