@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT href,etag,ical_uid FROM calendar_caldav_members WHERE work_id=$1 ORDER BY href",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "href",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "etag",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "ical_uid",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "94f5c46839fe8f563f2f56bbb3102038d6d8de77275b48dd1cd731aee1cb530c"
+}

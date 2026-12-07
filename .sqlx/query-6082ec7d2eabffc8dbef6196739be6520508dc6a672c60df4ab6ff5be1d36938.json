@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT macro_id,sync_generation FROM email_links\n            WHERE id=$1 AND provider='IMAP' AND is_sync_active AND disconnect_requested_at IS NULL AND deleting_at IS NULL FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "macro_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "sync_generation",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "6082ec7d2eabffc8dbef6196739be6520508dc6a672c60df4ab6ff5be1d36938"
+}

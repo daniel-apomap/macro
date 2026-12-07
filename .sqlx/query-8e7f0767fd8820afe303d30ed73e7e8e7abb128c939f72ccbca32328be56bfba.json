@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO calendar_caldav_credentials(link_id,user_id,generation,provider,server_origin,username,password_ciphertext,key_id,\n                principal_path,calendar_home_path,primary_collection_path,calendar_user_addresses,scheduling_mode,server_features,state,consecutive_auth_failures,verified_at,rejected_at,updated_at)\n            VALUES($1,$2,1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'valid',0,now(),NULL,now())\n            ON CONFLICT(link_id) DO UPDATE SET user_id=EXCLUDED.user_id,generation=calendar_caldav_credentials.generation+1,provider=EXCLUDED.provider,\n                server_origin=EXCLUDED.server_origin,username=EXCLUDED.username,password_ciphertext=EXCLUDED.password_ciphertext,key_id=EXCLUDED.key_id,\n                principal_path=EXCLUDED.principal_path,calendar_home_path=EXCLUDED.calendar_home_path,primary_collection_path=EXCLUDED.primary_collection_path,\n                calendar_user_addresses=EXCLUDED.calendar_user_addresses,scheduling_mode=EXCLUDED.scheduling_mode,server_features=EXCLUDED.server_features,\n                state='valid',consecutive_auth_failures=0,verified_at=now(),rejected_at=NULL,updated_at=now()\n            RETURNING generation",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "generation",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bytea",
+        "Int2",
+        "Text",
+        "Text",
+        "Text",
+        "TextArray",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8e7f0767fd8820afe303d30ed73e7e8e7abb128c939f72ccbca32328be56bfba"
+}

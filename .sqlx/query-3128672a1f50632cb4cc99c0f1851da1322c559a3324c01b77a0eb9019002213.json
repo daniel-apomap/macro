@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.link_id,l.email_address::text AS \"email_address!\",c.state,COALESCE(a.sync_status,'pending') AS \"sync_status!\",c.scheduling_mode,\n                (SELECT CASE WHEN bool_and(cal.synced_at IS NOT NULL) THEN min(cal.synced_at) END FROM calendars cal WHERE cal.account_id=a.id AND NOT cal.is_deleted) AS last_synced_at,\n                (COALESCE(a.sync_status='error',false) OR EXISTS(SELECT 1 FROM calendars cal WHERE cal.account_id=a.id AND NOT cal.is_deleted AND cal.consecutive_sync_failures>=$2)) AS \"sync_failed!\"\n            FROM email_links l JOIN calendar_caldav_credentials c ON c.link_id=l.id AND c.user_id=l.macro_id\n            LEFT JOIN calendar_accounts a ON a.email_link_id=l.id AND a.provider='caldav'\n            WHERE l.macro_id=$1\n            ORDER BY l.email_address,c.link_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "link_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "email_address!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "state",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "sync_status!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "scheduling_mode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "last_synced_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "sync_failed!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      null,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "3128672a1f50632cb4cc99c0f1851da1322c559a3324c01b77a0eb9019002213"
+}

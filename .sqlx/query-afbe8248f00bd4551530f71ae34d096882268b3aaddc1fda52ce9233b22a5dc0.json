@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calendar_caldav_credentials SET principal_path=$3,calendar_home_path=$4,calendar_user_addresses=$5,server_features=$6,\n                state='valid',consecutive_auth_failures=0,verified_at=now(),updated_at=now()\n            WHERE link_id=$1 AND generation=$2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Text",
+        "Text",
+        "TextArray",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "afbe8248f00bd4551530f71ae34d096882268b3aaddc1fda52ce9233b22a5dc0"
+}

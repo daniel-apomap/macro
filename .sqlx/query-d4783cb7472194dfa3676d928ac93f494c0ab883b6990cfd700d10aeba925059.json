@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM calendar_caldav_members WHERE work_id=$1 AND scan_id<>$2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d4783cb7472194dfa3676d928ac93f494c0ab883b6990cfd700d10aeba925059"
+}

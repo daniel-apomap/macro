@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calendar_caldav_credentials SET consecutive_auth_failures=0,state='valid',verified_at=now(),updated_at=now()\n        WHERE link_id=$1 AND generation=$2 AND(consecutive_auth_failures<>0 OR state<>'valid')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8ee0507df214afd582e6e1aa77e7e2f25662580755681638724f4fbb4de7a54f"
+}

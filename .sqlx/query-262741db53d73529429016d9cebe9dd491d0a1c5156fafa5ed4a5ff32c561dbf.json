@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calendar_caldav_work SET pending_hrefs=ARRAY(SELECT p.href FROM unnest(pending_hrefs) WITH ORDINALITY p(href,ord)\n                    WHERE NOT(p.href=ANY($2::text[])) ORDER BY p.ord) WHERE id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "262741db53d73529429016d9cebe9dd491d0a1c5156fafa5ed4a5ff32c561dbf"
+}

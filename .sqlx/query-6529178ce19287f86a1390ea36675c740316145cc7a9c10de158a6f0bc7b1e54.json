@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM calendar_caldav_members m USING calendar_caldav_work w,calendar_accounts a\n        WHERE m.work_id=w.id AND w.account_id=a.id AND a.email_link_id=$1 AND a.provider='caldav'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6529178ce19287f86a1390ea36675c740316145cc7a9c10de158a6f0bc7b1e54"
+}

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calendar_caldav_work SET listed=true,pending_hrefs=$2,pending_token=$3,pending_ctag=$4,change_mode=$5 WHERE id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9271fd5513fabba367fa52ef982f9ce49fa1beeed2c91eb91227b7db0fccba67"
+}

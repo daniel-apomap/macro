@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calendars SET last_sync_error=$2,last_sync_error_kind=$3,last_sync_error_at=now(),\n                    consecutive_sync_failures=GREATEST(consecutive_sync_failures+1,$4) WHERE id=$1 RETURNING consecutive_sync_failures",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "consecutive_sync_failures",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1d2e1ab3a8ffac7e2b2dce1dc9fe7eaa82a901d9915375172cc9da289d2df928"
+}

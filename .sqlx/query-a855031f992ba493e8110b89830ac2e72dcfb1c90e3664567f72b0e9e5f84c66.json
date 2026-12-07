@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calendar_accounts a SET\n            sync_status=CASE WHEN EXISTS(SELECT 1 FROM calendar_caldav_work w WHERE w.account_id=a.id AND w.held_for_review_at IS NOT NULL) THEN 'error'\n                WHEN EXISTS(SELECT 1 FROM calendars c WHERE c.account_id=a.id AND NOT c.is_deleted AND c.synced_at IS NULL) THEN 'syncing' ELSE 'ready' END,\n            last_sync_error=CASE WHEN EXISTS(SELECT 1 FROM calendar_caldav_work w WHERE w.account_id=a.id AND w.held_for_review_at IS NOT NULL) THEN a.last_sync_error END,\n            last_synced_at=CASE WHEN EXISTS(SELECT 1 FROM calendars c WHERE c.account_id=a.id AND NOT c.is_deleted) THEN a.last_synced_at ELSE now() END\n        WHERE a.id=$1 AND a.sync_status IN ('pending','syncing','ready','error')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a855031f992ba493e8110b89830ac2e72dcfb1c90e3664567f72b0e9e5f84c66"
+}

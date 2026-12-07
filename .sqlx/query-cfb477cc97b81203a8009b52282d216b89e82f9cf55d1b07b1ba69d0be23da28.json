@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT link_id FROM calendar_caldav_credentials WHERE key_id<>$1 ORDER BY link_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "link_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cfb477cc97b81203a8009b52282d216b89e82f9cf55d1b07b1ba69d0be23da28"
+}

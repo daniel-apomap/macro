@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calendar_caldav_work SET sync_token=pending_token,ctag=pending_ctag,pending_token=NULL,pending_ctag=NULL,listed=false,\n                    full_scan=false,near_window_done=true,scan_id=$2 WHERE id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4f2cf30d645464ecf0bbd1e7edb4c20c4eb982547098fb8a7eef377183f539ac"
+}

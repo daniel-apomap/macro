@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(SELECT 1 FROM team_user viewer JOIN team_user mate ON mate.team_id=viewer.team_id\n                WHERE viewer.user_id=$1 AND mate.user_id='macro|'||lower($2)) AS \"teammate!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "teammate!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e7581e1a68f1876cc7e5f5dd8728b882da38b8a3faec870e1e822b7162c8288c"
+}

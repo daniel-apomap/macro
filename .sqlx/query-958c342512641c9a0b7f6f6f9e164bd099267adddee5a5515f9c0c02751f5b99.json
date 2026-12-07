@@ -1,0 +1,89 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id AS \"account_id!\",a.owner_id AS \"owner_id!\",l.sync_generation AS \"sync_generation!\",c.generation AS \"generation!\",\n                l.email_address::text AS \"email_address!\",l.fusionauth_user_id AS \"fusionauth_user_id!\",\n                target.calendar_id AS \"calendar_id!\",target.provider_calendar_id AS \"provider_calendar_id!\",target.access_role,\n                target.href AS \"href?\",target.etag AS \"etag?\",target.ical_uid AS \"ical_uid?\"\n            FROM email_links l JOIN calendar_caldav_credentials c ON c.link_id=l.id AND c.user_id=l.macro_id\n            JOIN calendar_accounts a ON a.email_link_id=l.id AND a.provider='caldav' AND a.owner_id=l.macro_id\n            CROSS JOIN LATERAL(SELECT * FROM(\n                (SELECT cal.id AS calendar_id,cal.provider_calendar_id,cal.access_role,m.href,m.etag,m.ical_uid,0 AS preference\n                    FROM calendars cal JOIN calendar_caldav_work w ON w.account_id=cal.account_id AND w.calendar_id=cal.id\n                    JOIN calendar_caldav_members m ON m.work_id=w.id\n                    WHERE cal.account_id=a.id AND NOT cal.is_deleted AND cal.access_role IN ('owner','writer') AND m.ical_uid=$2\n                    ORDER BY m.etag IS NULL,cal.is_primary DESC,cal.id,m.href LIMIT 1)\n                UNION ALL\n                (SELECT cal.id,cal.provider_calendar_id,cal.access_role,NULL,NULL,NULL,1\n                    FROM calendars cal WHERE cal.account_id=a.id AND NOT cal.is_deleted AND cal.is_primary LIMIT 1)) found\n                ORDER BY found.preference LIMIT 1) target\n            WHERE l.id=$1 AND l.provider='IMAP' AND l.is_sync_active AND l.disconnect_requested_at IS NULL AND l.deleting_at IS NULL\n              AND c.state<>'rejected' AND a.sync_status<>'disabled'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "account_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "owner_id!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "sync_generation!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "generation!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "email_address!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "fusionauth_user_id!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "calendar_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "provider_calendar_id!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "access_role",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "href?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "etag?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "ical_uid?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "958c342512641c9a0b7f6f6f9e164bd099267adddee5a5515f9c0c02751f5b99"
+}

@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.link_id,c.user_id,l.email_address::text AS \"link_email!\",c.generation,c.provider,c.server_origin,c.username,\n                c.password_ciphertext,c.key_id,c.primary_collection_path,c.calendar_user_addresses,c.scheduling_mode,c.server_features,c.state\n            FROM calendar_caldav_credentials c JOIN email_links l ON l.id=c.link_id WHERE c.link_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "link_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "link_email!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "generation",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "provider",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "server_origin",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "password_ciphertext",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 8,
+        "name": "key_id",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 9,
+        "name": "primary_collection_path",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "calendar_user_addresses",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 11,
+        "name": "scheduling_mode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "server_features",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 13,
+        "name": "state",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "53e3fae7328359052192c76781e56932f25c31639aebd6b6a6b74762d251cee5"
+}

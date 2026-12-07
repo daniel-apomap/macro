@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH doomed AS(SELECT id FROM calendar_caldav_itip_outbox WHERE sent_at<$1 OR failed_at<$1 LIMIT $2)\n        DELETE FROM calendar_caldav_itip_outbox o USING doomed WHERE o.id=doomed.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d03ba889d99cc93abe11944c0c0784f13101088589e137c8eca6ab2d87b7899b"
+}

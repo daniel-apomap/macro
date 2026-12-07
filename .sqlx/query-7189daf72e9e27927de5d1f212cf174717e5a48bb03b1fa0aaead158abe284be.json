@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calendar_caldav_work w SET held_for_review_at=CASE WHEN w.sync_generation<>l.sync_generation OR w.credential_generation<>c.generation THEN NULL ELSE w.held_for_review_at END,\n                sync_generation=l.sync_generation,credential_generation=c.generation,sync_token=NULL,ctag=NULL,full_scan=true,scan_id=$3,listed=false,\n                pending_hrefs='{}',pending_token=NULL,pending_ctag=NULL,starts_at=$1,ends_at=$2,lease_id=NULL,lease_until=NULL,next_run_at=now(),attempts=0\n            FROM calendar_accounts a JOIN email_links l ON l.id=a.email_link_id JOIN calendar_caldav_credentials c ON c.link_id=l.id\n            WHERE a.id=w.account_id AND a.provider='caldav' AND a.sync_status<>'disabled' AND l.is_sync_active\n              AND(w.sync_generation<>l.sync_generation OR w.credential_generation<>c.generation OR w.ends_at<$2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7189daf72e9e27927de5d1f212cf174717e5a48bb03b1fa0aaead158abe284be"
+}

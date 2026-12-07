@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.email_link_id FROM calendar_accounts a JOIN email_links l ON l.id=a.email_link_id\n            WHERE a.provider='caldav' AND a.sync_status<>'disabled' AND(NOT l.is_sync_active OR l.disconnect_requested_at IS NOT NULL OR l.deleting_at IS NOT NULL\n                OR a.owner_id<>l.macro_id OR NOT EXISTS(SELECT 1 FROM calendar_caldav_credentials c WHERE c.link_id=l.id AND c.user_id=l.macro_id))\n            FOR UPDATE OF l SKIP LOCKED",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email_link_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "113781767beaa9c7178912eba0cf52fa74466633429b622737caf1c4285afea2"
+}

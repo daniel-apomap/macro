@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calendar_caldav_itip_outbox SET next_run_at=now()+make_interval(secs=>$3),attempts=attempts+1,last_error=$4,lease_id=NULL,lease_until=NULL\n            WHERE id=$1 AND lease_id=$2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Float8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "392db609cd13fb1a4f00cb052d3370f661c4ca79c3ad0a6faddb7d2a2b22c349"
+}

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH deleted_sources AS (\n            DELETE FROM calendar_event_sources\n            WHERE source_kind IN ('google','outlook','caldav')\n              AND account_id = $1\n            RETURNING event_id\n        )\n        SELECT DISTINCT event_id AS \"event_id!\"\n        FROM deleted_sources\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "event_id!",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1dc84fc175f6c7d0bcad48fcfd268f0bfd93c823dc7ce4c80d31ac05dd6556bd"
+}

@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.server_origin,c.provider,c.scheduling_mode,c.server_features,c.calendar_user_addresses,c.user_id,\n                l.email_address::text AS \"link_email!\",cal.time_zone\n            FROM calendar_caldav_credentials c JOIN email_links l ON l.id=c.link_id AND l.macro_id=c.user_id\n            JOIN calendar_accounts a ON a.email_link_id=l.id AND a.provider='caldav'\n            JOIN calendars cal ON cal.account_id=a.id AND cal.id=$2\n            WHERE c.link_id=$1 AND c.state<>'rejected'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "server_origin",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "provider",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "scheduling_mode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "server_features",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 4,
+        "name": "calendar_user_addresses",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "user_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "link_email!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "time_zone",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      true
+    ]
+  },
+  "hash": "a029eec2a60f56916c0ec6cb42395e4041acf3d3360b6c2f8044184ea589e0e7"
+}

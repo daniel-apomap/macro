@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.id FROM calendar_caldav_work w JOIN calendar_accounts a ON a.id=w.account_id JOIN email_links l ON l.id=a.email_link_id\n        WHERE w.id=$1 AND w.lease_id=$2 AND w.lease_until>now() AND w.sync_generation=$3 AND w.credential_generation=$4 AND w.held_for_review_at IS NULL\n        AND a.id=$5 AND a.email_link_id=$6 AND a.provider='caldav' AND a.sync_status NOT IN ('disabled','reauth_required')\n        AND a.owner_id=l.macro_id AND a.owner_id=$7 FOR UPDATE OF w",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4690c952ac3f91e952ead05f16eab333102f4ca7e0911a3a0946c04205b0eba5"
+}

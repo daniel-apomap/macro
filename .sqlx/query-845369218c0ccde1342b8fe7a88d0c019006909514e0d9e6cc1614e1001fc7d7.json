@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"due_items!\",\n                floor(extract(epoch FROM now()-min(x.next_run_at)))::bigint AS oldest_due_seconds\n            FROM calendar_accounts a JOIN email_links l ON l.id=a.email_link_id\n            JOIN calendar_caldav_credentials c ON c.link_id=l.id\n            JOIN calendar_caldav_work x ON x.account_id=a.id LEFT JOIN calendars cal ON cal.id=x.calendar_id\n            WHERE a.provider='caldav' AND a.sync_status NOT IN ('disabled','reauth_required') AND l.is_sync_active AND c.state<>'rejected'\n              AND x.held_for_review_at IS NULL AND x.next_run_at<=now() AND(x.lease_until IS NULL OR x.lease_until<now()) AND(x.calendar_id IS NULL OR NOT cal.is_deleted)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "due_items!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "oldest_due_seconds",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "845369218c0ccde1342b8fe7a88d0c019006909514e0d9e6cc1614e1001fc7d7"
+}

@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH candidate AS(SELECT id FROM calendar_caldav_itip_outbox\n                WHERE sent_at IS NULL AND failed_at IS NULL AND next_run_at<=now() AND(lease_until IS NULL OR lease_until<now())\n                ORDER BY next_run_at LIMIT $2 FOR UPDATE SKIP LOCKED)\n            UPDATE calendar_caldav_itip_outbox o SET lease_id=$1,lease_until=now()+interval '2 minutes' FROM candidate c WHERE o.id=c.id\n            RETURNING o.id,o.link_id,o.user_id,o.ical_uid,o.method,o.recipients,o.subject,o.body_text,o.ics,o.attempts",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "link_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "user_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "ical_uid",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "method",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "recipients",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 6,
+        "name": "subject",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "body_text",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "ics",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "attempts",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "149f4ad5567ad0249620c3217361c80598a928d427d9783b0f6d6d85090f216f"
+}

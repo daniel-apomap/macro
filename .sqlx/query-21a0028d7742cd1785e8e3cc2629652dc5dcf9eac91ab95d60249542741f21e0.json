@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM calendar_caldav_members WHERE work_id=$1 AND href=ANY($2::text[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "21a0028d7742cd1785e8e3cc2629652dc5dcf9eac91ab95d60249542741f21e0"
+}

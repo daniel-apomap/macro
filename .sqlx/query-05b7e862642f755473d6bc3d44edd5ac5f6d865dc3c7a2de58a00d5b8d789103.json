@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id,link_id,ical_uid,method,cardinality(recipients) AS \"recipient_count!\",failed_at AS \"failed_at!\"\n            FROM calendar_caldav_itip_outbox WHERE user_id=$1 AND failed_at IS NOT NULL AND failed_at>now()-interval '30 days'\n            ORDER BY failed_at DESC LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "link_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "ical_uid",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "method",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "recipient_count!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "failed_at!",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      true
+    ]
+  },
+  "hash": "05b7e862642f755473d6bc3d44edd5ac5f6d865dc3c7a2de58a00d5b8d789103"
+}

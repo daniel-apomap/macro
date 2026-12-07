@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.href,m.etag,m.ical_uid FROM calendars cal\n            JOIN calendar_caldav_work w ON w.account_id=cal.account_id AND w.calendar_id=cal.id\n            JOIN calendar_caldav_members m ON m.work_id=w.id AND m.href=$2\n            WHERE cal.id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "href",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "etag",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "ical_uid",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "7eedadb68727af8886b5f63573df345ab1c214fec8c26bea60ba07a806ac2626"
+}

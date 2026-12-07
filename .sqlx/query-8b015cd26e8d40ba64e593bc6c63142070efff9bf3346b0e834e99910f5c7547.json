@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calendar_accounts a SET sync_status='pending',last_sync_error=NULL\n            FROM calendar_caldav_credentials c WHERE c.link_id=a.email_link_id AND a.provider='caldav' AND a.sync_status='reauth_required' AND c.state<>'rejected'\n              AND EXISTS(SELECT 1 FROM calendar_caldav_work w WHERE w.account_id=a.id AND w.credential_generation<>c.generation)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "8b015cd26e8d40ba64e593bc6c63142070efff9bf3346b0e834e99910f5c7547"
+}

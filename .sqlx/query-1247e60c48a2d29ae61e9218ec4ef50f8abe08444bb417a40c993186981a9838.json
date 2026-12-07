@@ -1,0 +1,160 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH candidate AS(SELECT w.id FROM(SELECT due.id,due.next_run_at,due.calendar_id FROM calendar_accounts a JOIN email_links l ON l.id=a.email_link_id\n                JOIN calendar_caldav_credentials c ON c.link_id=l.id\n                CROSS JOIN LATERAL(SELECT x.id,x.next_run_at,x.calendar_id FROM calendar_caldav_work x LEFT JOIN calendars cal ON cal.id=x.calendar_id\n                    WHERE x.account_id=a.id AND x.next_run_at<=now() AND(x.lease_until IS NULL OR x.lease_until<now()) AND x.held_for_review_at IS NULL\n                      AND x.sync_generation=l.sync_generation AND x.credential_generation=c.generation AND(x.calendar_id IS NULL OR NOT cal.is_deleted)\n                    ORDER BY x.next_run_at,x.calendar_id NULLS FIRST LIMIT 1) due\n                WHERE a.provider='caldav' AND a.sync_status NOT IN ('disabled','reauth_required') AND a.owner_id=l.macro_id\n                  AND l.is_sync_active AND l.disconnect_requested_at IS NULL AND l.deleting_at IS NULL AND c.state<>'rejected' AND c.user_id=l.macro_id\n                  AND NOT EXISTS(SELECT 1 FROM calendar_caldav_work y WHERE y.account_id=a.id AND y.lease_until>=now())\n                ORDER BY due.next_run_at,due.calendar_id NULLS FIRST) due JOIN calendar_caldav_work w ON w.id=due.id\n                WHERE w.next_run_at<=now() AND(w.lease_until IS NULL OR w.lease_until<now())\n                ORDER BY due.next_run_at,due.calendar_id NULLS FIRST LIMIT 1 FOR UPDATE OF w SKIP LOCKED)\n            UPDATE calendar_caldav_work w SET lease_id=$1,lease_until=now()+interval '3 minutes'\n            FROM candidate,calendar_accounts a,email_links l,calendar_caldav_credentials c\n            WHERE w.id=candidate.id AND a.id=w.account_id AND l.id=a.email_link_id AND c.link_id=l.id\n            RETURNING w.id,w.account_id,w.calendar_id,w.sync_generation,w.credential_generation,w.change_mode,w.sync_token,w.ctag,w.scan_id,w.full_scan,\n                w.near_window_done,w.listed,w.pending_hrefs,w.pending_token,w.starts_at,w.ends_at,a.owner_id AS \"owner_id!\",l.id AS \"link_id!\",\n                l.email_address::text AS \"email_address!\",l.fusionauth_user_id AS \"fusionauth_user_id!\",c.server_origin AS \"server_origin!\",\n                c.primary_collection_path AS \"primary_collection_path!\",c.calendar_user_addresses AS \"addresses!\",c.server_features AS \"server_features!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "calendar_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "sync_generation",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "credential_generation",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "change_mode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "sync_token",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "ctag",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "scan_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "full_scan",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 10,
+        "name": "near_window_done",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 11,
+        "name": "listed",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 12,
+        "name": "pending_hrefs",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 13,
+        "name": "pending_token",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "starts_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 15,
+        "name": "ends_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 16,
+        "name": "owner_id!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 17,
+        "name": "link_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 18,
+        "name": "email_address!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 19,
+        "name": "fusionauth_user_id!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 20,
+        "name": "server_origin!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 21,
+        "name": "primary_collection_path!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 22,
+        "name": "addresses!",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 23,
+        "name": "server_features!",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1247e60c48a2d29ae61e9218ec4ef50f8abe08444bb417a40c993186981a9838"
+}

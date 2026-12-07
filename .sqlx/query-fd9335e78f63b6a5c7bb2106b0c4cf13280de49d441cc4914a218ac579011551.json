@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calendar_caldav_work SET lease_id=NULL,lease_until=NULL,next_run_at=now()+make_interval(secs=>$2),attempts=0,last_error=NULL WHERE id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fd9335e78f63b6a5c7bb2106b0c4cf13280de49d441cc4914a218ac579011551"
+}

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT scan_id,full_scan,listed,pending_hrefs FROM calendar_caldav_work WHERE id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "scan_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "full_scan",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "listed",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "pending_hrefs",
+        "type_info": "TextArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7f4b0cbaa3dcbe42e333ff915ab43757415a70552b4042d5497f7d7c86149812"
+}
