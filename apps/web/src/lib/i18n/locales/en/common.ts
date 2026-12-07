@@ -57,6 +57,8 @@ export default {
   rename: 'Rename',
   search: 'Search',
   selectItem: 'Select item',
+  selectRecipients: 'Select recipients',
+  cannotAddSelf: 'You cannot add yourself.',
   unread: 'Unread',
   contactsAndCompanies: 'Contacts & Companies',
   loadingOptions: 'Loading options…',

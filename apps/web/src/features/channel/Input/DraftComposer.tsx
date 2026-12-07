@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { FloatRegionOrInline } from '@components/app/mobile/float-regions/FloatRegion';
 import { useMacroMentionLinkResolver } from '@components/app/split-layout/split-router/mention-links';
 import { ComposerEditor } from '@core/component/LexicalMarkdown/component/ComposerEditor';
@@ -46,7 +47,7 @@ export function DraftComposer(props: {
       setError(
         sendError instanceof Error
           ? sendError.message
-          : 'Failed to send message'
+          : t('channelComposer.sendFailed')
       );
       throw sendError;
     }
@@ -79,7 +80,7 @@ export function DraftComposer(props: {
     } catch (sendError) {
       // `handleSend` shows its own failures above the composer and rethrows.
       if (error()) return;
-      setError('Failed to send message');
+      setError(t('channelComposer.sendFailed'));
       Telemetry.error(sendError, { surface: 'channel-compose' });
     }
   };

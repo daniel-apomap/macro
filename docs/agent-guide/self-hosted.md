@@ -33,6 +33,11 @@ are separate; the creation form does neither.
 Personal Email and Calendar connection settings refer employees to their
 administrator. Hosted Google and Outlook consent flows do not run on this build.
 
+In **Draft message** and **New call**, search for another employee by name
+or part of their email. Suggestions include the current team's roster even
+before you have messaged each other. A complete email can also be entered
+manually; that alone does not mean someone is on the roster.
+
 Use **Invite employee** for an existing workspace login to choose CRM
 access beside each address. Leave it unchecked for a member without Customers.
 Other invitation entry points default to no CRM access. When the employee

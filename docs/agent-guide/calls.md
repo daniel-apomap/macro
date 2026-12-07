@@ -239,6 +239,8 @@ started the call can change sharing; it never substitutes their email.
 An editable switch stays disabled while its change is pending.
 
 Below that threshold, medium-size Summary/Transcript tabs sit below the recording.
+If an ended call has a transcript but no saved summary, Summary says that none
+is available. A short test call can finish without producing a summary.
 The inline transcript list has no horizontal padding, aligning its row edges with
 the tabs and Summary. The tab selection and one mounted video/transcript survive resizing in either
 direction. Summary has an AI icon before its tab label and wide-pane heading;

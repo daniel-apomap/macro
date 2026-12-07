@@ -1,4 +1,5 @@
 import { useAgentDmRecipients } from '@app/features/agent-dms/agent-dm-recipients';
+import { t } from '@app/lib/i18n';
 import { channelListName } from '@channel/group-chat-name';
 import { buildPostMessageRequest, type InputSnapshot } from '@channel/Input';
 import { DraftComposer } from '@channel/Input/DraftComposer';
@@ -21,12 +22,14 @@ import { fireAndForget } from '@core/util/fireAndForget';
 import InfoIcon from '@icon/system/regular/info.svg';
 import { useCreateChannelMutation } from '@queries/channel/channels';
 import { useGetOrCreateDirectMessageMutation } from '@queries/channel/get-or-create-dm';
+import { useWorkspaceEmployeeOptions } from '@queries/contacts/workspace-employees';
 import { createEffect, createMemo, createSignal, on } from 'solid-js';
 
 export function ChannelCompose() {
   const [channelName, setChannelName] = createSignal<string>('');
 
   const agentOptions = ENABLE_AGENT_DMS ? useAgentDmRecipients() : () => [];
+  const employeeOptions = useWorkspaceEmployeeOptions();
   const messageRecipients = createMessageRecipients();
   const selectedRecipients = messageRecipients.selected;
   const selectedChannel = messageRecipients.selectedChannel;
@@ -69,27 +72,28 @@ export function ChannelCompose() {
       });
     }
     if (recipients.length === 0) {
-      return 'Draft message';
+      return t('channelComposer.draftTitle');
     } else if (recipients.length === 1) {
       const dmName = dmUserName();
-      return dmName ? `DM with ${dmName}` : 'Draft message';
+      return dmName
+        ? t('channelComposer.directMessageWith', { name: dmName })
+        : t('channelComposer.draftTitle');
     } else {
-      const names = recipients
-        .slice(0, 2)
-        .map((r) => {
-          if (r.kind === 'agent' || r.kind === 'channel') return r.data.name;
-          if (r.kind === 'user') {
-            return getDisplayName(tryMacroId(r.data.id));
-          }
-          return r.data.email || 'Unknown';
-        })
-        .filter(Boolean);
-
-      if (recipients.length > 2) {
-        return `Group chat with ${names.join(', ')}, and others`;
-      } else {
-        return `Group chat with ${names.join(' and ')}`;
-      }
+      const [first, second] = recipients.slice(0, 2).map((r) => {
+        const label =
+          r.kind === 'agent' || r.kind === 'channel'
+            ? r.data.name
+            : r.kind === 'user'
+              ? getDisplayName(tryMacroId(r.data.id))
+              : r.data.email;
+        return label || t('channelComposer.unknownRecipient');
+      });
+      return t(
+        recipients.length > 2
+          ? 'channelComposer.groupWithOthers'
+          : 'channelComposer.groupWithTwo',
+        { first, second }
+      );
     }
   });
 
@@ -101,7 +105,7 @@ export function ChannelCompose() {
     const recipients = selectedRecipients();
 
     if (recipients.length === 0) {
-      throw new Error('Please select at least one recipient');
+      throw new Error(t('channelComposer.selectRecipient'));
     }
 
     const destination = getDestinationFromOptions(recipients);
@@ -140,10 +144,7 @@ export function ChannelCompose() {
           referredFrom: 'launcher',
         },
       });
-      if (!sent)
-        throw new Error(
-          'Could not send your message. Your draft has been kept.'
-        );
+      if (!sent) throw new Error(t('channelComposer.sendFailed'));
       return;
     }
     if (
@@ -184,7 +185,9 @@ export function ChannelCompose() {
 
   const placeholder = createMemo(() => {
     const name = channelName() || (selectedChannel() && previewName());
-    return name ? `Send message to ${name}` : 'Send message';
+    return name
+      ? t('channelComposer.sendMessageTo', { name })
+      : t('channelComposer.sendMessage');
   });
 
   return (
@@ -195,7 +198,10 @@ export function ChannelCompose() {
           label={channelName() || previewName()}
           iconType="channel"
           badges={[
-            <SplitHeaderBadge text="draft" tooltip="This is a Draft Message" />,
+            <SplitHeaderBadge
+              text={t('channelComposer.draftBadge')}
+              tooltip={t('channelComposer.draftTitle')}
+            />,
           ]}
         />
       </SplitHeaderLeft>
@@ -219,15 +225,15 @@ export function ChannelCompose() {
               }}
             />
             <RecipientSelector<'user' | 'contact' | 'agent' | 'channel'>
-              options={agentOptions}
+              options={() => [...employeeOptions(), ...agentOptions()]}
               createSource={messageRecipients.createSource}
               selectedOptions={selectedRecipients()}
               setSelectedOptions={messageRecipients.select}
               full={messageRecipients.isFull()}
               placeholder={
                 ENABLE_AGENT_DMS
-                  ? 'To: People, agents, channels, or email addresses'
-                  : 'To: Macro users, channels, or email addresses'
+                  ? t('channelComposer.recipientsWithAgents')
+                  : t('channelComposer.recipients')
               }
               triedToSubmit={triedToSubmit}
               focusOnMount
@@ -235,12 +241,7 @@ export function ChannelCompose() {
             />
             <div class="mt-6 p-3 flex flex-row items-center border border-edge-muted text-ink-placeholder rounded-md">
               <InfoIcon class="shrink-0 size-8 mr-4 fill-edge" />
-              <p class="text-xs">
-                Send a Macro message to anyone. Share your files, tasks, emails;
-                you can <code>@mention</code> anything. If your message
-                recipient is not already a Macro user, they will receive an
-                email letting them know they received a message on Macro.
-              </p>
+              <p class="text-xs">{t('channelComposer.draftHint')}</p>
             </div>
           </div>
         </div>

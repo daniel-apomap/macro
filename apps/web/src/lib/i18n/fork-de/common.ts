@@ -51,6 +51,8 @@ export default {
   loadingPeople: 'Personen werden geladen',
   peopleUnavailable: 'Personen konnten nicht geladen werden',
   selectItem: 'Element auswählen',
+  selectRecipients: 'Empfänger auswählen',
+  cannotAddSelf: 'Sie können sich nicht selbst hinzufügen.',
   unread: 'Ungelesen',
   contactsAndCompanies: 'Kontakte und Unternehmen',
   loadingOptions: 'Optionen werden geladen…',

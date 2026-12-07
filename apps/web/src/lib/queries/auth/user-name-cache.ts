@@ -31,7 +31,8 @@ export const USER_NAME_CACHE_LIMITS = {
   idleEntries: 512,
   idleBytes: 512 * 1024,
   entryBytes: 16 * 1024,
-  batch: 500,
+  // The workspace-auth name directory accepts at most 200 IDs per request.
+  batch: import.meta.env.MODE === 'selfhost' ? 200 : 500,
   pending: 500,
   freshMs: 10 * 60_000,
   idleMs: 10 * 60_000,

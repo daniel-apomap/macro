@@ -1,6 +1,22 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  draftTitle: 'Nachrichtenentwurf',
+  draftBadge: 'Entwurf',
+  directMessageWith: 'Direktnachricht an {{name}}',
+  groupWithTwo: 'Gruppenchat mit {{first}} und {{second}}',
+  groupWithOthers:
+    'Gruppenchat mit {{first}}, {{second}} und weiteren Personen',
+  unknownRecipient: 'Unbekannt',
+  recipients: 'An: Macro-Nutzer, Kanäle oder E-Mail-Adressen',
+  recipientsWithAgents: 'An: Personen, Agenten, Kanäle oder E-Mail-Adressen',
+  draftHint:
+    'Teilen Sie Dateien, Aufgaben und E-Mails oder erwähnen Sie jemanden mit @. Wer Macro noch nicht nutzt, wird per E-Mail über Ihre Nachricht informiert.',
+  sendMessage: 'Nachricht senden',
+  sendMessageTo: 'Nachricht an {{name}} senden',
+  selectRecipient: 'Wählen Sie mindestens einen Empfänger aus.',
+  sendFailed:
+    'Die Nachricht konnte nicht gesendet werden. Ihr Entwurf bleibt erhalten.',
   addToMessage: 'Zur Nachricht hinzufügen',
   mention: 'Erwähnen',
   formatText: 'Text formatieren',

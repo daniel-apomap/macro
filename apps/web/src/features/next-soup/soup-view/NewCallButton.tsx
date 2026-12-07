@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { joinChannelCall } from '@channel/Call/join-channel-call';
 import { NewMeetingButton } from '@channel/Call/NewMeetingButton';
 import { RecipientSelector } from '@core/component/RecipientSelector';
@@ -12,6 +13,7 @@ import {
   useGetOrCreatePrivateChannelMutation,
 } from '@queries/channel/get-or-create-dm';
 import { useCombinedRecipientSource } from '@queries/contacts/recipient-source';
+import { useWorkspaceEmployeeOptions } from '@queries/contacts/workspace-employees';
 import { useNavigate } from '@solidjs/router';
 import { Button, Dialog, Surface } from '@ui';
 import { createSignal } from 'solid-js';
@@ -19,6 +21,7 @@ import { createSignal } from 'solid-js';
 export function NewCallButton(props: { presentation?: 'sidebar' | 'toolbar' }) {
   const navigate = useNavigate();
   const [isOpen, setIsOpen] = createSignal(false);
+  const employeeOptions = useWorkspaceEmployeeOptions(isOpen);
   const [selectedOptions, setSelectedOptions] = createSignal<
     WithCustomUserInput<'user' | 'contact' | 'channel'>[]
   >([]);
@@ -66,7 +69,7 @@ export function NewCallButton(props: { presentation?: 'sidebar' | 'toolbar' }) {
                 });
           channelId = result.channel_id;
         } catch {
-          toast.failure('Failed to create channel for call');
+          toast.failure(t('calls.createCallChannelFailed'));
           return;
         }
       }
@@ -76,7 +79,7 @@ export function NewCallButton(props: { presentation?: 'sidebar' | 'toolbar' }) {
       reset();
     } catch (err) {
       console.error('Failed to start call', err);
-      toast.failure('Failed to start call');
+      toast.failure(t('calls.startCallFailed'));
     } finally {
       setIsSubmitting(false);
     }
@@ -107,15 +110,16 @@ export function NewCallButton(props: { presentation?: 'sidebar' | 'toolbar' }) {
                   <XIcon class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
                 </Dialog.CloseButton>
                 <Dialog.Title as="span" class="text-sm font-medium p-0 m-0">
-                  New Call
+                  {t('calls.newCall')}
                 </Dialog.Title>
               </div>
               <div class="flex flex-col p-4 gap-4">
                 <RecipientSelector<'user' | 'contact' | 'channel'>
                   createSource={useCombinedRecipientSource}
+                  options={employeeOptions}
                   selectedOptions={selectedOptions()}
                   setSelectedOptions={setSelectedOptions}
-                  placeholder="To: Macro users or email addresses"
+                  placeholder={t('calls.recipients')}
                   triedToSubmit={triedToSubmit}
                   focusOnMount
                   triggerMode="input"
@@ -128,7 +132,9 @@ export function NewCallButton(props: { presentation?: 'sidebar' | 'toolbar' }) {
                     onClick={handleStartCall}
                   >
                     <PhoneCallIcon class="size-3.5" />
-                    {isSubmitting() ? 'Starting...' : 'Start Call'}
+                    {isSubmitting()
+                      ? t('calls.startingCall')
+                      : t('channelComposer.startCall')}
                   </Button>
                 </div>
               </div>

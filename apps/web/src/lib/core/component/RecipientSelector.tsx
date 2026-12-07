@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { CustomScrollbar } from '@core/component/CustomScrollbar';
 import { EntityIcon } from '@core/component/EntityIcon';
 import { HoverCard } from '@core/component/HoverCard';
@@ -454,7 +455,9 @@ export function RecipientSelector<K extends CombinedRecipientKind>(
   }
 
   const placeholderText = () => {
-    return props.selectedOptions.length === 0 ? 'Select recipients' : undefined;
+    return props.selectedOptions.length === 0
+      ? t('common.selectRecipients')
+      : undefined;
   };
 
   const userId = useUserId();
@@ -479,7 +482,7 @@ export function RecipientSelector<K extends CombinedRecipientKind>(
       if (inputEl) inputEl.value = '';
 
       setIsOpen(false);
-      return toast.failure('You cannot add yourself');
+      return toast.failure(t('common.cannotAddSelf'));
     }
 
     // We can only select one channel at a time

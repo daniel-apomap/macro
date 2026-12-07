@@ -1,4 +1,18 @@
 export default {
+  draftTitle: 'Draft message',
+  draftBadge: 'Draft',
+  directMessageWith: 'Direct message with {{name}}',
+  groupWithTwo: 'Group chat with {{first}} and {{second}}',
+  groupWithOthers: 'Group chat with {{first}}, {{second}}, and others',
+  unknownRecipient: 'Unknown',
+  recipients: 'To: Macro users, channels, or email addresses',
+  recipientsWithAgents: 'To: People, agents, channels, or email addresses',
+  draftHint:
+    'Send a message to anyone. Share files, tasks, and emails, or mention someone with @. If the recipient does not use Macro yet, they will receive an email about your message.',
+  sendMessage: 'Send message',
+  sendMessageTo: 'Send message to {{name}}',
+  selectRecipient: 'Please select at least one recipient.',
+  sendFailed: 'Could not send your message. Your draft has been kept.',
   addToMessage: 'Add to message',
   mention: 'Mention',
   formatText: 'Format text',

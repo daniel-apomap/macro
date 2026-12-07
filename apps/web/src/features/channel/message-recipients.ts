@@ -1,4 +1,5 @@
 import { selectConversationRecipients } from '@app/features/agent-dms/core/personas';
+import { t } from '@app/lib/i18n';
 import type { ReferredFrom } from '@components/app/split-layout/layoutManager';
 import type { CombinedRecipientItem, WithCustomUserInput } from '@core/user';
 import type { RecipientSourceInput } from '@core/user/recipient-source';
@@ -85,8 +86,7 @@ export function postToExistingChannel(
       parentSpan: Telemetry.captureContext(),
     });
     span.setAttr(`${args.span}.outcome`, sent ? 'sent' : 'failed');
-    if (!sent)
-      throw new Error('Could not send your message. Your draft has been kept.');
+    if (!sent) throw new Error(t('channelComposer.sendFailed'));
     return sent;
   });
 }
