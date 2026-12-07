@@ -24,16 +24,34 @@ What replaces the hosted dependencies (`services/email_service/src/selfhost.rs`)
 | KMS credential key | `IMAP_CREDENTIAL_CIPHER=sealed`: AES-256-GCM key file `IMAP_CREDENTIAL_KEYS` |
 | CloudFront attachment URLs, presigned uploads | `EMAIL_ATTACHMENT_URLS=service`: signed `/email/selfhost/files/…` and `/email/selfhost/uploads/…` on this service, objects in a private bucket |
 | PostHog `enable-imap-connections` | not used: links come only from the internal route |
+| SQS notification queue | `EMAIL_NOTIFICATION_INGRESS=in_app`: stored in MacroDB and pushed to open apps through the connection gateway, as DSS's in-app notifications |
+| deadsimple.email (agent teammates) | `AGENT_MAILBOXES_ENABLED=false`: never called |
+
+**Departures.** When an employee leaves the team, `workspace-auth` calls
+`POST /internal/workspace-employees/mail/disconnect`; `node main.mjs offboard`
+calls it too when `WORKSPACE_EMAIL_SERVICE_URL` and `INTERNAL_API_KEY` are
+set in the operator job (the email service admits only pods labelled
+`app: workspace-auth`; without that the call fails with a warning and the
+sweep below catches up). Every five minutes the API also disconnects any IMAP
+inbox whose owner has no saved connection (team removal deletes it) or whose
+address is blocked (offboarded). Disconnecting stops synchronization, removes
+the saved password and engine state, then purges the inbox and its
+`email_links` row, with everything keyed on it. The provider mailbox is not
+touched.
+
+**New-mail notifications** go to the inbox's owner (and anyone the owner
+shared the inbox with), stored with the notification service's tables and
+shown by the app's notification list (the
+[notifications](../notifications/README.md) component) and live through the
+connection gateway. The recipient's mutes, unsubscribes and per-type settings
+apply. There is no mobile push or email digest.
 
 ## Enable
 
 1. Migrations: `create_workspace_queue`, `workspace_managed_employees` and
    upstream's IMAP migrations (all in `crates/macro_db_client/migrations`).
-2. Login: a dedicated non-owner login (for example `pilot_email`). With
-   `ENVIRONMENT=prod` the pools are fixed upstream: the API holds up to 34
-   connections (20 service, 10 engine, 4 queue) and the workers up to 54
-   (15 shared, 25 backfill, 10 engine, 4 queue); minimums are 3 + 3 + 3.
-   Check the managed database's connection limit before installing. Run the
+2. Login: a dedicated non-owner login (for example `pilot_email`) with
+   `CONNECTION LIMIT 16` (the budget below plus room for a rollout). Run the
    [compatibility bootstrap](../upgrade/README.md#public-runtime-grants) for
    the new login, then as the migration owner:
 
@@ -73,6 +91,32 @@ What replaces the hosted dependencies (`services/email_service/src/selfhost.rs`)
 8. Existing saved connections: open each employee's **Mail and calendar** and
    save again, or have an operator call the internal route once per employee.
 
+## Connection budget
+
+Upstream sizes its pools for many replicas (with `ENVIRONMENT=prod` up to
+34 connections for the API and 54 for the workers). The component caps each
+pool per Deployment; `0` or unset keeps the upstream size:
+
+| Pool | Setting | API | Workers |
+| --- | --- | --- | --- |
+| Service (workers: shared by every worker loop) | `EMAIL_DB_MAX_CONNECTIONS` | 3 | 3 |
+| Backfill (CRM contact population) | `EMAIL_BACKFILL_DB_MAX_CONNECTIONS` | — | 1 |
+| IMAP engine | `IMAP_ENGINE_DB_MAX_CONNECTIONS` | 2 | 3 |
+| Postgres queues | `EMAIL_QUEUE_DB_MAX_CONNECTIONS` | 1 | 1 |
+| **Total** | | **6** | **8** |
+
+The worker engine needs at least 3: one held by LISTEN, one for account
+state loads (the engine sizes its load slots from the pool) and one for
+heartbeats, saves and cleanup. Fewer risks lost account leases. The worker
+loops (sync, drafts, commands, projection, lifecycle with four claims,
+settings, catch-up, parked-work recovery, CRM) each hold a connection only
+for one claim or write and then wait; with three connections they queue for
+up to sqlx's 30-second acquire timeout and retry on the next tick. Only one
+backfill and no Gmail or Outlook consumers run (`*_QUEUE_WORKERS`). The
+queue pool serves five pollers (two link-manager lanes, scheduled, backfill,
+stored-file deletes) that each claim once a second. Raise the shared pool if
+logs show pool acquire timeouts; a rollout briefly runs two pods of each.
+
 ## What the gateway does
 
 - `/email/…` reads use the read verifier, writes need the exact `Origin`;
@@ -102,15 +146,17 @@ the old synchronization stops.
 
 ## Gaps
 
-- **No new-mail notifications** (`NOTIFICATIONS_ENABLED=false`): upstream
-  sends them over the SQS notification queue, which has no consumer here.
+- **No mobile push or email notifications**; in-app only.
 - **Contacts, CRM contact lists and mail search** are not fed: their queues
   (`email_contacts`, `email_search_event`) keep messages in
   `workspace_queue` without a consumer. CRM company enrichment has no
   internet egress.
 - **Open attachment as document** (Drive copy) is not qualified.
-- **Removing a connection or offboarding** does not disconnect the inbox yet.
-- **Calendar** (CalDAV) is separate work.
+- **Calendar** (CalDAV) is separate work. For it, `CALDAV_ITIP_QUEUE=true`
+  enables `POST /internal/links/{linkId}/scheduling-messages` (send an iMIP
+  invitation, cancellation or reply from the employee's inbox) and queues
+  received `REQUEST`, `REPLY`, `CANCEL` and `COUNTER` messages on
+  `calendar_caldav_itip`. Keep it off until the calendar consumes that queue.
 
 ## Operate
 
@@ -121,7 +167,7 @@ SELECT queue, count(*), min(enqueued_at) FROM workspace_queue.messages
 WHERE queue LIKE 'email\_%' GROUP BY queue;
 -- Messages kept for consumers this installation does not run.
 DELETE FROM workspace_queue.messages
-WHERE queue IN ('email_contacts', 'email_search_event', 'email_notification_ingress');
+WHERE queue IN ('email_contacts', 'email_search_event');
 ```
 
 ## Rollback
