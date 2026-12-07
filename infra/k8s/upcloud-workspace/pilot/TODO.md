@@ -8,13 +8,12 @@ cluster's `pilot-release-overlay` records what is installed.
 The employee form verifies provider access. That alone does not populate
 Mail or Calendar.
 
-- **Mail:** upstream now ships an IMAP/SMTP engine (`crates/imap_engine`,
-  run by `email_service`). The pilot does not run `email_service`. To use it:
-  move its SQS queues to `pg_queue`, replace the KMS credential cipher with
-  a cluster-held key behind the engine's `CredentialCipher` port, serve
-  attachments without the CloudFront signer, add manifests and grants, and
-  let the employee form create the employee's IMAP inbox through an
-  internal, admin-authorized connect route.
+- **Mail:** the [mail component](../../self-host/mail/README.md) runs
+  upstream `email_service` IMAP-only (queues on `pg_queue`, a cluster-held
+  credential key, signed same-origin attachment URLs) and the employee form
+  creates each employee's inbox. The pilot does not install it yet; its
+  remaining gaps are in the
+  [design](../../../../docs/design/selfhost-imap-mail.md#what-remains).
 - **Calendar:** upstream supports Google and Microsoft only. CalDAV needs a
   new provider in `calendar_events` and a deployed `calendar_service`.
 

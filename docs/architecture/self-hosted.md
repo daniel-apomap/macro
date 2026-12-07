@@ -31,8 +31,10 @@ The installation's owner decided these; do not reopen them.
   exception: reuse the single company team's roster and roles. Only owners and
   admins configure employee mailbox and calendar connections; do not make
   employees connect their own accounts. Workspace-auth enrolls new employees and
-  stores verified EU provider credentials in `workspace_employees`. Provider
-  mailbox creation and upstream Mail/Calendar synchronization are not implemented.
+  stores verified EU provider credentials in `workspace_employees`. With the
+  [mail component](../../infra/k8s/self-host/mail/README.md) the email service
+  creates each employee's IMAP inbox from that saved connection. Provider
+  mailbox creation and Calendar synchronization are not implemented.
   When replacing a dependency, compare the same
   upstream request and expected data, including ordering and access changes.
 - **Never hide a missing feature.** Missing backends fail with errors; make
@@ -57,6 +59,9 @@ flowchart LR
   GW -->|"/agent-harness/, /cognition/, /scheduled-action/"| AG["workspace-agents (upstream agent harness)"]
   AG --> M[(Mistral API)]
   GW -->|/static-file/| SFS["workspace-static-files (upstream SFS)"]
+  GW -->|/email/| MAIL["workspace-email (upstream email service, IMAP only)"]
+  MAIL --> PG & OBJ
+  MAIL -->|IMAP, SMTP| PROV((EU mail providers))
   GW -->|"/unfurl/, /image-proxy/"| PRE["workspace-unfurl, workspace-image-proxy"]
   SFS --> PG & OBJ
   PRE -->|public addresses only| NET((Internet))

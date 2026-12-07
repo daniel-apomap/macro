@@ -51,6 +51,7 @@ overlay pins private registry digests and replica counts.
 | `workspace-livekit-auth`, ConfigMap `workspace-meeting-network` | calls | See [`meetings`](meetings/README.md). |
 | `workspace-ai-provider`, `workspace-agents-config`, `workspace-agents-secrets` | agents | See [`agents`](agents/README.md). |
 | `workspace-static-files-config` | static files | See [`static-files`](static-files/README.md). |
+| `workspace-email-config`, `workspace-email-secrets` | employee Mail | See [`mail`](mail/README.md). |
 | `workspace-call-recording`, `workspace-call-transcription` | optional call processing | See [`meetings`](meetings/README.md#optional-processing). |
 
 The Rust services read secret references from `MACRO_SECRETS_DIRECTORY`, a
@@ -106,6 +107,7 @@ missing service to Macro's cloud.
 | `/agent-harness/`, `/cognition/`, `/scheduled-action/` | `workspace-agents` | `agents` |
 | `/static-file/` | `workspace-static-files` | `static-files` |
 | `/unfurl/`, `/image-proxy/` | `workspace-unfurl`, `workspace-image-proxy` | `link-previews` |
+| `/email/` | `workspace-email` | `mail` |
 
 If another proxy fronts Nginx, trust forwarded IPs only from its addresses,
 or rate limits see one client.
@@ -142,5 +144,6 @@ for the optional EU mailbox connection key and network policy.
 | [`agents/`](agents/README.md) | component | Upstream agent harness on Mistral. |
 | [`static-files/`](static-files/README.md) | component | Upstream static file service on PostgreSQL. |
 | [`link-previews/`](link-previews/README.md) | component | Unfurl and image proxy. |
+| [`mail/`](mail/README.md) | component | Upstream email service, IMAP only: employees' admin-saved mailboxes in Mail. |
 | [`media-session/`](media-session/README.md) | shared | Session check for `<img>` and media requests. |
 | [`upgrade/`](upgrade/README.md) | tooling | Upstream sync, migration rehearsal and grant scripts. |
