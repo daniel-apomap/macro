@@ -1,4 +1,4 @@
-import { t } from '@app/lib/i18n';
+import { type PluralKey, type TranslationKey, t } from '@app/lib/i18n';
 import { isMobile } from '@core/mobile/isMobile';
 import { fireAndForget } from '@core/util/fireAndForget';
 import XIcon from '@icon/system/regular/x.svg';
@@ -51,6 +51,62 @@ const settings = z.object({
   loginPending: z.boolean(),
 });
 
+// workspace-auth answers in English; show its known messages in the interface
+// language and anything else as the generic failure.
+const SERVER_ERRORS = new Map<string, Exclude<TranslationKey, PluralKey>>([
+  ['Enter a first and last name', 'workspaceAdmin.employeeNameRequired'],
+  ['Invalid team', 'workspaceAdmin.employeeInvalidTeam'],
+  ['Cannot manage this employee', 'workspaceAdmin.employeeNotManageable'],
+  ['Employee membership changed', 'workspaceAdmin.employeeMembershipChanged'],
+  ['Employee changed', 'workspaceAdmin.employeeChanged'],
+  ['Invalid employee role or access', 'workspaceAdmin.employeeInvalidRole'],
+  [
+    'Only the owner can create an admin',
+    'workspaceAdmin.employeeAdminOwnerOnly',
+  ],
+  ['Employee already exists', 'workspaceAdmin.employeeExists'],
+  [
+    'The employee was created but login setup did not finish. Retry, or use Mail and calendar on their roster row.',
+    'workspaceAdmin.employeeLoginUnfinished',
+  ],
+  [
+    'Employee address is not available',
+    'workspaceAdmin.employeeAddressUnavailable',
+  ],
+  [
+    'Employee creation is not authorized',
+    'workspaceAdmin.employeeCreateForbidden',
+  ],
+  [
+    'Enter a provider-issued application password',
+    'workspaceAdmin.employeeAppPasswordRequired',
+  ],
+  [
+    'Invalid provider or calendar address',
+    'workspaceAdmin.employeeInvalidProvider',
+  ],
+  [
+    'Use the calendar collection URL from the selected EU provider',
+    'workspaceAdmin.employeeCalendarUrlProvider',
+  ],
+  [
+    'Inbox check failed. Check IMAP access and the mail app password.',
+    'workspaceAdmin.employeeInboxCheckFailed',
+  ],
+  [
+    'Outgoing mail check failed. Check SMTP access and the mail app password.',
+    'workspaceAdmin.employeeOutgoingCheckFailed',
+  ],
+  [
+    'Calendar check failed. Check the collection URL, app password and write permission.',
+    'workspaceAdmin.employeeCalendarCheckFailed',
+  ],
+  [
+    'Employee credential encryption is not configured',
+    'workspaceAdmin.employeeEncryptionMissing',
+  ],
+]);
+
 // Keep app passwords out of analytics, persisted query data and the mutation
 // cache. The only returned connection fields are the provider and calendar URL.
 async function request(path: string, method: string, body: object) {
@@ -65,9 +121,10 @@ async function request(path: string, method: string, body: object) {
   const data: unknown = await response.json();
   if (!response.ok) {
     const error = z.object({ message: z.string() }).safeParse(data);
-    throw new Error(
-      error.success ? error.data.message : t('workspaceAdmin.employeeFailed')
-    );
+    const key = error.success
+      ? SERVER_ERRORS.get(error.data.message)
+      : undefined;
+    throw new Error(t(key ?? 'workspaceAdmin.employeeFailed'));
   }
   return data;
 }

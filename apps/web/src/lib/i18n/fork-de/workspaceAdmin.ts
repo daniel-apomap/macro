@@ -9,6 +9,32 @@ export default {
   employeeLastName: 'Nachname',
   employeeFailed:
     'Einrichtung fehlgeschlagen. Prüfen Sie die Einstellungen und versuchen Sie es erneut.',
+  employeeNameRequired: 'Geben Sie einen Vor- und Nachnamen ein',
+  employeeInvalidTeam: 'Ungültiges Team',
+  employeeNotManageable: 'Sie können diese Person nicht verwalten',
+  employeeMembershipChanged:
+    'Die Teammitgliedschaft der Person hat sich geändert',
+  employeeChanged: 'Die Daten der Person wurden zwischenzeitlich geändert',
+  employeeInvalidRole: 'Ungültige Rolle oder ungültiger Zugriff',
+  employeeAdminOwnerOnly: 'Nur der Team-Inhaber kann Administratoren anlegen',
+  employeeExists: 'Diese Person ist bereits angelegt',
+  employeeLoginUnfinished:
+    'Die Person wurde angelegt, aber die Einrichtung der Anmeldung wurde nicht abgeschlossen. Versuchen Sie es erneut oder öffnen Sie „Postfach und Kalender“ in der Zeile der Person.',
+  employeeAddressUnavailable: 'Diese Adresse ist nicht verfügbar',
+  employeeCreateForbidden: 'Sie dürfen keine Mitarbeitenden anlegen',
+  employeeAppPasswordRequired:
+    'Geben Sie ein vom Anbieter ausgestelltes App-Passwort ein',
+  employeeInvalidProvider: 'Ungültiger Anbieter oder ungültige Kalenderadresse',
+  employeeCalendarUrlProvider:
+    'Verwenden Sie die CalDAV-Adresse des Kalenders vom ausgewählten EU-Anbieter',
+  employeeInboxCheckFailed:
+    'Prüfung des Posteingangs fehlgeschlagen. Prüfen Sie den IMAP-Zugriff und das App-Passwort für E-Mail.',
+  employeeOutgoingCheckFailed:
+    'Prüfung des Postausgangs fehlgeschlagen. Prüfen Sie den SMTP-Zugriff und das App-Passwort für E-Mail.',
+  employeeCalendarCheckFailed:
+    'Prüfung des Kalenders fehlgeschlagen. Prüfen Sie die Kalenderadresse, das App-Passwort und die Schreibberechtigung.',
+  employeeEncryptionMissing:
+    'Die Verschlüsselung der Zugangsdaten ist nicht eingerichtet',
   manageConnection: 'Postfach und Kalender',
   managedByAdministrator:
     'Die Administration Ihres Arbeitsbereichs verwaltet Ihr Postfach und Ihren Kalender unter „Mitarbeitende“.',

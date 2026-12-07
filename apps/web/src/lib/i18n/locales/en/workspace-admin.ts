@@ -8,6 +8,29 @@ export default {
   employeeEmailHint: 'Their login codes are sent to this address.',
   employeeLastName: 'Last name',
   employeeFailed: 'Employee setup failed. Check the settings and try again.',
+  employeeNameRequired: 'Enter a first and last name',
+  employeeInvalidTeam: 'Invalid team',
+  employeeNotManageable: 'Cannot manage this employee',
+  employeeMembershipChanged: 'Employee membership changed',
+  employeeChanged: 'Employee changed',
+  employeeInvalidRole: 'Invalid employee role or access',
+  employeeAdminOwnerOnly: 'Only the owner can create an admin',
+  employeeExists: 'Employee already exists',
+  employeeLoginUnfinished:
+    'The employee was created but login setup did not finish. Retry, or use Mail and calendar on their roster row.',
+  employeeAddressUnavailable: 'Employee address is not available',
+  employeeCreateForbidden: 'Employee creation is not authorized',
+  employeeAppPasswordRequired: 'Enter a provider-issued application password',
+  employeeInvalidProvider: 'Invalid provider or calendar address',
+  employeeCalendarUrlProvider:
+    'Use the calendar collection URL from the selected EU provider',
+  employeeInboxCheckFailed:
+    'Inbox check failed. Check IMAP access and the mail app password.',
+  employeeOutgoingCheckFailed:
+    'Outgoing mail check failed. Check SMTP access and the mail app password.',
+  employeeCalendarCheckFailed:
+    'Calendar check failed. Check the collection URL, app password and write permission.',
+  employeeEncryptionMissing: 'Employee credential encryption is not configured',
   manageConnection: 'Mail and calendar',
   managedByAdministrator:
     'Your workspace administrator manages your mailbox and calendar in Employees.',
