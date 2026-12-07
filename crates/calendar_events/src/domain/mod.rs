@@ -39,6 +39,9 @@ pub mod service;
 /// Composition of provider-specific calendar capabilities.
 pub mod providers;
 
+/// Self-hosted CalDAV calendars: codec, sync and scheduling policy.
+#[cfg(feature = "caldav")]
+pub mod caldav;
 /// Microsoft calendar synchronization policy and ports.
 #[cfg(feature = "outlook")]
 pub mod outlook;
