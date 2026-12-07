@@ -38,6 +38,45 @@ maybe_env_vars! {
     pub struct ImapTestEndpointMap;
     /// Local-only PEM trust root for the lab's TLS certificates.
     pub struct ImapTestTrustRootPem;
+    /// Self-hosted: secret name of the IMAP credential key file
+    /// (`IMAP_CREDENTIAL_CIPHER=sealed`).
+    pub struct ImapCredentialKeys;
+    /// Self-hosted: secret name of the key `workspace-auth` seals employee
+    /// connections with (`WORKSPACE_EMPLOYEE_MAIL=true`).
+    pub struct WorkspaceEmployeeCredentialKey;
+    /// Self-hosted: the workspace's https origin, for signed attachment URLs
+    /// (`EMAIL_ATTACHMENT_URLS=service`).
+    pub struct EmailPublicOrigin;
+}
+
+/// Self-hosted: transport for the SQS queues the email processes use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QueueBackend {
+    /// Amazon SQS (hosted).
+    Sqs,
+    /// `workspace_queue` in MacroDB.
+    Postgres,
+}
+
+/// Self-hosted: how the IMAP engine encrypts saved mailbox passwords.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CredentialCipherBackend {
+    /// AWS KMS, key `IMAP_CREDENTIAL_KMS_KEY_ID` (hosted).
+    Kms,
+    /// AES-256-GCM with the key file named by `IMAP_CREDENTIAL_KEYS`.
+    Sealed,
+}
+
+/// Self-hosted: where attachment download and draft upload URLs point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AttachmentUrls {
+    /// CloudFront signed URLs and presigned S3 uploads (hosted).
+    Cloudfront,
+    /// Signed URLs on this service under `EMAIL_PUBLIC_ORIGIN`.
+    Service,
 }
 
 #[derive(macro_config::MacroConfig)]
@@ -200,6 +239,22 @@ pub struct Config {
 
     /// Local IMAP lab trust root; refused outside the local environment.
     pub imap_test_trust_root_pem: ImapTestTrustRootPem,
+
+    /// Self-hosted settings (`crate::selfhost`); the defaults keep the
+    /// hosted behaviour.
+    #[macro_config_default(QueueBackend::Sqs)]
+    pub email_queue_backend: QueueBackend,
+    #[macro_config_default(CredentialCipherBackend::Kms)]
+    pub imap_credential_cipher: CredentialCipherBackend,
+    pub imap_credential_keys:
+        secretsmanager_client::OptionalLocalOrRemoteSecret<ImapCredentialKeys>,
+    #[macro_config_default(AttachmentUrls::Cloudfront)]
+    pub email_attachment_urls: AttachmentUrls,
+    pub email_public_origin: EmailPublicOrigin,
+    #[macro_config_default(false)]
+    pub workspace_employee_mail: bool,
+    pub workspace_employee_credential_key:
+        secretsmanager_client::OptionalLocalOrRemoteSecret<WorkspaceEmployeeCredentialKey>,
 }
 
 impl Config {

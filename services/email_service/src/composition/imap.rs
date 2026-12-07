@@ -6,7 +6,7 @@ use imap_engine::{
         service::{Engine, RuntimePorts, VerificationScopeKey},
     },
     outbound::{
-        crypto::KmsCipher,
+        crypto::{KmsCipher, SealedCredentialCipher},
         discovery::MailDiscovery,
         network::{Connector, LocalEndpoints},
         postgres::{PgConfigurationFeed, PgRepository},
@@ -66,15 +66,29 @@ async fn build(
     })?;
     let pool = engine_pool(config.macro_db_url.as_ref())?;
     let repository = Arc::new(PgRepository::new(pool.clone()));
-    let aws = macro_aws_config::get_macro_aws_config().await;
+    let cipher: Arc<dyn imap_engine::domain::ports::CredentialCipher> =
+        match config.imap_credential_cipher {
+            crate::selfhost::CredentialCipherBackend::Kms => {
+                let aws = macro_aws_config::get_macro_aws_config().await;
+                Arc::new(KmsCipher::new(
+                    aws_sdk_kms::Client::new(&aws),
+                    config.imap_credential_kms_key_id.to_string(),
+                ))
+            }
+            crate::selfhost::CredentialCipherBackend::Sealed => {
+                let keys = config.imap_credential_keys.as_str().ok_or_else(|| {
+                    anyhow::anyhow!("IMAP_CREDENTIAL_CIPHER=sealed needs IMAP_CREDENTIAL_KEYS")
+                })?;
+                Arc::new(SealedCredentialCipher::new(
+                    sealed_credentials::SealedCipher::from_secret_file(keys)?,
+                ))
+            }
+        };
     Ok(Arc::new(
         Engine::new(
             VerificationScopeKey::derive(config.internal_api_key.as_ref())?,
             repository.clone(),
-            Arc::new(KmsCipher::new(
-                aws_sdk_kms::Client::new(&aws),
-                config.imap_credential_kms_key_id.to_string(),
-            )),
+            cipher,
             Arc::new(ProtocolTransport::new(connector).with_settings(repository.clone())),
             tasks,
             shutdown,

@@ -134,6 +134,8 @@ pub struct MailAttachmentFiles {
     pub public_key_id: String,
     pub private_key: String,
     pub url_ttl_seconds: u64,
+    /// Self-hosted: sign same-origin URLs instead of CloudFront URLs.
+    pub signed_urls: Option<Arc<crate::selfhost::SignedUrls>>,
     pub dss: document_storage_service_client::DocumentStorageServiceClient,
     pub sfs: static_file_service_client::StaticFileServiceClient,
     pub properties: Arc<SystemPropertiesServiceImpl<PgSystemPropertiesRepository>>,
@@ -148,6 +150,11 @@ impl MailAttachmentFiles {
         )
     }
     fn url(&self, key: &str) -> Result<String, AttachmentError> {
+        if let Some(urls) = &self.signed_urls {
+            return urls
+                .download_url(key)
+                .map_err(|_| AttachmentError::Infrastructure);
+        }
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| AttachmentError::Infrastructure)?

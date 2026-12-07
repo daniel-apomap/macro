@@ -10,6 +10,8 @@ use std::str::FromStr;
 pub struct DraftAttachmentS3 {
     pub s3: s3_client::S3,
     pub bucket: String,
+    /// Self-hosted: upload through this service instead of a presigned URL.
+    pub signed_urls: Option<std::sync::Arc<crate::selfhost::SignedUrls>>,
 }
 impl DraftAttachmentStorage for DraftAttachmentS3 {
     async fn verify_upload(&self, attachment: &AttachmentDraft) -> Result<(), AttachmentError> {
@@ -32,6 +34,16 @@ impl DraftAttachmentStorage for DraftAttachmentS3 {
         content_type.mime_type().to_owned()
     }
     async fn upload_url(&self, attachment: &AttachmentDraft) -> Result<String, AttachmentError> {
+        if let Some(urls) = &self.signed_urls {
+            return urls
+                .upload_url(
+                    &attachment.s3_key,
+                    &attachment.sha,
+                    i64::from(attachment.size),
+                    &attachment.content_type,
+                )
+                .map_err(|_| AttachmentError::Infrastructure);
+        }
         self.s3
             .put_presigned_url(
                 &self.bucket,

@@ -185,6 +185,8 @@ pub(crate) type InvitationSvc = email::domain::invitations::InvitationService<
 
 #[derive(Clone, FromRef)]
 pub(crate) struct ApiContext {
+    /// Self-hosted surfaces; empty in hosted mode.
+    pub selfhost: crate::selfhost::SelfHost,
     pub imap_connections: Arc<ImapConnectionSvc>,
     pub gmail_push: Arc<GmailPushSvc>,
     pub agent_mailboxes: Arc<crate::composition::agent_mailboxes::AgentMailboxSvc>,

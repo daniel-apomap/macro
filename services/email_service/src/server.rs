@@ -62,7 +62,8 @@ async fn run_server() -> anyhow::Result<()> {
     let sfs_uploader_queue = macro_queues::SfsUploaderQueue::new();
     let link_manager_queue = macro_queues::LinkManagerQueue::new();
     let link_maintenance_queue = macro_queues::LinkMaintenanceQueue::new();
-    let sqs_client = sqs_client::SQS::new(macro_aws_config::sqs_client().await)
+    let queues = crate::selfhost::QueueTransport::new(&config)?;
+    let sqs_client = sqs_client::SQS::new(queues.client(macro_aws_config::sqs_client().await))
         .gmail_inbox_sync_queue(&gmail_inbox_sync_queue)
         .gmail_inbox_sync_retry_queue(&gmail_inbox_sync_retry_queue)
         .gmail_ops_queue(&gmail_ops_queue)
@@ -124,7 +125,7 @@ async fn run_server() -> anyhow::Result<()> {
     );
     let service_flags = crate::outlook_flags::posthog(&config)?;
     let contacts_ingress = std::sync::Arc::new(crate::composition::contacts_producer(
-        aws_sdk_sqs::Client::new(&aws_config),
+        queues.client(aws_sdk_sqs::Client::new(&aws_config)),
         macro_queues::ContactsQueue::new().to_string(),
         config.environment,
         service_flags.clone(),

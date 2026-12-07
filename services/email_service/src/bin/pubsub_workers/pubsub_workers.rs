@@ -63,6 +63,9 @@ async fn main() -> anyhow::Result<()> {
         .resolve_remote_secrets(env, &secretsmanager_client)
         .await
         .context("expected to be able to resolve config secrets")?;
+    // Every SQS client below follows `EMAIL_QUEUE_BACKEND` (self-hosted).
+    let queues = email_service::selfhost::QueueTransport::new(&config)?;
+    let sqs = |client: aws_sdk_sqs::Client| queues.client(client);
 
     let (min_connections, max_connections): (u32, u32) = match config.environment {
         Environment::Production => (3, 15),
@@ -109,7 +112,7 @@ async fn main() -> anyhow::Result<()> {
     let notification_queue = macro_queues::NotificationIngressQueue::new();
     let search_event_queue = macro_queues::SearchEventQueue::new();
 
-    let sqs_client = sqs_client::SQS::new(aws_sdk_sqs::Client::new(&gmail_queue_aws_config))
+    let sqs_client = sqs_client::SQS::new(sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)))
         .gmail_inbox_sync_queue(&gmail_inbox_sync_queue)
         .gmail_inbox_sync_retry_queue(&gmail_inbox_sync_retry_queue)
         .gmail_ops_queue(&gmail_ops_queue)
@@ -139,7 +142,7 @@ async fn main() -> anyhow::Result<()> {
     );
 
     let contacts_ingress = Arc::new(email_service::composition::contacts_producer(
-        aws_sdk_sqs::Client::new(&gmail_queue_aws_config),
+        sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
         contacts_queue.to_string(),
         config.environment,
         email_service::outlook_flags::posthog(&config)?,
@@ -149,7 +152,7 @@ async fn main() -> anyhow::Result<()> {
     // progress renews its visibility, so the rest of a batch would time out behind a long
     // mailbox purge and be processed again by another worker.
     let link_manager_worker = sqs_worker::SQSWorker::new(
-        aws_sdk_sqs::Client::new(&gmail_queue_aws_config),
+        sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
         link_manager_queue.to_string(),
         1,
         config.queue_wait_time_seconds,
@@ -157,14 +160,14 @@ async fn main() -> anyhow::Result<()> {
     // The maintenance lane gets consumers of its own, so the daily removal sweep's
     // purges never hold the consumer a person's removal waits for.
     let link_maintenance_worker = sqs_worker::SQSWorker::new(
-        aws_sdk_sqs::Client::new(&gmail_queue_aws_config),
+        sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
         link_maintenance_queue.to_string(),
         1,
         config.queue_wait_time_seconds,
     );
 
     let scheduled_worker = sqs_worker::SQSWorker::new(
-        aws_sdk_sqs::Client::new(&gmail_queue_aws_config),
+        sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
         email_scheduled_queue.to_string(),
         config.queue_max_messages,
         config.queue_wait_time_seconds,
@@ -174,7 +177,7 @@ async fn main() -> anyhow::Result<()> {
     let sfs_uploader_workers = (0..config.sfs_uploader_workers)
         .map(|_| {
             sqs_worker::SQSWorker::new(
-                aws_sdk_sqs::Client::new(&gmail_queue_aws_config),
+                sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
                 sfs_uploader_queue.to_string(),
                 config.queue_max_messages,
                 config.queue_wait_time_seconds,
@@ -184,7 +187,7 @@ async fn main() -> anyhow::Result<()> {
 
     #[cfg(feature = "sfs_delete")]
     let sfs_delete_worker = sqs_worker::SQSWorker::new(
-        aws_sdk_sqs::Client::new(&gmail_queue_aws_config),
+        sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
         sfs_delete_queue.to_string(),
         config.queue_max_messages,
         config.queue_wait_time_seconds,
@@ -193,7 +196,7 @@ async fn main() -> anyhow::Result<()> {
     let backfill_workers = (0..config.backfill_queue_workers)
         .map(|_| {
             sqs_worker::SQSWorker::new(
-                aws_sdk_sqs::Client::new(&gmail_queue_aws_config),
+                sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
                 backfill_queue.to_string(),
                 config.backfill_queue_max_messages,
                 config.queue_wait_time_seconds,
@@ -204,7 +207,7 @@ async fn main() -> anyhow::Result<()> {
     let crm_cleanup_workers = (0..config.crm_cleanup_queue_workers)
         .map(|_| {
             sqs_worker::SQSWorker::new(
-                aws_sdk_sqs::Client::new(&gmail_queue_aws_config),
+                sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
                 crm_cleanup_queue.to_string(),
                 config.crm_cleanup_queue_max_messages,
                 config.queue_wait_time_seconds,
@@ -215,7 +218,7 @@ async fn main() -> anyhow::Result<()> {
     let gmail_ops_workers = (0..config.gmail_ops_queue_workers)
         .map(|_| {
             sqs_worker::SQSWorker::new(
-                aws_sdk_sqs::Client::new(&gmail_queue_aws_config),
+                sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
                 gmail_ops_queue.to_string(),
                 config.gmail_ops_queue_max_messages,
                 config.queue_wait_time_seconds,
@@ -226,7 +229,7 @@ async fn main() -> anyhow::Result<()> {
     let gmail_ops_retry_workers = (0..config.gmail_ops_retry_queue_workers)
         .map(|_| {
             sqs_worker::SQSWorker::new(
-                aws_sdk_sqs::Client::new(&gmail_queue_aws_config),
+                sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
                 gmail_ops_retry_queue.to_string(),
                 config.gmail_ops_retry_queue_max_messages,
                 config.queue_wait_time_seconds,
@@ -237,7 +240,7 @@ async fn main() -> anyhow::Result<()> {
     let inbox_sync_workers = (0..config.inbox_sync_queue_workers)
         .map(|_| {
             sqs_worker::SQSWorker::new(
-                aws_sdk_sqs::Client::new(&gmail_queue_aws_config),
+                sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
                 gmail_inbox_sync_queue.to_string(),
                 config.inbox_sync_queue_max_messages,
                 config.queue_wait_time_seconds,
@@ -248,7 +251,7 @@ async fn main() -> anyhow::Result<()> {
     let inbox_sync_retry_workers = (0..config.inbox_sync_retry_queue_workers)
         .map(|_| {
             sqs_worker::SQSWorker::new(
-                aws_sdk_sqs::Client::new(&gmail_queue_aws_config),
+                sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
                 gmail_inbox_sync_retry_queue.to_string(),
                 config.inbox_sync_retry_queue_max_messages,
                 config.queue_wait_time_seconds,
@@ -277,7 +280,7 @@ async fn main() -> anyhow::Result<()> {
         .context("failed to connect to redis")?;
 
     let ingress_queue = SqsQueue::new(
-        aws_sdk_sqs::Client::new(&aws_config),
+        sqs(aws_sdk_sqs::Client::new(&aws_config)),
         notification_queue.to_string(),
     );
     let notification_ingress_service = Arc::new(SqsNotificationIngress {
@@ -535,6 +538,8 @@ async fn main() -> anyhow::Result<()> {
             storage: email_service::outbound::draft_attachment_storage::DraftAttachmentS3 {
                 s3: s3_client.clone(),
                 bucket: config.attachment_bucket.to_string(),
+                // Cleanup never issues upload URLs.
+                signed_urls: None,
             },
         },
         worker_cancellation_token.clone(),

@@ -8335,6 +8335,7 @@ dependencies = [
 name = "email_service"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm 0.10.3",
  "agent_correlation",
  "agent_credentials",
  "agent_mailbox",
@@ -8372,6 +8373,7 @@ dependencies = [
  "generic_email_domains",
  "gmail_client",
  "google_token",
+ "hmac 0.12.1",
  "html-escape",
  "http-body-util",
  "imap_engine",
@@ -8414,6 +8416,7 @@ dependencies = [
  "rootcause",
  "s3_client",
  "scraper",
+ "sealed_credentials",
  "secretsmanager_client",
  "serde",
  "serde_json",
@@ -8421,6 +8424,7 @@ dependencies = [
  "sqlx",
  "sqlx-core",
  "sqs_client",
+ "sqs_pg_connector",
  "sqs_worker",
  "static_file_service_client",
  "strum 0.27.2",
@@ -8445,6 +8449,7 @@ dependencies = [
  "uuid",
  "wiremock",
  "workspace-hack",
+ "zeroize",
 ]
 
 [[package]]

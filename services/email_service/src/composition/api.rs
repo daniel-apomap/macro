@@ -324,7 +324,9 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
             enrollment: crate::composition::imap_enrollment(&config)?,
         },
     );
+    let selfhost = crate::selfhost::compose(&config, db.clone(), engine.clone()).await?;
     Ok(ApiContext {
+        selfhost: selfhost.clone(),
         agent_mail_admin: Arc::new(crate::composition::agent_mailboxes::mail_admin(
             &config,
             agent_mailboxes.clone(),
@@ -402,6 +404,7 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
             storage: crate::outbound::draft_attachment_storage::DraftAttachmentS3 {
                 s3: s3_client.clone(),
                 bucket: config.attachment_bucket.to_string(),
+                signed_urls: selfhost.file_urls.clone(),
             },
         }),
         inbox_lifecycle: Arc::new(crate::composition::inbox_lifecycle(
@@ -500,6 +503,7 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
                     .as_ref()
                     .to_owned(),
                 url_ttl_seconds: config.email_service_presigned_url_ttl_secs,
+                signed_urls: selfhost.file_urls.clone(),
                 dss: dss_client.clone(),
                 sfs: sfs_client.clone(),
                 properties: system_properties_service.clone(),
@@ -513,6 +517,7 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
                 crate::outbound::draft_attachment_storage::DraftAttachmentS3 {
                     s3: s3_client.clone(),
                     bucket: config.attachment_bucket.to_string(),
+                    signed_urls: selfhost.file_urls.clone(),
                 },
             ),
         ),
@@ -521,6 +526,7 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
             storage: crate::outbound::draft_attachment_storage::DraftAttachmentS3 {
                 s3: s3_client.clone(),
                 bucket: config.attachment_bucket.to_string(),
+                signed_urls: selfhost.file_urls.clone(),
             },
             access: entity_access_service.as_ref().clone(),
         }),

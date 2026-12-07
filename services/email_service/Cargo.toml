@@ -96,6 +96,11 @@ sfs_map = []
 sfs_delete = []
 
 [dependencies]
+aes-gcm = { workspace = true }
+hmac = { workspace = true }
+sealed_credentials = { path = "../../crates/sealed_credentials" }
+sqs_pg_connector = { path = "../../crates/sqs_pg_connector" }
+zeroize = { workspace = true }
 async-trait = { workspace = true }
 imap_engine = { workspace = true }
 log = { workspace = true }

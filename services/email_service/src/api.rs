@@ -20,7 +20,7 @@ mod email;
 // Misc
 pub(crate) mod context;
 pub(crate) mod gmail;
-mod imap;
+pub(crate) mod imap;
 mod imap_settings;
 mod internal;
 mod middleware;
@@ -172,4 +172,5 @@ fn api_router(state: ApiContext) -> Router<ApiContext> {
         .merge(agent_mailbox::inbound::admin_router::mail_admin_router(
             mail_admin,
         ))
+        .merge(crate::selfhost::router())
 }
