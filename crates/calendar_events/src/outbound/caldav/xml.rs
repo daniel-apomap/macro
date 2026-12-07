@@ -230,7 +230,10 @@ impl Props {
         keep(&mut self.color, other.color);
         keep(&mut self.time_zone, other.time_zone);
         keep(&mut self.description, other.description);
-        keep(&mut self.current_user_principal, other.current_user_principal);
+        keep(
+            &mut self.current_user_principal,
+            other.current_user_principal,
+        );
         keep(&mut self.calendar_home_set, other.calendar_home_set);
         keep(&mut self.schedule_inbox, other.schedule_inbox);
         keep(&mut self.schedule_outbox, other.schedule_outbox);

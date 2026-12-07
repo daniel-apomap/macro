@@ -15,16 +15,16 @@ use super::models::{
 use super::ports::{CalendarProviderError, CalendarProviderErrorKind, CalendarRepository};
 use super::sync_progress::{CalendarsChange, SkippedOccurrence, SyncCheckpoint, SyncQueueDepth};
 
-/// Calendar data as iCalendar requests, replies and cancellations.
-pub mod itip;
 /// Recurrence expansion within the maintained window.
 pub mod expand;
-/// Lease-fenced durable sync of CalDAV collections.
-pub mod sync;
 /// The lossless content-line tree.
 pub mod ical;
+/// Calendar data as iCalendar requests, replies and cancellations.
+pub mod itip;
 /// Resources read as normalized events.
 pub mod normalize;
+/// Lease-fenced durable sync of CalDAV collections.
+pub mod sync;
 /// DATE, DATE-TIME, DURATION and `TZID` values.
 pub mod values;
 /// `VTIMEZONE` generation.

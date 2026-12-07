@@ -232,13 +232,8 @@ fn read_of(
     };
 
     let etag = resource.etag.as_ref().map(|tag| tag.as_str().to_owned());
-    let normalized = normalize::normalize_bytes(
-        &resource.body,
-        &resource.href,
-        etag.as_deref(),
-        ctx,
-        target,
-    );
+    let normalized =
+        normalize::normalize_bytes(&resource.body, &resource.href, etag.as_deref(), ctx, target);
     match normalized {
         Ok(Normalized::Event(event)) => {
             let event = *event;

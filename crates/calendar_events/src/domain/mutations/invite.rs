@@ -208,8 +208,7 @@ fn invite_refusal(
 ) -> CalendarMutationError {
     if !capabilities.rsvp {
         CalendarMutationError::NotAttendee
-    } else if !provider.guests_may_edit() || !(policy.can_modify || policy.can_invite_others)
-    {
+    } else if !provider.guests_may_edit() || !(policy.can_modify || policy.can_invite_others) {
         CalendarMutationError::GuestsCannotInvite
     } else {
         CalendarMutationError::GuestListHidden

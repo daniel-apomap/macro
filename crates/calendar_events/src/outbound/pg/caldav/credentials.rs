@@ -44,8 +44,7 @@ impl TryFrom<AccountStatusRow> for CalDavAccountStatus {
 }
 
 fn parse_scheduling_mode(value: &str) -> Result<SchedulingMode, Report> {
-    SchedulingMode::parse(value)
-        .ok_or_else(|| rootcause::report!("unknown CalDAV scheduling mode"))
+    SchedulingMode::parse(value).ok_or_else(|| rootcause::report!("unknown CalDAV scheduling mode"))
 }
 
 impl CalDavCredentialRepository for PgCalendarRepository {
@@ -271,7 +270,9 @@ impl CalDavCredentialRepository for PgCalendarRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(report)?;
-        rows.into_iter().map(CalDavAccountStatus::try_from).collect()
+        rows.into_iter()
+            .map(CalDavAccountStatus::try_from)
+            .collect()
     }
 }
 
@@ -391,10 +392,17 @@ impl CalDavWriteFactsReader for PgCalendarRepository {
         calendar_id: Uuid,
         href: &str,
     ) -> Result<Option<StoredMember>, Report> {
-        let row=sqlx::query!(r#"SELECT m.href,m.etag,m.ical_uid FROM calendars cal
+        let row = sqlx::query!(
+            r#"SELECT m.href,m.etag,m.ical_uid FROM calendars cal
             JOIN calendar_caldav_work w ON w.account_id=cal.account_id AND w.calendar_id=cal.id
             JOIN calendar_caldav_members m ON m.work_id=w.id AND m.href=$2
-            WHERE cal.id=$1"#,calendar_id,href).fetch_optional(&self.pool).await.map_err(report)?;
+            WHERE cal.id=$1"#,
+            calendar_id,
+            href
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(report)?;
         Ok(row.map(|row| StoredMember {
             href: row.href,
             etag: row.etag,
@@ -408,11 +416,17 @@ impl CalDavWriteFactsReader for PgCalendarRepository {
         ical_uid: &str,
     ) -> Result<Option<StoredMember>, Report> {
         // A UID several members hold resolves to one with a read ETag.
-        let row=sqlx::query!(r#"SELECT m.href,m.etag,m.ical_uid FROM calendars cal
+        let row = sqlx::query!(
+            r#"SELECT m.href,m.etag,m.ical_uid FROM calendars cal
             JOIN calendar_caldav_work w ON w.account_id=cal.account_id AND w.calendar_id=cal.id
             JOIN calendar_caldav_members m ON m.work_id=w.id
-            WHERE cal.id=$1 AND m.ical_uid=$2 ORDER BY m.etag IS NULL,m.href LIMIT 1"#,calendar_id,ical_uid)
-            .fetch_optional(&self.pool).await.map_err(report)?;
+            WHERE cal.id=$1 AND m.ical_uid=$2 ORDER BY m.etag IS NULL,m.href LIMIT 1"#,
+            calendar_id,
+            ical_uid
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(report)?;
         Ok(row.map(|row| StoredMember {
             href: row.href,
             etag: row.etag,

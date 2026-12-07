@@ -4,8 +4,8 @@ use super::changes::{counter, ops_after};
 use super::*;
 use crate::domain::caldav::{
     CalDavAccountFacts, CalDavCalendarLease, CalDavCalendarRepository, CalDavCollectionFacts,
-    CalDavCredentialRepository, CalDavFailureOutcome, CalDavItipOutbox, CalDavProgress,
-    CalDavRead, CalDavServerFeatures, CalDavWriteFactsReader, ChangeMode, CredentialState, Member,
+    CalDavCredentialRepository, CalDavFailureOutcome, CalDavItipOutbox, CalDavProgress, CalDavRead,
+    CalDavServerFeatures, CalDavWriteFactsReader, ChangeMode, CredentialState, Member,
     NewCredential, OutboxMessage, OutboxMethod, SchedulingMode, StoredGeneration, StoredMember,
 };
 use crate::domain::changes::CalendarChangeLogPruner;
@@ -23,7 +23,13 @@ const PRIMARY: &str = "/calendars/user/default/";
 
 async fn imap_link(pool: &PgPool, owner: &str) -> Uuid {
     let link = insert_link(pool, owner).await;
-    sqlx::query!("UPDATE email_links SET provider='IMAP',sync_generation=1,is_sync_active=true WHERE id=$1",link).execute(pool).await.unwrap();
+    sqlx::query!(
+        "UPDATE email_links SET provider='IMAP',sync_generation=1,is_sync_active=true WHERE id=$1",
+        link
+    )
+    .execute(pool)
+    .await
+    .unwrap();
     link
 }
 async fn managed(pool: &PgPool) -> (PgCalendarRepository, Uuid, String) {
@@ -119,7 +125,13 @@ async fn calendar(repo: &PgCalendarRepository, link: Uuid, owner: &str) -> CalDa
 }
 /// Make a work row due before every other.
 async fn make_due(pool: &PgPool, work_id: Uuid) {
-    sqlx::query!("UPDATE calendar_caldav_work SET next_run_at=now()-interval '1 hour' WHERE id=$1",work_id).execute(pool).await.unwrap();
+    sqlx::query!(
+        "UPDATE calendar_caldav_work SET next_run_at=now()-interval '1 hour' WHERE id=$1",
+        work_id
+    )
+    .execute(pool)
+    .await
+    .unwrap();
 }
 fn listed(members: &[(&str, &str)], fetch: &[&str]) -> CalDavProgress {
     CalDavProgress::Listed {
@@ -211,7 +223,13 @@ async fn sources(pool: &PgPool, calendar_id: Uuid) -> Vec<String> {
         .fetch_all(pool).await.unwrap()
 }
 async fn account_status(pool: &PgPool, link: Uuid) -> String {
-    sqlx::query_scalar!("SELECT sync_status FROM calendar_accounts WHERE email_link_id=$1",link).fetch_one(pool).await.unwrap()
+    sqlx::query_scalar!(
+        "SELECT sync_status FROM calendar_accounts WHERE email_link_id=$1",
+        link
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 fn calendar_id(lease: &CalDavCalendarLease) -> Uuid {
     lease.target.as_ref().unwrap().calendar_id
@@ -272,8 +290,13 @@ async fn storing_a_credential_creates_the_account_and_its_discovery(pool: PgPool
             changed: true
         })
     );
-    let generation = sqlx::query_scalar!("SELECT credential_generation FROM calendar_caldav_work WHERE account_id=$1",account.id)
-        .fetch_one(&pool).await.unwrap();
+    let generation = sqlx::query_scalar!(
+        "SELECT credential_generation FROM calendar_caldav_work WHERE account_id=$1",
+        account.id
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(generation, 2);
 
     // Only the inbox's owner, and only for an IMAP inbox.
@@ -302,7 +325,12 @@ async fn storing_a_credential_creates_the_account_and_its_discovery(pool: PgPool
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn an_imap_inbox_without_credentials_has_no_calendar(pool: PgPool) {
     let (repo, link, owner) = managed(&pool).await;
-    assert!(repo.list_visible_calendars(&owner).await.unwrap().is_empty());
+    assert!(
+        repo.list_visible_calendars(&owner)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     let health = repo.calendar_sync_health(&owner).await.unwrap();
     assert!(health.calendars.is_empty());
     assert!(health.unlisted_inboxes.is_empty());
@@ -319,7 +347,10 @@ async fn a_replaced_credential_fences_the_old_lease(pool: PgPool) {
     assert_eq!(lease.binding.grant_generation, 1);
     assert_eq!(lease.token_identity.provider, CalendarProvider::CalDav);
     assert_eq!(lease.context.link_email, lease.token_identity.email_address);
-    assert_eq!(lease.context.calendar_time_zone, Some(chrono_tz::Europe::Berlin));
+    assert_eq!(
+        lease.context.calendar_time_zone,
+        Some(chrono_tz::Europe::Berlin)
+    );
 
     // The administrator replaces the password while the old lease runs.
     assert_eq!(
@@ -376,10 +407,13 @@ async fn a_new_inbox_generation_or_a_stopped_inbox_fences_the_lease(pool: PgPool
     assert_eq!(rebound.binding.sync_generation, 2);
     repo.renew_caldav_calendar(&rebound).await.unwrap();
 
-    sqlx::query!("UPDATE email_links SET is_sync_active=false WHERE id=$1", link)
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query!(
+        "UPDATE email_links SET is_sync_active=false WHERE id=$1",
+        link
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert!(repo.renew_caldav_calendar(&rebound).await.is_err());
     assert!(claim(&repo).await.is_none());
     assert_eq!(account_status(&pool, link).await, "disabled");
@@ -436,7 +470,10 @@ async fn a_full_scan_prunes_what_it_did_not_list(pool: PgPool) {
             ..
         }
     ));
-    assert_eq!(sources(&pool, calendar_id(&lease)).await, ["/a.ics", "/b.ics"]);
+    assert_eq!(
+        sources(&pool, calendar_id(&lease)).await,
+        ["/a.ics", "/b.ics"]
+    );
     assert_eq!(account_status(&pool, link).await, "ready");
 
     // The token expired: a full scan keeps every copy until it finishes.
@@ -454,7 +491,10 @@ async fn a_full_scan_prunes_what_it_did_not_list(pool: PgPool) {
     repo.checkpoint_caldav_calendar(&scan, listed(&[("/a.ics", "e1")], &[]))
         .await
         .unwrap();
-    assert_eq!(sources(&pool, calendar_id(&lease)).await, ["/a.ics", "/b.ics"]);
+    assert_eq!(
+        sources(&pool, calendar_id(&lease)).await,
+        ["/a.ics", "/b.ics"]
+    );
     let finish = claim(&repo).await.unwrap();
     repo.checkpoint_caldav_calendar(&finish, CalDavProgress::Finish)
         .await
@@ -631,7 +671,11 @@ async fn two_rejected_logins_in_a_row_reject_the_credential(pool: PgPool) {
     assert_eq!(rediscovery.id, discovery.id);
     assert!(
         !repo
-            .fail_caldav_calendar(&rediscovery, CalendarProviderErrorKind::ReauthRequired, true)
+            .fail_caldav_calendar(
+                &rediscovery,
+                CalendarProviderErrorKind::ReauthRequired,
+                true
+            )
             .await
             .unwrap()
             .reauth_now
@@ -799,7 +843,12 @@ async fn the_itip_outbox_is_idempotent_per_id(pool: PgPool) {
     let claimed = repo.claim_itip(Uuid::now_v7(), 10).await.unwrap();
     assert_eq!(claimed.len(), 1);
     assert_eq!(claimed[0].message, message);
-    assert!(repo.claim_itip(Uuid::now_v7(), 10).await.unwrap().is_empty());
+    assert!(
+        repo.claim_itip(Uuid::now_v7(), 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     repo.fail_itip(&claimed[0], "permanent").await.unwrap();
     let failures = repo.delivery_failures(&owner).await.unwrap();
     assert_eq!(failures.len(), 1);
@@ -812,16 +861,30 @@ async fn the_itip_outbox_is_idempotent_per_id(pool: PgPool) {
             .await
             .unwrap()
     );
-    assert!(repo.retry_delivery_failure(&owner, message.id).await.unwrap());
+    assert!(
+        repo.retry_delivery_failure(&owner, message.id)
+            .await
+            .unwrap()
+    );
     let retried = repo.claim_itip(Uuid::now_v7(), 10).await.unwrap();
     assert_eq!(retried.len(), 1);
     repo.complete_itip(&retried[0]).await.unwrap();
     assert!(repo.delivery_failures(&owner).await.unwrap().is_empty());
-    assert!(repo.claim_itip(Uuid::now_v7(), 10).await.unwrap().is_empty());
+    assert!(
+        repo.claim_itip(Uuid::now_v7(), 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 
     // The change-log retention deletes it 30 days after it was sent.
-    sqlx::query!("UPDATE calendar_caldav_itip_outbox SET sent_at=now()-interval '31 days' WHERE id=$1",message.id)
-        .execute(&pool).await.unwrap();
+    sqlx::query!(
+        "UPDATE calendar_caldav_itip_outbox SET sent_at=now()-interval '31 days' WHERE id=$1",
+        message.id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     repo.prune_change_log(Utc::now() - Duration::days(30), 100)
         .await
         .unwrap();

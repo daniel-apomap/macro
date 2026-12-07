@@ -209,8 +209,7 @@ pub(super) async fn rescan_for_verification(
         return Ok(());
     };
     let rescan = restart
-        || (!work.full_scan
-            && !has_unstored_members(tx, work.id, account_id, calendar_id).await?);
+        || (!work.full_scan && !has_unstored_members(tx, work.id, account_id, calendar_id).await?);
     if rescan {
         reset_scan(tx, work.id).await?;
     }

@@ -7,9 +7,8 @@ use automatic_decline::{AutomaticDeclineProvider, AutomaticDeclineRepository};
 // Fork: the provider-neutral progress types live in `sync_progress`, shared
 // with the CalDAV sync; these aliases keep the Outlook names.
 pub use super::sync_progress::{
-    CalendarsChange as OutlookCalendarsChange, PageMember as OutlookPageMember,
-    SkippedOccurrence, SyncCheckpoint as OutlookCheckpoint,
-    SyncQueueDepth as OutlookQueueDepth, nearest_first,
+    CalendarsChange as OutlookCalendarsChange, PageMember as OutlookPageMember, SkippedOccurrence,
+    SyncCheckpoint as OutlookCheckpoint, SyncQueueDepth as OutlookQueueDepth, nearest_first,
 };
 use rootcause::Report;
 use uuid::Uuid;

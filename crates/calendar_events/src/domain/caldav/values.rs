@@ -255,11 +255,7 @@ fn zone_offsets(zone: Tz, year: i32) -> Vec<i32> {
         .into_iter()
         .filter_map(|month| NaiveDate::from_ymd_opt(year, month, 15))
         .filter_map(|date| date.and_hms_opt(12, 0, 0))
-        .map(|noon| {
-            zone.offset_from_utc_datetime(&noon)
-                .fix()
-                .local_minus_utc()
-        })
+        .map(|noon| zone.offset_from_utc_datetime(&noon).fix().local_minus_utc())
         .collect();
     offsets.sort_unstable();
     offsets.dedup();

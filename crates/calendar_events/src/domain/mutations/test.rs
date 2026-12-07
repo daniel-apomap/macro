@@ -724,9 +724,7 @@ impl FakeProvider {
             upsert.source = match upsert.source {
                 CalendarEventSource::Google(source)
                 | CalendarEventSource::Outlook(source)
-                | CalendarEventSource::CalDav(source) => {
-                    CalendarEventSource::Outlook(source)
-                }
+                | CalendarEventSource::CalDav(source) => CalendarEventSource::Outlook(source),
             };
         }
         upsert.source.details_mut().email_link_id = target.email_link_id;

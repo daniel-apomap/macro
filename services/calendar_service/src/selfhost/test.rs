@@ -18,13 +18,17 @@ fn provider_sets_parse_and_default_to_upstream() {
             caldav: true
         }
     );
-    assert_eq!(CalendarProviderSet::parse("teams"), CalendarProviderSet::default());
+    assert_eq!(
+        CalendarProviderSet::parse("teams"),
+        CalendarProviderSet::default()
+    );
 }
 
 #[test]
 fn scheduling_overrides_parse_per_origin() {
-    let overrides =
-        scheduling_overrides("https://calendar.example.org=server, https://dav.example.net/=client,https://x.example=auto,bad");
+    let overrides = scheduling_overrides(
+        "https://calendar.example.org=server, https://dav.example.net/=client,https://x.example=auto,bad",
+    );
 
     assert_eq!(
         overrides.get("https://calendar.example.org"),

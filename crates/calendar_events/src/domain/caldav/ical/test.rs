@@ -51,7 +51,10 @@ fn folded_lines_unfold_and_quoted_params_keep_their_delimiters() {
     assert_eq!(attendee.value, "mailto:jane@example.org");
     assert_eq!(
         event.property("X-UNKNOWN").unwrap().params,
-        vec![("X-PARAM".to_string(), vec!["a".to_string(), "b".to_string()])]
+        vec![(
+            "X-PARAM".to_string(),
+            vec!["a".to_string(), "b".to_string()]
+        )]
     );
     assert_eq!(event.children("X-VENDOR-THING").count(), 1);
 }

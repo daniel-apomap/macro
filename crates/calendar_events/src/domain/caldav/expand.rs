@@ -42,7 +42,11 @@ impl SeriesStart {
         match self {
             Self::AllDay(date) => format!("DTSTART;VALUE=DATE:{}", date.format(DATE_FORMAT)),
             Self::Zoned(local, zone) => {
-                format!("DTSTART;TZID={}:{}", zone.name(), local.format(LOCAL_FORMAT))
+                format!(
+                    "DTSTART;TZID={}:{}",
+                    zone.name(),
+                    local.format(LOCAL_FORMAT)
+                )
             }
             Self::Utc(instant) => format!("DTSTART:{}", instant.format(UTC_FORMAT)),
         }
@@ -79,11 +83,9 @@ impl SeriesStart {
             (Self::AllDay(_), IcalTime::Utc(instant)) => {
                 Some(instant.date_naive().format(DATE_FORMAT).to_string())
             }
-            (Self::Zoned(start, _), IcalTime::Date(date)) => Some(
-                date.and_time(start.time())
-                    .format(LOCAL_FORMAT)
-                    .to_string(),
-            ),
+            (Self::Zoned(start, _), IcalTime::Date(date)) => {
+                Some(date.and_time(start.time()).format(LOCAL_FORMAT).to_string())
+            }
             (Self::Zoned(_, zone), _) => Some(
                 instant(time)?
                     .with_timezone(zone)
@@ -186,10 +188,12 @@ fn rrule_value(value: &str, start: &SeriesStart) -> Result<String, Unreadable> {
             else {
                 return Ok(part.to_string());
             };
-            let time =
-                parse_time_value(until, None, false).ok_or_else(|| Unreadable::at("RRULE.UNTIL"))?;
+            let time = parse_time_value(until, None, false)
+                .ok_or_else(|| Unreadable::at("RRULE.UNTIL"))?;
             let until = match (start, time) {
-                (SeriesStart::AllDay(_), IcalTime::Date(date)) => date.format(DATE_FORMAT).to_string(),
+                (SeriesStart::AllDay(_), IcalTime::Date(date)) => {
+                    date.format(DATE_FORMAT).to_string()
+                }
                 (SeriesStart::AllDay(_), IcalTime::Utc(instant)) => {
                     instant.date_naive().format(DATE_FORMAT).to_string()
                 }

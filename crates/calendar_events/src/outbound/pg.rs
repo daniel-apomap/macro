@@ -341,7 +341,8 @@ struct VisibleCalendarRow {
 }
 
 fn visible_calendar(row: VisibleCalendarRow) -> VisibleCalendar {
-    let provider = CalendarProvider::from_account(&row.provider).unwrap_or(CalendarProvider::Google);
+    let provider =
+        CalendarProvider::from_account(&row.provider).unwrap_or(CalendarProvider::Google);
     let outlook = provider == CalendarProvider::Outlook;
     VisibleCalendar {
         provider,

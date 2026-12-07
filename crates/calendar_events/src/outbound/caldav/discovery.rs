@@ -9,8 +9,8 @@ use super::profiles;
 use super::xml::{
     MultiStatus, PROPFIND_COLLECTIONS, PROPFIND_PRINCIPAL, PROPFIND_PRINCIPAL_DETAILS, Props,
 };
-use crate::domain::calendar_color::CalendarColor;
 use crate::domain::caldav::{CalDavAccountFacts, CalDavCollectionFacts, CalDavServerFeatures};
+use crate::domain::calendar_color::CalendarColor;
 
 #[cfg(test)]
 mod test;
@@ -275,9 +275,9 @@ fn principal_in(listing: &MultiStatus, server: &ServerOrigin) -> Option<String> 
 fn own_props(listing: MultiStatus, server: &ServerOrigin, path: &str) -> Props {
     let wanted = slashed(path);
     let mut responses = listing.responses;
-    let position = responses.iter().position(|response| {
-        directory(server, &response.href).is_ok_and(|found| found == wanted)
-    });
+    let position = responses
+        .iter()
+        .position(|response| directory(server, &response.href).is_ok_and(|found| found == wanted));
     match position {
         Some(index) => responses
             .into_iter()

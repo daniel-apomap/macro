@@ -388,8 +388,7 @@ pub(crate) async fn disconnect(
     if ctx.selfhost.employee_mail.is_none() {
         return Err(EmployeeMailError::Disabled);
     }
-    let actor =
-        MacroUserIdStr::try_from(input.user_id).map_err(|_| EmployeeMailError::Invalid)?;
+    let actor = MacroUserIdStr::try_from(input.user_id).map_err(|_| EmployeeMailError::Invalid)?;
     disconnect_owner(&ctx, &actor).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -415,7 +414,11 @@ pub(crate) async fn reconcile(ctx: ApiContext, cancel: tokio_util::sync::Cancell
     }
 }
 
-#[tracing::instrument(name = "email.selfhost.employee_mail.reconcile", skip_all, err(Display))]
+#[tracing::instrument(
+    name = "email.selfhost.employee_mail.reconcile",
+    skip_all,
+    err(Display)
+)]
 async fn reconcile_once(ctx: &ApiContext) -> Result<(), EmployeeMailError> {
     let owners = sqlx::query_as!(
         UnmanagedOwner,
@@ -445,7 +448,10 @@ async fn reconcile_once(ctx: &ApiContext) -> Result<(), EmployeeMailError> {
         };
         let started = disconnect_owner(ctx, &actor).await?;
         if started > 0 {
-            tracing::info!(inboxes = started, "disconnected an unmanaged employee inbox");
+            tracing::info!(
+                inboxes = started,
+                "disconnected an unmanaged employee inbox"
+            );
         }
     }
     Ok(())

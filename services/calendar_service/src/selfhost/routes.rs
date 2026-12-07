@@ -121,11 +121,13 @@ pub(crate) async fn put_account<A: MacroAuthorizationService>(
         Err(RegisterError::Disabled) => {
             Err(ApiError(StatusCode::SERVICE_UNAVAILABLE, "caldav_disabled"))
         }
-        Err(error @ (RegisterError::Rejected
-        | RegisterError::Unreachable
-        | RegisterError::NotWritable
-        | RegisterError::Origin
-        | RegisterError::Provider)) => Err(ApiError(
+        Err(
+            error @ (RegisterError::Rejected
+            | RegisterError::Unreachable
+            | RegisterError::NotWritable
+            | RegisterError::Origin
+            | RegisterError::Provider),
+        ) => Err(ApiError(
             StatusCode::UNPROCESSABLE_ENTITY,
             match error {
                 RegisterError::Rejected => "caldav_rejected",

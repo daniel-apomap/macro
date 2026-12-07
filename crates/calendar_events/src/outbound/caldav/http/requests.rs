@@ -453,8 +453,15 @@ impl CalDavHttp {
     ) -> Result<PutOutcome, CalDavError> {
         let etag = resource.etag.as_ref().ok_or(CalDavError::Unsupported)?;
         let precondition = Precondition::Matches(etag);
-        self.put(server, auth, &resource.collection, &resource.href, precondition, ical)
-            .await
+        self.put(
+            server,
+            auth,
+            &resource.collection,
+            &resource.href,
+            precondition,
+            ical,
+        )
+        .await
     }
 
     /// Delete exactly the version `resource` was read at (`If-Match`); a

@@ -17,9 +17,9 @@ use crate::domain::capabilities::{GuestPolicy, ViewerCapabilities};
 use crate::domain::models::{
     AttendeeResponseStatus, CalendarAttendee, CalendarEvent, CalendarEventOverride,
     CalendarEventSource, CalendarEventUpsert, ConferenceProvider, EventReminderOverride,
-    EventReminders, EventStart, EventStatus, EventTransparency, EventType,
-    EventVisibility, ProviderCalendarTarget, ProviderEventSource, REMINDER_METHOD_EMAIL,
-    REMINDER_METHOD_POPUP, REMINDER_MINUTES_MAX,
+    EventReminders, EventStart, EventStatus, EventTransparency, EventType, EventVisibility,
+    ProviderCalendarTarget, ProviderEventSource, REMINDER_METHOD_EMAIL, REMINDER_METHOD_POPUP,
+    REMINDER_MINUTES_MAX,
 };
 use crate::domain::sync_progress::SkippedOccurrence;
 
@@ -123,8 +123,8 @@ pub fn normalize(
 ) -> Result<Normalized, Unreadable> {
     let events: Vec<&Component> = root.children("VEVENT").collect();
     if events.is_empty() {
-        let is_other = root.children("VTODO").next().is_some()
-            || root.children("VJOURNAL").next().is_some();
+        let is_other =
+            root.children("VTODO").next().is_some() || root.children("VJOURNAL").next().is_some();
         return if is_other {
             Ok(Normalized::NotAnEvent)
         } else {
@@ -193,7 +193,9 @@ pub fn normalize(
         overrides.push(CalendarEventOverride {
             reminders: Some(reminders(exception)),
             automatic_decline: None,
-            sequence: exception.value("SEQUENCE").and_then(|s| s.trim().parse().ok()),
+            sequence: exception
+                .value("SEQUENCE")
+                .and_then(|s| s.trim().parse().ok()),
             source_updated_at: updated_at(exception),
             recurrence_id: original.occurrence_key(),
             original_time: original,
@@ -348,7 +350,10 @@ pub fn series_times(
             let zone = resolver
                 .resolve(tzid, year_of(&dtstart))
                 .ok_or_else(|| Unreadable::at("DTSTART.TZID"))?;
-            (SeriesStart::Zoned(*local, zone), Some(zone.name().to_string()))
+            (
+                SeriesStart::Zoned(*local, zone),
+                Some(zone.name().to_string()),
+            )
         }
         IcalTime::Local(local, None) => (
             SeriesStart::Zoned(*local, floating_zone),
@@ -463,7 +468,11 @@ fn description(event: &Component) -> Option<String> {
 }
 
 fn status(event: &Component) -> EventStatus {
-    match event.value("STATUS").map(|s| s.trim().to_ascii_uppercase()).as_deref() {
+    match event
+        .value("STATUS")
+        .map(|s| s.trim().to_ascii_uppercase())
+        .as_deref()
+    {
         Some("TENTATIVE") => EventStatus::Tentative,
         Some("CANCELLED") => EventStatus::Cancelled,
         _ => EventStatus::Confirmed,
@@ -471,7 +480,11 @@ fn status(event: &Component) -> EventStatus {
 }
 
 fn visibility(event: &Component) -> EventVisibility {
-    match event.value("CLASS").map(|s| s.trim().to_ascii_uppercase()).as_deref() {
+    match event
+        .value("CLASS")
+        .map(|s| s.trim().to_ascii_uppercase())
+        .as_deref()
+    {
         Some("PUBLIC") => EventVisibility::Public,
         Some("PRIVATE") => EventVisibility::Private,
         Some("CONFIDENTIAL") => EventVisibility::Confidential,
@@ -480,7 +493,11 @@ fn visibility(event: &Component) -> EventVisibility {
 }
 
 fn transparency(event: &Component) -> EventTransparency {
-    match event.value("TRANSP").map(|s| s.trim().to_ascii_uppercase()).as_deref() {
+    match event
+        .value("TRANSP")
+        .map(|s| s.trim().to_ascii_uppercase())
+        .as_deref()
+    {
         Some("TRANSPARENT") => EventTransparency::Transparent,
         _ => EventTransparency::Opaque,
     }
@@ -577,7 +594,11 @@ fn reminders(event: &Component) -> EventReminders {
         if minutes > REMINDER_MINUTES_MAX {
             continue;
         }
-        let method = match alarm.value("ACTION").map(|a| a.trim().to_ascii_uppercase()).as_deref() {
+        let method = match alarm
+            .value("ACTION")
+            .map(|a| a.trim().to_ascii_uppercase())
+            .as_deref()
+        {
             Some("EMAIL") => REMINDER_METHOD_EMAIL,
             Some("DISPLAY" | "AUDIO") => REMINDER_METHOD_POPUP,
             _ => continue,
@@ -604,18 +625,17 @@ fn conference(event: &Component) -> (Option<String>, Option<ConferenceProvider>)
         .chain(event.properties_named("X-GOOGLE-CONFERENCE"))
         .chain(event.properties_named("X-MICROSOFT-SKYPETEAMSMEETINGURL"))
         .map(|property| property.value.trim().to_string())
-        .chain(event.properties_named("URL").map(|p| p.value.trim().to_string()))
         .chain(
             event
-                .text("LOCATION")
-                .into_iter()
-                .flat_map(|location| {
-                    location
-                        .split_whitespace()
-                        .map(str::to_string)
-                        .collect::<Vec<_>>()
-                }),
-        );
+                .properties_named("URL")
+                .map(|p| p.value.trim().to_string()),
+        )
+        .chain(event.text("LOCATION").into_iter().flat_map(|location| {
+            location
+                .split_whitespace()
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        }));
     for candidate in candidates {
         let Some(url) = https_url(&candidate) else {
             continue;

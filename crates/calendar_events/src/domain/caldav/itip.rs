@@ -300,7 +300,9 @@ fn request_object(root: &Component) -> Component {
 /// `CANCEL` of the series, or of one instance when `instance` names its
 /// `RECURRENCE-ID`.
 fn cancel_object(root: &Component, instance: Option<&Property>) -> Component {
-    let mut event = main_event(root).map(mailed).unwrap_or_else(|| Component::new("VEVENT"));
+    let mut event = main_event(root)
+        .map(mailed)
+        .unwrap_or_else(|| Component::new("VEVENT"));
     event.remove("STATUS");
     event
         .properties
@@ -358,8 +360,16 @@ fn describe_time(root: &Component, ctx: &NormalizeContext) -> String {
     match super::normalize::series_times(event, &resolver, ctx) {
         Ok(times) => {
             let start = super::expand::first_instant(&times.start);
-            match (&times.start, times.time_zone.as_deref().and_then(|z| z.parse::<chrono_tz::Tz>().ok())) {
-                (super::expand::SeriesStart::AllDay(date), _) => date.format("%a %b %-d, %Y").to_string(),
+            match (
+                &times.start,
+                times
+                    .time_zone
+                    .as_deref()
+                    .and_then(|z| z.parse::<chrono_tz::Tz>().ok()),
+            ) {
+                (super::expand::SeriesStart::AllDay(date), _) => {
+                    date.format("%a %b %-d, %Y").to_string()
+                }
                 (_, Some(zone)) => format!(
                     "{} ({})",
                     start.with_timezone(&zone).format("%a %b %-d, %Y %H:%M"),
@@ -423,7 +433,10 @@ pub fn apply_inbound(
 
     match method.as_str() {
         "REPLY" => {
-            if !stored_organizer.as_deref().is_some_and(|o| ctx.normalize.is_self(o)) {
+            if !stored_organizer
+                .as_deref()
+                .is_some_and(|o| ctx.normalize.is_self(o))
+            {
                 return InboundOutcome::Ignore("not the organizer's copy");
             }
             let Some(attendee) = incoming.property("ATTENDEE") else {
@@ -439,7 +452,10 @@ pub fn apply_inbound(
             if incoming_sequence < stored_sequence {
                 return InboundOutcome::Ignore("outdated reply");
             }
-            let partstat = attendee.param("PARTSTAT").unwrap_or("NEEDS-ACTION").to_string();
+            let partstat = attendee
+                .param("PARTSTAT")
+                .unwrap_or("NEEDS-ACTION")
+                .to_string();
             let mut tree = stored.clone();
             let mut applied = false;
             for event in tree.components.iter_mut().filter(|c| c.name == "VEVENT") {

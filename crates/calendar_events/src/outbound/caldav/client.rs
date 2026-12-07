@@ -10,7 +10,9 @@
 use chrono::Utc;
 use uuid::Uuid;
 
-use super::http::{CalDavAuth, CalDavError, CalDavHttp, Fetched, FetchedResource, ResourceRef, ServerOrigin};
+use super::http::{
+    CalDavAuth, CalDavError, CalDavHttp, Fetched, FetchedResource, ResourceRef, ServerOrigin,
+};
 use super::reader::provider_error;
 use crate::domain::caldav::ical::{self, Component};
 use crate::domain::caldav::normalize::{Normalized, normalize_bytes};
@@ -27,8 +29,8 @@ use crate::domain::models::{
     CalendarEventPatch, CalendarEventUpsert, ProviderCalendarTarget,
 };
 use crate::domain::ports::{
-    CalendarMutationProvider, CalendarProviderError, CalendarProviderErrorKind,
-    CalendarRsvpScope, CalendarUpdateScope, ProviderImportOutcome, ProviderInstanceUpdateOutcome,
+    CalendarMutationProvider, CalendarProviderError, CalendarProviderErrorKind, CalendarRsvpScope,
+    CalendarUpdateScope, ProviderImportOutcome, ProviderInstanceUpdateOutcome,
     ProviderInviteOutcome, ProviderRsvpOutcome, ProviderSeriesMutationOutcome,
 };
 
@@ -208,14 +210,20 @@ impl<F: CalDavWriteFactsReader, O: CalDavItipOutbox> CalDavClient<F, O> {
             let body = ical::serialize(&after);
             match self
                 .http
-                .put_if_match(&session.server, &session.auth, &read.resource, body.as_bytes())
+                .put_if_match(
+                    &session.server,
+                    &session.auth,
+                    &read.resource,
+                    body.as_bytes(),
+                )
                 .await
             {
                 Ok(_) => {
                     let Some((upsert, stored)) = self.echo(session, href).await? else {
                         return Ok(None);
                     };
-                    self.queue_itip(session, Some(&before), Some(&stored)).await?;
+                    self.queue_itip(session, Some(&before), Some(&stored))
+                        .await?;
                     return Ok(Some((upsert, before, stored)));
                 }
                 Err(CalDavError::Conflict) if attempt == 0 => {
@@ -284,7 +292,12 @@ impl<F: CalDavWriteFactsReader, O: CalDavItipOutbox> CalDavClient<F, O> {
         if !session.facts.features.stable_put_href && session.facts.features.sync_collection {
             let page = self
                 .http
-                .sync_collection(&session.server, &session.auth, session.collection(), before_token)
+                .sync_collection(
+                    &session.server,
+                    &session.auth,
+                    session.collection(),
+                    before_token,
+                )
                 .await
                 .map_err(provider_error)?;
             candidates.extend(page.members.into_iter().map(|member| member.href));
@@ -296,7 +309,12 @@ impl<F: CalDavWriteFactsReader, O: CalDavItipOutbox> CalDavClient<F, O> {
             }
             let fetched = match self
                 .http
-                .get(&session.server, &session.auth, session.collection(), &candidate)
+                .get(
+                    &session.server,
+                    &session.auth,
+                    session.collection(),
+                    &candidate,
+                )
                 .await
             {
                 Ok(Fetched::Found(fetched)) => fetched,
@@ -322,21 +340,26 @@ impl<F: CalDavWriteFactsReader, O: CalDavItipOutbox> CalDavClient<F, O> {
         let href = format!("{}{name}", session.collection());
         // Without stable hrefs the stored copy is found among what a sync
         // listing shows as new, so take the token before writing.
-        let before_token = if !session.facts.features.stable_put_href
-            && session.facts.features.sync_collection
-        {
-            self.http
-                .sync_collection(&session.server, &session.auth, session.collection(), None)
-                .await
-                .map_err(provider_error)?
-                .token
-        } else {
-            None
-        };
+        let before_token =
+            if !session.facts.features.stable_put_href && session.facts.features.sync_collection {
+                self.http
+                    .sync_collection(&session.server, &session.auth, session.collection(), None)
+                    .await
+                    .map_err(provider_error)?
+                    .token
+            } else {
+                None
+            };
         let body = ical::serialize(tree);
         let location = match self
             .http
-            .put_new(&session.server, &session.auth, session.collection(), name, body.as_bytes())
+            .put_new(
+                &session.server,
+                &session.auth,
+                session.collection(),
+                name,
+                body.as_bytes(),
+            )
             .await
         {
             Ok(outcome) => outcome.location,
@@ -345,7 +368,13 @@ impl<F: CalDavWriteFactsReader, O: CalDavItipOutbox> CalDavClient<F, O> {
             Err(error) => return Err(provider_error(error)),
         };
         let Some(fetched) = self
-            .locate(session, &href, location.as_deref(), uid, before_token.as_deref())
+            .locate(
+                session,
+                &href,
+                location.as_deref(),
+                uid,
+                before_token.as_deref(),
+            )
             .await?
         else {
             return Err(transient(
@@ -393,7 +422,12 @@ impl<F: CalDavWriteFactsReader, O: CalDavItipOutbox> CalDavClient<F, O> {
                 let body = ical::serialize(&tree);
                 match self
                     .http
-                    .put_if_match(&session.server, &session.auth, &read.resource, body.as_bytes())
+                    .put_if_match(
+                        &session.server,
+                        &session.auth,
+                        &read.resource,
+                        body.as_bytes(),
+                    )
                     .await
                 {
                     Ok(_) => Ok("applied"),
@@ -493,8 +527,8 @@ impl<F: CalDavWriteFactsReader, O: CalDavItipOutbox> CalendarMutationProvider
             email: session.facts.context.link_email.clone(),
             name: session.facts.display_name.clone(),
         };
-        let tree = write::new_resource(draft, &uid, &organizer, &session.context())
-            .map_err(refusal)?;
+        let tree =
+            write::new_resource(draft, &uid, &organizer, &session.context()).map_err(refusal)?;
         self.create(&session, &format!("macro-{key}.ics"), &uid, &tree)
             .await
     }

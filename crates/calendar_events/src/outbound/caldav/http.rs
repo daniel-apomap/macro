@@ -427,11 +427,7 @@ async fn bounded_body(mut response: Response, limit: usize) -> Result<Vec<u8>, C
         return Err(CalDavError::Unsupported);
     }
     let mut body = Vec::new();
-    while let Some(bytes) = response
-        .chunk()
-        .await
-        .map_err(|_| CalDavError::Transient)?
-    {
+    while let Some(bytes) = response.chunk().await.map_err(|_| CalDavError::Transient)? {
         if bytes.len() > limit - body.len() {
             return Err(CalDavError::Unsupported);
         }

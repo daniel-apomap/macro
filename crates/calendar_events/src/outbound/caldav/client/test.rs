@@ -192,7 +192,9 @@ fn stored_event(uid: &str, guests: &[&str]) -> String {
         "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nDTSTART:20260310T080000Z\r\nDTEND:20260310T090000Z\r\nSUMMARY:Plan\r\nORGANIZER:mailto:ana@example.org\r\n"
     );
     for guest in guests {
-        text.push_str(&format!("ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:{guest}\r\n"));
+        text.push_str(&format!(
+            "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:{guest}\r\n"
+        ));
     }
     text.push_str("END:VEVENT\r\nEND:VCALENDAR\r\n");
     text
@@ -237,7 +239,10 @@ async fn create_puts_if_none_match_and_echoes_the_stored_copy_queueing_invites_i
 
     assert_eq!(upsert.event.ical_uid, uid);
     assert_eq!(upsert.source.details().provider_event_id, href);
-    assert_eq!(upsert.source.details().provider_etag.as_deref(), Some("\"2\""));
+    assert_eq!(
+        upsert.source.details().provider_etag.as_deref(),
+        Some("\"2\"")
+    );
     let queued = outbox.0.lock().unwrap();
     assert_eq!(queued.len(), 1);
     assert_eq!(queued[0].method, OutboxMethod::Request);
@@ -314,7 +319,11 @@ async fn a_second_conflict_gives_up_instead_of_overwriting() {
         .expect(2)
         .mount(&server)
         .await;
-    let (client, _) = client(&server, SchedulingMode::Server, vec![member("/cal/a.ics", "a")]);
+    let (client, _) = client(
+        &server,
+        SchedulingMode::Server,
+        vec![member("/cal/a.ics", "a")],
+    );
     let patch = CalendarEventPatch {
         title: Some("Renamed".into()),
         ..CalendarEventPatch::default()
@@ -345,7 +354,11 @@ async fn a_resource_whose_uid_differs_from_the_stored_one_is_never_deleted() {
         .expect(0)
         .mount(&server)
         .await;
-    let (client, _) = client(&server, SchedulingMode::Server, vec![member("/cal/a.ics", "a")]);
+    let (client, _) = client(
+        &server,
+        SchedulingMode::Server,
+        vec![member("/cal/a.ics", "a")],
+    );
 
     let error = client
         .delete_event(AUTH, &target(), "/cal/a.ics")
@@ -374,7 +387,11 @@ async fn deleting_a_matched_resource_sends_if_match_and_cancels_for_guests() {
         .expect(1)
         .mount(&server)
         .await;
-    let (client, outbox) = client(&server, SchedulingMode::Client, vec![member("/cal/a.ics", "a")]);
+    let (client, outbox) = client(
+        &server,
+        SchedulingMode::Client,
+        vec![member("/cal/a.ics", "a")],
+    );
 
     client
         .delete_event(AUTH, &target(), "/cal/a.ics")

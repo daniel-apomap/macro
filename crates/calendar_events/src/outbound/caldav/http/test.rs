@@ -36,7 +36,11 @@ fn origins_accept_only_bare_https_unless_the_lab_allows_http() {
 #[test]
 fn server_of_refuses_other_origins_and_userinfo() {
     let origins = AllowedOrigins::parse("https://dav.example.org", false).unwrap();
-    assert!(origins.server_of("https://dav.example.org/caldav/1/events/").is_ok());
+    assert!(
+        origins
+            .server_of("https://dav.example.org/caldav/1/events/")
+            .is_ok()
+    );
     assert_eq!(
         origins.server_of("https://evil.example.org/caldav/"),
         Err(CalDavError::Address)
@@ -60,7 +64,11 @@ fn paths_reject_traversal_and_encoded_delimiters() {
         server.path_of("https://dav.example.org/cal/a.ics").unwrap(),
         "/cal/a.ics"
     );
-    assert!(server.path_of("https://other.example.org/cal/a.ics").is_err());
+    assert!(
+        server
+            .path_of("https://other.example.org/cal/a.ics")
+            .is_err()
+    );
     assert!(server.path_of("/cal/a%2Fb.ics").is_err());
     assert!(server.path_of("/cal/a%25.ics").is_err());
     assert!(server.path_of("/cal/a.ics?x=1").is_err());
@@ -86,10 +94,18 @@ fn only_strong_etags_are_kept() {
 fn statuses_map_by_what_was_addressed() {
     let headers = HeaderMap::new();
     let kind = |status, addressed, body: &[u8]| {
-        classify(StatusCode::from_u16(status).unwrap(), &headers, addressed, body)
+        classify(
+            StatusCode::from_u16(status).unwrap(),
+            &headers,
+            addressed,
+            body,
+        )
     };
     assert_eq!(kind(401, Addressed::Member, b""), CalDavError::Unauthorized);
-    assert_eq!(kind(403, Addressed::Collection, b""), CalDavError::Forbidden);
+    assert_eq!(
+        kind(403, Addressed::Collection, b""),
+        CalDavError::Forbidden
+    );
     assert_eq!(
         kind(
             403,
@@ -98,13 +114,25 @@ fn statuses_map_by_what_was_addressed() {
         ),
         CalDavError::SyncTokenExpired
     );
-    assert_eq!(kind(409, Addressed::Collection, b""), CalDavError::SyncTokenExpired);
-    assert_eq!(kind(404, Addressed::Collection, b""), CalDavError::CollectionGone);
-    assert_eq!(kind(410, Addressed::Collection, b""), CalDavError::CollectionGone);
+    assert_eq!(
+        kind(409, Addressed::Collection, b""),
+        CalDavError::SyncTokenExpired
+    );
+    assert_eq!(
+        kind(404, Addressed::Collection, b""),
+        CalDavError::CollectionGone
+    );
+    assert_eq!(
+        kind(410, Addressed::Collection, b""),
+        CalDavError::CollectionGone
+    );
     assert_eq!(kind(404, Addressed::Member, b""), CalDavError::Missing);
     assert_eq!(kind(412, Addressed::Member, b""), CalDavError::Conflict);
     assert_eq!(kind(502, Addressed::Member, b""), CalDavError::Transient);
-    assert_eq!(kind(301, Addressed::Member, b""), CalDavError::Redirect(None));
+    assert_eq!(
+        kind(301, Addressed::Member, b""),
+        CalDavError::Redirect(None)
+    );
     assert_eq!(kind(400, Addressed::Member, b""), CalDavError::Refused);
 }
 
@@ -113,12 +141,22 @@ fn retry_after_is_clamped_to_fifteen_minutes() {
     let mut headers = HeaderMap::new();
     headers.insert(RETRY_AFTER, HeaderValue::from_static("120"));
     assert_eq!(
-        classify(StatusCode::TOO_MANY_REQUESTS, &headers, Addressed::Member, b""),
+        classify(
+            StatusCode::TOO_MANY_REQUESTS,
+            &headers,
+            Addressed::Member,
+            b""
+        ),
         CalDavError::Throttled(Some(Duration::from_secs(120)))
     );
     headers.insert(RETRY_AFTER, HeaderValue::from_static("86400"));
     assert_eq!(
-        classify(StatusCode::SERVICE_UNAVAILABLE, &headers, Addressed::Member, b""),
+        classify(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &headers,
+            Addressed::Member,
+            b""
+        ),
         CalDavError::Throttled(Some(Duration::from_secs(900)))
     );
 }

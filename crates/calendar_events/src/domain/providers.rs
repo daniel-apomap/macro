@@ -26,9 +26,7 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider, C: CalendarMutati
             CalendarProvider::Outlook => {
                 self.outlook.delete_created_event(token, target, key).await
             }
-            CalendarProvider::CalDav => {
-                self.caldav.delete_created_event(token, target, key).await
-            }
+            CalendarProvider::CalDav => self.caldav.delete_created_event(token, target, key).await,
         }
     }
     async fn create_event(
@@ -42,9 +40,7 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider, C: CalendarMutati
             CalendarProvider::Outlook => {
                 self.outlook.create_event(access_token, target, draft).await
             }
-            CalendarProvider::CalDav => {
-                self.caldav.create_event(access_token, target, draft).await
-            }
+            CalendarProvider::CalDav => self.caldav.create_event(access_token, target, draft).await,
         }
     }
     async fn update_event(
@@ -356,9 +352,7 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider, C: CalendarMutati
                     .await
             }
             CalendarProvider::CalDav => {
-                self.caldav
-                    .import_event(access_token, target, source)
-                    .await
+                self.caldav.import_event(access_token, target, source).await
             }
         }
     }

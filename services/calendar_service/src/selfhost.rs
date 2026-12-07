@@ -228,7 +228,9 @@ impl CalDavAccounts {
         let primary = facts
             .collections
             .iter()
-            .find(|candidate| candidate.path == collection || collection.starts_with(&candidate.path))
+            .find(|candidate| {
+                candidate.path == collection || collection.starts_with(&candidate.path)
+            })
             .map(|candidate| candidate.path.clone())
             .ok_or(RegisterError::NotWritable)?;
 
@@ -254,15 +256,11 @@ impl CalDavAccounts {
                     .is_ok_and(|password| password.as_slice() == request.password.as_bytes())
         });
 
-        let configured = self
-            .schedulings
-            .get(server.as_str())
-            .copied()
-            .or_else(|| {
-                profile
-                    .and_then(|profile| profile.scheduling)
-                    .map(ConfiguredScheduling::Fixed)
-            });
+        let configured = self.schedulings.get(server.as_str()).copied().or_else(|| {
+            profile
+                .and_then(|profile| profile.scheduling)
+                .map(ConfiguredScheduling::Fixed)
+        });
         let mode = scheduling_mode(configured, &facts.features);
         let sealed = cipher
             .seal(
@@ -548,15 +546,18 @@ impl SelfHostCalDav {
         };
         let worker_repository = PgCalendarRepository::new(worker_db.clone())
             .with_caldav_poll_interval(self.poll_interval);
-        let worker_tokens = tokens::CalDavCredentialTokens::new(worker_repository.clone(), cipher.clone());
+        let worker_tokens =
+            tokens::CalDavCredentialTokens::new(worker_repository.clone(), cipher.clone());
 
         if self.loops.sync {
-            let sync = Arc::new(calendar_events::domain::caldav::sync::CalDavCalendarSync::new(
-                worker_repository.clone(),
-                calendar_events::outbound::caldav::reader::CalDavReader::new(self.http.clone()),
-                worker_tokens.clone(),
-                notifier,
-            ));
+            let sync = Arc::new(
+                calendar_events::domain::caldav::sync::CalDavCalendarSync::new(
+                    worker_repository.clone(),
+                    calendar_events::outbound::caldav::reader::CalDavReader::new(self.http.clone()),
+                    worker_tokens.clone(),
+                    notifier,
+                ),
+            );
             for _ in 0..self.sync_loops {
                 let sync = Arc::clone(&sync);
                 let cancellation = cancellation.clone();
@@ -611,7 +612,11 @@ impl SelfHostCalDav {
                 self.uid_domain.clone(),
             ));
             tracker.spawn(itip::run_consumer(
-                pg_queue::PgQueue::new(worker_db.clone(), itip::ITIP_QUEUE, itip::ITIP_QUEUE_SETTINGS),
+                pg_queue::PgQueue::new(
+                    worker_db.clone(),
+                    itip::ITIP_QUEUE,
+                    itip::ITIP_QUEUE_SETTINGS,
+                ),
                 worker_repository,
                 client,
                 worker_tokens,

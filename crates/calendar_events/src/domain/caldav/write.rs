@@ -123,8 +123,10 @@ pub fn new_resource(
     refuse_provider_conference(draft.conference)?;
 
     let mut root = Component::new("VCALENDAR");
-    root.properties.push(Property::new("VERSION", Vec::new(), "2.0"));
-    root.properties.push(Property::new("PRODID", Vec::new(), PRODID));
+    root.properties
+        .push(Property::new("VERSION", Vec::new(), "2.0"));
+    root.properties
+        .push(Property::new("PRODID", Vec::new(), PRODID));
     root.properties
         .push(Property::new("CALSCALE", Vec::new(), "GREGORIAN"));
 
@@ -189,8 +191,10 @@ pub fn snapshot_resource(
     ctx: &WriteContext,
 ) -> Result<Component, WriteRefusal> {
     let mut root = Component::new("VCALENDAR");
-    root.properties.push(Property::new("VERSION", Vec::new(), "2.0"));
-    root.properties.push(Property::new("PRODID", Vec::new(), PRODID));
+    root.properties
+        .push(Property::new("VERSION", Vec::new(), "2.0"));
+    root.properties
+        .push(Property::new("PRODID", Vec::new(), PRODID));
     let mut event = Component::new("VEVENT");
     event
         .properties
@@ -223,7 +227,12 @@ pub fn snapshot_resource(
         is_optional: false,
         response_status: Some(AttendeeResponseStatus::Accepted),
     };
-    let mut own = attendee_property(&me, false, SchedulingMode::Server, AttendeeResponseStatus::Accepted);
+    let mut own = attendee_property(
+        &me,
+        false,
+        SchedulingMode::Server,
+        AttendeeResponseStatus::Accepted,
+    );
     // The account's copy never schedules anyone.
     own.remove_param("RSVP");
     own.set_param("SCHEDULE-AGENT", "NONE");
@@ -278,7 +287,9 @@ pub fn apply_patch(
         && has_exceptions(root)
         && start_moves(root, patch, ctx)?
     {
-        return Err(WriteRefusal::ProviderRejected("Edit occurrences separately"));
+        return Err(WriteRefusal::ProviderRejected(
+            "Edit occurrences separately",
+        ));
     }
 
     let index = component_index(root, scope, ctx)?;
@@ -381,9 +392,9 @@ pub fn truncate_before(
     let until = match &times.start {
         SeriesStart::AllDay(_) => match cutoff {
             EventStart::AllDay(date) => (date - Duration::days(1)).format(DATE_FORMAT).to_string(),
-            EventStart::Timed(instant) => {
-                (instant.date_naive() - Duration::days(1)).format(DATE_FORMAT).to_string()
-            }
+            EventStart::Timed(instant) => (instant.date_naive() - Duration::days(1))
+                .format(DATE_FORMAT)
+                .to_string(),
         },
         _ => (instant_of(&cutoff) - Duration::seconds(1))
             .format(UTC_FORMAT)
@@ -396,7 +407,9 @@ pub fn truncate_before(
     let mut position = 0usize;
     root.components.retain(|component| {
         let keep = match keys.get(position) {
-            Some(Some(key)) => parse_key(key).map_or(true, |start| instant_of(&start) < cutoff_instant),
+            Some(Some(key)) => {
+                parse_key(key).map_or(true, |start| instant_of(&start) < cutoff_instant)
+            }
             _ => true,
         };
         if component.name == "VEVENT" {
@@ -648,7 +661,10 @@ fn master_times(
 }
 
 /// The occurrence key of every VEVENT in order (`None` for the master).
-fn override_keys(root: &Component, ctx: &WriteContext) -> Result<Vec<Option<String>>, WriteRefusal> {
+fn override_keys(
+    root: &Component,
+    ctx: &WriteContext,
+) -> Result<Vec<Option<String>>, WriteRefusal> {
     let resolver = ZoneResolver::new(root, ctx.normalize.calendar_time_zone);
     let times = match master_index(root) {
         Some(index) => Some(master_times(root, index, ctx)?),
@@ -709,7 +725,10 @@ struct RecurrenceValue {
     value: String,
 }
 
-fn recurrence_value(times: &MasterTimes, original_start: &str) -> Result<RecurrenceValue, WriteRefusal> {
+fn recurrence_value(
+    times: &MasterTimes,
+    original_start: &str,
+) -> Result<RecurrenceValue, WriteRefusal> {
     let start = parse_key(original_start)?;
     Ok(match (&times.start, start) {
         (SeriesStart::AllDay(_), EventStart::AllDay(date)) => RecurrenceValue {
@@ -773,9 +792,10 @@ fn time_instant(
 fn event_start(time: &EventTime) -> DateTime<Utc> {
     match time {
         EventTime::Timed { starts_at, .. } => *starts_at,
-        EventTime::AllDay { start_date, .. } => {
-            start_date.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc()
-        }
+        EventTime::AllDay { start_date, .. } => start_date
+            .and_hms_opt(0, 0, 0)
+            .unwrap_or_default()
+            .and_utc(),
     }
 }
 
@@ -926,9 +946,11 @@ fn set_alarms(event: &mut Component, reminders: &EventReminders, title: &str, me
             alarm
                 .properties
                 .push(Property::new("DESCRIPTION", Vec::new(), escape_text(title)));
-            alarm
-                .properties
-                .push(Property::new("ATTENDEE", Vec::new(), format!("mailto:{me}")));
+            alarm.properties.push(Property::new(
+                "ATTENDEE",
+                Vec::new(),
+                format!("mailto:{me}"),
+            ));
         } else {
             alarm
                 .properties
@@ -1115,13 +1137,9 @@ fn validate(root: &Component, ctx: &WriteContext) -> Result<(), WriteRefusal> {
         if event.property("RECURRENCE-ID").is_none() {
             let lines = expand::recurrence_lines(event, &times.start, &resolver)?;
             if !lines.is_empty() {
-                format!(
-                    "{}\n{}",
-                    dtstart_line(&times.start),
-                    lines.join("\n")
-                )
-                .parse::<rrule::RRuleSet>()
-                .map_err(|_| WriteRefusal::ProviderRejected("Invalid recurrence rule"))?;
+                format!("{}\n{}", dtstart_line(&times.start), lines.join("\n"))
+                    .parse::<rrule::RRuleSet>()
+                    .map_err(|_| WriteRefusal::ProviderRejected("Invalid recurrence rule"))?;
             }
         }
     }
@@ -1132,7 +1150,11 @@ fn dtstart_line(start: &SeriesStart) -> String {
     match start {
         SeriesStart::AllDay(date) => format!("DTSTART;VALUE=DATE:{}", date.format(DATE_FORMAT)),
         SeriesStart::Zoned(local, zone) => {
-            format!("DTSTART;TZID={}:{}", zone.name(), local.format(LOCAL_FORMAT))
+            format!(
+                "DTSTART;TZID={}:{}",
+                zone.name(),
+                local.format(LOCAL_FORMAT)
+            )
         }
         SeriesStart::Utc(instant) => format!("DTSTART:{}", instant.format(UTC_FORMAT)),
     }

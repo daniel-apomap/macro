@@ -166,7 +166,10 @@ async fn send_one<O: CalDavItipOutbox, S: SchedulingMailSender>(
 #[derive(serde::Deserialize)]
 struct ReceivedItip {
     link_id: Uuid,
-    #[expect(dead_code, reason = "part of the I5 contract; deduplication uses it upstream")]
+    #[expect(
+        dead_code,
+        reason = "part of the I5 contract; deduplication uses it upstream"
+    )]
     message_id: Uuid,
     sender: Option<String>,
     ics_base64: String,

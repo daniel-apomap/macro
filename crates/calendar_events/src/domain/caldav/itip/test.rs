@@ -42,7 +42,10 @@ fn inbound(message: &Component, stored: Option<&Component>, sender: &str) -> Inb
 fn an_organizer_creating_with_guests_sends_one_request_without_alarms() {
     let after = meeting(
         "ana@example.org",
-        &[("ana@example.org", "ACCEPTED"), ("bo@example.org", "NEEDS-ACTION")],
+        &[
+            ("ana@example.org", "ACCEPTED"),
+            ("bo@example.org", "NEEDS-ACTION"),
+        ],
         0,
     );
 
@@ -59,7 +62,10 @@ fn an_organizer_creating_with_guests_sends_one_request_without_alarms() {
 fn removed_guests_get_a_cancel_and_unchanged_events_send_nothing() {
     let before = meeting(
         "ana@example.org",
-        &[("bo@example.org", "ACCEPTED"), ("cy@example.org", "ACCEPTED")],
+        &[
+            ("bo@example.org", "ACCEPTED"),
+            ("cy@example.org", "ACCEPTED"),
+        ],
         1,
     );
     let after = meeting("ana@example.org", &[("bo@example.org", "NEEDS-ACTION")], 2);
@@ -111,7 +117,11 @@ fn an_attendee_answer_replies_with_only_their_own_line() {
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].method, ItipMethod::Reply);
     assert_eq!(sent[0].recipients, ["bo@example.org"]);
-    assert!(sent[0].ics.contains("PARTSTAT=TENTATIVE:mailto:ana@example.org"));
+    assert!(
+        sent[0]
+            .ics
+            .contains("PARTSTAT=TENTATIVE:mailto:ana@example.org")
+    );
     assert!(!sent[0].ics.contains("cy@example.org"));
     assert!(!sent[0].ics.contains("VALARM"));
 }
@@ -123,7 +133,11 @@ fn an_attendee_deleting_their_copy_declines() {
     let sent = messages(Some(&before), None, &ctx());
 
     assert_eq!(sent.len(), 1);
-    assert!(sent[0].ics.contains("PARTSTAT=DECLINED:mailto:ana@example.org"));
+    assert!(
+        sent[0]
+            .ics
+            .contains("PARTSTAT=DECLINED:mailto:ana@example.org")
+    );
 }
 
 #[test]

@@ -4,8 +4,12 @@ use super::*;
 use crate::domain::caldav::ical::parse;
 
 fn range(from: (i32, u32, u32), until: (i32, u32, u32)) -> OccurrenceRange {
-    let starts_at = Utc.with_ymd_and_hms(from.0, from.1, from.2, 0, 0, 0).unwrap();
-    let ends_at = Utc.with_ymd_and_hms(until.0, until.1, until.2, 0, 0, 0).unwrap();
+    let starts_at = Utc
+        .with_ymd_and_hms(from.0, from.1, from.2, 0, 0, 0)
+        .unwrap();
+    let ends_at = Utc
+        .with_ymd_and_hms(until.0, until.1, until.2, 0, 0, 0)
+        .unwrap();
     OccurrenceRange {
         starts_at,
         ends_at,
@@ -77,10 +81,7 @@ fn keys_equal_the_event_start_keys() {
     .unwrap();
 
     let start = Utc.with_ymd_and_hms(2026, 3, 23, 8, 0, 0).unwrap();
-    assert_eq!(
-        keys(&expanded),
-        [EventStart::Timed(start).occurrence_key()]
-    );
+    assert_eq!(keys(&expanded), [EventStart::Timed(start).occurrence_key()]);
     assert_eq!(expanded.occurrences[0].recurrence_id, None);
 }
 

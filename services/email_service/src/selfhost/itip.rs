@@ -88,10 +88,7 @@ fn scheduling_messages(
             })
             .ok()?;
             // A part without a MIME id is keyed by position, apart from ids.
-            let part_key = part
-                .part_id
-                .clone()
-                .unwrap_or_else(|| format!("#{index}"));
+            let part_key = part.part_id.clone().unwrap_or_else(|| format!("#{index}"));
             Some(OutgoingMessage {
                 deduplication_key: Some(format!("{message_id}:{part_key}")),
                 ..OutgoingMessage::new(body)
@@ -132,9 +129,15 @@ mod test {
 
     #[test]
     fn only_scheduling_methods_are_queued() {
-        assert!(is_scheduling(b"BEGIN:VCALENDAR\r\nmethod:reply\r\nEND:VCALENDAR"));
-        assert!(is_scheduling(b"BEGIN:VCALENDAR\nMETHOD:CANCEL\nEND:VCALENDAR"));
-        assert!(!is_scheduling(b"BEGIN:VCALENDAR\r\nMETHOD:PUBLISH\r\nEND:VCALENDAR"));
+        assert!(is_scheduling(
+            b"BEGIN:VCALENDAR\r\nmethod:reply\r\nEND:VCALENDAR"
+        ));
+        assert!(is_scheduling(
+            b"BEGIN:VCALENDAR\nMETHOD:CANCEL\nEND:VCALENDAR"
+        ));
+        assert!(!is_scheduling(
+            b"BEGIN:VCALENDAR\r\nMETHOD:PUBLISH\r\nEND:VCALENDAR"
+        ));
         assert!(!is_scheduling(b"BEGIN:VCALENDAR\r\nEND:VCALENDAR"));
     }
 
@@ -163,10 +166,12 @@ END:VCALENDAR";
         assert_eq!(keys, [format!("{message}:2"), format!("{message}:#2")]);
         let body: ItipMessage = serde_json::from_str(&queued[0].body).unwrap();
         assert_eq!(body.sender.as_deref(), Some("b@example.com"));
-        assert_eq!(STANDARD.decode(body.ics_base64).unwrap(), request.as_bytes());
+        assert_eq!(
+            STANDARD.decode(body.ics_base64).unwrap(),
+            request.as_bytes()
+        );
         assert!(
-            scheduling_messages(Uuid::nil(), UserProvider::Gmail, message, None, &parts)
-                .is_empty()
+            scheduling_messages(Uuid::nil(), UserProvider::Gmail, message, None, &parts).is_empty()
         );
     }
 }

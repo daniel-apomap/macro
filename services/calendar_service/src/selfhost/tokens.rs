@@ -43,7 +43,8 @@ impl CalendarAccessTokenProvider for CalDavCredentialTokens {
             .ok_or_else(|| {
                 CalendarTokenError::ReauthRequired("CalDAV credential is missing".into())
             })?;
-        if stored.generation != binding.grant_generation || stored.state == CredentialState::Rejected
+        if stored.generation != binding.grant_generation
+            || stored.state == CredentialState::Rejected
         {
             return Err(CalendarTokenError::ReauthRequired(
                 "CalDAV credential was replaced or rejected".into(),
@@ -76,7 +77,10 @@ pub struct SelfHostCalendarTokens {
 
 impl SelfHostCalendarTokens {
     /// Compose; `caldav` is `None` when CalDAV is not configured.
-    pub fn new(caldav: Option<CalDavCredentialTokens>, upstream: CalendarTokenProviderAdapter) -> Self {
+    pub fn new(
+        caldav: Option<CalDavCredentialTokens>,
+        upstream: CalendarTokenProviderAdapter,
+    ) -> Self {
         Self { caldav, upstream }
     }
 }

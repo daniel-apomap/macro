@@ -52,7 +52,12 @@ fn offset_at(zone: Tz, instant: DateTime<Utc>) -> i32 {
 }
 
 /// The first second in `(low, high]` whose offset differs from `before`.
-fn transition(zone: Tz, mut low: DateTime<Utc>, mut high: DateTime<Utc>, before: i32) -> DateTime<Utc> {
+fn transition(
+    zone: Tz,
+    mut low: DateTime<Utc>,
+    mut high: DateTime<Utc>,
+    before: i32,
+) -> DateTime<Utc> {
     while high - low > Duration::seconds(1) {
         let middle = low + (high - low) / 2;
         if offset_at(zone, middle) == before {
@@ -79,9 +84,11 @@ fn observance(zone: Tz, instant: DateTime<Utc>, from: i32, to: i32) -> Component
         Vec::new(),
         local.format(LOCAL_FORMAT).to_string(),
     ));
-    component
-        .properties
-        .push(Property::new("TZOFFSETFROM", Vec::new(), format_offset(from)));
+    component.properties.push(Property::new(
+        "TZOFFSETFROM",
+        Vec::new(),
+        format_offset(from),
+    ));
     component
         .properties
         .push(Property::new("TZOFFSETTO", Vec::new(), format_offset(to)));

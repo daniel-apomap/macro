@@ -98,9 +98,9 @@ fn a_new_resource_has_the_required_lines_and_a_zone() {
     assert!(text.contains("DTSTART;TZID=Europe/Berlin:20260310T090000\r\n"));
     assert!(text.contains("BEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\n"));
     assert!(text.contains("ORGANIZER;CN=Ana:mailto:ana@example.org\r\n"));
-    assert!(text.contains(
-        "ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:ana@example.org\r\n"
-    ));
+    assert!(
+        text.contains("ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:ana@example.org\r\n")
+    );
     assert!(text.contains(
         "ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bo@example.org\r\n"
     ));
@@ -161,8 +161,13 @@ fn a_title_patch_leaves_every_other_line_byte_identical() {
         ..CalendarEventPatch::default()
     };
 
-    let effect = apply_patch(&mut root, &PatchScope::Series, &patch, &ctx(SchedulingMode::Server))
-        .unwrap();
+    let effect = apply_patch(
+        &mut root,
+        &PatchScope::Series,
+        &patch,
+        &ctx(SchedulingMode::Server),
+    )
+    .unwrap();
 
     assert!(!effect.significant);
     let text = serialize(&root);
@@ -185,8 +190,13 @@ fn a_time_change_is_significant_and_resets_guests_answers() {
         ..CalendarEventPatch::default()
     };
 
-    let effect = apply_patch(&mut root, &PatchScope::Series, &patch, &ctx(SchedulingMode::Server))
-        .unwrap();
+    let effect = apply_patch(
+        &mut root,
+        &PatchScope::Series,
+        &patch,
+        &ctx(SchedulingMode::Server),
+    )
+    .unwrap();
 
     assert!(effect.significant);
     let text = serialize(&root);
@@ -213,7 +223,10 @@ fn an_instance_patch_creates_its_override() {
         .filter(|e| e.property("RECURRENCE-ID").is_some())
         .collect();
     assert_eq!(overrides.len(), 1);
-    assert_eq!(overrides[0].value("RECURRENCE-ID"), Some("20260309T080000Z"));
+    assert_eq!(
+        overrides[0].value("RECURRENCE-ID"),
+        Some("20260309T080000Z")
+    );
     assert_eq!(overrides[0].text("SUMMARY").as_deref(), Some("Moved"));
     assert!(overrides[0].property("RRULE").is_none());
     assert_eq!(event(&root).text("SUMMARY").as_deref(), Some("Weekly"));
@@ -223,8 +236,12 @@ fn an_instance_patch_creates_its_override() {
 fn deleting_an_instance_writes_an_exdate_of_the_start_type() {
     let mut root = parse(SERIES.as_bytes()).unwrap();
 
-    exclude_instance(&mut root, "2026-03-09T08:00:00+00:00", &ctx(SchedulingMode::Server))
-        .unwrap();
+    exclude_instance(
+        &mut root,
+        "2026-03-09T08:00:00+00:00",
+        &ctx(SchedulingMode::Server),
+    )
+    .unwrap();
 
     let text = serialize(&root);
     assert!(text.contains("EXDATE:20260309T080000Z\r\n"));
@@ -235,16 +252,24 @@ fn deleting_an_instance_writes_an_exdate_of_the_start_type() {
 fn truncating_sets_a_utc_until_or_leaves_nothing() {
     let mut root = parse(SERIES.as_bytes()).unwrap();
     assert_eq!(
-        truncate_before(&mut root, "2026-03-16T08:00:00+00:00", &ctx(SchedulingMode::Server))
-            .unwrap(),
+        truncate_before(
+            &mut root,
+            "2026-03-16T08:00:00+00:00",
+            &ctx(SchedulingMode::Server)
+        )
+        .unwrap(),
         TruncateEffect::Truncated
     );
     assert!(serialize(&root).contains("RRULE:FREQ=WEEKLY;UNTIL=20260316T075959Z\r\n"));
 
     let mut root = parse(SERIES.as_bytes()).unwrap();
     assert_eq!(
-        truncate_before(&mut root, "2026-03-02T08:00:00+00:00", &ctx(SchedulingMode::Server))
-            .unwrap(),
+        truncate_before(
+            &mut root,
+            "2026-03-02T08:00:00+00:00",
+            &ctx(SchedulingMode::Server)
+        )
+        .unwrap(),
         TruncateEffect::NothingLeft
     );
 }
@@ -303,8 +328,13 @@ fn adding_guests_adds_only_new_ones() {
         },
     ];
 
-    let added = add_attendees(&mut root, &PatchScope::Series, &guests, &ctx(SchedulingMode::Client))
-        .unwrap();
+    let added = add_attendees(
+        &mut root,
+        &PatchScope::Series,
+        &guests,
+        &ctx(SchedulingMode::Client),
+    )
+    .unwrap();
 
     assert_eq!(added, ["cy@example.org"]);
     assert!(serialize(&root).contains(

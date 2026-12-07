@@ -19,7 +19,10 @@ fn a_configured_mode_wins_over_detection() {
         scheduling_mode(Some(ConfiguredScheduling::Auto), &detected_server),
         SchedulingMode::Server
     );
-    assert_eq!(scheduling_mode(None, &detected_server), SchedulingMode::Server);
+    assert_eq!(
+        scheduling_mode(None, &detected_server),
+        SchedulingMode::Server
+    );
 }
 
 #[test]

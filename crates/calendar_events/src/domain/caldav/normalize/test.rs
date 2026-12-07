@@ -41,7 +41,13 @@ fn calendar(events: &str) -> String {
 
 fn event(body: &str) -> NormalizedResource {
     let text = calendar(&format!("BEGIN:VEVENT\r\nUID:u1\r\n{body}END:VEVENT\r\n"));
-    match normalize_bytes(text.as_bytes(), "/cal/u1.ics", Some("\"1\""), &ctx(), &target()) {
+    match normalize_bytes(
+        text.as_bytes(),
+        "/cal/u1.ics",
+        Some("\"1\""),
+        &ctx(),
+        &target(),
+    ) {
         Ok(Normalized::Event(resource)) => *resource,
         other => panic!("{other:?}"),
     }
@@ -269,10 +275,19 @@ fn attendees_read_roles_answers_and_self_through_aliases() {
     let attendees = &event.attendees;
     assert!(attendees[0].is_organizer);
     assert!(attendees[1].is_self && attendees[1].is_optional);
-    assert_eq!(attendees[1].response_status, AttendeeResponseStatus::Tentative);
-    assert_eq!(attendees[2].response_status, AttendeeResponseStatus::NeedsAction);
+    assert_eq!(
+        attendees[1].response_status,
+        AttendeeResponseStatus::Tentative
+    );
+    assert_eq!(
+        attendees[2].response_status,
+        AttendeeResponseStatus::NeedsAction
+    );
     assert_eq!(attendees[3].email, "room@example.org");
-    assert_eq!(attendees[3].response_status, AttendeeResponseStatus::Declined);
+    assert_eq!(
+        attendees[3].response_status,
+        AttendeeResponseStatus::Declined
+    );
 }
 
 #[test]

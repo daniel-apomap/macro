@@ -129,7 +129,9 @@ pub(super) async fn fence_caldav_binding(
         AND l.sync_generation=$2 AND c.generation=$3 AND c.state<>'rejected' AND c.user_id=l.macro_id FOR UPDATE OF l,c"#,
         binding.link_id,binding.sync_generation,binding.grant_generation).fetch_optional(&mut **tx).await.map_err(report)?;
     if row.is_none() {
-        return Err(rootcause::report!("CalDAV calendar binding is no longer active"));
+        return Err(rootcause::report!(
+            "CalDAV calendar binding is no longer active"
+        ));
     }
     Ok(())
 }
@@ -148,7 +150,9 @@ pub(super) async fn fence_caldav(
         lease.id,lease.lease_id,lease.binding.sync_generation,lease.binding.grant_generation,lease.account_id,lease.binding.link_id,lease.owner_id)
         .fetch_optional(&mut **tx).await.map_err(report)?;
     if row.is_none() {
-        return Err(rootcause::report!("CalDAV calendar lease is no longer active"));
+        return Err(rootcause::report!(
+            "CalDAV calendar lease is no longer active"
+        ));
     }
     Ok(())
 }
@@ -406,8 +410,13 @@ impl CalDavCalendarRepository for PgCalendarRepository {
                 Uuid::now_v7(),lease.account_id,calendar_id,lease.binding.sync_generation,lease.binding.grant_generation,change_mode,Uuid::now_v7(),
                 range.starts_at,range.ends_at).execute(&mut *tx).await.map_err(report)?;
             if upserted.role_changed || upserted.needs_verification {
-                rescan_for_verification(&mut tx, lease.account_id, calendar_id, upserted.role_changed)
-                    .await?;
+                rescan_for_verification(
+                    &mut tx,
+                    lease.account_id,
+                    calendar_id,
+                    upserted.role_changed,
+                )
+                .await?;
             }
         }
         // A vanished collection's sources go, so its coverage and
@@ -586,8 +595,14 @@ impl CalDavCalendarRepository for PgCalendarRepository {
                     ));
                 }
                 if state.full_scan {
-                    let observed=sqlx::query_scalar!("SELECT href FROM calendar_caldav_members WHERE work_id=$1 AND scan_id=$2",lease.id,state.scan_id)
-                        .fetch_all(&mut *tx).await.map_err(report)?;
+                    let observed = sqlx::query_scalar!(
+                        "SELECT href FROM calendar_caldav_members WHERE work_id=$1 AND scan_id=$2",
+                        lease.id,
+                        state.scan_id
+                    )
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(report)?;
                     retire_unobserved(&mut tx, &mut log, calendar_id, &observed).await?;
                     sqlx::query!(
                         "DELETE FROM calendar_caldav_members WHERE work_id=$1 AND scan_id<>$2",
@@ -600,7 +615,8 @@ impl CalDavCalendarRepository for PgCalendarRepository {
                 }
                 sqlx::query!(r#"UPDATE calendar_caldav_work SET sync_token=pending_token,ctag=pending_ctag,pending_token=NULL,pending_ctag=NULL,listed=false,
                     full_scan=false,near_window_done=true,scan_id=$2 WHERE id=$1"#,lease.id,Uuid::now_v7()).execute(&mut *tx).await.map_err(report)?;
-                checkpoint = finish_round(&mut tx, &mut log, lease, target, state.full_scan).await?;
+                checkpoint =
+                    finish_round(&mut tx, &mut log, lease, target, state.full_scan).await?;
                 wait = self.caldav_round_interval(lease);
             }
             (Some(CalDavProgress::Unchanged { token, ctag }), None) => {
@@ -711,7 +727,10 @@ impl CalDavCalendarRepository for PgCalendarRepository {
                 failure_changes_sync_error_badge(shown_before.as_deref(), failures, message)
             });
             if outcome.badge_changed {
-                log.record(link_id, CalendarChangeOp::UpsertCalendar(target.calendar_id));
+                log.record(
+                    link_id,
+                    CalendarChangeOp::UpsertCalendar(target.calendar_id),
+                );
             }
         } else if kind == CalendarProviderErrorKind::Permanent {
             // Discovery refused for good fails every calendar of the account
@@ -834,8 +853,13 @@ async fn disable_caldav_account(
     link_id: Uuid,
 ) -> Result<(), Report> {
     disable_calendar_capability_tx(tx, log, link_id).await?;
-    sqlx::query!(r#"DELETE FROM calendar_caldav_members m USING calendar_caldav_work w,calendar_accounts a
-        WHERE m.work_id=w.id AND w.account_id=a.id AND a.email_link_id=$1 AND a.provider='caldav'"#,link_id)
-        .execute(&mut **tx).await.map_err(report)?;
+    sqlx::query!(
+        r#"DELETE FROM calendar_caldav_members m USING calendar_caldav_work w,calendar_accounts a
+        WHERE m.work_id=w.id AND w.account_id=a.id AND a.email_link_id=$1 AND a.provider='caldav'"#,
+        link_id
+    )
+    .execute(&mut **tx)
+    .await
+    .map_err(report)?;
     Ok(())
 }

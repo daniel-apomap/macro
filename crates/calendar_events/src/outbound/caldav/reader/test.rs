@@ -55,17 +55,15 @@ async fn read_normalizes_multiget_results_in_request_order() {
     let server = MockServer::start().await;
     Mock::given(method("REPORT"))
         .and(path("/cal/"))
-        .respond_with(
-            ResponseTemplate::new(207).set_body_string(format!(
-                r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+        .respond_with(ResponseTemplate::new(207).set_body_string(format!(
+            r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
                    <d:response><d:href>/cal/gone.ics</d:href>
                    <d:status>HTTP/1.1 404 Not Found</d:status></d:response>
                    <d:response><d:href>/cal/a.ics</d:href><d:propstat><d:prop>
                    <d:getetag>"a-1"</d:getetag><c:calendar-data>{EVENT}</c:calendar-data>
                    </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
                    </d:multistatus>"#
-            )),
-        )
+        )))
         .expect(1)
         .mount(&server)
         .await;

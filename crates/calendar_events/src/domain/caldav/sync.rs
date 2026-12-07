@@ -9,8 +9,8 @@ use rootcause::Report;
 use uuid::Uuid;
 
 use super::{
-    CalDavCalendarLease, CalDavCalendarReader, CalDavCalendarRepository, CalDavProgress, ChangeMode,
-    Member, exceeds_round_bound,
+    CalDavCalendarLease, CalDavCalendarReader, CalDavCalendarRepository, CalDavProgress,
+    ChangeMode, Member, exceeds_round_bound,
 };
 use crate::domain::models::OccurrenceRange;
 use crate::domain::ports::{
@@ -99,7 +99,8 @@ where
                     .fail_caldav_calendar(&lease, error.kind(), auth_failure)
                     .await?;
                 if outcome.badge_changed || outcome.reauth_now {
-                    self.refresh(&lease, CalendarsChange::SYNC_ERROR_BADGE).await;
+                    self.refresh(&lease, CalendarsChange::SYNC_ERROR_BADGE)
+                        .await;
                 }
                 return Err(rootcause::report!(error).into());
             }

@@ -15,7 +15,10 @@ fn detected() -> CalDavServerFeatures {
 #[test]
 fn profiles_are_found_by_id_and_https_origin_only() {
     assert_eq!(profile("zoho-eu").map(|p| p.host), Some("calendar.zoho.eu"));
-    assert_eq!(profile("mailbox-org").map(|p| p.host), Some("dav.mailbox.org"));
+    assert_eq!(
+        profile("mailbox-org").map(|p| p.host),
+        Some("dav.mailbox.org")
+    );
     assert_eq!(profile("other"), None);
 
     assert_eq!(

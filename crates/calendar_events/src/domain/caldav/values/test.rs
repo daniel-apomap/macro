@@ -101,7 +101,10 @@ fn tzids_resolve_by_name_prefix_windows_location_and_observances() {
     let root = parse(ZONES.as_bytes()).unwrap();
     let resolver = ZoneResolver::new(&root, Some(Tz::Europe__Paris));
 
-    assert_eq!(resolver.resolve("Europe/Berlin", 2026), Some(Tz::Europe__Berlin));
+    assert_eq!(
+        resolver.resolve("Europe/Berlin", 2026),
+        Some(Tz::Europe__Berlin)
+    );
     assert_eq!(
         resolver.resolve("/mozilla.org/20050126_1/Europe/Berlin", 2026),
         Some(Tz::Europe__Berlin)
@@ -117,9 +120,15 @@ fn tzids_resolve_by_name_prefix_windows_location_and_observances() {
         resolver.resolve("W. Europe Standard Time", 2026),
         Some(Tz::Europe__Berlin)
     );
-    assert_eq!(resolver.resolve("Lic Zone", 2026), Some(Tz::America__New_York));
+    assert_eq!(
+        resolver.resolve("Lic Zone", 2026),
+        Some(Tz::America__New_York)
+    );
     // The observances match the calendar's own zone before common zones.
-    assert_eq!(resolver.resolve("Custom Central", 2026), Some(Tz::Europe__Paris));
+    assert_eq!(
+        resolver.resolve("Custom Central", 2026),
+        Some(Tz::Europe__Paris)
+    );
     assert_eq!(resolver.resolve("Nowhere", 2026), None);
     assert_eq!(resolver.resolve("Unknown/Zone", 2026), None);
 }
