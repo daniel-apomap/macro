@@ -2,8 +2,8 @@ export default {
   employees: 'Mitarbeitende',
   createEmployee: 'Mitarbeitende anlegen',
   employeeFirstName: 'Vorname',
-  employeeAddressVerified:
-    'Ich habe geprüft, dass diese Geschäftsadresse der Person gehört. Die Anmeldecodes werden an diese Adresse gesendet.',
+  employeeAddressVerified: 'Diese Geschäftsadresse gehört der Person',
+  employeeEmailHint: 'Die Anmeldecodes werden an diese Adresse gesendet.',
   employeeLastName: 'Nachname',
   employeeFailed:
     'Einrichtung fehlgeschlagen. Prüfen Sie die Einstellungen und versuchen Sie es erneut.',
@@ -11,17 +11,30 @@ export default {
   managedByAdministrator:
     'Die Administration Ihres Arbeitsbereichs verwaltet Ihr Postfach und Ihren Kalender unter „Mitarbeitende“.',
   retryEmployeeLogin: 'Einrichtung der Anmeldung abschließen',
-  currentConnection: 'Gespeicherte Verbindung: {{provider}} · {{url}}',
-  connectionProvider: 'Anbieter für geschäftliches Postfach und Kalender',
-  chooseProvider: 'Anbieter wählen, um die gespeicherte Verbindung zu ersetzen',
+  employeePerson: 'Person',
+  employeeAccess: 'Zugriff',
+  crmAccessDescription: 'Kunden, Unternehmen und Deals.',
+  adminCrmAccess: 'Administratoren haben immer CRM-Zugriff.',
+  connectionProvider: 'Postfach und Kalender',
   configureLater: 'Später einrichten',
+  configureLaterDescription:
+    'Postfach und Kalender später in der Zeile der Person hinzufügen, sobald sie bestehen.',
+  providerServers: 'Verbindet mit {{servers}}',
+  savedConnection: 'Verbunden mit {{provider}}',
+  replaceConnection:
+    'Wählen Sie einen Anbieter, um die gespeicherte Verbindung zu ersetzen.',
+  connectionLoading: 'Gespeicherte Verbindung wird geladen…',
+  connectionLoadFailed:
+    'Die gespeicherte Verbindung konnte nicht geladen werden.',
+  loginPending:
+    'Die Anmeldung dieser Person im Arbeitsbereich ist noch nicht fertig eingerichtet.',
   connectionHint:
-    'Verwenden Sie ein bestehendes Postfach mit dieser Geschäftsadresse. Geben Sie App-Passwörter statt des Kontopassworts ein. Macro prüft Posteingang, Postausgang und Schreibzugriff auf den Kalender vor dem Speichern.',
-  mailAppPassword: 'App-Passwort für E-Mail (IMAP und SMTP)',
+    'Verwenden Sie das bestehende Postfach der Person unter dieser Geschäftsadresse. Geben Sie App-Passwörter statt des Kontopassworts ein. Macro prüft Posteingang, Postausgang und Schreibzugriff auf den Kalender vor dem Speichern.',
+  mailAppPassword: 'App-Passwort für E-Mail',
   calendarCollection: 'Kalenderadresse (CalDAV)',
-  calendarAppPassword:
-    'App-Passwort für Kalender (leer lassen, um das E-Mail-App-Passwort zu verwenden)',
-  savingEmployee: 'Wird gespeichert…',
+  separateCalendarPassword:
+    'Für den Kalender ein anderes App-Passwort verwenden',
+  calendarAppPassword: 'App-Passwort für den Kalender',
   verifySave: 'Prüfen und speichern',
   employeesDescription: 'Mitarbeitende und Einladungen für {{team}}.',
   inviteEmployee: 'Mitarbeitende einladen',

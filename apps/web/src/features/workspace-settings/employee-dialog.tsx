@@ -1,8 +1,49 @@
 import { t } from '@app/lib/i18n';
+import { isMobile } from '@core/mobile/isMobile';
 import { fireAndForget } from '@core/util/fireAndForget';
-import { Button, Dialog, Panel } from '@ui';
-import { createResource, createSignal, onCleanup, Show } from 'solid-js';
+import XIcon from '@icon/system/regular/x.svg';
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  Input,
+  Panel,
+  SecretInput,
+  Spinner,
+} from '@ui';
+import {
+  createMemo,
+  createResource,
+  createSignal,
+  createUniqueId,
+  For,
+  type JSX,
+  on,
+  onCleanup,
+  type ParentProps,
+  Show,
+} from 'solid-js';
 import { z } from 'zod';
+import { SettingsSelect } from '../settings/components/settings-select';
+import { ChoiceRow } from '../settings/primitives';
+
+const PROVIDERS = [
+  {
+    id: 'zoho-eu',
+    name: 'Zoho Mail (EU)',
+    servers: 'imappro.zoho.eu, smtppro.zoho.eu, calendar.zoho.eu',
+    calendarExample: 'https://calendar.zoho.eu/caldav/…/events/',
+  },
+  {
+    id: 'mailbox-org',
+    name: 'mailbox.org',
+    servers: 'imap.mailbox.org, smtp.mailbox.org, dav.mailbox.org',
+    calendarExample: 'https://dav.mailbox.org/caldav/…',
+  },
+] as const;
+type ProviderId = (typeof PROVIDERS)[number]['id'];
+const providerName = (id: string) =>
+  PROVIDERS.find((provider) => provider.id === id)?.name ?? id;
 
 const settings = z.object({
   provider: z.enum(['zoho-eu', 'mailbox-org']).nullable(),
@@ -31,6 +72,32 @@ async function request(path: string, method: string, body: object) {
   return data;
 }
 
+function Section(props: ParentProps<{ title: string }>) {
+  return (
+    <section class="flex flex-col gap-3">
+      <h3 class="text-xs font-medium text-ink-muted">{props.title}</h3>
+      {props.children}
+    </section>
+  );
+}
+
+function Field(props: ParentProps<{ label: string; hint?: JSX.Element }>) {
+  return (
+    <label class="grid min-w-0 gap-1 text-sm">
+      {props.label}
+      {props.children}
+      <Show when={props.hint}>
+        <span class="text-xs text-ink-muted">{props.hint}</span>
+      </Show>
+    </label>
+  );
+}
+
+/**
+ * Create an employee (login, membership and optionally their company mailbox
+ * and calendar), or replace a saved mailbox and calendar connection. Secrets
+ * live only in this form's signals and go straight to workspace-auth.
+ */
 export function EmployeeDialog(props: {
   teamId: string;
   email?: string;
@@ -38,30 +105,82 @@ export function EmployeeDialog(props: {
   onClose: () => void;
   onSaved: () => void;
 }) {
-  // A retry can finish an interrupted enrollment. Editing the form starts a
-  // different operation; it must never replay a receipt for the earlier data.
-  let requestId = crypto.randomUUID();
-  const [provider, setProvider] = createSignal('');
-  const [role, setRole] = createSignal('member');
+  const formId = createUniqueId();
+  const [firstName, setFirstName] = createSignal('');
+  const [lastName, setLastName] = createSignal('');
+  const [email, setEmail] = createSignal('');
+  const [verified, setVerified] = createSignal(false);
+  const [role, setRole] = createSignal<'member' | 'admin'>('member');
+  const [crmAccess, setCrmAccess] = createSignal(false);
+  const [provider, setProvider] = createSignal<ProviderId | ''>('');
+  const [mailPassword, setMailPassword] = createSignal('');
+  const [calendarUrl, setCalendarUrl] = createSignal('');
+  const [separateCalendar, setSeparateCalendar] = createSignal(false);
+  const [calendarPassword, setCalendarPassword] = createSignal('');
   const [pending, setPending] = createSignal(false);
   const [error, setError] = createSignal('');
   let mounted = true;
   onCleanup(() => {
     mounted = false;
   });
+
+  // A retry with unchanged data can finish an interrupted enrollment. Any
+  // edit starts a different operation; it must never replay that receipt.
+  const requestId = createMemo(
+    on(
+      [
+        firstName,
+        lastName,
+        email,
+        role,
+        crmAccess,
+        provider,
+        mailPassword,
+        calendarUrl,
+        separateCalendar,
+        calendarPassword,
+      ],
+      () => crypto.randomUUID()
+    )
+  );
+
   const [current, { refetch }] = createResource(
     () => props.email,
-    async (email) => {
-      try {
-        return settings.parse(
-          await request('/settings', 'POST', { teamId: props.teamId, email })
-        );
-      } catch {
-        setError(t('workspaceAdmin.employeeFailed'));
-        return undefined;
-      }
-    }
+    async (address) =>
+      settings.parse(
+        await request('/settings', 'POST', {
+          teamId: props.teamId,
+          email: address,
+        })
+      )
   );
+  // Read through `state`: reading a loading resource would suspend the Team
+  // page behind this dialog and swap it for its skeleton.
+  const saved = () => (current.state === 'ready' ? current() : undefined);
+
+  const chooseProvider = (id: ProviderId | '') => {
+    setProvider(id);
+    const previous = saved();
+    setCalendarUrl(
+      id && previous?.provider === id ? (previous.calendarUrl ?? '') : ''
+    );
+  };
+
+  const connectionReady = () =>
+    !provider() ||
+    (mailPassword() !== '' &&
+      calendarUrl().trim() !== '' &&
+      (!separateCalendar() || calendarPassword() !== ''));
+  const canSubmit = () => {
+    if (pending() || !connectionReady()) return false;
+    if (props.email) return !!saved() && provider() !== '';
+    return (
+      firstName().trim() !== '' &&
+      lastName().trim() !== '' &&
+      email().trim() !== '' &&
+      verified()
+    );
+  };
 
   const run = async (operation: () => Promise<void>) => {
     if (pending()) return;
@@ -78,15 +197,16 @@ export function EmployeeDialog(props: {
       if (mounted) setPending(false);
     }
   };
-  const submit = (event: SubmitEvent & { currentTarget: HTMLFormElement }) => {
+
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
+    if (!canSubmit()) return;
     const connection = provider()
       ? {
           provider: provider(),
-          calendarUrl: data.get('calendarUrl'),
-          mailPassword: data.get('mailPassword'),
-          calendarPassword: data.get('calendarPassword'),
+          calendarUrl: calendarUrl().trim(),
+          mailPassword: mailPassword(),
+          calendarPassword: separateCalendar() ? calendarPassword() : '',
         }
       : undefined;
     fireAndForget(
@@ -100,12 +220,13 @@ export function EmployeeDialog(props: {
         } else {
           await request('', 'POST', {
             teamId: props.teamId,
-            requestId,
-            email: data.get('email'),
-            firstName: data.get('firstName'),
-            lastName: data.get('lastName'),
+            requestId: requestId(),
+            email: email().trim(),
+            firstName: firstName().trim(),
+            lastName: lastName().trim(),
             role: role(),
-            crmAccess: data.has('crmAccess'),
+            // Admins always have CRM access; the flag is for members.
+            crmAccess: role() === 'member' && crmAccess(),
             connection,
           });
         }
@@ -117,205 +238,313 @@ export function EmployeeDialog(props: {
       'employee-setup'
     );
   };
+
+  const retryLogin = () =>
+    fireAndForget(
+      run(async () => {
+        await request('/retry-login', 'POST', {
+          teamId: props.teamId,
+          email: props.email,
+        });
+        if (mounted) await refetch();
+      }),
+      'employee-login-retry'
+    );
+
+  const roles = () => [
+    { id: 'member', name: t('teamMembers.member') },
+    ...(props.owner ? [{ id: 'admin', name: t('teamMembers.admin') }] : []),
+  ];
+
   return (
     <Dialog
       open
       onOpenChange={(open) => {
         if (!open && !pending()) props.onClose();
       }}
+      position="center"
+      class={isMobile() ? undefined : 'w-128 max-w-[calc(100vw-2rem)]'}
     >
       <Panel
         depth={2}
-        class="max-h-[85vh] w-full overflow-y-auto rounded-xl text-ink"
+        class={isMobile() ? 'text-ink' : 'max-h-[85dvh] rounded-xl text-ink'}
       >
-        <Panel.Header class="px-5">
-          <Dialog.Title>
+        <Panel.Header class="gap-1 px-2">
+          <Dialog.CloseButton as={Button} variant="ghost" size="icon-sm">
+            <XIcon class="pointer-events-none size-3.5 shrink-0 touch:size-6" />
+          </Dialog.CloseButton>
+          <Dialog.Title as="span" class="m-0 p-0 text-sm font-medium">
             {props.email
               ? t('workspaceAdmin.manageConnection')
               : t('workspaceAdmin.createEmployee')}
           </Dialog.Title>
+          <Show when={props.email}>
+            {(address) => (
+              <Dialog.Description class="min-w-0 truncate text-sm text-ink-muted">
+                {address()}
+              </Dialog.Description>
+            )}
+          </Show>
         </Panel.Header>
-        <form
-          onSubmit={submit}
-          onInput={() => {
-            requestId = crypto.randomUUID();
-          }}
-        >
-          <Panel.Body>
-            <fieldset
-              disabled={pending()}
-              class="flex flex-col gap-3 p-5 text-sm"
-            >
-              <Show when={!props.email} fallback={<p>{props.email}</p>}>
-                <label>
-                  {t('workspaceAdmin.employeeFirstName')}
-                  <input
-                    class="settings-input w-full"
-                    name="firstName"
-                    required
-                    maxlength={100}
-                  />
-                </label>
-                <label>
-                  {t('workspaceAdmin.employeeLastName')}
-                  <input
-                    class="settings-input w-full"
-                    name="lastName"
-                    required
-                    maxlength={100}
-                  />
-                </label>
-                <label>
-                  {t('workspaceAccount.emailAddress')}
-                  <input
-                    class="settings-input w-full"
-                    type="email"
-                    name="email"
-                    required
-                    maxlength={254}
-                  />
-                </label>
-                <label>
-                  <input type="checkbox" required />{' '}
-                  {t('workspaceAdmin.employeeAddressVerified')}
-                </label>
-                <label>
-                  {t('teamMembers.role')}
-                  <select
-                    class="settings-input w-full"
-                    value={role()}
-                    onChange={(e) => setRole(e.currentTarget.value)}
+        <Panel.Body scroll={!isMobile()} class="p-5">
+          <form
+            id={formId}
+            class="ph-no-capture flex flex-col gap-6"
+            onSubmit={submit}
+          >
+            <fieldset disabled={pending()} class="flex flex-col gap-6">
+              <Show when={!props.email}>
+                <Section title={t('workspaceAdmin.employeePerson')}>
+                  <div class="grid grid-cols-2 gap-3 mobile:grid-cols-1">
+                    <Field label={t('workspaceAdmin.employeeFirstName')}>
+                      <Input
+                        name="given-name"
+                        autocomplete="off"
+                        required
+                        maxlength={100}
+                        value={firstName()}
+                        onInput={(e) => setFirstName(e.currentTarget.value)}
+                      />
+                    </Field>
+                    <Field label={t('workspaceAdmin.employeeLastName')}>
+                      <Input
+                        name="family-name"
+                        autocomplete="off"
+                        required
+                        maxlength={100}
+                        value={lastName()}
+                        onInput={(e) => setLastName(e.currentTarget.value)}
+                      />
+                    </Field>
+                  </div>
+                  <Field
+                    label={t('workspaceAccount.emailAddress')}
+                    hint={t('workspaceAdmin.employeeEmailHint')}
                   >
-                    <option value="member">{t('teamMembers.member')}</option>
-                    <Show when={props.owner}>
-                      <option value="admin">{t('teamMembers.admin')}</option>
-                    </Show>
-                  </select>
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    name="crmAccess"
-                    checked={role() === 'admin'}
+                    <Input
+                      type="email"
+                      autocomplete="off"
+                      required
+                      maxlength={254}
+                      value={email()}
+                      onInput={(e) => setEmail(e.currentTarget.value)}
+                    />
+                  </Field>
+                  <Checkbox
+                    checked={verified()}
+                    onChange={setVerified}
+                    class="text-sm"
+                  >
+                    <Checkbox.Control />
+                    <Checkbox.Label>
+                      {t('workspaceAdmin.employeeAddressVerified')}
+                    </Checkbox.Label>
+                  </Checkbox>
+                </Section>
+                <Section title={t('workspaceAdmin.employeeAccess')}>
+                  <div class="grid gap-1 text-sm">
+                    {t('teamMembers.role')}
+                    <SettingsSelect
+                      label={t('teamMembers.role')}
+                      options={roles()}
+                      value={role()}
+                      disabled={pending()}
+                      onChange={(id) =>
+                        setRole(id === 'admin' ? 'admin' : 'member')
+                      }
+                    />
+                  </div>
+                  <Checkbox
+                    checked={role() === 'admin' || crmAccess()}
                     disabled={role() === 'admin'}
-                  />{' '}
-                  {t('crm.memberAccess')}
-                </label>
+                    onChange={setCrmAccess}
+                    class="items-start text-sm"
+                  >
+                    <Checkbox.Control class="mt-0.5" />
+                    <span class="flex flex-col">
+                      <Checkbox.Label>{t('crm.memberAccess')}</Checkbox.Label>
+                      <Checkbox.Description class="text-xs text-ink-muted">
+                        {role() === 'admin'
+                          ? t('workspaceAdmin.adminCrmAccess')
+                          : t('workspaceAdmin.crmAccessDescription')}
+                      </Checkbox.Description>
+                    </span>
+                  </Checkbox>
+                </Section>
               </Show>
-              <Show when={current()?.loginPending}>
-                <Button
-                  type="button"
-                  onClick={() =>
-                    fireAndForget(
-                      run(async () => {
-                        await request('/retry-login', 'POST', {
-                          teamId: props.teamId,
-                          email: props.email,
-                        });
-                        if (mounted) await refetch();
-                      }),
-                      'employee-login-retry'
-                    )
-                  }
+
+              <Section title={t('workspaceAdmin.connectionProvider')}>
+                <Show when={props.email}>
+                  <Show
+                    when={current.state !== 'pending'}
+                    fallback={
+                      <div
+                        role="status"
+                        class="flex items-center gap-2 text-sm text-ink-muted"
+                      >
+                        <Spinner decorative />
+                        {t('workspaceAdmin.connectionLoading')}
+                      </div>
+                    }
+                  >
+                    <Show when={current.state === 'errored'}>
+                      <p role="alert" class="text-sm text-failure">
+                        {t('workspaceAdmin.connectionLoadFailed')}
+                      </p>
+                    </Show>
+                    <Show when={saved()?.loginPending}>
+                      <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-2 px-3 py-2 text-sm">
+                        <span>{t('workspaceAdmin.loginPending')}</span>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={retryLogin}
+                        >
+                          {t('workspaceAdmin.retryEmployeeLogin')}
+                        </Button>
+                      </div>
+                    </Show>
+                    <Show when={saved()?.provider}>
+                      {(saved) => (
+                        <div class="grid gap-0.5 rounded-lg bg-surface-2 px-3 py-2 text-sm">
+                          <span class="font-medium">
+                            {t('workspaceAdmin.savedConnection', {
+                              provider: providerName(saved()),
+                            })}
+                          </span>
+                          <span class="truncate text-xs text-ink-muted">
+                            {current()?.calendarUrl}
+                          </span>
+                        </div>
+                      )}
+                    </Show>
+                    <Show when={saved()?.provider}>
+                      <p class="text-sm text-ink-muted">
+                        {t('workspaceAdmin.replaceConnection')}
+                      </p>
+                    </Show>
+                  </Show>
+                </Show>
+                <div
+                  role="radiogroup"
+                  aria-label={t('workspaceAdmin.connectionProvider')}
+                  class="grid gap-2"
                 >
-                  {t('workspaceAdmin.retryEmployeeLogin')}
-                </Button>
-              </Show>
-              <Show when={current()?.provider}>
-                <p>
-                  {t('workspaceAdmin.currentConnection', {
-                    provider: current()?.provider ?? '',
-                    url: current()?.calendarUrl ?? '',
-                  })}
-                </p>
-              </Show>
-              <label>
-                {t('workspaceAdmin.connectionProvider')}
-                <select
-                  class="settings-input w-full"
-                  value={provider()}
-                  onChange={(e) => setProvider(e.currentTarget.value)}
+                  <Show when={!props.email}>
+                    <ChoiceRow
+                      name={`${formId}-provider`}
+                      value=""
+                      checked={provider() === ''}
+                      title={t('workspaceAdmin.configureLater')}
+                      description={t(
+                        'workspaceAdmin.configureLaterDescription'
+                      )}
+                      disabled={pending()}
+                      onChange={() => chooseProvider('')}
+                    />
+                  </Show>
+                  <For each={PROVIDERS}>
+                    {(option) => (
+                      <ChoiceRow
+                        name={`${formId}-provider`}
+                        value={option.id}
+                        checked={provider() === option.id}
+                        title={option.name}
+                        description={t('workspaceAdmin.providerServers', {
+                          servers: option.servers,
+                        })}
+                        disabled={pending()}
+                        onChange={() => chooseProvider(option.id)}
+                      />
+                    )}
+                  </For>
+                </div>
+                <Show
+                  when={PROVIDERS.find((option) => option.id === provider())}
                 >
-                  <option value="">
-                    {props.email
-                      ? t('workspaceAdmin.chooseProvider')
-                      : t('workspaceAdmin.configureLater')}
-                  </option>
-                  <option value="zoho-eu">Zoho EU</option>
-                  <option value="mailbox-org">mailbox.org</option>
-                </select>
-              </label>
-              <Show when={provider()} keyed>
-                {(chosenProvider) => (
-                  <>
-                    <p class="text-ink-muted">
-                      {t('workspaceAdmin.connectionHint')}
-                    </p>
-                    <label>
-                      {t('workspaceAdmin.mailAppPassword')}
-                      <input
-                        class="settings-input w-full"
-                        name="mailPassword"
-                        type="password"
-                        autocomplete="new-password"
-                        required
-                        maxlength={512}
-                      />
-                    </label>
-                    <label>
-                      {t('workspaceAdmin.calendarCollection')}
-                      <input
-                        class="settings-input w-full"
-                        name="calendarUrl"
-                        type="url"
-                        required
-                        maxlength={1024}
-                        value={
-                          current()?.provider === chosenProvider
-                            ? (current()?.calendarUrl ?? '')
-                            : ''
-                        }
-                      />
-                    </label>
-                    <label>
-                      {t('workspaceAdmin.calendarAppPassword')}
-                      <input
-                        class="settings-input w-full"
-                        name="calendarPassword"
-                        type="password"
-                        autocomplete="new-password"
-                        maxlength={512}
-                      />
-                    </label>
-                  </>
-                )}
-              </Show>
+                  {(chosen) => (
+                    <div class="grid gap-3">
+                      <p class="text-sm text-ink-muted">
+                        {t('workspaceAdmin.connectionHint')}
+                      </p>
+                      <Field label={t('workspaceAdmin.mailAppPassword')}>
+                        <SecretInput
+                          required
+                          autocomplete="new-password"
+                          disabled={pending()}
+                          value={mailPassword()}
+                          onValueChange={setMailPassword}
+                        />
+                      </Field>
+                      <Field label={t('workspaceAdmin.calendarCollection')}>
+                        <Input
+                          type="url"
+                          required
+                          maxlength={1024}
+                          autocomplete="off"
+                          placeholder={chosen().calendarExample}
+                          value={calendarUrl()}
+                          onInput={(e) => setCalendarUrl(e.currentTarget.value)}
+                        />
+                      </Field>
+                      <Checkbox
+                        checked={separateCalendar()}
+                        onChange={(checked) => {
+                          setCalendarPassword('');
+                          setSeparateCalendar(checked);
+                        }}
+                        class="text-sm"
+                      >
+                        <Checkbox.Control />
+                        <Checkbox.Label>
+                          {t('workspaceAdmin.separateCalendarPassword')}
+                        </Checkbox.Label>
+                      </Checkbox>
+                      <Show when={separateCalendar()}>
+                        <Field label={t('workspaceAdmin.calendarAppPassword')}>
+                          <SecretInput
+                            required
+                            autocomplete="new-password"
+                            disabled={pending()}
+                            value={calendarPassword()}
+                            onValueChange={setCalendarPassword}
+                          />
+                        </Field>
+                      </Show>
+                    </div>
+                  )}
+                </Show>
+              </Section>
               <Show when={error()}>
-                <p role="alert" class="text-failure-ink">
+                <p role="alert" class="text-sm text-failure">
                   {error()}
                 </p>
               </Show>
             </fieldset>
-          </Panel.Body>
-          <Panel.Footer class="justify-end gap-2 p-3">
-            <Button type="button" disabled={pending()} onClick={props.onClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={
-                pending() || (!!props.email && (!current() || !provider()))
-              }
-            >
-              {pending()
-                ? t('workspaceAdmin.savingEmployee')
-                : props.email
-                  ? t('workspaceAdmin.verifySave')
-                  : t('workspaceAdmin.createEmployee')}
-            </Button>
-          </Panel.Footer>
-        </form>
+          </form>
+        </Panel.Body>
+        <Dialog.Footer class="justify-end gap-2 px-5 py-3">
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={pending()}
+            onClick={props.onClose}
+          >
+            {t('common.cancel')}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            loading={pending()}
+            disabled={!canSubmit()}
+          >
+            {props.email
+              ? t('workspaceAdmin.verifySave')
+              : t('workspaceAdmin.createEmployee')}
+          </Button>
+        </Dialog.Footer>
       </Panel>
     </Dialog>
   );

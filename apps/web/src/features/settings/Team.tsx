@@ -22,7 +22,7 @@ import {
 } from '@queries/team/teams';
 import type { Team as TeamSummary } from '@service-auth/generated/schemas/team';
 import type { TeamInviteDetails } from '@service-auth/generated/schemas/teamInviteDetails';
-import { Button, cn, Dialog, Panel, Tooltip } from '@ui';
+import { Button, Checkbox, cn, Dialog, Panel, Tooltip } from '@ui';
 import {
   type Accessor,
   createMemo,
@@ -197,23 +197,24 @@ function InviteEmailsInput(props: {
                   error={props.errors[index]}
                 />
                 <Show when={props.chooseCrmAccess}>
-                  <label class="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={entry().crm_access === true}
-                      onChange={(event) => {
-                        const updated = [...props.invites];
-                        updated[index] = {
-                          ...entry(),
-                          crm_access: event.currentTarget.checked,
-                        };
-                        props.onChange(updated);
-                      }}
-                    />
-                    {t('workspaceAdmin.employeeCrmAccess', {
-                      email: entry().email,
-                    })}
-                  </label>
+                  <Checkbox
+                    checked={entry().crm_access === true}
+                    onChange={(checked) => {
+                      const updated = [...props.invites];
+                      updated[index] = { ...entry(), crm_access: checked };
+                      props.onChange(updated);
+                    }}
+                    class="text-sm"
+                  >
+                    <Checkbox.Control />
+                    <Checkbox.Label>
+                      {entry().email.trim()
+                        ? t('workspaceAdmin.employeeCrmAccess', {
+                            email: entry().email.trim(),
+                          })
+                        : t('crm.memberAccess')}
+                    </Checkbox.Label>
+                  </Checkbox>
                 </Show>
               </>
             )}
