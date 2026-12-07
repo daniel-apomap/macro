@@ -34,6 +34,8 @@ pub mod write;
 
 /// Who delivers invitations and replies for an account (plan §9.1).
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+// The booking pages' `SchedulingMode` (calendar_scheduling) owns that name.
+#[cfg_attr(feature = "schema", schema(as = CalDavSchedulingMode))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SchedulingMode {
