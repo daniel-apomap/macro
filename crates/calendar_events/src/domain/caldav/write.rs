@@ -181,6 +181,70 @@ pub fn new_resource(
     Ok(root)
 }
 
+/// A capability-free snapshot of a shared meeting for the account's own
+/// calendar (plan §9.5): the meeting's UID and organizer, the account as its
+/// only guest, and the snapshot marker.
+pub fn snapshot_resource(
+    snapshot: &crate::domain::ics::EventSnapshot,
+    ctx: &WriteContext,
+) -> Result<Component, WriteRefusal> {
+    let mut root = Component::new("VCALENDAR");
+    root.properties.push(Property::new("VERSION", Vec::new(), "2.0"));
+    root.properties.push(Property::new("PRODID", Vec::new(), PRODID));
+    let mut event = Component::new("VEVENT");
+    event
+        .properties
+        .push(Property::new("UID", Vec::new(), snapshot.ical_uid.clone()));
+    stamp(&mut event, ctx.now);
+    event.properties.push(Property::new(
+        "SEQUENCE",
+        Vec::new(),
+        snapshot.sequence.to_string(),
+    ));
+    event.set_text("SUMMARY", &snapshot.title);
+    if let Some(description) = snapshot.description.as_deref().filter(|d| !d.is_empty()) {
+        event.set_text("DESCRIPTION", description);
+    }
+    if let Some(location) = snapshot.location.as_deref().filter(|l| !l.is_empty()) {
+        event.set_text("LOCATION", location);
+    }
+    let zone = set_time(&mut event, &snapshot.time);
+    if !snapshot.recurrence_lines.is_empty() {
+        set_recurrence(&mut event, &snapshot.recurrence_lines)?;
+    }
+    if let Some(email) = &snapshot.organizer_email {
+        event.properties.push(organizer_property(&Organizer {
+            email: email.clone(),
+            name: snapshot.organizer_name.clone(),
+        }));
+    }
+    let me = CalendarAttendeeInput {
+        email: ctx.normalize.link_email.clone(),
+        is_optional: false,
+        response_status: Some(AttendeeResponseStatus::Accepted),
+    };
+    let mut own = attendee_property(&me, false, SchedulingMode::Server, AttendeeResponseStatus::Accepted);
+    // The account's copy never schedules anyone.
+    own.remove_param("RSVP");
+    own.set_param("SCHEDULE-AGENT", "NONE");
+    event.properties.push(own);
+    event.properties.push(Property::new(
+        super::normalize::SNAPSHOT_PROPERTY,
+        Vec::new(),
+        "1",
+    ));
+    if let Some(zone) = zone {
+        root.components.push(vtimezone(
+            zone,
+            event_start(&snapshot.time) - Duration::days(1),
+            event_start(&snapshot.time) + Duration::days(365 * HORIZON_YEARS),
+        ));
+    }
+    root.components.push(event);
+    validate(&root, ctx)?;
+    Ok(root)
+}
+
 /// Apply a patch to the series or one instance.
 pub fn apply_patch(
     root: &mut Component,

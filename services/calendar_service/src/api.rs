@@ -93,6 +93,11 @@ fn api_router(state: ApiContext) -> Router<ApiContext> {
             ),
         ),
     );
+    // Fork: CalDAV account routes for workspace-auth and the web.
+    let team_settings = match state.caldav_routes.clone() {
+        Some(caldav) => team_settings.merge(crate::selfhost::routes::router(caldav)),
+        None => team_settings,
+    };
     // Calendar mutations follow the calendar sync kill switch: without sync a
     // provider write would never be reflected locally.
     if state.config.calendar_sync_enabled {

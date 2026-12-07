@@ -25,3 +25,5 @@ pub mod calendar_tokens;
 pub mod config;
 /// Health check router.
 pub mod health;
+/// Fork: self-hosted CalDAV calendars and Postgres-only composition.
+pub mod selfhost;

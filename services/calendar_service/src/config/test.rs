@@ -39,3 +39,21 @@ fn the_calendar_sync_switch_stops_every_outlook_loop() {
         }
     );
 }
+
+#[test]
+fn caldav_loops_follow_the_sync_switch_and_the_provider() {
+    let all = CalDavLoops {
+        sync: true,
+        relay: true,
+        itip: true,
+    };
+    let none = CalDavLoops {
+        sync: false,
+        relay: false,
+        itip: false,
+    };
+
+    assert_eq!(CalDavLoops::new(true, true), all);
+    assert_eq!(CalDavLoops::new(false, true), none);
+    assert_eq!(CalDavLoops::new(true, false), none);
+}

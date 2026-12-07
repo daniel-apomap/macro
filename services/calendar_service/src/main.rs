@@ -62,6 +62,11 @@ async fn main() -> anyhow::Result<()> {
         Environment::Develop => (1, 10),
         Environment::Local => (1, 10),
     };
+    // Fork: a self-hosted database shares few connections among services.
+    let (min_connections, max_connections) = match config.calendar_db_max_connections {
+        0 => (min_connections, max_connections),
+        max => (min_connections.min(max), max),
+    };
 
     let db = PgPoolOptions::new()
         .min_connections(min_connections)
@@ -139,19 +144,29 @@ async fn main() -> anyhow::Result<()> {
         link_manager_queue.to_string(),
     );
 
-    // Sync scheduler + calendar outbox drain.
-    worker_tracker.spawn(calendar_service::calendar_outbox::run(
-        db.clone(),
-        backfill_queue_client,
-        calendar_events::domain::service::GoogleCalendarSyncScheduler::new(
-            PgCalendarRepository::new(db.clone()),
-        ),
-        calendar_events::domain::changes::CalendarChangeLogRetention::new(
-            PgCalendarRepository::new(db.clone()),
-        ),
-        config.calendar_sync_enabled,
-        worker_cancellation_token.clone(),
-    ));
+    // Sync scheduler + calendar outbox drain. Fork: with Postgres queues no
+    // SQS queue is published to, so only the change-log retention runs.
+    if config.calendar_queue_backend == calendar_service::selfhost::QueueBackend::Sqs {
+        worker_tracker.spawn(calendar_service::calendar_outbox::run(
+            db.clone(),
+            backfill_queue_client,
+            calendar_events::domain::service::GoogleCalendarSyncScheduler::new(
+                PgCalendarRepository::new(db.clone()),
+            ),
+            calendar_events::domain::changes::CalendarChangeLogRetention::new(
+                PgCalendarRepository::new(db.clone()),
+            ),
+            config.calendar_sync_enabled,
+            worker_cancellation_token.clone(),
+        ));
+    } else {
+        worker_tracker.spawn(calendar_service::selfhost::run_retention(
+            calendar_events::domain::changes::CalendarChangeLogRetention::new(
+                PgCalendarRepository::new(db.clone()),
+            ),
+            worker_cancellation_token.clone(),
+        ));
+    }
 
     // Calendar backfill queue consumers.
     for _ in 0..config.backfill_queue_workers {
@@ -217,6 +232,17 @@ async fn main() -> anyhow::Result<()> {
         redis_conn.clone(),
         Arc::new(auth_service_client.clone()),
     )));
+    // Fork: self-hosted CalDAV composition (crate::selfhost).
+    let caldav = calendar_service::selfhost::compose(&config, &db).await?;
+    // One-shot key rotation: re-seal every credential with the current key.
+    if std::env::args().any(|argument| argument == "--reseal-caldav-credentials") {
+        let resealed = caldav
+            .reseal()
+            .await
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        tracing::info!(resealed, "re-sealed CalDAV credentials");
+        return Ok(());
+    }
     let outlook_loops = config.outlook_loops();
     tracing::info!(
         outlook_sync = outlook_loops.sync,
@@ -256,7 +282,7 @@ async fn main() -> anyhow::Result<()> {
             }
         });
     }
-    if outlook_loops.relay {
+    if outlook_loops.relay || caldav.loops.relay {
         let relay = calendar_events::domain::outlook::CalendarProjectionRelay::new(
             PgCalendarRepository::new(db.clone()),
             macro_event_broker.clone(),
@@ -283,9 +309,12 @@ async fn main() -> anyhow::Result<()> {
                         .context("failed to build the google calendar mutation http client")?,
                     RedisCalendarRequestGate::new(rate_limiter),
                 ),
-                caldav: calendar_events::domain::providers::UnconfiguredProvider,
+                caldav: caldav.client(),
             },
-            CalendarTokenProviderAdapter::new(redis_conn, Arc::new(auth_service_client)),
+            calendar_service::selfhost::tokens::SelfHostCalendarTokens::new(
+                caldav.tokens.clone(),
+                CalendarTokenProviderAdapter::new(redis_conn, Arc::new(auth_service_client)),
+            ),
             macro_event_broker.clone(),
             calendar_refresh.clone(),
         )
@@ -325,10 +354,12 @@ async fn main() -> anyhow::Result<()> {
             calendar_service.clone(),
             calendar_mutation_service.clone(),
             meeting_links.clone(),
-            match config.environment {
-                Environment::Production => Some("https://macro.com".into()),
-                Environment::Develop => Some("https://dev.macro.com".into()),
-                Environment::Local => None,
+            // Fork: a self-hosted installation names its own origin.
+            match (config.scheduling_public_origin.trim(), config.environment) {
+                (origin, _) if !origin.is_empty() => Some(origin.trim_end_matches('/').into()),
+                (_, Environment::Production) => Some("https://macro.com".into()),
+                (_, Environment::Develop) => Some("https://dev.macro.com".into()),
+                (_, Environment::Local) => None,
             },
         ),
         calendar_scheduling::outbound::macro_services::MacroDirectory(
@@ -341,6 +372,12 @@ async fn main() -> anyhow::Result<()> {
             worker_cancellation_token.clone(),
         ));
     }
+    caldav.spawn_loops(
+        &worker_tracker,
+        &worker_cancellation_token,
+        calendar_refresh.clone(),
+    )?;
+    let caldav_routes = caldav.routes(authorization_state.clone());
     let api_result = calendar_service::api::setup_and_serve(ApiContext {
         correlation: agent_correlation::inbound::CorrelationState::new(db.clone(), jwt_args),
         config: Arc::new(config),
@@ -350,6 +387,7 @@ async fn main() -> anyhow::Result<()> {
         calendar_team_service,
         scheduling_service,
         meeting_links,
+        caldav_routes,
     })
     .await;
 

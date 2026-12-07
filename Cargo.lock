@@ -4360,6 +4360,7 @@ dependencies = [
  "aws-sdk-secretsmanager",
  "aws-sdk-sqs",
  "axum",
+ "base64 0.22.1",
  "calendar_events",
  "calendar_scheduling",
  "chrono",
@@ -4384,9 +4385,11 @@ dependencies = [
  "models_email",
  "opentelemetry",
  "opentelemetry_sdk",
+ "pg_queue",
  "redis",
  "reqwest 0.13.4",
  "rootcause",
+ "sealed_credentials",
  "secretsmanager_client",
  "serde",
  "serde_json",
@@ -4394,6 +4397,7 @@ dependencies = [
  "sqs_worker",
  "subtle",
  "teams",
+ "thiserror 2.0.18",
  "tokio",
  "tokio-util",
  "tower 0.5.3",
@@ -4405,6 +4409,7 @@ dependencies = [
  "utoipa-swagger-ui",
  "uuid",
  "workspace-hack",
+ "zeroize",
 ]
 
 [[package]]

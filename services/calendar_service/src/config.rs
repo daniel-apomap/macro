@@ -2,7 +2,7 @@ use anyhow::Context;
 use calendar_events::domain::models::GoogleWatchConfig;
 use macro_auth::InternalApiKey;
 pub use macro_env::Environment;
-use macro_env_var::env_vars;
+use macro_env_var::{env_vars, maybe_env_vars};
 use secretsmanager_client::LocalOrRemoteSecret;
 
 #[cfg(test)]
@@ -29,6 +29,13 @@ env_vars! {
     pub struct MacroDbUrl;
     pub struct RedisUri;
     pub struct AuthenticationServiceSecretKey;
+}
+
+maybe_env_vars! {
+    /// Self-hosted: secret name of the CalDAV credential key file
+    /// (`{"current":1,"keys":{"1":"<base64 32 bytes>"}}`), separate from
+    /// every other service's key.
+    pub struct CalDavCredentialKeys;
 }
 
 #[derive(macro_config::MacroConfig)]
@@ -95,6 +102,48 @@ pub struct Config {
     /// The size of the sliding window we use for Google Calendar rate limiting.
     #[macro_config_default(60)]
     pub redis_rate_limit_window_secs: u32,
+
+    // Fork: self-hosted CalDAV calendars (`crate::selfhost`). Every default
+    // keeps the upstream behavior.
+    /// Providers this task composes, comma-separated: `google`, `outlook`,
+    /// `caldav`.
+    #[macro_config_default(String::from("google,outlook"))]
+    pub calendar_providers: String,
+    /// `sqs` (upstream) or `postgres`: with `postgres` no SQS queue is used,
+    /// so Google's backfill workers and outbox scheduler are not run.
+    #[macro_config_default(crate::selfhost::QueueBackend::Sqs)]
+    pub calendar_queue_backend: crate::selfhost::QueueBackend,
+    /// Comma-separated origins CalDAV may reach; empty disables CalDAV.
+    #[macro_config_default(String::new())]
+    pub caldav_allowed_origins: String,
+    /// Seconds between rounds of a writable CalDAV calendar (at least 30).
+    #[macro_config_default(120)]
+    pub caldav_poll_interval_secs: u32,
+    /// CalDAV claim loops per process.
+    #[macro_config_default(4)]
+    pub caldav_sync_loops: u32,
+    /// Per-origin scheduling modes: `https://host=server,https://other=client`;
+    /// `auto` or an unlisted origin detects.
+    #[macro_config_default(String::new())]
+    pub caldav_scheduling_modes: String,
+    /// Domain part of the UIDs Macro mints for CalDAV events.
+    #[macro_config_default(String::new())]
+    pub caldav_uid_domain: String,
+    /// Origin booking links use instead of the hosted origins; empty keeps
+    /// the upstream choice.
+    #[macro_config_default(String::new())]
+    pub scheduling_public_origin: String,
+    /// The CalDAV credential key file (required when CalDAV is enabled).
+    pub caldav_credential_keys:
+        secretsmanager_client::OptionalLocalOrRemoteSecret<CalDavCredentialKeys>,
+    /// Largest size of the API's PostgreSQL pool; 0 keeps the built-in size
+    /// for the environment. Self-hosted databases share few connections.
+    #[macro_config_default(0)]
+    pub calendar_db_max_connections: u32,
+    /// Largest size of the CalDAV workers' own pool, so sync never starves
+    /// the API.
+    #[macro_config_default(4)]
+    pub calendar_worker_db_max_connections: u32,
 }
 
 impl Config {
@@ -108,6 +157,46 @@ impl Config {
             self.calendar_sync_enabled,
             self.outlook_sync_enabled,
             self.outlook_writes_enabled,
+        )
+    }
+}
+
+/// The CalDAV background loops a calendar task runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CalDavLoops {
+    /// Discovery and calendar rounds.
+    pub sync: bool,
+    /// The projection relay, the only path a CalDAV event's changes take to
+    /// the calendar topic and to its viewers.
+    pub relay: bool,
+    /// The scheduling-mail sender and the received-iTIP consumer.
+    pub itip: bool,
+}
+
+impl CalDavLoops {
+    /// The calendar sync switch gates every loop, as for Outlook.
+    pub fn new(calendar_sync: bool, caldav: bool) -> Self {
+        let on = calendar_sync && caldav;
+        Self {
+            sync: on,
+            relay: on,
+            itip: on,
+        }
+    }
+}
+
+impl Config {
+    /// The providers this task composes.
+    pub fn providers(&self) -> crate::selfhost::CalendarProviderSet {
+        crate::selfhost::CalendarProviderSet::parse(&self.calendar_providers)
+    }
+
+    /// The CalDAV loops this task runs. CalDAV runs only when it is a
+    /// composed provider with at least one allowed origin.
+    pub fn caldav_loops(&self) -> CalDavLoops {
+        CalDavLoops::new(
+            self.calendar_sync_enabled,
+            self.providers().caldav && !self.caldav_allowed_origins.trim().is_empty(),
         )
     }
 }

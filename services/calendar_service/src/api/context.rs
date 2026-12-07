@@ -10,7 +10,6 @@ use macro_authorization::{
 
 use crate::calendar_backfill::CalendarEventBroker;
 use crate::calendar_backfill_adapters::RedisCalendarRequestGate;
-use crate::calendar_tokens::CalendarTokenProviderAdapter;
 use crate::config::Config;
 use calendar_events::outbound::gateway_refresh::GatewayCalendarRefresh;
 
@@ -41,8 +40,13 @@ pub type CalendarMutationSvc = CalendarMutationServiceImpl<
     calendar_events::domain::providers::CalendarProviders<
         GoogleCalendarClient<RedisCalendarRequestGate>,
         email_api_client::OutlookApiClientRepository,
+        // Fork: CalDAV writes; with no allowed origin every call is refused.
+        calendar_events::outbound::caldav::client::CalDavClient<
+            PgCalendarRepository,
+            PgCalendarRepository,
+        >,
     >,
-    CalendarTokenProviderAdapter,
+    crate::selfhost::tokens::SelfHostCalendarTokens,
     CalendarEventBroker,
     GatewayCalendarRefresh,
 >;
@@ -66,4 +70,6 @@ pub struct ApiContext {
     pub scheduling_service: Arc<SchedulingService>,
     /// Meeting-link client minting the Macro calls new events carry.
     pub meeting_links: Arc<calendar_scheduling::outbound::meeting_links::HttpMeetingLinks>,
+    /// Fork: CalDAV account routes, when CalDAV is composed.
+    pub caldav_routes: Option<crate::selfhost::routes::CalDavRouterState<AuthorizationService>>,
 }

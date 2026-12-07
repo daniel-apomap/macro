@@ -33,6 +33,7 @@ pub mod vtimezone;
 pub mod write;
 
 /// Who delivers invitations and replies for an account (plan §9.1).
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SchedulingMode {
@@ -460,6 +461,7 @@ pub fn exceeds_round_bound(changed: usize, calendar_size: usize) -> bool {
 }
 
 /// The state of a stored credential.
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CredentialState {
@@ -573,6 +575,7 @@ pub struct StoredGeneration {
 }
 
 /// An account's state for the administrator's dialog and the web.
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalDavAccountStatus {
@@ -646,6 +649,7 @@ pub trait CalDavCredentialRepository: Send + Sync + 'static {
 }
 
 /// The method of a queued scheduling message.
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum OutboxMethod {
@@ -702,6 +706,7 @@ pub struct ClaimedOutboxMessage {
 }
 
 /// An invitation mail that could not be delivered, for the event warning.
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeliveryFailure {
@@ -802,14 +807,47 @@ pub struct CalDavWriteFacts {
     pub display_name: Option<String>,
 }
 
+/// Where a received scheduling message for a UID applies.
+#[derive(Debug, Clone)]
+pub struct CalDavItipTarget {
+    /// The writable calendar holding the UID, else the primary calendar.
+    pub target: ProviderCalendarTarget,
+    /// Credential identity for the account.
+    pub token_identity: CalendarLinkTokenIdentity,
+    /// The member holding the UID, when the calendar holds it.
+    pub member: Option<StoredMember>,
+}
+
 /// Account facts for writes, read per mutation.
 pub trait CalDavWriteFactsReader: Send + Sync + 'static {
+    /// Where a received message for `ical_uid` on `link_id`'s account
+    /// applies; `None` when the link has no usable CalDAV account.
+    fn caldav_itip_target(
+        &self,
+        link_id: Uuid,
+        ical_uid: &str,
+        range: OccurrenceRange,
+    ) -> impl Future<Output = Result<Option<CalDavItipTarget>, Report>> + Send;
+    /// Whether `email` is a current teammate of `user_id` (a member of one
+    /// of the user's teams), for auto-adding received invitations.
+    fn caldav_is_teammate(
+        &self,
+        user_id: &str,
+        email: &str,
+    ) -> impl Future<Output = Result<bool, Report>> + Send;
     /// The facts for `link_id`'s account and `calendar_id`.
     fn caldav_write_facts(
         &self,
         link_id: Uuid,
         calendar_id: Uuid,
     ) -> impl Future<Output = Result<Option<CalDavWriteFacts>, Report>> + Send;
+    /// The stored member at `href`, whose UID a write must match before it
+    /// replaces or deletes the resource.
+    fn caldav_member_by_href(
+        &self,
+        calendar_id: Uuid,
+        href: &str,
+    ) -> impl Future<Output = Result<Option<StoredMember>, Report>> + Send;
     /// Stored members of a calendar with the UID, for UID-matched lookups.
     fn caldav_member_by_uid(
         &self,
