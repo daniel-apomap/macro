@@ -405,6 +405,7 @@ pub struct SelfHostCalDav {
     accounts: Option<Arc<CalDavAccounts>>,
     uid_domain: String,
     sync_loops: u32,
+    poll_interval: std::time::Duration,
     email_service_url: String,
     internal_api_key: String,
 }
@@ -494,6 +495,9 @@ async fn compose_inner(
         accounts,
         uid_domain: config.caldav_uid_domain.trim().to_string(),
         sync_loops: config.caldav_sync_loops.max(1),
+        poll_interval: std::time::Duration::from_secs(u64::from(
+            config.caldav_poll_interval_secs.max(30),
+        )),
         email_service_url,
         internal_api_key: config.internal_api_key.to_string(),
     })
@@ -542,7 +546,8 @@ impl SelfHostCalDav {
         let (Some(worker_db), Some(cipher)) = (&self.worker_db, &self.cipher) else {
             return Ok(());
         };
-        let worker_repository = PgCalendarRepository::new(worker_db.clone());
+        let worker_repository = PgCalendarRepository::new(worker_db.clone())
+            .with_caldav_poll_interval(self.poll_interval);
         let worker_tokens = tokens::CalDavCredentialTokens::new(worker_repository.clone(), cipher.clone());
 
         if self.loops.sync {
