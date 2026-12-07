@@ -42,6 +42,8 @@ pub mod providers;
 /// Microsoft calendar synchronization policy and ports.
 #[cfg(feature = "outlook")]
 pub mod outlook;
+/// Provider-neutral durable sync progress types (Outlook and CalDAV).
+pub mod sync_progress;
 /// Source-aware, read-only team calendar sharing.
 pub mod team;
 /// Coverage-aware personal availability from authorized team sources.
