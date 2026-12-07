@@ -24,7 +24,8 @@ export function emailUserLabelsQueryOptions(
       assertQueryAccount(account);
       return labels;
     },
-    enabled: !!account && enabled,
+    // Self-hosted builds have no email service yet.
+    enabled: !!account && enabled && import.meta.env.MODE !== 'selfhost',
     staleTime: LABELS_STALE_TIME,
   };
 }

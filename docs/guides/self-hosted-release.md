@@ -12,7 +12,7 @@ into the fork is in the [upgrade runbook](../../infra/k8s/self-host/upgrade/READ
    rollback).
 3. New tables: `sqlx migrate add` in `crates/macro_db_client/migrations`.
    DSS uses route-all's broad `public` grants; grant a new `public` table to
-   its login by name after migrating. A component `grants.sql` is only for
+   its login by name in `storage-api/route-all/release-grants.sql`. A component `grants.sql` is only for
    private schemas, functions and the room service login.
 4. Gateway changes: extend `storage-api/route-all/test_gateway.py` or the
    component's `test_proxy.py`; run them in a Linux container with Nginx.
@@ -100,8 +100,10 @@ schema. Otherwise stop writers and restore the coordinated backup; never use
      `_sqlx_migrations`.
    - If Soup does not use `source_items`,
      [disable its write triggers](../../infra/k8s/self-host/upgrade/README.md#optional-soup-listing-projection).
-   - Reapply the changed `grants.sql` files and name new objects for the
-     services that need them.
+   - Reapply the changed `grants.sql` files, then
+     `storage-api/route-all/release-grants.sql` for DSS. Check the upgrade's
+     new tables against it: an ungranted table fails only the requests that
+     use it.
 5. Roll out, watch `kubectl logs`, and run signed-out probes (`/dss/*` → 401,
    private paths → 404).
 6. Write the changed overlay files back to `pilot-release-overlay`.

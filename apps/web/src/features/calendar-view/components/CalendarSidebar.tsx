@@ -651,7 +651,10 @@ function DesktopCalendarSidebar() {
           <CalendarMiniCalendar />
         </ViewSidebar.Section>
         <CalendarTasksSection />
-        <CalendarBookingLinksSection />
+        {/* Booking links need the calendar service, not in self-hosted builds. */}
+        <Show when={import.meta.env.MODE !== 'selfhost'}>
+          <CalendarBookingLinksSection />
+        </Show>
         <UpcomingEventsSection />
         <CalendarSourcesSection />
       </ViewSidebar.Content>

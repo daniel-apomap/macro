@@ -39,7 +39,10 @@ login with no role memberships. On a migrated MacroDB, run the
 grants the current `public` tables and sequences, not the SQLx ledger. Then
 run [`grants.sql`](grants.sql), which removes default grants on future
 tables, protects the ledger and grants `CONNECT`, `TEMPORARY` and schema
-usage. Grant tables added by later migrations by name. The installed
+usage. Grant tables added by later migrations by name in
+[`release-grants.sql`](release-grants.sql) and apply it after every upgrade's
+migrations; a missing grant fails only the requests that touch that table
+(for example `user.emailLinks`, which every Soup query selects). The installed
 components' grant files cover only private schemas, functions and the room
 service login.
 

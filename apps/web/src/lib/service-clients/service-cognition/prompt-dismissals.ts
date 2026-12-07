@@ -10,6 +10,14 @@ export type { DismissedPrompts };
 
 const dcsHost: string = SERVER_HOSTS['cognition-service'];
 
+/**
+ * A path segment for a prompt id. Ids like `import:crm` keep their `:`,
+ * which a path segment allows: the self-hosted gateway refuses percent
+ * escapes outside the app, and the server decodes either form.
+ */
+const encodePromptId = (promptId: string) =>
+  encodeURIComponent(promptId).replaceAll('%3A', ':');
+
 export const promptDismissalsClient = {
   /** The prompts the user dismissed on any device. */
   async list() {
@@ -25,7 +33,7 @@ export const promptDismissalsClient = {
    */
   async dismiss(promptId: string) {
     return await fetchWithToken(
-      `${dcsHost}/onboarding/prompts/${encodeURIComponent(promptId)}/dismiss`,
+      `${dcsHost}/onboarding/prompts/${encodePromptId(promptId)}/dismiss`,
       { method: 'POST', keepalive: true }
     );
   },

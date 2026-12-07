@@ -781,14 +781,15 @@ export function CrmEmailPrivacySettings(props: PrivacySettingsProps) {
   usePending('crm.email_policy.load', () => policySource.query.isLoading);
   const policy = () =>
     policySource.query.isPending ? undefined : policySource.query.data;
-  const legacy = () => source && (
-    <LegacyEmailPrivacySettings
-      {...props}
-      onStopped={offerRemoval}
-      source={source}
-      policyUnavailable={policySource.query.isError && !policy()}
-    />
-  );
+  const legacy = () =>
+    source && (
+      <LegacyEmailPrivacySettings
+        {...props}
+        onStopped={offerRemoval}
+        source={source}
+        policyUnavailable={policySource.query.isError && !policy()}
+      />
+    );
   const renderOverview = (content: JSX.Element) =>
     props.renderOverview ? props.renderOverview(content) : content;
   const removal = context.createMailboxRemoval();
@@ -855,7 +856,9 @@ export function CrmEmailPrivacySettings(props: PrivacySettingsProps) {
             </>
           )}
         </Match>
-        <Match when={source && !flag().enabled && policy()?.mode !== 'selected'}>
+        <Match
+          when={source && !flag().enabled && policy()?.mode !== 'selected'}
+        >
           {renderOverview(legacy())}
         </Match>
         <Match when={policySource.scope()}>
@@ -882,6 +885,8 @@ export function CrmEmailPrivacySettings(props: PrivacySettingsProps) {
 }
 
 export function CrmEmailOptInBanner() {
+  // Self-hosted builds keep the legacy email privacy route closed.
+  if (import.meta.env.MODE === 'selfhost') return null;
   const source = useCrmContext().createEmailPrivacy();
   const [open, setOpen] = createSignal(false);
   return (

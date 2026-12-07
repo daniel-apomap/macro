@@ -52,6 +52,8 @@ const documentWakeupBatcher = new AsyncBatcher<string>(
 );
 
 function enqueueDocumentIdWakeup(documentId: string) {
+  // Self-hosted documents live in workspace-documents, which needs no wakeup.
+  if (import.meta.env.MODE === 'selfhost') return;
   const now = Date.now();
   const lastWakeup = recentWakeups.get(documentId);
   if (lastWakeup && now - lastWakeup < WAKEUP_TTL_MS) {

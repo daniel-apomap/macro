@@ -89,7 +89,8 @@ export function useEmailConnectionProviders(enabled: Accessor<boolean>) {
   const account = useQueryAccount();
   const query = useQuery(() => ({
     ...emailConnectionProvidersQuery(account()),
-    enabled: !!account() && enabled(),
+    // Employee mailboxes are set up by an administrator in self-hosted builds.
+    enabled: !!account() && enabled() && import.meta.env.MODE !== 'selfhost',
   }));
   // Gate the read: a pending query's data suspends the caller's boundary.
   return () => (account() && queryReadyGate(query) ? query.data : undefined);

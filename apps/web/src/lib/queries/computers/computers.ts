@@ -214,6 +214,8 @@ function computerRolloutQueryOptions() {
     staleTime: ROLLOUT_STALE_MS,
     // A refusal (no team, signed out) means not rolled out; it won't change on retry.
     retry: false,
+    // Self-hosted builds have no hosted computers.
+    enabled: import.meta.env.MODE !== 'selfhost',
   });
 }
 
@@ -229,7 +231,7 @@ export function useMacroComputersRollout(): () => ComputersRollout {
   const query = useQuery(() => computerRolloutQueryOptions());
   return () => ({
     enabled: query.isSuccess && query.data.enabled,
-    loading: query.isPending,
+    loading: import.meta.env.MODE !== 'selfhost' && query.isPending,
   });
 }
 

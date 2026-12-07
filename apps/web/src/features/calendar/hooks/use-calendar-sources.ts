@@ -48,8 +48,10 @@ export function useCalendarSources() {
     () => new Map(sources().map((source) => [source.id, source]))
   );
   // A failed lookup still permits the default source; a pending one must not
-  // briefly paint every event with the default color.
-  const sourcesReady = () => !calendarsQuery.isPending;
+  // briefly paint every event with the default color. The self-hosted build
+  // never runs the lookup, and a disabled query stays pending forever.
+  const sourcesReady = () =>
+    import.meta.env.MODE === 'selfhost' || !calendarsQuery.isPending;
 
   return { calendarsQuery, sourceById, sources, sourcesReady };
 }

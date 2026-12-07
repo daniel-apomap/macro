@@ -1,0 +1,53 @@
+-- Named grants for tables that upstream migrations added after the route-all
+-- login was bootstrapped. Default grants on future tables are revoked
+-- (grants.sql), so each table DSS reads or writes is listed here. Repeatable:
+-- apply after every upgrade's migrations, as the migration owner:
+--   psql "$OWNER_URL" -v storage_role=pilot_storage \
+--     -f infra/k8s/self-host/storage-api/route-all/release-grants.sql
+--
+-- Add a table only when a DSS code path the installation serves uses it.
+-- Hosted computers, agent browsers, agent Git, agent mailboxes, passwords
+-- and the IMAP engine's own tables stay out.
+\set ON_ERROR_STOP on
+
+BEGIN;
+SET LOCAL lock_timeout = '2s';
+SET LOCAL search_path = pg_catalog, public;
+
+-- Calls: recording parts, sessions and the owner's settings, which organizer
+-- capture's stop and restart also use.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.call_record_sessions,
+    public.call_recording_parts,
+    public.call_recording_settings
+TO :"storage_role";
+
+-- CRM record removal and import requests.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.crm_import_requests,
+    public.crm_record_removals,
+    public.crm_removed_records
+TO :"storage_role";
+
+-- Email links and drafts read through DSS GraphQL. Without the link state,
+-- `user.emailLinks` fails every Soup query that selects it.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.email_draft_reply_origins,
+    public.email_draft_reply_settings,
+    public.email_draft_reply_writes,
+    public.email_imap_host_catchup,
+    public.email_imap_host_catchup_deferred,
+    public.email_imap_link_state,
+    public.email_mailbox_work_decode_deferrals,
+    public.email_mailbox_work_quarantine,
+    public.email_projection_unpark_sweep
+TO :"storage_role";
+
+-- Project templates and agent session notification settings.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.project_template,
+    public.project_template_application,
+    public.user_agent_session_notification_setting
+TO :"storage_role";
+
+COMMIT;

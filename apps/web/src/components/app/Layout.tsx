@@ -282,7 +282,10 @@ export function AppChrome(props: ParentProps) {
       <Suspense>
         <Show when={isAuthenticated()}>
           <BrowserNotificationModal />
-          <GithubReauthenticationPrompt />
+          {/* Self-hosted builds have no GitHub link to reauthenticate. */}
+          <Show when={import.meta.env.MODE !== 'selfhost'}>
+            <GithubReauthenticationPrompt />
+          </Show>
           <GmailReauthenticationPrompt />
           <CalendarPermissionPrompt />
           <ShowFeatureFlag flag={enableCalendarTimeZoneSetting}>
