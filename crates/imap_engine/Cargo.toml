@@ -14,6 +14,7 @@ regex = { workspace = true }
 toml = { workspace = true }
 macro_service_urls = { path = "../macro_service_urls" }
 reqwest = { workspace = true }
+sealed_credentials = { path = "../sealed_credentials" }
 egress_guard = { workspace = true }
 async-imap = { workspace = true }
 async-trait = { workspace = true }

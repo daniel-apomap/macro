@@ -7,6 +7,8 @@ use std::{
     sync::Mutex,
 };
 mod health;
+mod sealed;
+pub use sealed::SealedCredentialCipher;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 

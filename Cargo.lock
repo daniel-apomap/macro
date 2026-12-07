@@ -11993,6 +11993,7 @@ dependencies = [
  "quick-xml",
  "regex",
  "reqwest 0.13.4",
+ "sealed_credentials",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -19452,6 +19453,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.117",
+]
+
+[[package]]
+name = "sealed_credentials"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm 0.10.3",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.18",
+ "uuid",
+ "workspace-hack",
+ "zeroize",
 ]
 
 [[package]]
