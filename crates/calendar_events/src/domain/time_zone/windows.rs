@@ -3,7 +3,7 @@
 //! (territory "001", the primary zone for each Windows ID).
 
 /// Sorted by Windows ID for binary search.
-pub(super) const WINDOWS_ZONES: &[(&str, &str)] = &[
+pub const WINDOWS_ZONES: &[(&str, &str)] = &[
     ("AUS Central Standard Time", "Australia/Darwin"),
     ("AUS Eastern Standard Time", "Australia/Sydney"),
     ("Afghanistan Standard Time", "Asia/Kabul"),
@@ -147,3 +147,12 @@ pub(super) const WINDOWS_ZONES: &[(&str, &str)] = &[
     ("Yakutsk Standard Time", "Asia/Yakutsk"),
     ("Yukon Standard Time", "America/Whitehorse"),
 ];
+
+/// The IANA zone for a Windows zone ID, as Outlook and Exchange write `TZID`.
+pub fn iana_zone(windows_id: &str) -> Option<&'static str> {
+    WINDOWS_ZONES
+        .binary_search_by(|(windows, _)| (*windows).cmp(windows_id))
+        .ok()
+        .and_then(|index| WINDOWS_ZONES.get(index))
+        .map(|(_, iana)| *iana)
+}

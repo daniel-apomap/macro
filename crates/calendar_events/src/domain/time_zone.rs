@@ -3,6 +3,9 @@ use std::str::FromStr;
 use chrono_tz::Tz;
 use serde::Serialize;
 
+/// Windows zone IDs mapped to IANA zones, shared with email invitations.
+pub mod windows;
+
 #[cfg(test)]
 mod test;
 

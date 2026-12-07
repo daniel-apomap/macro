@@ -6,7 +6,8 @@ use ical::property::Property;
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, io::Cursor};
 
-mod windows_zones;
+// The Windows zone table is shared with CalDAV calendars.
+use calendar_events::domain::time_zone::windows as windows_zones;
 
 /// Largest decoded part accepted for display extraction.
 pub const MAX_INVITATION_BYTES: usize = 512 * 1024;
