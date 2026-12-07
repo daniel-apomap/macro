@@ -59,22 +59,29 @@ private registry access and [Kafka claim](../../self-host/storage-deps/kafka-dur
 need separate provisioning. Arrange the public CNAME change before deleting
 the old load balancer: recreating a Service with the same name does not
 preserve its provider hostname. Bind a trusted certificate and verify HTTPS
-for the public hostname. Include DNS validation in the cutover if issuance
-requires it. Update egress, ingress and Nginx's trusted proxy addresses for
+for the public hostname: a `dynamic` certificate bundle for the hostname,
+added as `tls_configs` in the Service's load balancer annotation, is issued
+and renewed by UpCloud once the CNAME points at the new load balancer. Update
+egress, ingress and Nginx's trusted proxy addresses (`set_real_ip_from`,
+`pilot-web-ingress`) to its private backend address, and the
+link-preview exclusions to the new NAT, relay and load balancer IPs. Update
 the new endpoints. For a live cutover, retire the old edge after DNS
 propagation; for a destroy-first reset, agree on the outage before teardown.
 
 Follow the [install order](../../self-host/README.md#install-order) on empty
 databases. Use the [new-login grants](../../self-host/upgrade/README.md#public-runtime-grants)
-for DSS and the harness. A blank claim cannot start the durable Kafka broker:
-initialize a **new** base broker and use the [disk migration](../../self-host/storage-deps/kafka-durable/README.md)
-before admitting application traffic. Do not restore an old broker just to
-pass the disk check. Enroll the intended login, then follow the
+for DSS and the harness. Logins created through the UpCloud API default to
+`INHERIT`; set `NOINHERIT` on each service login before its grant file. A
+blank claim cannot start the durable Kafka broker. For an empty install, run
+the durable Deployment's pod spec once as a helper on the new claim: start
+Kafka, create the declared topics, stop it cleanly, then write the SHA-256 of
+`meta.properties` to `.workspace-kafka-meta.sha256`. Do not restore an old
+broker just to pass the disk check. Enroll the intended login, then follow the
 [first owner procedure](../../../../services/workspace-auth/README.md#first-team-bootstrap).
 
 ## Release images
 
-Use UpCloud Managed Container Registry (`macro-pilot-managed`) for
+Use UpCloud Managed Container Registry (`macro-pilot-release`) for
 application images. The pinned OpenTofu provider does not manage it; use the
 [registry API](https://developers.upcloud.com/api/1.3/container-registry) or
 the Control Panel.
