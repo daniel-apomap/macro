@@ -44,6 +44,34 @@ The cluster, not Git, records what is deployed.
   `macro-pilot-kafka-backup` bucket. Its identity is scoped to the backup
   prefix; never give it to application pods.
 
+### Replacing a pilot without keeping application data
+
+Render the non-secret overlay against its release commit outside the old
+cluster. Before deleting the registry, verify each pinned digest is available
+from the replacement registry. If rebuilding gives a different digest, pin
+and qualify that image. Check the destination state bucket and key, database
+endpoints and bucket identities before applying. The default state key is
+fixed. Never use empty state to manage existing resources. Issue fresh scoped
+credentials for empty stores; do not restore application data or archives.
+
+The render is not a full inventory. The public load balancer, TLS binding,
+private registry access and [Kafka claim](../../self-host/storage-deps/kafka-durable/claim.yaml)
+need separate provisioning. Arrange the public CNAME change before deleting
+the old load balancer: recreating a Service with the same name does not
+preserve its provider hostname. Bind a trusted certificate and verify HTTPS
+for the public hostname. Include DNS validation in the cutover if issuance
+requires it. Update egress, ingress and Nginx's trusted proxy addresses for
+the new endpoints. For a live cutover, retire the old edge after DNS
+propagation; for a destroy-first reset, agree on the outage before teardown.
+
+Follow the [install order](../../self-host/README.md#install-order) on empty
+databases. Use the [new-login grants](../../self-host/upgrade/README.md#public-runtime-grants)
+for DSS and the harness. A blank claim cannot start the durable Kafka broker:
+initialize a **new** base broker and use the [disk migration](../../self-host/storage-deps/kafka-durable/README.md)
+before admitting application traffic. Do not restore an old broker just to
+pass the disk check. Enroll the intended login, then follow the
+[first owner procedure](../../../../services/workspace-auth/README.md#first-team-bootstrap).
+
 ## Release images
 
 Use UpCloud Managed Container Registry (`macro-pilot-managed`) for
@@ -52,8 +80,9 @@ application images. The pinned OpenTofu provider does not manage it; use the
 the Control Panel.
 
 - Keep anonymous pulls off. Allow the pilot NAT IPv4 `/32`. To publish, add a
-  temporary `read,create` user and the publisher's `/32`, then remove both.
-  The API answers `409` while a previous change settles; retry.
+  temporary `read,create` user and allow the publisher's IPv4 `/32`. Push the
+  images, record their digests, then remove the temporary user and allowlist
+  entry. The API answers `409` while a previous change settles; retry.
 - UKS pulls with `read` only, via the `pilot-managed-registry-pull` Secret
   (a registry credential, not an UpCloud API token).
 - Pin digests (`newName` plus `digest`) in the overlay's `images:`, never a

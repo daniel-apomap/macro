@@ -57,9 +57,8 @@ after a login database failure before promoting the new employee flow.
 
 ## Publish
 
-Create a temporary `read,create` registry user and allow-list the
-publisher's IP through the UpCloud API, push, record the digests, then delete
-both. See the [pilot README](../../infra/k8s/upcloud-workspace/pilot/README.md#release-images).
+Follow the
+[pilot registry publishing procedure](../../infra/k8s/upcloud-workspace/pilot/README.md#release-images).
 
 ## Qualify
 
