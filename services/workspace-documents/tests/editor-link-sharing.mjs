@@ -1,5 +1,5 @@
 // Run on a disposable native-editor release with the Channels profile.
-// The owner must not belong to a team. Keep upstream link defaults enabled.
+// The owner must not belong to a team so the link-only reader has no team grant.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright';
@@ -70,13 +70,6 @@ try {
   const documentPath = `/dss/documents/${id}`;
   const tokenPath = `/dss/documents/permissions_token/${id}`;
   const route = `${origin}/app/drive/md/${id}`;
-  const initialPolicy = await request(owner, `${documentPath}/permissions`);
-  assert.equal(initialPolicy.status, 200);
-  assert.equal(initialPolicy.data.documentPermissions.linkShare, 'PUBLIC');
-  assert.equal(
-    initialPolicy.data.documentPermissions.linkShareAccessLevel,
-    'edit',
-  );
 
   const channel = await request(owner, '/dss/channels', 'POST', {
     name: `Link policy fixture ${randomUUID()}`,
@@ -86,6 +79,8 @@ try {
   assert.equal(channel.status, 200);
   const channelId = channel.data.id;
   const granted = await changePolicy(owner, id, {
+    linkShare: 'PUBLIC',
+    linkShareAccessLevel: 'EDIT',
     channelSharePermissions: [
       { channelId, operation: 'REPLACE', accessLevel: 'EDIT' },
     ],

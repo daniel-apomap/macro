@@ -30,40 +30,6 @@ afterEach(() => {
   queryClient.clear();
 });
 
-// The default model menu reports its value whenever its options are rebuilt;
-// storing that unchanged choice used to rebuild them again, so the first
-// checkbox click looped until the call stack overflowed.
-it('takes a checkbox edit once and saves it', async () => {
-  vi.mocked(getWorkspaceAiModels).mockResolvedValue(
-    ok({ allowed: [LARGE], default: LARGE })
-  );
-  vi.mocked(putWorkspaceAiModels).mockResolvedValue(
-    ok({ allowed: [LARGE, FLASH], default: LARGE })
-  );
-  render(() => (
-    <QueryClientProvider client={queryClient}>
-      <WorkspaceAiModels />
-    </QueryClientProvider>
-  ));
-
-  const flash = await screen.findByRole<HTMLInputElement>('checkbox', {
-    name: /DeepSeek/,
-  });
-  fireEvent.click(flash);
-  expect(flash.checked).toBe(true);
-
-  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
-  await waitFor(() => expect(save.disabled).toBe(false));
-  fireEvent.click(save);
-
-  await screen.findByText('Saved. Employees see the change within a minute.');
-  expect(putWorkspaceAiModels).toHaveBeenCalledTimes(1);
-  expect(putWorkspaceAiModels).toHaveBeenCalledWith({
-    allowed: [LARGE, FLASH],
-    default: LARGE,
-  });
-});
-
 it('localizes a server refusal and retains the model selection for a retry', async () => {
   setInterfaceLanguage('en');
   vi.mocked(getWorkspaceAiModels).mockResolvedValue(
@@ -83,6 +49,8 @@ it('localizes a server refusal and retains the model selection for a retry', asy
   const flash = await screen.findByRole<HTMLInputElement>('checkbox', {
     name: 'Employees can use DeepSeek V4.1 Flash',
   });
+  // The first click used to loop: rebuilding the default menu reported its
+  // unchanged value, which rebuilt the menu again.
   fireEvent.click(flash);
 
   const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });

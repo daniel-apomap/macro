@@ -72,6 +72,5 @@ The gateway sends only these to the public listener (`api::router`):
 - On a combined release, run `node tests/upstream-editors.mjs`,
   `node tests/editor-logout.mjs`, `node tests/editor-channel-sharing.mjs`,
   `node tests/editor-link-sharing.mjs` and `node tests/discussions.mjs` with
-  real OTP login. `tests/browser.mjs` holds the shared helpers and targets
-  the pre-cutover Home client.
+  real OTP login. Keep their shared browser helpers in `tests/browser.mjs`.
 - The image and deployment are private to `infra/k8s/self-host`.
