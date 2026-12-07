@@ -152,10 +152,17 @@ smoke() { # <server> <origin> <principal> <home> <calendar>
   case $BODY in *"$uid.ics"*) ;; *) die "$server: incremental sync misses $uid.ics" ;; esac
   fact "sync-collection incremental" "207, lists the change"
 
-  # 13. Isolation: bob cannot read alice's calendar.
+  # 13. Isolation: bob cannot read alice's calendar. sabre/dav (Baikal)
+  # answers PROPFIND with 207 and a 403 for every property instead.
   http "$bob" PROPFIND "$origin$cal" -H 'Depth: 0'
-  expect "403|404" "bob PROPFIND alice's calendar"
+  expect "207|403|404" "bob PROPFIND alice's calendar"
+  if [ "$STATUS" = 207 ]; then
+    case $BODY in *" 200 OK"*) die "$server: bob PROPFIND reads alice's calendar properties" ;; esac
+  fi
   fact "other user PROPFIND" "$STATUS"
+  http "$bob" GET "$origin$href"
+  expect "403|404" "bob GET alice's event"
+  fact "other user GET event" "$STATUS"
 
   # 14. Conditional delete.
   http "$alice" DELETE "$origin$href" -H "If-Match: $etag2"
