@@ -4293,6 +4293,7 @@ dependencies = [
  "notification",
  "opentelemetry",
  "opentelemetry_sdk",
+ "quick-xml",
  "reqwest 0.13.4",
  "rootcause",
  "schemars 1.2.1",

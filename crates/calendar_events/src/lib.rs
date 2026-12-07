@@ -12,6 +12,7 @@ pub mod domain;
 pub mod inbound;
 /// Database and provider adapters used by service composition roots.
 #[cfg(any(
+    feature = "caldav",
     feature = "google",
     feature = "postgres",
     feature = "dispatch-sqs",

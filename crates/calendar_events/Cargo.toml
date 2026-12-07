@@ -6,6 +6,8 @@ version = "0.1.0"
 
 [features]
 default = []
+# Self-hosted CalDAV calendars: WebDAV transport, iCalendar codec and sync.
+caldav = ["dep:quick-xml", "dep:reqwest"]
 outlook = ["dep:tokio"]
 # The AI toolset adapter exposing calendar CRUD to agents.
 ai_tools = [
@@ -67,6 +69,7 @@ model-entity = { path = "../model-entity", optional = true }
 model_notifications = { path = "../model_notifications", optional = true }
 models_pagination = { path = "../models_pagination", optional = true }
 notification = { path = "../notification", optional = true }
+quick-xml = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true }
 macro_event_broker = { path = "../macro_event_broker", default-features = false }
 macro_event_topics = { path = "../macro_event_topics" }
