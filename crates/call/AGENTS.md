@@ -51,4 +51,4 @@ never in HTTP handlers.
 
 ## Self-hosted profile
 
-`src/domain/service/capture.rs` owns private capture consent. Recording and transcription use independent organizer opt-ins. Stop and restart reuse the owner recording's stop/resume (parts, lease, late-recorder refusal) without its room announcements; the capture status is what every participant reads, and a stop is stored as `Finished` before the lease so a waiting start stands down. Archive stamps the 30-day deadline in `workspace_call_capture`; the sweeper removes due artifacts and preserves ordinary history. The authorized, range-capable DSS endpoint serves recording parts without redirecting to object storage.
+`src/domain/service/capture.rs` owns private capture consent. Recording and transcription use independent organizer opt-ins. Archive stamps the 30-day deadline in `workspace_call_capture`; the sweeper removes due artifacts and preserves ordinary history. The authorized, range-capable DSS endpoint serves recording parts without redirecting to object storage.
