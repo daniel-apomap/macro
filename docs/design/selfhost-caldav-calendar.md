@@ -128,12 +128,27 @@ Verified against `zoho-eu`:
 - There is no CalendarServer `getctag` (not needed with sync-tokens).
 - The principal has a `schedule-outbox-URL` (`/caldav/<id>/outbox/`).
 
+Verified against `mailbox-org` (Open-Xchange, read-only probe with a test
+account):
+
+- `/.well-known/caldav` answers 301 to `/caldav/`; the principal and calendar
+  home resolve from there. The workspace-auth discovery picks the single
+  writable VEVENT calendar ("Kalender").
+- The home holds a writable VEVENT calendar, a read-only VEVENT birthdays
+  calendar and a writable VTODO task list. Sync only VEVENT collections; treat
+  read-only ones as read-only.
+- `OPTIONS` advertises `calendar-access, calendar-schedule,
+  calendar-auto-schedule, calendarserver-sharing,
+  calendar-managed-attachments, calendarserver-private-events,
+  calendarserver-recurrence-split` among others.
+- Collections expose `sync-token` and `getctag`; `supported-report-set` lists
+  `sync-collection`, `calendar-query` and `calendar-multiget`; a
+  `sync-collection` REPORT answers 207. Schedule inbox and outbox exist.
+
 Still to verify, for both providers (the Zoho items above are settled)
 ([checklist](#17-provider-verification-checklist)):
 
 - strong ETags on PUT;
-- mailbox.org: `sync-collection`, `getctag`, `calendar-multiget`,
-  `calendar-auto-schedule` and schedule inbox/outbox;
 - whether the provider emails attendees by itself for events written over
   CalDAV;
 - whether the provider rewrites UIDs or hrefs on PUT;
@@ -1732,7 +1747,37 @@ Then:
 | `calendar-user-address-set` lists aliases | yes (verified) | ? |
 | resulting `CALDAV_SCHEDULING_MODES` | ? | ? |
 
-## 18. Open questions for a decision
+## 18. Decisions (2026-12-07)
+
+Decided by the workspace owner; implement these, not the earlier defaults.
+
+1. **Invitations:** the provider sends them (`server` mode) for both
+   `zoho-eu` and `mailbox-org`; both advertise `calendar-auto-schedule`.
+   Macro sends over the employee's SMTP only for a provider the release check
+   shows does not. Confirm with one test event per provider before enabling.
+2. **Received invitations** (client mode only): auto-add as tentative only
+   when the organizer is a current teammate; others wait in the inbox.
+3. **Collections:** sync every VEVENT collection in the home, including group,
+   shared and subscribed calendars; respect read-only privileges.
+4. **Booking pages: in scope now.** Implement the public unauthenticated
+   booking routes and the web section, with their own gateway location,
+   rate limits and security review in the PR.
+5. **Out-of-office:** unsupported on CalDAV for now. Future option:
+   mailbox.org's API (https://api.mailbox.org/v1/doc/methods/index.html).
+6. **Cipher:** `crates/sealed_credentials`, shared with mail, separate key
+   files per purpose; the coordinator owns rotation.
+7. **Team sharing and team availability:** enable with this work.
+8. **Failed invitation delivery:** show a per-event warning with retry, in
+   addition to logging.
+
+Provider choice is still open: the owner may move mail and calendar to IONOS
+Mail Business (Open-Xchange, like mailbox.org; IMAP `imap.ionos.com:993`,
+SMTP `smtp.ionos.com:465`, per-calendar CalDAV address) or Hetzner hosting
+mail (IMAP/SMTP plus CalDAV). Keep providers a closed allowlist entry
+(hosts, egress, personal-calendar rule) so adding one is configuration plus a
+§17 checklist run.
+
+## 18a. Original open questions (superseded by §18)
 
 1. **Who sends invitations?** This is per provider: server or Macro. Default
    `auto`; the release check decides. If a provider both emails attendees on
