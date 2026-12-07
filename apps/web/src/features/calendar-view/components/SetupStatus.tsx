@@ -45,10 +45,7 @@ const SETUP_MESSAGES = {
   },
 } as const;
 
-function isWorkingCalendar(
-  link: EmailLink,
-  caldav: CalDavAccount | undefined
-) {
+function isWorkingCalendar(link: EmailLink, caldav: CalDavAccount | undefined) {
   // Self-hosted CalDAV: the account's own sync status, not OAuth grants.
   if (caldav) {
     return (

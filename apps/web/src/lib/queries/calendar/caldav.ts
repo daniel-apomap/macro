@@ -28,9 +28,7 @@ function caldavAccountsQueryOptions(account: QueryAccount | undefined) {
   };
 }
 
-function caldavDeliveryFailuresQueryOptions(
-  account: QueryAccount | undefined
-) {
+function caldavDeliveryFailuresQueryOptions(account: QueryAccount | undefined) {
   return {
     queryKey: calendarKeys.caldavDeliveryFailures(account?.userId).queryKey,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {

@@ -533,10 +533,11 @@ export function EmployeeDialog(props: {
                                 role="status"
                                 class="text-xs"
                                 classList={{
-                                  'text-failure':
-                                    calendarStatusLine(status()).failed,
-                                  'text-ink-muted':
-                                    !calendarStatusLine(status()).failed,
+                                  'text-failure': calendarStatusLine(status())
+                                    .failed,
+                                  'text-ink-muted': !calendarStatusLine(
+                                    status()
+                                  ).failed,
                                 }}
                               >
                                 {calendarStatusLine(status()).text}
