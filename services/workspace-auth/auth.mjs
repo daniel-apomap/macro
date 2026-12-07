@@ -67,21 +67,22 @@ export function workspaceAuth(config) {
   const features = workspaceFeatureKeys(config.featureProfiles);
   const auth = betterAuth(authOptions(config));
   const access = workspaceAccess(config);
-  const provider = (path, req, peer, body) => {
+
+  function postToProvider(path, req, peer, body) {
     const headers = new Headers({
       origin: config.origin,
       'x-workspace-peer': peer,
+      cookie: req.headers.get('cookie') ?? '',
+      'content-type': 'application/json',
     });
-    headers.set('cookie', req.headers.get('cookie') ?? '');
-    if (body) headers.set('content-type', 'application/json');
     return auth.handler(
       new Request(`${config.origin}/auth/provider/${path}`, {
-        method: body ? 'POST' : 'GET',
+        method: 'POST',
         headers,
-        body: body ? JSON.stringify(body) : undefined,
+        body: JSON.stringify(body),
       }),
     );
-  };
+  }
 
   async function identity(user) {
     if (!user?.emailVerified) return null;
@@ -149,7 +150,7 @@ export function workspaceAuth(config) {
         return reply(400, { error: 'Expected email' });
       const email = body.email.trim().toLowerCase();
       if (pathname.endsWith('/passwordless')) {
-        const res = await provider(
+        const res = await postToProvider(
           'email-otp/send-verification-otp',
           req,
           peer,
@@ -162,7 +163,7 @@ export function workspaceAuth(config) {
       }
       if (typeof body.code !== 'string' || !/^\d{6}$/.test(body.code))
         return reply(400, { error: 'Invalid code' });
-      const res = await provider('sign-in/email-otp', req, peer, {
+      const res = await postToProvider('sign-in/email-otp', req, peer, {
         email,
         otp: body.code,
       });
@@ -180,7 +181,7 @@ export function workspaceAuth(config) {
       return issue(profile, res.headers.getSetCookie(), session);
     }
     if (pathname === '/auth/logout' && req.method === 'POST') {
-      const res = await provider('sign-out', req, peer, {});
+      const res = await postToProvider('sign-out', req, peer, {});
       // Better Auth clears its cookie even if a database deletion fails.
       // Confirm with the *original* cookie before telling the browser to
       // discard it. A transient failure must leave a way to retry revocation.
