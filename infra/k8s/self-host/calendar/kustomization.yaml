@@ -16,6 +16,14 @@ configMapGenerator:
     behavior: merge
     files: [calendar.conf, calendar-proxy.inc, calendar-public.inc]
 patches:
+  # The email service queues received scheduling mail for the calendar (I5)
+  # and serves its scheduling-message route (I4) only with this switch.
+  - patch: |
+      apiVersion: v1
+      kind: ConfigMap
+      metadata: {name: workspace-email-env}
+      data:
+        CALDAV_ITIP_QUEUE: "true"
   # After Verify and save, workspace-auth registers, checks and removes the
   # employee's CalDAV account on the calendar service's internal routes.
   - patch: |
