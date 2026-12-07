@@ -119,15 +119,21 @@ Verified against `zoho-eu`:
   `/caldav/<id>/events/`. Group calendars are `/caldav/<groupid>/`.
 - There is no `schedule-default-calendar-URL`.
 - `calendar-user-address-set` lists the mailbox aliases.
+- `OPTIONS` on the personal calendar advertises
+  `DAV: 1, calendar-access, calendar-schedule, calendar-proxy, calendar-auto-schedule`
+  and allows `GET, PUT, DELETE, OPTIONS, PROPFIND, REPORT, PROPPATCH, MOVE`.
+- The personal calendar returns a `sync-token`; `supported-report-set` lists
+  `sync-collection`, `calendar-query` and `calendar-multiget`, and a
+  `sync-collection` REPORT with that token answers 207. Use the sync-token path.
+- There is no CalendarServer `getctag` (not needed with sync-tokens).
+- The principal has a `schedule-outbox-URL` (`/caldav/<id>/outbox/`).
 
-To verify before enabling writes, for both providers
+Still to verify, for both providers (the Zoho items above are settled)
 ([checklist](#17-provider-verification-checklist)):
 
-- RFC 6578 `sync-collection` and `sync-token`;
-- CalendarServer `getctag`;
 - strong ETags on PUT;
-- `calendar-multiget`;
-- `DAV: calendar-auto-schedule` and schedule inbox/outbox;
+- mailbox.org: `sync-collection`, `getctag`, `calendar-multiget`,
+  `calendar-auto-schedule` and schedule inbox/outbox;
 - whether the provider emails attendees by itself for events written over
   CalDAV;
 - whether the provider rewrites UIDs or hrefs on PUT;
