@@ -8,6 +8,8 @@
 //! Overwrites and deletes take an [`http::ResourceRef`], which only a
 //! UID-matched read builds.
 
+/// Macro's calendar writes and received-iTIP application.
+pub mod client;
 /// Account discovery: principal, home, collections and capabilities.
 pub mod discovery;
 /// WebDAV transport: origin allowlist, addressing, limits and statuses.
