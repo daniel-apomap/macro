@@ -114,9 +114,12 @@ or use **Mail and calendar → Finish workspace login setup** on the roster.
 Login still requires the code delivered to the employee's mailbox.
 
 Connection settings take the employee's primary email as the IMAP/SMTP/CalDAV
-username. For Zoho EU use a paid business mailbox with IMAP enabled and copy
-the writable collection URL from Calendar → Settings → Synchronize → CalDAV.
-For mailbox.org copy the CalDAV collection URL from the calendar properties.
+username. For Zoho EU use a paid business mailbox with IMAP enabled. Entering
+only the provider's calendar host (prefilled) makes **Verify and save** find
+the account's calendar by CalDAV discovery: the only writable event calendar,
+else the scheduling default, else Zoho's personal `events/` calendar. If that
+is ambiguous, paste the collection URL (Zoho: Calendar → Settings →
+Synchronize → CalDAV; mailbox.org: the calendar properties).
 Supply a mail app password; supply a separate calendar app password if needed.
 **Verify and save** checks IMAP INBOX, SMTP authentication and CalDAV calendar
 write privileges without changing a provider record. The mailbox must already

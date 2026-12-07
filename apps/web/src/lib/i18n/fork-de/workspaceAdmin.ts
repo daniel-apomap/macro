@@ -35,6 +35,8 @@ export default {
     'Prüfung des Kalenders fehlgeschlagen. Prüfen Sie die Kalenderadresse, das App-Passwort und die Schreibberechtigung.',
   employeeEncryptionMissing:
     'Die Verschlüsselung der Zugangsdaten ist nicht eingerichtet',
+  employeeCalendarNotFound:
+    'Kein eindeutiger beschreibbarer Kalender gefunden. Geben Sie die CalDAV-Adresse des Kalenders vom Anbieter ein.',
   manageConnection: 'Postfach und Kalender',
   managedByAdministrator:
     'Die Administration Ihres Arbeitsbereichs verwaltet Ihr Postfach und Ihren Kalender unter „Mitarbeitende“.',

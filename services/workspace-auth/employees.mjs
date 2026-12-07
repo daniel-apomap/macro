@@ -40,7 +40,7 @@ async function editableMember(db, teamId, email, actorRole) {
      FROM team_user member
      CROSS JOIN LATERAL (SELECT m.id AS subject ${primaryProfile} AND u.id = member.user_id) human
      WHERE member.user_id = $1 AND member.team_id = $2 FOR SHARE OF member`,
-    [`macro|${email}`, teamId],
+    [`macro|${email}`, teamId]
   );
   if (!member || (actorRole !== 'owner' && member.role !== 'member'))
     throw new RequestError(403, 'Cannot manage this employee');
@@ -53,7 +53,7 @@ async function saved(db, email, teamId) {
   } = await db.query(
     `SELECT subject, creation_id, login_pending, provider, calendar_url
      FROM workspace_employees.account WHERE user_id = $1 AND team_id = $2`,
-    [`macro|${email}`, teamId],
+    [`macro|${email}`, teamId]
   );
   return row;
 }
@@ -91,9 +91,10 @@ async function saveConnection(db, teamId, email, subject, settings, sealed) {
       settings.provider,
       settings.calendarUrl,
       sealed,
-    ],
+    ]
   );
-  if (rowCount !== 1) throw new RequestError(409, 'Employee membership changed');
+  if (rowCount !== 1)
+    throw new RequestError(409, 'Employee membership changed');
 }
 
 export async function updateConnection(ctx) {
@@ -103,13 +104,14 @@ export async function updateConnection(ctx) {
   const authorize = async (db) =>
     editableMember(db, body.teamId, email, await admin(ctx, db, body.teamId));
   const { subject } = await transaction(ctx.writer, authorize);
+  // Verification may resolve the calendar URL, so seal afterwards.
+  await ctx.verifyConnection(settings, email);
   const sealed = await protectEmployeeConnection(
     ctx.credentialKey,
     settings,
     subject,
-    body.teamId,
+    body.teamId
   );
-  await ctx.verifyConnection(settings, email);
   return transaction(ctx.writer, async (db) => {
     if ((await authorize(db)).subject !== subject)
       throw new RequestError(409, 'Employee changed');
@@ -154,13 +156,13 @@ export async function createEmployee(ctx) {
     : undefined;
   let sealed;
   if (settings && !existing) {
+    await ctx.verifyConnection(settings, email);
     sealed = await protectEmployeeConnection(
       ctx.credentialKey,
       settings,
       proposed,
-      body.teamId,
+      body.teamId
     );
-    await ctx.verifyConnection(settings, email);
   }
   try {
     const row = await transaction(ctx.writer, async (db) => {
@@ -168,19 +170,19 @@ export async function createEmployee(ctx) {
       if (prior) return prior;
       await db.query(
         'SELECT workspace_employees.create_profile($1,$2,$3,$4,$5,$6)',
-        [ctx.profile.subject, body.teamId, proposed, email, first, last],
+        [ctx.profile.subject, body.teamId, proposed, email, first, last]
       );
       await addTeamMembership(
         db,
         { id: body.teamId },
         `macro|${email}`,
         body.role,
-        body.crmAccess,
+        body.crmAccess
       );
       await db.query(
         `INSERT INTO workspace_employees.account(user_id,team_id,subject,creation_id,login_pending)
          VALUES($1,$2,$3,$4,true)`,
-        [`macro|${email}`, body.teamId, proposed, body.requestId],
+        [`macro|${email}`, body.teamId, proposed, body.requestId]
       );
       if (settings)
         await saveConnection(
@@ -189,7 +191,7 @@ export async function createEmployee(ctx) {
           email,
           proposed,
           settings,
-          sealed,
+          sealed
         );
       return { subject: proposed, login_pending: true };
     });
@@ -200,7 +202,7 @@ export async function createEmployee(ctx) {
         if (error instanceof RequestError) throw error;
         throw new RequestError(
           503,
-          'The employee was created but login setup did not finish. Retry, or use Mail and calendar on their roster row.',
+          'The employee was created but login setup did not finish. Retry, or use Mail and calendar on their roster row.'
         );
       }
     }
@@ -231,7 +233,7 @@ async function finishLogin(ctx, email, teamId, subject) {
     await enroll(ctx.authDb, ctx.reader, subject, email);
     await db.query(
       `UPDATE workspace_employees.account SET login_pending=false WHERE user_id=$1 AND subject=$2`,
-      [`macro|${email}`, subject],
+      [`macro|${email}`, subject]
     );
   });
 }
@@ -240,7 +242,7 @@ export async function retryLogin(ctx) {
   const body = await jsonObject(ctx.req, ['teamId', 'email']);
   const email = normalizedAddress(body.email);
   const { subject } = await transaction(ctx.writer, async (db) =>
-    editableMember(db, body.teamId, email, await admin(ctx, db, body.teamId)),
+    editableMember(db, body.teamId, email, await admin(ctx, db, body.teamId))
   );
   await finishLogin(ctx, email, body.teamId, subject);
   return [200, { saved: true }];

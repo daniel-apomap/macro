@@ -31,6 +31,8 @@ export default {
   employeeCalendarCheckFailed:
     'Calendar check failed. Check the collection URL, app password and write permission.',
   employeeEncryptionMissing: 'Employee credential encryption is not configured',
+  employeeCalendarNotFound:
+    'No single writable calendar found. Enter the CalDAV collection URL from the provider.',
   manageConnection: 'Mail and calendar',
   managedByAdministrator:
     'Your workspace administrator manages your mailbox and calendar in Employees.',

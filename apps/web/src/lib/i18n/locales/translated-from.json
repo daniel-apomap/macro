@@ -10667,6 +10667,7 @@
     "workspaceAdmin.employeeAdminOwnerOnly": "a11ca217a9",
     "workspaceAdmin.employeeAppPasswordRequired": "47624e5f25",
     "workspaceAdmin.employeeCalendarCheckFailed": "3ee910cc62",
+    "workspaceAdmin.employeeCalendarNotFound": "0361cb9274",
     "workspaceAdmin.employeeCalendarUrlProvider": "69921a304c",
     "workspaceAdmin.employeeChanged": "eb7a01d544",
     "workspaceAdmin.employeeCreateForbidden": "25cc319abd",

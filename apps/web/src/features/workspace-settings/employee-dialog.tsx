@@ -32,12 +32,14 @@ const PROVIDERS = [
     id: 'zoho-eu',
     name: 'Zoho Mail (EU)',
     servers: 'imappro.zoho.eu, smtppro.zoho.eu, calendar.zoho.eu',
+    calendarHost: 'calendar.zoho.eu',
     calendarExample: 'https://calendar.zoho.eu/caldav/…/events/',
   },
   {
     id: 'mailbox-org',
     name: 'mailbox.org',
     servers: 'imap.mailbox.org, smtp.mailbox.org, dav.mailbox.org',
+    calendarHost: 'dav.mailbox.org',
     calendarExample: 'https://dav.mailbox.org/caldav/…',
   },
 ] as const;
@@ -104,6 +106,10 @@ const SERVER_ERRORS = new Map<string, Exclude<TranslationKey, PluralKey>>([
   [
     'Employee credential encryption is not configured',
     'workspaceAdmin.employeeEncryptionMissing',
+  ],
+  [
+    'No single writable calendar found. Enter the CalDAV collection URL from the provider.',
+    'workspaceAdmin.employeeCalendarNotFound',
   ],
 ]);
 
@@ -219,7 +225,10 @@ export function EmployeeDialog(props: {
     setProvider(id);
     const previous = saved();
     setCalendarUrl(
-      id && previous?.provider === id ? (previous.calendarUrl ?? '') : ''
+      id && previous?.provider === id
+        ? (previous.calendarUrl ?? '')
+        : // The server finds the account's calendar from the bare host.
+          (PROVIDERS.find((provider) => provider.id === id)?.calendarHost ?? '')
     );
   };
 
@@ -536,7 +545,8 @@ export function EmployeeDialog(props: {
                       </Field>
                       <Field label={t('workspaceAdmin.calendarCollection')}>
                         <Input
-                          type="url"
+                          type="text"
+                          inputmode="url"
                           required
                           maxlength={1024}
                           autocomplete="off"

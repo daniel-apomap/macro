@@ -25,7 +25,7 @@ function password(value) {
 export function connectionSettings(value) {
   const { provider, calendarUrl, mailPassword, calendarPassword } = onlyFields(
     value,
-    ['provider', 'calendarUrl', 'mailPassword', 'calendarPassword'],
+    ['provider', 'calendarUrl', 'mailPassword', 'calendarPassword']
   );
   if (
     typeof provider !== 'string' ||
@@ -34,44 +34,67 @@ export function connectionSettings(value) {
     calendarUrl.length > 1024
   )
     throw new RequestError(400, 'Invalid provider or calendar address');
-  const url = URL.parse(calendarUrl);
+  const trimmed = calendarUrl.trim();
+  const url = URL.parse(
+    /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`
+  );
+  // A bare provider host means: find the account's calendar after sign-in.
+  const discover =
+    url?.origin === `https://${providers[provider][2]}` &&
+    url.pathname === '/' &&
+    !url.username &&
+    !url.password &&
+    !url.search &&
+    !url.hash;
   if (
-    !url ||
-    url.origin !== `https://${providers[provider][2]}` ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    !url.pathname.startsWith('/caldav/')
+    !discover &&
+    (!url ||
+      url.origin !== `https://${providers[provider][2]}` ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      !url.pathname.startsWith('/caldav/'))
   )
     throw new RequestError(
       400,
-      'Use the calendar collection URL from the selected EU provider',
+      'Use the calendar collection URL from the selected EU provider'
     );
   return {
     provider,
-    calendarUrl: url.href,
+    calendarUrl: discover ? null : url.href,
     mailPassword: password(mailPassword),
     calendarPassword: password(calendarPassword || mailPassword),
   };
 }
 
-const davProperties = `<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:current-user-privilege-set/></d:prop></d:propfind>`;
+const propfind = (props) =>
+  `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop>${props}</d:prop></d:propfind>`;
+const davProperties = propfind(
+  '<d:resourcetype/><d:current-user-privilege-set/>'
+);
 const list = (value) =>
   value === undefined ? [] : Array.isArray(value) ? value : [value];
 
-async function checkCalendar(settings, email) {
-  const response = await fetch(settings.calendarUrl, {
+// PROPFIND that never leaves the provider's origin. One same-origin redirect
+// is followed for /.well-known/caldav.
+async function dav(settings, email, target, body, depth, redirects = 1) {
+  const response = await fetch(target, {
     method: 'PROPFIND',
-    redirect: 'error',
+    redirect: 'manual',
     signal: AbortSignal.timeout(8000),
     headers: {
       Authorization: `Basic ${Buffer.from(`${email}:${settings.calendarPassword}`).toString('base64')}`,
-      Depth: '0',
+      Depth: depth,
       'Content-Type': 'application/xml; charset=utf-8',
     },
-    body: davProperties,
+    body,
   });
+  if (response.status >= 300 && response.status < 400 && redirects > 0) {
+    await response.body?.cancel();
+    const next = sameOrigin(settings, response.headers.get('location'), target);
+    return dav(settings, email, next, body, depth, redirects - 1);
+  }
   if (response.status !== 207 || !response.body) {
     await response.body?.cancel();
     throw new Error('Calendar unavailable');
@@ -86,28 +109,140 @@ async function checkCalendar(settings, email) {
   const xml = new XMLParser({
     removeNSPrefix: true,
     processEntities: false,
+    ignoreAttributes: false,
   }).parse(Buffer.concat(chunks).toString('utf8'));
-  const resources = list(xml?.multistatus?.response);
-  if (resources.length !== 1) throw new Error('Unexpected calendar reply');
-  const [resource] = resources;
-  const props = Object.assign(
-    {},
-    ...list(resource?.propstat)
-      .filter((p) => /\s200(?:\s|$)/.test(p.status))
-      .map((p) => p.prop),
-  );
+  return {
+    base: target,
+    resources: list(xml?.multistatus?.response).map((resource) => ({
+      href: list(resource?.href)[0],
+      props: Object.assign(
+        {},
+        ...list(resource?.propstat)
+          .filter((p) => /\s200(?:\s|$)/.test(p.status))
+          .map((p) => p.prop)
+      ),
+    })),
+  };
+}
+
+function sameOrigin(settings, href, base) {
+  const url = typeof href === 'string' ? URL.parse(href, base) : null;
+  if (
+    !url ||
+    url.origin !== `https://${providers[settings.provider][2]}` ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    throw new Error('Unexpected calendar reply');
+  return url.href;
+}
+
+function writableCalendar(props) {
   const privileges = Object.assign(
     {},
-    ...list(props['current-user-privilege-set']?.privilege),
+    ...list(props['current-user-privilege-set']?.privilege)
   );
-  if (
-    !Object.hasOwn(props.resourcetype ?? {}, 'calendar') ||
-    (!Object.hasOwn(privileges, 'read') && !Object.hasOwn(privileges, 'all')) ||
-    (!['write', 'all'].some((k) => Object.hasOwn(privileges, k)) &&
-      !['bind', 'unbind', 'write-content'].every((k) =>
-        Object.hasOwn(privileges, k),
+  return (
+    Object.hasOwn(props.resourcetype ?? {}, 'calendar') &&
+    (Object.hasOwn(privileges, 'read') || Object.hasOwn(privileges, 'all')) &&
+    (['write', 'all'].some((k) => Object.hasOwn(privileges, k)) ||
+      ['bind', 'unbind', 'write-content'].every((k) =>
+        Object.hasOwn(privileges, k)
       ))
-  )
+  );
+}
+
+// Each account's own calendar, relative to its calendar home.
+const personalCalendar = { 'zoho-eu': 'events/' };
+
+const href = (value) =>
+  list(value?.href)[0] ?? (typeof value === 'string' ? value : undefined);
+
+// Standard CalDAV discovery (RFC 6764 and RFC 4791): principal, calendar
+// home, then the one writable event calendar in it.
+async function discoverCalendar(settings, email) {
+  const host = `https://${providers[settings.provider][2]}`;
+  const root = await dav(
+    settings,
+    email,
+    `${host}/.well-known/caldav`,
+    propfind('<d:current-user-principal/>'),
+    '0'
+  );
+  const principal = sameOrigin(
+    settings,
+    href(root.resources[0]?.props['current-user-principal']),
+    root.base
+  );
+  const owner = await dav(
+    settings,
+    email,
+    principal,
+    propfind('<c:calendar-home-set/><c:schedule-inbox-URL/>'),
+    '0'
+  );
+  const home = sameOrigin(
+    settings,
+    href(owner.resources[0]?.props['calendar-home-set']),
+    principal
+  );
+  const calendars = (
+    await dav(
+      settings,
+      email,
+      home,
+      propfind(
+        '<d:resourcetype/><d:current-user-privilege-set/><c:supported-calendar-component-set/>'
+      ),
+      '1'
+    )
+  ).resources.filter(({ props }) => {
+    const components = list(
+      props['supported-calendar-component-set']?.comp
+    ).map((c) => c?.['@_name'] ?? c?.name);
+    return (
+      writableCalendar(props) &&
+      (components.length === 0 || components.includes('VEVENT'))
+    );
+  });
+  const urls = calendars.map((c) => sameOrigin(settings, c.href, home));
+  if (urls.length === 1) return urls[0];
+  // Several writable calendars (for example shared group calendars): use the
+  // scheduling default (RFC 6638), else the provider's personal calendar.
+  const inbox = href(owner.resources[0]?.props['schedule-inbox-URL']);
+  if (inbox) {
+    const scheduling = await dav(
+      settings,
+      email,
+      sameOrigin(settings, inbox, principal),
+      propfind('<c:schedule-default-calendar-URL/>'),
+      '0'
+    ).catch(() => null);
+    const fallback = href(
+      scheduling?.resources[0]?.props['schedule-default-calendar-URL']
+    );
+    if (fallback && urls.includes(sameOrigin(settings, fallback, home)))
+      return sameOrigin(settings, fallback, home);
+  }
+  const personal = personalCalendar[settings.provider];
+  const named = personal
+    ? urls.filter((u) => u === new URL(personal, home).href)
+    : [];
+  if (named.length === 1) return named[0];
+  throw new Error('No single calendar');
+}
+
+async function checkCalendar(settings, email) {
+  const { resources } = await dav(
+    settings,
+    email,
+    settings.calendarUrl,
+    davProperties,
+    '0'
+  );
+  if (resources.length !== 1 || !writableCalendar(resources[0].props))
     throw new Error('Writable calendar unavailable');
 }
 
@@ -132,7 +267,7 @@ export async function verifyEmployeeConnection(settings, email) {
   } catch {
     throw new RequestError(
       422,
-      'Inbox check failed. Check IMAP access and the mail app password.',
+      'Inbox check failed. Check IMAP access and the mail app password.'
     );
   } finally {
     imap.close();
@@ -151,17 +286,27 @@ export async function verifyEmployeeConnection(settings, email) {
   } catch {
     throw new RequestError(
       422,
-      'Outgoing mail check failed. Check SMTP access and the mail app password.',
+      'Outgoing mail check failed. Check SMTP access and the mail app password.'
     );
   } finally {
     smtp.close();
+  }
+  if (!settings.calendarUrl) {
+    try {
+      settings.calendarUrl = await discoverCalendar(settings, email);
+    } catch {
+      throw new RequestError(
+        422,
+        'No single writable calendar found. Enter the CalDAV collection URL from the provider.'
+      );
+    }
   }
   try {
     await checkCalendar(settings, email);
   } catch {
     throw new RequestError(
       422,
-      'Calendar check failed. Check the collection URL, app password and write permission.',
+      'Calendar check failed. Check the collection URL, app password and write permission.'
     );
   }
 }
@@ -170,10 +315,10 @@ export async function protectEmployeeConnection(key, settings, subject, team) {
   if (!key || !/^[A-Za-z0-9+/]{43}=$/.test(key))
     throw new RequestError(
       503,
-      'Employee credential encryption is not configured',
+      'Employee credential encryption is not configured'
     );
   const token = await new CompactEncrypt(
-    Buffer.from(JSON.stringify({ ...settings, subject, team })),
+    Buffer.from(JSON.stringify({ ...settings, subject, team }))
   )
     .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
     .encrypt(Buffer.from(key, 'base64'));
