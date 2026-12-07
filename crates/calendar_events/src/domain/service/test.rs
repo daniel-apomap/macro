@@ -88,6 +88,8 @@ impl CalendarRepository for FakeRepo {
         let upsert = match write {
             #[cfg(feature = "outlook")]
             CalendarEventWrite::OutlookSync { upsert, .. } => upsert,
+            #[cfg(feature = "caldav")]
+            CalendarEventWrite::CalDavSync { upsert, .. } => upsert,
             CalendarEventWrite::GoogleBackfill { upsert, .. }
             | CalendarEventWrite::UserMutation(upsert)
             | CalendarEventWrite::Fixture(upsert) => upsert,

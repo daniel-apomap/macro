@@ -207,7 +207,7 @@ async fn round(
         .unwrap()
 }
 async fn sources(pool: &PgPool, calendar_id: Uuid) -> Vec<String> {
-    sqlx::query_scalar!("SELECT provider_event_id FROM calendar_event_sources WHERE calendar_id=$1 AND source_kind='caldav' ORDER BY provider_event_id",calendar_id)
+    sqlx::query_scalar!("SELECT provider_event_id AS \"provider_event_id!\" FROM calendar_event_sources WHERE calendar_id=$1 AND source_kind='caldav' ORDER BY provider_event_id",calendar_id)
         .fetch_all(pool).await.unwrap()
 }
 async fn account_status(pool: &PgPool, link: Uuid) -> String {

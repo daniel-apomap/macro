@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{CalendarLabels, CalendarToolContext, ToolCalendarEvent, mutation_tool_error};
 use crate::domain::{
-    models::{CalendarProvider, VisibleCalendar},
+    models::VisibleCalendar,
     ports::{CalendarMutationService, CalendarOccurrenceService, MeetingLinkProvider},
 };
 

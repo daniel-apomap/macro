@@ -428,7 +428,7 @@ async fn compose_inner(
     let loops = config.caldav_loops();
     let enabled = config.providers().caldav && !config.caldav_allowed_origins.trim().is_empty();
     // http origins are for the local lab only.
-    let allow_http = config.environment == crate::config::Environment::Local;
+    let allow_http = matches!(config.environment, crate::config::Environment::Local);
     let origins = if enabled {
         calendar_events::outbound::caldav::http::AllowedOrigins::parse(
             &config.caldav_allowed_origins,
