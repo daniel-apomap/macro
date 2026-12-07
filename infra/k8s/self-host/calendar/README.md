@@ -100,8 +100,11 @@ sent through the mail service.
    on workspace-auth `CALENDAR_SERVICE_INTERNAL_URL` and
    `WORKSPACE_CALENDAR_INTERNAL_API_KEY`, and on DSS
    `OVERRIDE_CALENDAR_SERVICE_URL` and `CALENDAR_TEAM_SHARING_ENABLED=true`.
-7. **Web:** build the self-hosted bundle with the calendar flags from
-   `.env.selfhost` (`VITE_ENABLE_SELFHOST_CALENDAR`).
+7. **Web:** build the self-hosted bundle with
+   `VITE_ENABLE_SELFHOST_CALENDAR=true` (and `VITE_ENABLE_SELF_HOST_MAIL=true`)
+   set at build time; `.env.selfhost` keeps them off for installations without
+   these components. Team sharing in the web needs
+   `VITE_ENABLE_CALENDAR_TEAM_SHARING=true` at build time too.
 8. **Existing saved connections:** open each employee's **Mail and
    calendar** and save again.
 

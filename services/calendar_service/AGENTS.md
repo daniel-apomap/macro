@@ -35,3 +35,7 @@ round's rules) and `crates/calendar_scheduling`. Without a Google account, use
   on change; sharing changes and uncertain results set `team_ooo_changed`.
 - Reauth notifications ride the shared `LinkManagerQueue` consumed by
   `email_service`; don't add a calendar one.
+- Self-hosted mode (`src/selfhost.rs`, fork): `CALENDAR_PROVIDERS=caldav` and
+  `CALENDAR_QUEUE_BACKEND=postgres` compose CalDAV without SQS or the auth
+  service; every new setting defaults to upstream behavior. Internal
+  `/internal/caldav/accounts/{linkId}` routes take the internal key only.

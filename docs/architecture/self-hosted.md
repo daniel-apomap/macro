@@ -33,8 +33,11 @@ The installation's owner decided these; do not reopen them.
   employees connect their own accounts. Workspace-auth enrolls new employees and
   stores verified EU provider credentials in `workspace_employees`. With the
   [mail component](../../infra/k8s/self-host/mail/README.md) the email service
-  creates each employee's IMAP inbox from that saved connection. Provider
-  mailbox creation and Calendar synchronization are not implemented.
+  creates each employee's IMAP inbox from that saved connection; with the
+  [calendar component](../../infra/k8s/self-host/calendar/README.md)
+  calendar_service syncs the employee's CalDAV calendars two ways
+  ([plan](../design/selfhost-caldav-calendar.md)). Provider mailbox creation
+  is not implemented.
   When replacing a dependency, compare the same
   upstream request and expected data, including ordering and access changes.
 - **Never hide a missing feature.** Missing backends fail with errors; make

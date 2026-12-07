@@ -1,8 +1,9 @@
 # Self-hosted CalDAV calendars
 
-Status: implementation plan, not yet built. Read it top to bottom before
-starting; the [implementation order](#16-implementation-order-and-commit-boundaries)
-says what to build first.
+Status: implemented on `selfhost/caldav-calendar` (code only; builds, tests
+and the §17 provider checks are still to run). Read it top to bottom before
+changing it; the [implementation order](#16-implementation-order-and-commit-boundaries)
+lists the steps. Implementation notes: §20.
 
 This plan adds full two-way CalDAV calendar support to the self-hosted fork. The
 two admin-managed providers are `zoho-eu` (`calendar.zoho.eu`) and `mailbox-org`
@@ -1884,3 +1885,25 @@ mail (IMAP/SMTP plus CalDAV). Keep providers a closed allowlist entry
   upstream sync. Add a check script line to
   `infra/k8s/self-host/upgrade/sync-upstream.sh` that greps for
   `IN ('google','outlook')` and fails the sync review when new hits appear.
+
+## 20. Implementation notes
+
+Where the code differs from the text above:
+
+- Write safety (§6.5): replace and delete take a `ResourceRef` whose UID was
+  compared client-side with the UID Macro stored for that href
+  (`calendar_caldav_members.ical_uid`); imports and creation retries look up
+  UIDs in stored members, never through `calendar-query` filters. The
+  per-round bound applies to removals (explicit and by omission); Macro's own
+  writes are single-resource and conditional.
+- iTIP outbox rows are queued by the CalDAV client right after the provider
+  accepted a change, not in the echo's transaction; a crash between the two
+  loses that mail only (logged).
+- Server-mode delivery failures (`SCHEDULE-STATUS` 3.x/5.x) are logged; the
+  per-event warning with retry (§18.8) covers client-mode outbox failures.
+- Received invitations from teammates are added as tentative; in client mode
+  that sends a tentative reply to the organizer.
+- `CALENDAR_DB_MAX_CONNECTIONS` (API pool) and
+  `CALENDAR_WORKER_DB_MAX_CONNECTIONS` (CalDAV workers' pool) bound
+  connections; with `CALENDAR_QUEUE_BACKEND=postgres` only the change-log
+  retention of the Google outbox loop runs.
