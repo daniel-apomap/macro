@@ -141,13 +141,12 @@ pub fn api_key_router(
         ));
     let mcp_service = mcp_service(config, &public_url, tool_context, db, code_mode)?;
     Ok(
-        mcp_auth_proxy::inbound::axum_router::api_key_mcp_router(user_api_keys, mcp_service)
-            .layer(
-                macro_tower_layers::MacroRequestIdAndTracingLayer::new(
-                    std::time::Duration::from_millis(200),
-                )
-                .into_inner(),
-            ),
+        mcp_auth_proxy::inbound::axum_router::api_key_mcp_router(user_api_keys, mcp_service).layer(
+            macro_tower_layers::MacroRequestIdAndTracingLayer::new(
+                std::time::Duration::from_millis(200),
+            )
+            .into_inner(),
+        ),
     )
 }
 
@@ -160,7 +159,10 @@ fn mcp_service(
     db: sqlx::PgPool,
     code_mode: Option<PublicCodeMode>,
 ) -> anyhow::Result<
-    StreamableHttpService<AuthenticatedToolService<ai_tools::ToolServiceContext>, LocalSessionManager>,
+    StreamableHttpService<
+        AuthenticatedToolService<ai_tools::ToolServiceContext>,
+        LocalSessionManager,
+    >,
 > {
     let analytics = build_analytics(config, db);
     let item_base_url = macro_service_urls::AppServiceUrl::new()?.to_string();

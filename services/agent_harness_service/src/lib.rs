@@ -901,8 +901,13 @@ pub async fn run() -> anyhow::Result<()> {
         axum::Router::new()
     } else if public_mcp_mode.as_deref() == Some("api-key") {
         tracing::info!("PUBLIC_MCP=api-key: public MCP accepts user API keys only");
-        public_mcp::api_key_router(&config, tool_context.clone(), pool.clone(), public_code_mode)
-            .context("failed to compose API-key public MCP")?
+        public_mcp::api_key_router(
+            &config,
+            tool_context.clone(),
+            pool.clone(),
+            public_code_mode,
+        )
+        .context("failed to compose API-key public MCP")?
     } else {
         public_mcp::router(
             &config,

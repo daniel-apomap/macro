@@ -1013,12 +1013,13 @@ where
     S::Response: axum::response::IntoResponse,
     S::Future: Send + 'static,
 {
-    let mcp_route = Router::new()
-        .nest_service("/mcp", mcp_service)
-        .layer(axum_mw::from_fn_with_state(
-            user_api_keys,
-            super::middleware::validate_user_api_key,
-        ));
+    let mcp_route =
+        Router::new()
+            .nest_service("/mcp", mcp_service)
+            .layer(axum_mw::from_fn_with_state(
+                user_api_keys,
+                super::middleware::validate_user_api_key,
+            ));
     mount_at_root_and_prefix(mcp_route).layer(mcp_cors_layer())
 }
 
