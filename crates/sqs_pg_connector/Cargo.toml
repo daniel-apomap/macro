@@ -1,0 +1,22 @@
+[package]
+edition = "2024"
+name = "sqs_pg_connector"
+publish = false
+version = "0.1.0"
+
+[dependencies]
+aws-sdk-sqs = { workspace = true }
+aws-smithy-runtime-api = { version = "1.12.1", features = ["client"] }
+aws-smithy-types = { workspace = true }
+md-5 = { workspace = true }
+pg_queue = { path = "../pg_queue" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tracing = { workspace = true }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[dev-dependencies]
+macro_db_migrator = { path = "../macro_db_migrator" }
+sqs_worker = { path = "../sqs_worker" }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

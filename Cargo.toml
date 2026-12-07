@@ -191,6 +191,7 @@ members = [
   "crates/docx_engine",
   "crates/fig_engine",
   "crates/pg_queue",
+  "crates/sqs_pg_connector",
   "crates/pptx_engine",
   "crates/psd_engine",
   "crates/predicate_index",

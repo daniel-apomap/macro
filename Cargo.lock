@@ -21204,6 +21204,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqs_pg_connector"
+version = "0.1.0"
+dependencies = [
+ "aws-sdk-sqs",
+ "aws-smithy-runtime-api",
+ "aws-smithy-types",
+ "macro_db_migrator",
+ "md-5 0.10.6",
+ "pg_queue",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "sqs_worker",
+ "tokio",
+ "tracing",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sqs_worker"
 version = "0.1.0"
 dependencies = [
