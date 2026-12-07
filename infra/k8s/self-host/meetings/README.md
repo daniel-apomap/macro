@@ -74,8 +74,10 @@ without LiveKit's shared routing.
 
 Each is a separate decision; tell participants what is enabled before they
 join. A connected call initiator, or a participating owner or admin of the
-initiator's team, starts capture from the in-call banner; guests and
-ordinary participants cannot. Each live call gets one attempt. At 30 days
+initiator's team, starts and stops capture with the control bar's record
+button; guests and ordinary participants cannot, and everyone sees the
+Recording pill. A stop ends the stretch and refuses late recorders; starting
+again records a new part with the same features. At 30 days
 after the call ends, DSS hides capture artifacts and clears recording fields,
 transcript segments and summaries; object deletion is the bucket lifecycle's
 job. Apply the capture migration and reapply the route-all grants before

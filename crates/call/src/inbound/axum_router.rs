@@ -262,6 +262,10 @@ where
             get(capture::status::<S, Svc, Auth>).post(capture::start::<S, Svc, Auth>),
         )
         .route(
+            "/record/{call_id}/capture/stop",
+            post(capture::stop::<S, Svc, Auth>),
+        )
+        .route(
             "/record/{call_id}/recording/stop",
             post(stop_recording::stop_recording_handler::<S, Svc, Auth>),
         )

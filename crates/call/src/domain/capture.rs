@@ -1,4 +1,8 @@
 //! Private workspace call capture status and explicit organizer consent.
+//!
+//! An organizer starts capture, may stop it, and may start it again after a
+//! stop. Stops and restarts reuse the owner recording's stop and resume, so
+//! each restart records into a new part and a late recorder is refused.
 
 use chrono::{DateTime, Utc};
 
@@ -51,8 +55,17 @@ pub struct CaptureStatus {
     pub recording: CaptureState,
     /// Transcription status.
     pub transcription: CaptureState,
-    /// Viewer may request the single opt-in for this call.
+    /// Viewer may start capture: the first opt-in, or again after a stop.
     pub can_start: bool,
+    /// Viewer may stop the capture that runs, starts, or may run.
+    pub can_stop: bool,
+}
+
+impl CaptureState {
+    /// Whether a recorder or transcriber runs, is starting, or may run.
+    pub fn may_run(self) -> bool {
+        matches!(self, Self::Starting | Self::Active | Self::Unknown)
+    }
 }
 
 /// Internal status update sent by the private transcriber.

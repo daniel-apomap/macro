@@ -155,7 +155,7 @@ impl<
     /// go ([`RECORDING_HOLD_WAIT`]): an owner who resumed by mistake and stops
     /// at once waits out the resume's recorder start instead of a refusal.
     /// One still held after that gets 409.
-    async fn hold_recording(
+    pub(super) async fn hold_recording(
         &self,
         call: Call,
         span: &tracing::Span,
@@ -191,6 +191,8 @@ impl<
             rtc: self.rtc_client.clone(),
             connection: self.connection_service.clone(),
             egress_s3_config: self.egress_s3_config.clone(),
+            // Organizer capture reports itself through its capture status.
+            announce: self.organizer_capture.is_none(),
             call,
             until,
         })
@@ -332,16 +334,19 @@ const RUNAWAY_RECORDERS_METRIC: &str = "call.recording.runaway_recorders";
 /// and the transcription agent, which take from a fraction of a second to
 /// stop up to seconds to start, before it lets go of the recording. An
 /// owner who stops waiting never leaves a change half done.
-struct RecordingChange<R, C, Cn> {
+pub(super) struct RecordingChange<R, C, Cn> {
     changes: RecordingChanges,
     /// A recorder that would not stop within the hold, which the change
     /// keeps trying to stop after it lets go.
     runaway_recorder: Mutex<Option<String>>,
-    repo: R,
-    rtc: Arc<C>,
+    pub(super) repo: R,
+    pub(super) rtc: Arc<C>,
     connection: Arc<Cn>,
     egress_s3_config: Option<EgressS3Config>,
-    call: Call,
+    /// Whether the room and participants hear of a stop. Organizer capture
+    /// says so in its capture status instead, which every participant reads.
+    announce: bool,
+    pub(super) call: Call,
     /// When the hold on the call's recording expires.
     until: DateTime<Utc>,
 }
@@ -351,7 +356,7 @@ impl<R: CallRepository + Clone, C: CallRtcClient, Cn: ConnectionService> Recordi
     /// parents, and wait only for the answer it sends. The task lets go of
     /// the call's recording when the change is done, then goes on stopping a
     /// recorder that would not stop, and a graceful shutdown waits for it.
-    async fn run<T, F, Fut>(self, span: tracing::Span, change: F) -> Result<T, CallError>
+    pub(super) async fn run<T, F, Fut>(self, span: tracing::Span, change: F) -> Result<T, CallError>
     where
         T: Send + 'static,
         F: FnOnce(Arc<Self>, Answer<T>) -> Fut,
@@ -390,7 +395,7 @@ impl<R: CallRepository + Clone, C: CallRtcClient, Cn: ConnectionService> Recordi
     /// transcription agent stop: the owner hears back once everyone was
     /// told. Nothing more reaches the record from the stored stop on, and
     /// the media stop at once rather than after the announcement.
-    async fn stop(&self, already_stopped: bool, answer: Answer<CallRecordingStopped>) {
+    pub(super) async fn stop(&self, already_stopped: bool, answer: Answer<CallRecordingStopped>) {
         let span = tracing::Span::current();
         let stopped = match self.store_stop().await {
             Ok(stopped) => stopped,
@@ -421,7 +426,7 @@ impl<R: CallRepository + Clone, C: CallRtcClient, Cn: ConnectionService> Recordi
         span.record("outcome", outcome);
     }
 
-    async fn store_stop(&self) -> Result<StoppedCallRecording, CallError> {
+    pub(super) async fn store_stop(&self) -> Result<StoppedCallRecording, CallError> {
         self.repo
             .mark_recording_stopped(&self.call.id)
             .await
@@ -434,6 +439,9 @@ impl<R: CallRepository + Clone, C: CallRtcClient, Cn: ConnectionService> Recordi
     /// and whether it stopped because a resume failed, which the owner is
     /// told. A failure to tell is logged: the stop is stored either way.
     async fn announce_stopped(&self, stopped_at: DateTime<Utc>, resume_failed: bool) {
+        if !self.announce {
+            return;
+        }
         let room = async {
             self.rtc
                 .announce_recording_stopped(&self.call.room_name, resume_failed)
@@ -466,7 +474,7 @@ impl<R: CallRepository + Clone, C: CallRtcClient, Cn: ConnectionService> Recordi
     /// running goes on writing its file, so keep at it. Answers whether both
     /// stopped; LiveKit treats stopping an ended recorder or a missing agent
     /// as done.
-    async fn stop_media(&self, egress_id: Option<&str>) -> bool {
+    pub(super) async fn stop_media(&self, egress_id: Option<&str>) -> bool {
         let mut egress_stopped = egress_id.is_none();
         let mut transcription_stopped = false;
         let mut attempts: u8 = 0;
@@ -672,7 +680,7 @@ impl<R: CallRepository + Clone, C: CallRtcClient, Cn: ConnectionService> Recordi
             }))
             .ok();
 
-        if let Err(error) = self.start_media(&part, newly_resumed).await {
+        if let Err(error) = self.start_media(&part, newly_resumed, true, true).await {
             span.record("outcome", "media_not_started");
             tracing::error!(error=?error, "failed to start a resumed recording's media");
             self.roll_back_resume(None).await;
@@ -688,17 +696,23 @@ impl<R: CallRepository + Clone, C: CallRtcClient, Cn: ConnectionService> Recordi
         );
     }
 
-    /// Start the part's recorder and transcription agent, together.
-    async fn start_media(
+    /// Start the part's recorder and transcription agent, together. Organizer
+    /// capture restarts only the features its organizer chose.
+    pub(super) async fn start_media(
         &self,
         part: &RecordingPartStarted,
         newly_resumed: bool,
+        record: bool,
+        transcribe: bool,
     ) -> Result<(), CallError> {
         // A part with a recorder started its media on an earlier ask.
         let media_started = part.egress_id.is_some();
         let egress = async {
             if media_started {
                 return Ok("kept");
+            }
+            if !record {
+                return Ok("none");
             }
             start_part_recorder(
                 &self.repo,
@@ -712,6 +726,9 @@ impl<R: CallRepository + Clone, C: CallRtcClient, Cn: ConnectionService> Recordi
         let transcription = async {
             if media_started {
                 return Ok("kept");
+            }
+            if !transcribe {
+                return Ok("none");
             }
             // An earlier ask that started the agent but not the recorder
             // left an agent behind; take it out so only one transcribes.

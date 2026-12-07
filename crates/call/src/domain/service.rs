@@ -838,6 +838,15 @@ impl<
             .await
     }
 
+    async fn stop_call_capture<'a>(
+        &self,
+        call_id: Uuid,
+        actor: MacroUserIdStr<'a>,
+        human_session: bool,
+    ) -> Result<crate::domain::capture::CaptureStatus, CallError> {
+        self.stop_capture(call_id, actor, human_session).await
+    }
+
     async fn acknowledge_transcriber(
         &self,
         room_name: Uuid,
@@ -1884,7 +1893,17 @@ impl<
                 "egress_ended" => Some((&[Starting, Active][..], Unknown)),
                 _ => None,
             };
-            if let Some((expected, next)) = state {
+            // A stopped stretch's recorder can end after a restart began the
+            // next one; only the current recorder ends the capture.
+            let current = match (event.event.as_str(), event.egress_id.as_deref()) {
+                ("egress_ended", Some(egress_id)) => self
+                    .repo
+                    .capture_recorder_is_current(id, egress_id)
+                    .await
+                    .map_err(|error| CallError::Internal(error.into()))?,
+                _ => true,
+            };
+            if let Some((expected, next)) = state.filter(|_| current) {
                 self.repo
                     .update_capture_state(id, true, expected, next)
                     .await

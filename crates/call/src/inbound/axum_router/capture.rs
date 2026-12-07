@@ -60,6 +60,26 @@ pub(super) async fn start<
     ))
 }
 
+pub(super) async fn stop<
+    S: CallService,
+    Svc: EntityAccessService,
+    Auth: MacroAuthorizationService,
+>(
+    State(state): State<CallRouterState<S, Svc, Auth>>,
+    Path(id): Path<Uuid>,
+    caller: MacroAuthorizationExtractor<Auth, UserOnly>,
+    headers: HeaderMap,
+) -> Result<Json<CaptureStatus>, CallError> {
+    let human_session = caller.authorization.is_human_session()
+        && !is_program_run(caller.authorization.attribution(), &headers);
+    Ok(Json(
+        state
+            .service
+            .stop_call_capture(id, caller.authorization.macro_user_id, human_session)
+            .await?,
+    ))
+}
+
 pub(super) async fn member_preview<
     S: CallService,
     Svc: EntityAccessService,

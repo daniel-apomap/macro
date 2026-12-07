@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workspace_call_capture\n               SET requested_at = now(),\n                   recording = CASE WHEN recording = 3 THEN 1 ELSE recording END,\n                   transcription = CASE WHEN transcription = 3 THEN 1 ELSE transcription END\n             WHERE call_id = $1 AND expires_at IS NULL\n               AND recording NOT IN (1, 2, 4) AND transcription NOT IN (1, 2, 4)\n               AND (recording = 3 OR transcription = 3)\n               AND EXISTS (\n                   SELECT 1 FROM calls\n                   WHERE id = $1 AND recording_stopped_at IS NOT NULL\n               )\n             RETURNING recording = 1 AS \"recording!\", transcription = 1 AS \"transcription!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "recording!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 1,
+        "name": "transcription!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "0800ed39a7f9f59e4cdffd4d8e7cf4456a172b746ecb75e8a8bad2ae7fcd9fa8"
+}

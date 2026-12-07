@@ -103,6 +103,62 @@ impl PgCallRepo {
         Ok(changed.rows_affected() == 1)
     }
 
+    /// Restart only what the organizer chose and stopped. The live call's
+    /// recording must be stopped: a restart records into a new part.
+    pub(super) async fn restart_stopped_capture(
+        &self,
+        call_id: Uuid,
+    ) -> Result<Option<CaptureSelection>, sqlx::Error> {
+        let row = sqlx::query!(
+            r#"UPDATE workspace_call_capture
+               SET requested_at = now(),
+                   recording = CASE WHEN recording = 3 THEN 1 ELSE recording END,
+                   transcription = CASE WHEN transcription = 3 THEN 1 ELSE transcription END
+             WHERE call_id = $1 AND expires_at IS NULL
+               AND recording NOT IN (1, 2, 4) AND transcription NOT IN (1, 2, 4)
+               AND (recording = 3 OR transcription = 3)
+               AND EXISTS (
+                   SELECT 1 FROM calls
+                   WHERE id = $1 AND recording_stopped_at IS NOT NULL
+               )
+             RETURNING recording = 1 AS "recording!", transcription = 1 AS "transcription!""#,
+            call_id,
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|row| CaptureSelection {
+            recording: row.recording,
+            transcription: row.transcription,
+        }))
+    }
+
+    /// The latest part's recorder, or the call row's while it has no parts.
+    pub(super) async fn current_capture_recorder(
+        &self,
+        call_id: Uuid,
+        egress_id: &str,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar!(
+            r#"SELECT COALESCE(
+                NOT EXISTS (SELECT 1 FROM calls WHERE id = $1)
+                OR EXISTS (
+                    SELECT 1 FROM calls c
+                    WHERE c.id = $1 AND c.egress_id = $2
+                      AND NOT EXISTS (SELECT 1 FROM call_recording_parts WHERE call_id = $1)
+                )
+                OR (
+                    SELECT egress_id FROM call_recording_parts
+                    WHERE call_id = $1 ORDER BY part_index DESC LIMIT 1
+                ) = $2,
+                false
+            ) AS "current!""#,
+            call_id,
+            egress_id,
+        )
+        .fetch_one(&self.pool)
+        .await
+    }
+
     pub(super) async fn change_capture_state(
         &self,
         call_id: Uuid,

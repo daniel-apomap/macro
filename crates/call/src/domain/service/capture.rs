@@ -1,8 +1,12 @@
-//! Participant authorization, one-way capture startup, and participant notice.
+//! Participant authorization, capture start, stop and restart, and participant notice.
 
 use super::*;
-use crate::domain::capture::{CaptureSelection, CaptureState, CaptureStatus, TranscriberStatus};
+use crate::domain::capture::{
+    CaptureAttempt, CaptureSelection, CaptureState, CaptureStatus, TranscriberStatus,
+};
+use crate::domain::models::ResumedCallRecording;
 use entity_access::domain::models::TeamRole;
+use recording::RecordingChange;
 use tracing::Instrument;
 
 const NOTICE_TIME: std::time::Duration = std::time::Duration::from_secs(5);
@@ -73,6 +77,25 @@ where
             None => CaptureState::Off,
         };
 
+        let may_run = attempt
+            .as_ref()
+            .is_some_and(|attempt| attempt.recording.may_run() || attempt.transcription.may_run());
+        let restartable = match (call_id, &attempt) {
+            (Some(id), Some(attempt))
+                if may_start
+                    && !may_run
+                    && (attempt.recording == CaptureState::Finished
+                        || attempt.transcription == CaptureState::Finished) =>
+            {
+                self.repo
+                    .get_call_recording(&id)
+                    .await
+                    .map_err(|error| CallError::Internal(error.into()))?
+                    .is_some_and(|recording| recording.stopped_at.is_some())
+            }
+            _ => false,
+        };
+
         Ok(CaptureStatus {
             call_id,
             recording: display(
@@ -85,8 +108,9 @@ where
             ),
             can_start: may_start
                 && call_id.is_some()
-                && attempt.is_none()
+                && (attempt.is_none() || restartable)
                 && (recording_available || transcription_available),
+            can_stop: may_start && call_id.is_some() && may_run,
         })
     }
 
@@ -147,12 +171,22 @@ where
         if !connected {
             return Err(CallError::NotInCall);
         }
-        if self
+        if !self
             .repo
             .claim_capture(call_id, actor.as_ref(), selection)
             .await
             .map_err(|error| CallError::Internal(error.into()))?
         {
+            // A capture this call already had starts again only after a stop.
+            if let Some(restarted) = self
+                .repo
+                .restart_capture(call_id)
+                .await
+                .map_err(|error| CallError::Internal(error.into()))?
+            {
+                self.resume_capture(call, actor, restarted).await?;
+            }
+        } else {
             let repo = self.repo.clone();
             let rtc = self.rtc_client.clone();
             let config = self.egress_s3_config.clone();
@@ -180,6 +214,18 @@ where
                         }
                         return;
                     }
+                    // A stop during the notice time finished what it stopped.
+                    let still = repo.get_capture_attempt(call_id).await.ok().flatten();
+                    let starting = |state: fn(&CaptureAttempt) -> CaptureState| {
+                        still
+                            .as_ref()
+                            .is_some_and(|attempt| state(attempt) == CaptureState::Starting)
+                    };
+                    let selection = CaptureSelection {
+                        recording: selection.recording && starting(|attempt| attempt.recording),
+                        transcription: selection.transcription
+                            && starting(|attempt| attempt.transcription),
+                    };
                     let record = async {
                         if selection.recording
                             && !tokio::time::timeout(
@@ -227,6 +273,126 @@ where
         Ok(status)
     }
 
+    /// Stop the capture that runs, starts or may run. The stop is stored
+    /// first: a start still waiting out its notice stands down, and a late
+    /// transcriber finds no opt-in to claim. The owner recording's stop then
+    /// ends the stretch, refuses a late recorder and stops the media. While
+    /// a restart holds the recording, that restart sees the stop and stops
+    /// what it started.
+    #[tracing::instrument(skip_all, fields(%call_id, outcome = tracing::field::Empty), err)]
+    pub(super) async fn stop_capture(
+        &self,
+        call_id: Uuid,
+        actor: MacroUserIdStr<'_>,
+        human_session: bool,
+    ) -> Result<CaptureStatus, CallError> {
+        if !human_session {
+            return Err(CallError::Forbidden(
+                "A human workspace session is required".into(),
+            ));
+        }
+        let call = self.active_capture_call(call_id, &actor).await?;
+        if !self.actor_may_capture(&call, &actor, human_session).await? {
+            return Err(CallError::Forbidden(
+                "Only a participating call initiator or workspace admin can stop capture".into(),
+            ));
+        }
+        if self
+            .repo
+            .get_capture_attempt(call_id)
+            .await
+            .map_err(|error| CallError::Internal(error.into()))?
+            .is_none()
+        {
+            return Err(CallError::Conflict("Capture was not started".into()));
+        }
+        for recording in [true, false] {
+            self.repo
+                .update_capture_state(
+                    call_id,
+                    recording,
+                    &[
+                        CaptureState::Starting,
+                        CaptureState::Active,
+                        CaptureState::Unknown,
+                    ],
+                    CaptureState::Finished,
+                )
+                .await
+                .map_err(|error| CallError::Internal(error.into()))?;
+        }
+        let already_stopped = self
+            .repo
+            .get_call_recording(&call_id)
+            .await
+            .map_err(|error| CallError::Internal(error.into()))?
+            .is_some_and(|recording| recording.stopped_at.is_some());
+        let span = tracing::Span::current();
+        match self.hold_recording(call, &span).await {
+            Ok(change) => {
+                let change_span = tracing::info_span!(
+                    "call.capture.stop",
+                    call.id = %call_id,
+                    outcome = tracing::field::Empty,
+                    recording.announced = tracing::field::Empty,
+                    recording.egress = tracing::field::Empty,
+                    recording.transcription = tracing::field::Empty,
+                    recording.media_attempts = tracing::field::Empty,
+                );
+                change
+                    .run(change_span, move |change, answer| async move {
+                        change.stop(already_stopped, answer).await
+                    })
+                    .await?;
+                span.record("outcome", "stopped");
+            }
+            // Only a restart holds an organizer capture's recording; it checks
+            // the stored stop once its media started and stops them itself.
+            Err(CallError::Conflict(_)) => {
+                span.record("outcome", "restart_stops");
+            }
+            Err(error) => return Err(error),
+        }
+        self.read_capture(Some(call_id), true).await
+    }
+
+    /// Start a stopped capture again after the notice time, in a new part,
+    /// with the features the organizer chose before.
+    async fn resume_capture(
+        &self,
+        call: Call,
+        actor: MacroUserIdStr<'_>,
+        restarted: CaptureSelection,
+    ) -> Result<(), CallError> {
+        let call_id = call.id;
+        let span = tracing::Span::current();
+        let change = match self.hold_recording(call, &span).await {
+            Ok(change) => change,
+            Err(error) => {
+                finish_capture(&self.repo, call_id, restarted, CaptureState::Finished).await;
+                return Err(error);
+            }
+        };
+        let access = self.entity_access_service.clone();
+        let actor = actor.into_owned();
+        let change_span = tracing::info_span!(
+            "call.capture.restart",
+            call.id = %call_id,
+            outcome = tracing::field::Empty,
+            recording.part = tracing::field::Empty,
+            recording.announced = tracing::field::Empty,
+            recording.egress = tracing::field::Empty,
+            recording.transcription = tracing::field::Empty,
+            recording.media_attempts = tracing::field::Empty,
+        );
+        change
+            .run(change_span, move |change, answer| async move {
+                answer.send(Ok(())).ok();
+                change.restart_capture(&access, &actor, restarted).await;
+            })
+            .await
+    }
+
     #[tracing::instrument(skip_all, fields(%room_name), err)]
     pub(super) async fn transcriber_report(
         &self,
@@ -260,6 +426,136 @@ where
             ));
         }
         Ok(())
+    }
+}
+
+impl<R: CallRepository + Clone, C: CallRtcClient, Cn: ConnectionService> RecordingChange<R, C, Cn> {
+    /// Wait out the notice time, then open the next part and start its
+    /// media, unless the organizer stopped again or lost the right first.
+    /// A stop stored while the media started, or media that would not
+    /// start, ends the part again with the owner recording's stop steps.
+    async fn restart_capture<E: EntityAccessService>(
+        &self,
+        access: &E,
+        actor: &MacroUserIdStr<'_>,
+        restarted: CaptureSelection,
+    ) {
+        let span = tracing::Span::current();
+        let call_id = self.call.id;
+        tokio::time::sleep(NOTICE_TIME).await;
+        let wanted = |attempt: Option<CaptureAttempt>| CaptureSelection {
+            recording: restarted.recording
+                && attempt
+                    .as_ref()
+                    .is_some_and(|attempt| attempt.recording == CaptureState::Starting),
+            transcription: restarted.transcription
+                && attempt
+                    .as_ref()
+                    .is_some_and(|attempt| attempt.transcription == CaptureState::Starting),
+        };
+        let selection = wanted(self.repo.get_capture_attempt(call_id).await.ok().flatten());
+        if !selection.recording && !selection.transcription {
+            span.record("outcome", "stopped_first");
+            return;
+        }
+        let can_join = self.repo.can_join_call(&call_id, actor.as_ref()).await;
+        let can_capture = actor_may_capture(&self.repo, access, &self.call, actor).await;
+        let connected = human_is_connected(self.rtc.as_ref(), &self.call.room_name, actor).await;
+        if !matches!(can_join, Ok(true))
+            || !matches!(can_capture, Ok(true))
+            || !matches!(connected, Ok(true))
+        {
+            span.record("outcome", "not_allowed");
+            finish_capture(&self.repo, call_id, selection, CaptureState::Finished).await;
+            return;
+        }
+        let (part, newly_resumed) = match self.repo.resume_recording(&call_id).await {
+            Ok(Some(ResumedCallRecording::Resumed(part))) => (part, true),
+            Ok(Some(ResumedCallRecording::AlreadyRecording(part))) => (part, false),
+            Ok(Some(ResumedCallRecording::NeverStopped)) | Ok(None) => {
+                span.record("outcome", "not_stopped");
+                finish_capture(&self.repo, call_id, selection, CaptureState::Finished).await;
+                return;
+            }
+            Err(error) => {
+                span.record("outcome", "not_stored");
+                tracing::error!(error=?error, "failed to store a capture restart");
+                finish_capture(&self.repo, call_id, selection, CaptureState::Finished).await;
+                return;
+            }
+        };
+        span.record("recording.part", part.part_index);
+        let started = self
+            .start_media(
+                &part,
+                newly_resumed,
+                selection.recording,
+                selection.transcription,
+            )
+            .await;
+        // A stop marks the features finished; a started recorder may already
+        // have marked its feature active.
+        let still = self.repo.get_capture_attempt(call_id).await.ok().flatten();
+        let stopped_meanwhile = still.as_ref().is_none_or(|attempt| {
+            (selection.recording && !attempt.recording.may_run())
+                || (selection.transcription && !attempt.transcription.may_run())
+        });
+        if let Err(error) = &started {
+            tracing::error!(error=?error, "failed to restart capture media");
+        }
+        if started.is_err() || stopped_meanwhile {
+            let media_stopped = match self.store_stop().await {
+                Ok(stopped) => self.stop_media(stopped.egress_id.as_deref()).await,
+                Err(error) => {
+                    tracing::error!(error=?error, "failed to stop a restarted capture");
+                    false
+                }
+            };
+            let next = if media_stopped {
+                CaptureState::Finished
+            } else {
+                CaptureState::Unknown
+            };
+            finish_capture(&self.repo, call_id, selection, next).await;
+            span.record(
+                "outcome",
+                if stopped_meanwhile {
+                    "stopped_while_starting"
+                } else {
+                    "media_not_started"
+                },
+            );
+            return;
+        }
+        span.record("outcome", "restarted");
+    }
+}
+
+/// End the start of the selected features that has not been acknowledged.
+async fn finish_capture<R: CallRepository>(
+    repo: &R,
+    call_id: Uuid,
+    selection: CaptureSelection,
+    next: CaptureState,
+) {
+    for (recording, selected) in [
+        (true, selection.recording),
+        (false, selection.transcription),
+    ] {
+        if !selected {
+            continue;
+        }
+        if let Err(error) = repo
+            .update_capture_state(
+                call_id,
+                recording,
+                &[CaptureState::Starting, CaptureState::Active],
+                next,
+            )
+            .await
+        {
+            tracing::warn!(?error, %call_id, "could not record the capture outcome");
+        }
     }
 }
 

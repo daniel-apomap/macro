@@ -279,6 +279,18 @@ impl CallRepository for PgCallRepo {
         self.reserve_capture(call_id, actor, selection).await
     }
 
+    async fn restart_capture(&self, call_id: Uuid) -> Result<Option<CaptureSelection>, Self::Err> {
+        self.restart_stopped_capture(call_id).await
+    }
+
+    async fn capture_recorder_is_current(
+        &self,
+        call_id: Uuid,
+        egress_id: &str,
+    ) -> Result<bool, Self::Err> {
+        self.current_capture_recorder(call_id, egress_id).await
+    }
+
     async fn capture_participant_is_verified(
         &self,
         call_id: Uuid,

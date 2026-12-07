@@ -19,6 +19,8 @@ const status = z.object({
   recording: state,
   transcription: state,
   canStart: z.boolean(),
+  // Older servers had no stop; they never report one.
+  canStop: z.boolean().default(false),
 });
 
 export type CaptureState = z.infer<typeof state>;
@@ -88,6 +90,20 @@ export function startCallCapture(
         fetchWithToken(
           `${host}/call/record/${encodeURIComponent(callId)}/capture`,
           { method: 'POST', body: JSON.stringify(selection) }
+        )
+      )
+    );
+  });
+}
+
+export function stopCallCapture(callId: string) {
+  return Telemetry.span('call.capture.stop', async (span) => {
+    span.setAttr('call.id', callId);
+    return status.parse(
+      await throwOnErr(() =>
+        fetchWithToken(
+          `${host}/call/record/${encodeURIComponent(callId)}/capture/stop`,
+          { method: 'POST' }
         )
       )
     );

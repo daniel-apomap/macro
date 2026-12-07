@@ -441,9 +441,6 @@ export function MeetingPage(props: {
                 >
                   {props.renderInvite?.(session.joining)}
                 </Show>
-                <Show when={import.meta.env.MODE === 'selfhost'}>
-                  <CallCaptureNotice invitation={captureInvitation()} />
-                </Show>
                 <Button
                   variant="ghost"
                   size="lg"
@@ -467,10 +464,19 @@ export function MeetingPage(props: {
                         ? t('workspaceComms.startCall')
                         : t('channelComposer.joinCall')}
                 </Button>
-                <Show when={import.meta.env.MODE !== 'selfhost'}>
-                  <p class="text-xs text-ink-muted">
-                    {t('workspaceComms.recordingDisclosure')}
-                  </p>
+                <Show
+                  when={import.meta.env.MODE === 'selfhost'}
+                  fallback={
+                    <p class="text-xs text-ink-muted">
+                      {t('workspaceComms.recordingDisclosure')}
+                    </p>
+                  }
+                >
+                  <Show when={captureInvitation()}>
+                    {(invitation) => (
+                      <CallCaptureNotice invitation={invitation()} />
+                    )}
+                  </Show>
                 </Show>
               </form>
             </div>

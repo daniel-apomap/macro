@@ -10,11 +10,14 @@ and screen sharing, and read and send in the call's chat. Channel-call links
 require sign-in and current membership for the roster and join. The base
 profile does not record, transcribe or summarize calls. If the installation
 makes recording or transcription available, the verified, connected initiator
-or a current workspace owner or admin in the call can start it from the
-in-call banner. Joining does not start either feature. The
-waiting room and live banner show both states. Transcription sends audio to
-Mistral. If a start cannot be confirmed, the banner says it may be active;
-hangup and the rest of the call still work. Where recording
+or a current workspace owner or admin in the call can start it with the record
+button in the control bar, after a confirm that says what is captured and that
+audio goes to Mistral. Joining does not start either feature. Everyone in the
+call, guests included, sees the Recording pill (the chip on phones) while
+anything runs, starts or may run. The same people can stop it (Stop recording?
+confirm) and start it again; each restart records a new part. Before joining,
+the waiting room shows the pill or a line saying nothing is recorded until
+someone starts it. Hangup and the rest of the call still work. Where recording
 is enabled, an authorized member plays or downloads it on the workspace
 origin. The meeting link alone cannot open a saved recording. Capture
 artifacts expire 30 days after hangup. The call and chat remain. Calendar

@@ -94,23 +94,14 @@ export default {
   copyCallLinkManually:
     'Der Link konnte nicht kopiert werden. Markieren Sie den Link, um ihn manuell zu kopieren.',
   callLink: 'Anruflink',
-  captureUnavailable: 'Nicht verfügbar',
-  captureOff: 'Aus',
-  captureStarting: 'Wird gestartet',
-  captureActive: 'Aktiv',
-  captureFinished: 'Beendet',
-  captureUnknown: 'Nicht bestätigt; möglicherweise aktiv',
-  captureStatus:
-    'Aufzeichnung: {{recording}}. Transkription: {{transcription}}.',
-  captureStatusUnconfirmed:
-    'Der Status der Aufzeichnung und Transkription ist nicht bestätigt.',
-  captureStatusRefreshError: 'Der Status konnte nicht aktualisiert werden.',
-  captureDisclosure:
-    'Die Person, die den Anruf gestartet hat, oder ein teilnehmender Inhaber oder Administrator des Arbeitsbereichs kann die Aufzeichnung oder Transkription starten. Die Aufzeichnung speichert die Anrufmedien. Bei der Transkription wird der Ton an Mistral gesendet. Berechtigte Mitglieder können 30 Tage lang auf die Ergebnisse zugreifen.',
-  captureStartUnconfirmed:
-    'Der Start wurde nicht bestätigt. Prüfen Sie den Status, bevor Sie es erneut versuchen. Der Anruf kann fortgesetzt werden.',
-  startRecordingAndTranscription: 'Aufzeichnung und Transkription starten',
   startRecording: 'Aufzeichnung starten',
-  startTranscription: 'Transkription starten',
-  requestingCapture: 'Start wird angefordert …',
+  startCaptureTitle: 'Aufzeichnung starten?',
+  startCaptureBody:
+    'Alle im Anruf sehen, dass aufgezeichnet wird. Die Aufzeichnung bleibt in Ihrem Arbeitsbereich, und ihr Ton wird für das Transkript an Mistral gesendet. Mitglieder mit Zugriff können beides 30 Tage lang öffnen.',
+  startCaptureBodyRecordingOnly:
+    'Alle im Anruf sehen, dass aufgezeichnet wird. Die Aufzeichnung bleibt in Ihrem Arbeitsbereich, und Mitglieder mit Zugriff können sie 30 Tage lang öffnen.',
+  startCaptureFailed:
+    'Die Aufzeichnung konnte nicht gestartet werden. Versuchen Sie es erneut.',
+  captureNotice:
+    'Anrufe werden erst aufgezeichnet, wenn jemand im Anruf die Aufzeichnung startet. Alle sehen, wenn sie läuft.',
 };

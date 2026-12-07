@@ -72,6 +72,23 @@ pub trait CallRepository: Send + Sync + 'static {
         selection: super::capture::CaptureSelection,
     ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
 
+    /// Start the features an organizer stopped again: each finished feature
+    /// becomes starting, with a new request time. Returns the restarted
+    /// features, or `None` while any feature may still run or none finished.
+    fn restart_capture(
+        &self,
+        call_id: Uuid,
+    ) -> impl Future<Output = Result<Option<super::capture::CaptureSelection>, Self::Err>> + Send;
+
+    /// Whether `egress_id` records the live call's current stretch: a late
+    /// end of an earlier, stopped stretch must not end a restarted capture.
+    /// An archived call has no current stretch, so any of its recorders is.
+    fn capture_recorder_is_current(
+        &self,
+        call_id: Uuid,
+        egress_id: &str,
+    ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
+
     /// Acknowledge one feature's state without overwriting a later acknowledgement.
     fn update_capture_state(
         &self,
@@ -1112,6 +1129,14 @@ pub trait CallService: Send + Sync + 'static {
         actor: MacroUserIdStr<'a>,
         human_session: bool,
         selection: super::capture::CaptureSelection,
+    ) -> impl Future<Output = Result<super::capture::CaptureStatus, CallError>> + Send;
+
+    /// Stop the organizer capture that runs, starts or may run.
+    fn stop_call_capture<'a>(
+        &self,
+        call_id: Uuid,
+        actor: MacroUserIdStr<'a>,
+        human_session: bool,
     ) -> impl Future<Output = Result<super::capture::CaptureStatus, CallError>> + Send;
 
     /// Authorize transcriber startup and accept its end status via the internal credential.

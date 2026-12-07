@@ -21,6 +21,7 @@ import ChatIcon from '@icon/system/regular/chat-circle.svg';
 import UsersIcon from '@icon/system/regular/users.svg';
 import { createElementSize } from '@solid-primitives/resize-observer';
 import { Avatar, Button, cn, Dropdown } from '@ui';
+import { ConfirmDialog } from '@ui/components/ConfirmDialog';
 import {
   createEffect,
   createSignal,
@@ -33,6 +34,7 @@ import {
 } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import { useCallContext } from './CallContext';
+import { CallCaptureButton } from './CallControls/CallCaptureButton';
 import { CallControls } from './CallControls/CallControls';
 import {
   CallRecordingPill,
@@ -53,12 +55,12 @@ import { isProgramParticipant } from './is-program-participant';
 import { LK_TRACK_SOURCE } from './livekit-loader';
 import { createCallFullscreen } from './primitives/call-fullscreen';
 import { createCallHotkeys } from './primitives/call-hotkeys';
+import { createCallCapture } from './primitives/create-call-capture';
 import { createCallPanel } from './primitives/create-call-panel';
 import { createCallReactions } from './primitives/create-call-reactions';
 import { createRecordingChangeConfirm } from './primitives/create-call-recording';
 import { createCallStage } from './primitives/create-call-stage';
 import { useActiveCallTeamShare } from './use-toggle-share-with-team';
-import { CallCaptureNotice } from './views/CallCaptureNotice';
 import {
   LocalParticipantTile,
   LocalScreenShareTile,
@@ -96,16 +98,35 @@ export function CallOverlay(props: {
   };
 }) {
   const callCtx = useCallContext();
+  // A self-hosted call is recorded only once someone in it starts capture;
+  // its status drives the same pill, chip, menu items and dialogs.
+  const capture =
+    import.meta.env.MODE === 'selfhost'
+      ? createCallCapture({
+          callId: callCtx.activeCallId,
+          guestShareToken: () => props.guestMeetingLink,
+        })
+      : undefined;
+  const recording = capture ?? callCtx.recording;
   const stopRecording = createRecordingChangeConfirm({
-    allowed: callCtx.recording.canStop,
-    change: callCtx.recording.stop,
+    allowed: recording.canStop,
+    change: recording.stop,
     onFailed: () => toast.failure(t('calls.stopRecordingFailed')),
   });
   const resumeRecording = createRecordingChangeConfirm({
-    allowed: callCtx.recording.canResume,
-    change: callCtx.recording.resume,
+    allowed: recording.canResume,
+    change: recording.resume,
     onFailed: () => toast.failure(t('calls.resumeRecordingFailed')),
   });
+  // Starting capture asks once more, with what it records and where it goes.
+  const startCapture = createRecordingChangeConfirm({
+    allowed: () => !!capture?.canStart(),
+    change: () => capture?.start() ?? Promise.resolve(false),
+    onFailed: () => toast.failure(t('workspaceComms.startCaptureFailed')),
+  });
+  const requestResume = capture
+    ? startCapture.request
+    : resumeRecording.request;
   // The confirm opens from the pill or a More menu item, which closes as it
   // opens: once the confirm closes, focus goes back to the pill or to the
   // menu's button.
@@ -131,12 +152,12 @@ export function CallOverlay(props: {
   // The owner keeps their stop and resume through their own change, which
   // shows before the server answers.
   const recordingStopAction = () =>
-    callCtx.recording.canStop() || callCtx.recording.pending() === 'resume'
+    recording.canStop() || recording.pending() === 'resume'
       ? requestFromTrigger(stopRecording.request)
       : undefined;
   const recordingResumeAction = () =>
-    callCtx.recording.canResume() || callCtx.recording.pending() === 'stop'
-      ? requestFromTrigger(resumeRecording.request)
+    recording.canResume() || recording.pending() === 'stop'
+      ? requestFromTrigger(requestResume)
       : undefined;
   const [callRoot, setCallRoot] = createSignal<HTMLDivElement>();
   const fullscreen =
@@ -507,10 +528,10 @@ export function CallOverlay(props: {
               owner's chip stays their button through their own change. */}
           <Show when={isMobile()}>
             <RecordingIndicator
-              status={callCtx.recording.status()}
+              status={recording.status()}
               onStop={recordingStopAction()}
               onResume={recordingResumeAction()}
-              pending={callCtx.recording.pending() !== null}
+              pending={recording.pending() !== null}
               class="absolute top-2 left-2 z-30"
             />
           </Show>
@@ -540,27 +561,9 @@ export function CallOverlay(props: {
                   // tall on touch, then a gap), which never moves or
                   // changes size while the call is recorded, so it covers
                   // none of them. Only the stage moves, not the chat.
-                  isMobile() && callCtx.recording.status() !== 'off' && 'pt-13'
+                  isMobile() && recording.status() !== 'off' && 'pt-13'
                 )}
               >
-                <Show
-                  when={
-                    import.meta.env.MODE === 'selfhost' &&
-                    callCtx.activeCallId()
-                  }
-                >
-                  <CallCaptureNotice
-                    callId={callCtx.activeCallId()}
-                    startControls={
-                      props.accessMode !== 'guest' && callCtx.isInCall()
-                    }
-                    invitation={
-                      props.guestMeetingLink
-                        ? { shareToken: props.guestMeetingLink, member: false }
-                        : undefined
-                    }
-                  />
-                </Show>
                 <div
                   ref={setReactionRoot}
                   data-call-participant-stage
@@ -811,7 +814,7 @@ export function CallOverlay(props: {
                         leading={
                           <Show when={!isMobile()}>
                             <CallRecordingPill
-                              status={callCtx.recording.status()}
+                              status={recording.status()}
                               sharing={
                                 canShareWithTeam()
                                   ? {
@@ -828,7 +831,7 @@ export function CallOverlay(props: {
                               }
                               onStop={recordingStopAction()}
                               onResume={recordingResumeAction()}
-                              pending={callCtx.recording.pending() !== null}
+                              pending={recording.pending() !== null}
                               compact={compactControls()}
                               iconOnly={!sharingLabelFits()}
                               onOpenChange={setSharingOpen}
@@ -847,6 +850,25 @@ export function CallOverlay(props: {
                             }
                             onOpenChange={setSharingOpen}
                           />
+                        </Show>
+                        <Show
+                          when={
+                            props.accessMode !== 'guest' &&
+                            callCtx.isInCall() &&
+                            capture
+                          }
+                        >
+                          {(capture) => (
+                            <CallCaptureButton
+                              status={capture().status()}
+                              pending={capture().pending()}
+                              canStart={capture().canStart()}
+                              canStop={capture().canStop()}
+                              compact={compactControls()}
+                              onStart={requestFromTrigger(requestResume)}
+                              onStop={requestFromTrigger(stopRecording.request)}
+                            />
+                          )}
                         </Show>
                         <Show
                           when={
@@ -906,16 +928,14 @@ export function CallOverlay(props: {
                             </Dropdown.Group>
                             <Dropdown.Group>
                               <CallMoreMenu.StopRecording
-                                canStop={callCtx.recording.canStop()}
+                                canStop={recording.canStop()}
                                 onSelect={requestFromTrigger(
                                   stopRecording.request
                                 )}
                               />
                               <CallMoreMenu.ResumeRecording
-                                canResume={callCtx.recording.canResume()}
-                                onSelect={requestFromTrigger(
-                                  resumeRecording.request
-                                )}
+                                canResume={recording.canResume()}
+                                onSelect={requestFromTrigger(requestResume)}
                               />
                               <CallMoreMenu.Shortcuts />
                             </Dropdown.Group>
@@ -999,6 +1019,22 @@ export function CallOverlay(props: {
           onConfirm={() =>
             fireAndForget(stopRecording.confirm(), 'call-stop-recording')
           }
+        />
+        <ConfirmDialog
+          open={startCapture.open()}
+          onOpenChange={startCapture.setOpen}
+          onCloseAutoFocus={returnFocusToTrigger}
+          onConfirm={() =>
+            fireAndForget(startCapture.confirm(), 'call-start-capture')
+          }
+          title={t('workspaceComms.startCaptureTitle')}
+          body={
+            capture?.transcribes()
+              ? t('workspaceComms.startCaptureBody')
+              : t('workspaceComms.startCaptureBodyRecordingOnly')
+          }
+          confirmLabel={t('workspaceComms.startRecording')}
+          cancelLabel={t('common.cancel')}
         />
         <RecordingChangeDialog
           change="resume"

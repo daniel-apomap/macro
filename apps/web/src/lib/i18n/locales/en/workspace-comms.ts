@@ -87,21 +87,13 @@ export default {
   renameCallError: 'Could not rename the call. Try again.',
   copyCallLinkManually: 'Could not copy. Select the URL to copy it manually.',
   callLink: 'Call link',
-  captureUnavailable: 'Unavailable',
-  captureOff: 'Off',
-  captureStarting: 'Starting',
-  captureActive: 'Active',
-  captureFinished: 'Finished',
-  captureUnknown: 'Not confirmed; may be active',
-  captureStatus: 'Recording: {{recording}}. Transcription: {{transcription}}.',
-  captureStatusUnconfirmed: 'Capture status is not confirmed.',
-  captureStatusRefreshError: 'Could not refresh capture status.',
-  captureDisclosure:
-    'The call initiator or a participating workspace owner or admin can start capture. Recording saves call media. Transcription sends audio to Mistral. Authorized members can access the results for 30 days.',
-  captureStartUnconfirmed:
-    'Capture did not return a confirmation. Check the status before trying again. The call can continue.',
-  startRecordingAndTranscription: 'Start recording and transcription',
   startRecording: 'Start recording',
-  startTranscription: 'Start transcription',
-  requestingCapture: 'Requesting capture…',
+  startCaptureTitle: 'Start recording?',
+  startCaptureBody:
+    'Everyone in the call sees that it’s recorded. The recording stays in your workspace, and its audio is sent to Mistral for the transcript. Members with access can open both for 30 days.',
+  startCaptureBodyRecordingOnly:
+    'Everyone in the call sees that it’s recorded. The recording stays in your workspace, and members with access can open it for 30 days.',
+  startCaptureFailed: 'Recording couldn’t be started. Try again.',
+  captureNotice:
+    'Calls aren’t recorded until someone in the call starts recording. Everyone sees when it’s on.',
 };
