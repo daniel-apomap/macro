@@ -438,11 +438,12 @@ async fn delete_created_event_deletes_the_macro_resource_found_by_uid() {
 #[tokio::test]
 #[ignore = "needs the local CalDAV lab"]
 async fn caldav_lab_create_rename_and_delete_in_radicale() {
-    if std::env::var("CALDAV_LAB").as_deref() != Ok("1") {
+    if std::env::var_os("CALDAV_LAB").as_deref() != Some(std::ffi::OsStr::new("1")) {
         return;
     }
-    let origin = std::env::var("CALDAV_LAB_RADICALE_ORIGIN")
-        .unwrap_or_else(|_| "http://127.0.0.1:5232".into());
+    let origin = std::env::var_os("CALDAV_LAB_RADICALE_ORIGIN")
+        .and_then(|origin| origin.into_string().ok())
+        .unwrap_or_else(|| "http://127.0.0.1:5232".into());
     // The lab's throwaway login (docker/caldav-lab/lab-vars.sh): alice.
     let user = "alice";
     let auth = "Basic YWxpY2U6YWxpY2UtbGFiLXBhc3M=".to_string();

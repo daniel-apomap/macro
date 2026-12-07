@@ -363,23 +363,20 @@ const QUEUE_DEPTH_INTERVAL: std::time::Duration = std::time::Duration::from_secs
 
 /// The change-log retention alone, for tasks without the Google outbox loop
 /// (which otherwise runs it).
-pub fn run_retention<P>(
+pub async fn run_retention<P>(
     retention: calendar_events::domain::changes::CalendarChangeLogRetention<P>,
     cancellation: tokio_util::sync::CancellationToken,
-) -> impl Future<Output = ()>
-where
+) where
     P: calendar_events::domain::changes::CalendarChangeLogPruner,
 {
-    async move {
-        let mut tick = tokio::time::interval(RETENTION_INTERVAL);
-        loop {
-            tokio::select! {
-                _ = cancellation.cancelled() => return,
-                _ = tick.tick() => {}
-            }
-            if let Err(error) = retention.run_once(chrono::Utc::now()).await {
-                tracing::warn!(error = ?error, "calendar change-log retention will retry");
-            }
+    let mut tick = tokio::time::interval(RETENTION_INTERVAL);
+    loop {
+        tokio::select! {
+            _ = cancellation.cancelled() => return,
+            _ = tick.tick() => {}
+        }
+        if let Err(error) = retention.run_once(chrono::Utc::now()).await {
+            tracing::warn!(error = ?error, "calendar change-log retention will retry");
         }
     }
 }
