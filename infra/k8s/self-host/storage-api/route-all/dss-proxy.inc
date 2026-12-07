@@ -1,8 +1,9 @@
-# Shared by @workspace-dss-read and @workspace-dss-write. DSS receives only
-# the checked session as its cookie and an allowlist of request headers, so
-# no browser-supplied API key, bot, harness or internal credential reaches it.
+# Shared by @workspace-dss-read and @workspace-dss-write. DSS receives one
+# credential, the checked session as its cookie or a well-formed user API key
+# that DSS checks itself, and an allowlist of request headers, so no bot,
+# harness or internal credential reaches it.
 if ($workspace_dss_private_path) { return 404; }
-if ($workspace_session_token = "") { return 401; }
+if ($workspace_dss_signed_out) { return 401; }
 # DSS prefers a macro-api-token query credential over the cookie the
 # verifier checked. Refuse it and any percent-encoded query key.
 if ($workspace_dss_bad_query) { return 400; }
@@ -23,7 +24,8 @@ proxy_set_header If-Range $http_if_range;
 proxy_set_header If-None-Match $http_if_none_match;
 proxy_set_header If-Match $http_if_match;
 proxy_set_header Origin $http_origin;
-proxy_set_header Cookie "macro-access-token=$workspace_session_token";
+proxy_set_header Cookie $workspace_dss_cookie;
+proxy_set_header X-Macro-User-Api-Key $workspace_dss_api_key;
 proxy_set_header traceparent $http_traceparent;
 proxy_set_header tracestate $http_tracestate;
 proxy_set_header X-Macro-CRM-Access-Signal $http_x_macro_crm_access_signal;

@@ -36,8 +36,9 @@ spec:
             # Read the browser connections the connection gateway registers in
             # Redis (it runs with the same setting), not a DynamoDB table.
             - {name: CONNECTION_REGISTRY, value: redis}
-            # Public MCP's OAuth broker needs FusionAuth at startup; leave it unmounted.
-            - {name: PUBLIC_MCP, value: "off"}
+            # Public MCP without the OAuth broker (which needs FusionAuth): MCP
+            # clients authenticate with the caller's own user API key.
+            - {name: PUBLIC_MCP, value: api-key}
             - {name: PGSSLMODE, value: verify-full}
             - {name: PGSSLROOTCERT, value: /trust/ca.crt}
             # Pilot budget; the process adds a few dedicated lock connections.
@@ -164,7 +165,8 @@ spec:
             # The egress refuses a cleartext MCP upstream outside local stacks.
             - {name: OVERRIDE_MCP_SERVICE_URL, value: "https://127.0.0.1:1"}
             - {name: OVERRIDE_PREVIEW_GATEWAY_URL, value: "https://127.0.0.1:1/preview"}
-            - {name: OVERRIDE_MCP_PUBLIC_URL, value: "http://127.0.0.1:1"}
+            # Public MCP is served at $(ISSUER)/mcp; rmcp accepts this Host.
+            - {name: OVERRIDE_MCP_PUBLIC_URL, value: "$(ISSUER)"}
             - {name: OVERRIDE_MCP_CHATGPT_SERVICE_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_COGNITION_PUBLIC_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_CONNECT_API_URL, value: "http://127.0.0.1:1"}

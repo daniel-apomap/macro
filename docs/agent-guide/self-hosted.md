@@ -84,6 +84,23 @@ does not include text a screen still renders directly. For a pilot walkthrough:
 Before replacing an upstream dependency, trace the user action through its
 handlers, stored data and event consumers, and compare what the user sees.
 
+## API and MCP access
+
+Each member creates personal keys under **Settings → API Keys** (`mak_…`).
+A key acts as its owner, with their access, until they delete it.
+
+- **REST and SDK:** send the key as `x-macro-user-api-key` to `/dss/…` on
+  the workspace origin. The gateway forwards a well-formed key to DSS
+  instead of the session cookie; DSS checks it against `"UserApiKey"`. With
+  the SDK, set `apiKey` and point `hosts.storage`, `hosts.properties` and
+  `hosts.search` at `<origin>/dss`. Room-service routes (`/dss/workspace/…`,
+  document messages, project rename) and other services take sessions only.
+- **MCP:** clients such as Claude Code connect to `<origin>/mcp` with the
+  same header; **Settings → Agent** shows the command and an IDE config. The
+  harness runs with `PUBLIC_MCP=api-key` and serves the agent tools as the
+  key's owner. There is no OAuth sign-in, so Claude.ai and ChatGPT web
+  connectors are not offered.
+
 ## Flag policy
 
 The self-hosted bundle never starts PostHog, so a remote flag reads its code

@@ -85,47 +85,7 @@ pub async fn router(
         ),
         rollout,
     ));
-    let analytics = build_analytics(config, db);
-    let item_base_url = macro_service_urls::AppServiceUrl::new()?.to_string();
-    let static_file_base_url =
-        url::Url::parse(macro_service_urls::StaticFileServiceUrl::new()?.as_ref())?;
-    let mcp_public_host = public_url
-        .parse_url()?
-        .host_str()
-        .context("public MCP URL has no host")?
-        .to_owned();
-    let service_host = macro_service_urls::McpServiceUrl::new()?
-        .parse_url()?
-        .host_str()
-        .context("MCP service URL has no host")?
-        .to_owned();
-    // Built once: the factory runs per request in stateless mode.
-    let tools = ai_tools::tools_for(ai_tools::AiHost::Mcp).toolset;
-    let code_mode = code_mode.map(|code_mode| {
-        Arc::new(CodeModeSurface {
-            tools: Arc::new(agent_code_mode::inbound::toolset::user_toolset()),
-            service: code_mode.service,
-            cognition: tool_context.cognition_tool_context.service.clone(),
-        })
-    });
-    // Create the MCP service with authenticated tool handler
-    let mcp_service = StreamableHttpService::new(
-        move || {
-            let service = AuthenticatedToolService::new(
-                tools.clone(),
-                tool_context.clone(),
-                item_base_url.clone(),
-                static_file_base_url.clone(),
-                analytics.clone(),
-            );
-            Ok(match &code_mode {
-                Some(code_mode) => service.with_code_mode(code_mode.clone()),
-                None => service,
-            })
-        },
-        Arc::new(LocalSessionManager::default()),
-        server_config(mcp_public_host, service_host),
-    );
+    let mcp_service = mcp_service(config, &public_url, tool_context, db, code_mode)?;
 
     background_tasks.spawn(backfill);
     let cleanup_state = auth_proxy.clone();
@@ -162,6 +122,86 @@ pub async fn router(
             200,
         ))
         .into_inner(),
+    ))
+}
+
+/// Public MCP for an installation without the OAuth broker
+/// (`PUBLIC_MCP=api-key`): the same tools, authenticated only by the caller's
+/// own user API key. Delegated account-manager keys are refused.
+pub fn api_key_router(
+    config: &Config,
+    tool_context: ai_tools::ToolServiceContext,
+    db: sqlx::PgPool,
+    code_mode: Option<PublicCodeMode>,
+) -> anyhow::Result<axum::Router> {
+    let public_url = macro_service_urls::McpPublicUrl::new()?;
+    let user_api_keys: Arc<dyn mcp_auth_proxy::domain::user_api_keys::McpUserApiKeys> =
+        Arc::new(macro_authorization::PgUserApiKeyAuthorizer::new(
+            macro_authorization::PgUserApiKeyAuthorizationRepo::new(db.clone()),
+        ));
+    let mcp_service = mcp_service(config, &public_url, tool_context, db, code_mode)?;
+    Ok(
+        mcp_auth_proxy::inbound::axum_router::api_key_mcp_router(user_api_keys, mcp_service)
+            .layer(
+                macro_tower_layers::MacroRequestIdAndTracingLayer::new(
+                    std::time::Duration::from_millis(200),
+                )
+                .into_inner(),
+            ),
+    )
+}
+
+/// The stateless MCP transport over the harness's shared tools, for both the
+/// OAuth and the API-key-only routers.
+fn mcp_service(
+    config: &Config,
+    public_url: &macro_service_urls::McpPublicUrl,
+    tool_context: ai_tools::ToolServiceContext,
+    db: sqlx::PgPool,
+    code_mode: Option<PublicCodeMode>,
+) -> anyhow::Result<
+    StreamableHttpService<AuthenticatedToolService<ai_tools::ToolServiceContext>, LocalSessionManager>,
+> {
+    let analytics = build_analytics(config, db);
+    let item_base_url = macro_service_urls::AppServiceUrl::new()?.to_string();
+    let static_file_base_url =
+        url::Url::parse(macro_service_urls::StaticFileServiceUrl::new()?.as_ref())?;
+    let mcp_public_host = public_url
+        .parse_url()?
+        .host_str()
+        .context("public MCP URL has no host")?
+        .to_owned();
+    let service_host = macro_service_urls::McpServiceUrl::new()?
+        .parse_url()?
+        .host_str()
+        .context("MCP service URL has no host")?
+        .to_owned();
+    // Built once: the factory runs per request in stateless mode.
+    let tools = ai_tools::tools_for(ai_tools::AiHost::Mcp).toolset;
+    let code_mode = code_mode.map(|code_mode| {
+        Arc::new(CodeModeSurface {
+            tools: Arc::new(agent_code_mode::inbound::toolset::user_toolset()),
+            service: code_mode.service,
+            cognition: tool_context.cognition_tool_context.service.clone(),
+        })
+    });
+    // Create the MCP service with authenticated tool handler
+    Ok(StreamableHttpService::new(
+        move || {
+            let service = AuthenticatedToolService::new(
+                tools.clone(),
+                tool_context.clone(),
+                item_base_url.clone(),
+                static_file_base_url.clone(),
+                analytics.clone(),
+            );
+            Ok(match &code_mode {
+                Some(code_mode) => service.with_code_mode(code_mode.clone()),
+                None => service,
+            })
+        },
+        Arc::new(LocalSessionManager::default()),
+        server_config(mcp_public_host, service_host),
     ))
 }
 

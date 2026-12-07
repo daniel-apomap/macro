@@ -997,6 +997,31 @@ where
     }
 }
 
+/// The `/mcp` route for an installation without the OAuth broker, such as a
+/// self-hosted one: a user's own API key authenticates every request, and no
+/// OAuth or discovery routes are served.
+pub fn api_key_mcp_router<S>(
+    user_api_keys: std::sync::Arc<dyn crate::domain::user_api_keys::McpUserApiKeys>,
+    mcp_service: S,
+) -> Router
+where
+    S: tower::Service<axum::http::Request<axum::body::Body>, Error = std::convert::Infallible>
+        + Clone
+        + Send
+        + Sync
+        + 'static,
+    S::Response: axum::response::IntoResponse,
+    S::Future: Send + 'static,
+{
+    let mcp_route = Router::new()
+        .nest_service("/mcp", mcp_service)
+        .layer(axum_mw::from_fn_with_state(
+            user_api_keys,
+            super::middleware::validate_user_api_key,
+        ));
+    mount_at_root_and_prefix(mcp_route).layer(mcp_cors_layer())
+}
+
 fn mcp_router_with_oauth<S>(
     oauth: Router,
     auth: super::middleware::BearerAuth,

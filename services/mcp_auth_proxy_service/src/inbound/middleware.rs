@@ -128,6 +128,40 @@ fn unauthorized_response(request: &Request<Body>, error: Option<&str>) -> Respon
     response
 }
 
+/// Authenticates MCP on an installation without the OAuth broker: only the
+/// caller's own user API key (`x-macro-user-api-key`) is accepted, and a
+/// refusal is a plain 401 with no OAuth challenge to follow. Stores the same
+/// extensions as an API key accepted by [`validate_bearer`].
+#[tracing::instrument(skip_all, fields(caller = tracing::field::Empty))]
+pub async fn validate_user_api_key(
+    axum::extract::State(keys): axum::extract::State<
+        std::sync::Arc<dyn crate::domain::user_api_keys::McpUserApiKeys>,
+    >,
+    mut request: Request<Body>,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let key = request
+        .headers()
+        .get("x-macro-user-api-key")
+        .and_then(|value| value.to_str().ok());
+    let user_id = match key {
+        Some(key) => keys.user(key).await,
+        None => None,
+    };
+    let Some(user_id) = user_id else {
+        tracing::debug!("MCP request without a valid user API key");
+        let mut response = Response::new(Body::empty());
+        *response.status_mut() = StatusCode::UNAUTHORIZED;
+        return response;
+    };
+    tracing::Span::current().record("caller", tracing::field::debug(&ToolCaller::ApiKey));
+    request.extensions_mut().insert(user_id);
+    request.extensions_mut().insert(McpAuthMethod::ApiKey);
+    request.extensions_mut().insert(ToolCaller::ApiKey);
+    request.extensions_mut().insert(McpCallerIds::default());
+    next.run(request).await
+}
+
 /// Validates an existing user API key or `Authorization: Bearer <token>` and stores the authenticated
 /// [`MacroUserIdStr`], its [`McpAuthMethod`], its [`ToolCaller`] and its
 /// [`McpCallerIds`] in the request extensions. Every authenticated request carries a caller:

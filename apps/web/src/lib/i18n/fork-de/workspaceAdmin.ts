@@ -1,4 +1,6 @@
 export default {
+  mcpApiKeyHint:
+    'Legen Sie unter „API-Schlüssel“ einen Schlüssel an und setzen Sie ihn statt YOUR_API_KEY ein. Der Client handelt in Ihrem Namen und mit Ihren Rechten, bis Sie den Schlüssel löschen.',
   employees: 'Mitarbeitende',
   createEmployee: 'Mitarbeitende anlegen',
   employeeFirstName: 'Vorname',

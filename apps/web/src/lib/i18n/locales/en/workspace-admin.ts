@@ -1,4 +1,6 @@
 export default {
+  mcpApiKeyHint:
+    'Create a key under API Keys and put it in place of YOUR_API_KEY. The client acts as you, with your access, until you delete the key.',
   employees: 'Employees',
   createEmployee: 'Create employee',
   employeeFirstName: 'First name',

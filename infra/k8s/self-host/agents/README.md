@@ -18,7 +18,9 @@ adds the database policy and registry pull Secret.
    log entries to authorized viewers over the workspace GraphQL socket.
 2. **Fork changes in the image.** Upstream's binary cannot start here without
    them: `CONNECTION_REGISTRY=redis` (no DynamoDB connection table),
-   `PUBLIC_MCP=off` (no FusionAuth lookup), `MODEL_PROVIDERS=mistral` (only
+   `PUBLIC_MCP=api-key` (public MCP without the FusionAuth OAuth broker; each
+   request authenticates with the caller's own user API key),
+   `MODEL_PROVIDERS=mistral` (only
    the Mistral client; an unroutable model is an error, never a fallback), and
    `LEXICAL_SERVICE_AUTH_KEY` for Lexical calls.
 3. **Migrations.** Including `20261130210125_workspace_ai_model_policy.sql`.
@@ -105,9 +107,15 @@ the route-all verifiers (reads via the read verifier, writes need the exact
 `Origin`), only the checked cookie and a few headers, and `private, no-store`
 responses. Everything else, including `internal` segments, `/chat/completions`,
 `structured-completion`, computers, connectors and OAuth callbacks, web
-search, image generation and the `/mcp`, `/preview` and `/agent-git`
-prefixes, answers 404. Routines run in agent sessions, so the workspace model
-policy applies to them.
+search, image generation, MCP OAuth discovery and the `/preview` and
+`/agent-git` prefixes, answers 404. Routines run in agent sessions, so the
+workspace model policy applies to them.
+
+[`agents.conf`](agents.conf) serves the exact `/mcp` route to MCP clients with
+a well-formed `x-macro-user-api-key` and answers 401 without one. It forwards
+the key, the MCP transport headers and the public `Host`, never a cookie;
+`OVERRIDE_MCP_PUBLIC_URL` is the workspace origin, so the harness accepts that
+host. The harness refuses delegated account-manager keys.
 
 Ingress to 8101 comes only from the gateway and DSS. Egress reaches
 Dragonfly, Kafka, DSS, the connection gateway, the room service's private
@@ -116,7 +124,8 @@ sync and Lexical ports, DNS and `api.mistral.ai:443`.
 ## Features that stay off
 
 Daytona sandboxes, Macro computers, Cursor and Codex, connectors and MCP
-OAuth, public MCP, KMS-encrypted keys, web search, image generation, email,
+OAuth (so no Claude.ai or ChatGPT web connector), KMS-encrypted keys, web
+search, image generation, email,
 calendar and SQS notifications (so no "agent finished" notifications), event
 triggers and routine templates (`VITE_ENABLE_EVENT_ROUTINES=false` in the web
 build), TypeSafe classification, and image attachments in prompts.

@@ -360,7 +360,9 @@ class Gateway(unittest.TestCase):
             ("GET", "/scheduled-action/suggestions/topics"),
             ("POST", "/scheduled-action/suggestions/generate"),
             ("GET", "/scheduled-action"),
-            ("POST", "/mcp"),
+            # MCP's OAuth broker and anything beside the exact /mcp route.
+            ("POST", "/mcp/x"),
+            ("GET", "/.well-known/oauth-protected-resource"),
             ("GET", "/.well-known/oauth-authorization-server"),
             ("POST", "/token"),
             ("GET", "/preview/agent-sessions/x"),
@@ -368,6 +370,40 @@ class Gateway(unittest.TestCase):
         ):
             with self.subTest(method=method, path=path):
                 self.assertEqual(self.request(path, method=method).status, 404)
+        self.assertEqual(self.served_by(), [])
+        self.assertEqual(self.checks(), [])
+
+    def test_mcp_forwards_only_a_well_formed_api_key(self):
+        key = "mak_" + "0123456789abcdef" * 4
+        response = self.request(
+            "/mcp",
+            method="POST",
+            origin=None,
+            headers={
+                "X-Macro-User-Api-Key": key,
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+                "Mcp-Protocol-Version": "2025-06-18",
+                "Authorization": "Bearer other.token.value",
+                "X-Internal-Auth-Key": "k",
+                "X-Macro-Bot-Token": "k",
+            },
+        )
+        self.assertEqual(response.status, 200)
+        self.assertEqual(self.served_by(), "workspace-agents")
+        self.assertEqual(self.checks(), [])
+        method, path, headers, body = self.last("workspace-agents")
+        self.assertEqual((method, path, body), ("POST", "/mcp", b"{}"))
+        self.assertEqual(headers["x-macro-user-api-key"], key)
+        self.assertEqual(headers["mcp-protocol-version"], "2025-06-18")
+        for name in ("cookie", "authorization", "x-internal-auth-key", "x-macro-bot-token"):
+            self.assertNotIn(name, headers)
+        self.assertEqual(response.getheader("Cache-Control"), "private, no-store")
+
+    def test_mcp_without_a_well_formed_key_is_refused(self):
+        for headers in ({}, {"X-Macro-User-Api-Key": "k"}, {"X-Macro-User-Api-Key": "mak_" + "G" * 64}):
+            with self.subTest(headers=headers):
+                self.assertEqual(self.request("/mcp", method="POST", headers=headers).status, 401)
         self.assertEqual(self.served_by(), [])
         self.assertEqual(self.checks(), [])
 

@@ -327,6 +327,59 @@ class Gateway(unittest.TestCase):
         self.assertEqual(headers["x-macro-crm-access-signal"], "1")
         self.assertEqual(headers["traceparent"], "00-abc-def-01")
 
+    def test_api_key_requests_reach_storage_with_only_the_key(self):
+        key = "mak_" + "0123456789abcdef" * 4
+        for method, path in (
+            ("GET", "/dss/companies"),
+            ("POST", "/dss/insights/x"),
+            ("DELETE", f"/dss/documents/{UUID}"),
+            ("GET", f"/dss/projects/{UUID}"),
+            ("DELETE", f"/dss/projects/{UUID}"),
+        ):
+            with self.subTest(method=method, path=path):
+                self.setUp()
+                response = self.request(
+                    path,
+                    method=method,
+                    cookie=False,
+                    origin=None,
+                    headers={
+                        "X-Macro-User-Api-Key": key,
+                        "Authorization": "Bearer other.token.value",
+                        "X-Internal-Auth-Key": "k",
+                        "Cookie": f"macro-access-token={TOKEN}",
+                    },
+                    body=b"{}" if method != "GET" else None,
+                )
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.getheader("Cache-Control"), "private, no-store")
+                self.assertEqual(self.served_by(), "workspace-storage")
+                self.assertEqual(self.checks(), [])
+                actual_method, actual_path, headers, _ = self.last("workspace-storage")
+                self.assertEqual((actual_method, actual_path), (method, path))
+                self.assertEqual(headers["x-macro-user-api-key"], key)
+                for name in ("cookie", "authorization", "x-internal-auth-key"):
+                    self.assertNotIn(name, headers)
+
+    def test_api_key_requests_keep_private_routes_and_query_rules(self):
+        key = {"X-Macro-User-Api-Key": "mak_" + "0123456789abcdef" * 4}
+        self.assertEqual(self.request("/dss/internal/documents", cookie=False, headers=key).status, 404)
+        self.assertEqual(self.request("/dss/companies?macro-api-token=x", cookie=False, headers=key).status, 400)
+        self.assertEqual(self.request("/dss/crm/email-privacy", cookie=False, headers=key).status, 404)
+        self.assertEqual(self.served_by(), [])
+        # Room service routes and project rename stay with the room service,
+        # which checks its own session and takes no API key.
+        for method, path in (("GET", "/dss/workspace/folders"), ("PATCH", f"/dss/projects/{UUID}")):
+            with self.subTest(method=method, path=path):
+                self.setUp()
+                self.request(path, method=method, cookie=False, headers=key)
+                self.assertEqual(self.served_by(), "workspace-documents")
+        self.setUp()
+        # A malformed key is ignored and the session rules apply.
+        malformed = {"X-Macro-User-Api-Key": "mak_short"}
+        self.assertEqual(self.request("/dss/companies", cookie=False, headers=malformed).status, 401)
+        self.assertEqual(self.served_by(), [])
+
     def test_query_credentials_are_refused(self):
         for query in ("macro-api-token=x", "a=1&macro-api-token=x", "macro%2Dapi%2Dtoken=x", "%6dacro-api-token=x"):
             with self.subTest(query=query):

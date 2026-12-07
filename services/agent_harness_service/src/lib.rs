@@ -893,10 +893,16 @@ pub async fn run() -> anyhow::Result<()> {
     // `PUBLIC_MCP=off` leaves public MCP and its OAuth broker unmounted: the
     // broker resolves its identity provider in FusionAuth at startup, which a
     // self-hosted install does not run.
-    let public_mcp_router = if macro_env_var::maybe_read_env("PUBLIC_MCP").as_deref() == Some("off")
-    {
+    // `PUBLIC_MCP=api-key` serves the same tools without the broker: each
+    // request authenticates with the caller's own user API key.
+    let public_mcp_mode = macro_env_var::maybe_read_env("PUBLIC_MCP");
+    let public_mcp_router = if public_mcp_mode.as_deref() == Some("off") {
         tracing::warn!("PUBLIC_MCP=off: public MCP and its OAuth routes are not served");
         axum::Router::new()
+    } else if public_mcp_mode.as_deref() == Some("api-key") {
+        tracing::info!("PUBLIC_MCP=api-key: public MCP accepts user API keys only");
+        public_mcp::api_key_router(&config, tool_context.clone(), pool.clone(), public_code_mode)
+            .context("failed to compose API-key public MCP")?
     } else {
         public_mcp::router(
             &config,

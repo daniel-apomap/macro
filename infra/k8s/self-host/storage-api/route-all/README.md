@@ -16,6 +16,14 @@ for the session verifiers.
 - DSS receives the checked session as its only credential plus an allowlist
   of headers ([`dss-proxy.inc`](dss-proxy.inc)). A `macro-api-token` query
   credential or a percent-encoded query key (other than brackets) gets `400`.
+- A request with a well-formed user API key (`x-macro-user-api-key: mak_` and
+  64 hex digits) skips the session check in the DSS verifiers
+  (`/_workspace/authorize-dss*`) and reaches DSS with the key instead of the
+  cookie, never both; DSS authenticates the key. This covers every route that
+  falls back to DSS, including component namespaces. A browser cannot send
+  this header cross-site without a CORS preflight, which the gateway never
+  answers. Private routes, component-owned routes, programs and the query
+  rules still apply; room-service routes take sessions only.
 - DSS's private routes answer `404`, also under `/dss/{version}/`:
   `internal`, `sync_service`, `passwords`, Swagger, the calendar webhook and
   the call webhook, ring-status and transcript routes.
