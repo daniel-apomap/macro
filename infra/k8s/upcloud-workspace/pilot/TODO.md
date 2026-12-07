@@ -14,6 +14,21 @@ Mail or Calendar.
   creates each employee's inbox. The pilot does not install it yet; its
   remaining gaps are in the
   [design](../../../../docs/design/selfhost-imap-mail.md#what-remains).
+- **Mail-fed features without a self-hosted consumer** (deferred; the email
+  service keeps their messages in `workspace_queue`):
+  - *Contacts:* recipient and people suggestions do not learn from mail
+    history; the email `email_contacts` queue (upstream SQS contacts queue)
+    needs a self-hosted `contacts_service` consumer.
+  - *CRM email history:* companies and contacts do not show mail-derived
+    correspondence lists or enriched companies; contact-list writes ride the
+    same `email_contacts` queue to `contacts_service`, and company enrichment
+    (`crm_enrichment_worker`) needs internet egress. Person population
+    (`PopulateCrmContact` on `email_backfill`) already runs in the email
+    workers; verify what remains on the CRM screens.
+  - *Global mail search:* mail content is not indexed, so search does not
+    find messages; the `email_search_event` queue (upstream search event
+    queue) needs a consumer that indexes mail into the PostgreSQL search
+    (upstream `search_processing_service` does this for OpenSearch).
 - **Calendar:** upstream supports Google and Microsoft only. CalDAV needs a
   new provider in `calendar_events` and a deployed `calendar_service`.
 
