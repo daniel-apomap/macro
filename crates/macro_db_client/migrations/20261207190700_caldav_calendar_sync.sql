@@ -71,6 +71,10 @@ CREATE UNIQUE INDEX calendar_caldav_work_calendar_unique
     ON calendar_caldav_work (account_id, calendar_id) WHERE calendar_id IS NOT NULL;
 CREATE INDEX calendar_caldav_work_due
     ON calendar_caldav_work (next_run_at) WHERE held_for_review_at IS NULL;
+-- The claim's maintenance compares every row's generations and window with
+-- its link and credential; keep that an index probe per account.
+CREATE INDEX calendar_caldav_work_account_generation
+    ON calendar_caldav_work (account_id, sync_generation, credential_generation, ends_at);
 
 -- Resources the collection held at the last listing, for deletion diffs and
 -- for skipping unchanged ETags. Unreadable resources stay members.
