@@ -67,18 +67,24 @@ async fn main() -> anyhow::Result<()> {
     let queues = email_service::selfhost::QueueTransport::new(&config)?;
     let sqs = |client: aws_sdk_sqs::Client| queues.client(client);
 
-    let (min_connections, max_connections): (u32, u32) = match config.environment {
-        Environment::Production => (3, 15),
-        Environment::Develop => (1, 10),
-        Environment::Local => (1, 10),
-    };
+    let (min_connections, max_connections): (u32, u32) = email_service::selfhost::pool_size(
+        config.email_db_max_connections,
+        match config.environment {
+            Environment::Production => (3, 15),
+            Environment::Develop => (1, 10),
+            Environment::Local => (1, 10),
+        },
+    );
 
-    let (min_connections_backfill, max_connections_backfill): (u32, u32) = match config.environment
-    {
-        Environment::Production => (3, 25),
-        Environment::Develop => (1, 30),
-        Environment::Local => (1, 50),
-    };
+    let (min_connections_backfill, max_connections_backfill): (u32, u32) =
+        email_service::selfhost::pool_size(
+            config.email_backfill_db_max_connections,
+            match config.environment {
+                Environment::Production => (3, 25),
+                Environment::Develop => (1, 30),
+                Environment::Local => (1, 50),
+            },
+        );
 
     // all non-backfill workers share a connection pool
     let db = PgPoolOptions::new()
@@ -679,7 +685,21 @@ async fn main() -> anyhow::Result<()> {
                 },
                 invitations: email::outbound::invitation_pg::InvitationPgRepository(db.clone()),
                 broker: macro_event_broker.clone(),
-                notification: notification_ingress_service.clone(),
+                notification: Arc::new(match config.email_notification_ingress {
+                    email_service::selfhost::NotificationIngressBackend::Sqs => {
+                        email_service::selfhost::notifications::MailNotifications::Hosted(
+                            notification_ingress_service.clone(),
+                        )
+                    }
+                    email_service::selfhost::NotificationIngressBackend::InApp => {
+                        email_service::selfhost::notifications::MailNotifications::in_app(
+                            db.clone(),
+                            config.internal_api_key.to_string(),
+                            ConnectionGatewayUrl::new()?.to_string(),
+                            macro_event_broker.clone(),
+                        )
+                    }
+                }),
                 contacts: contacts_ingress.clone(),
                 queue: sqs_client.clone(),
                 gateway: connection_gateway_client.clone(),
@@ -687,6 +707,9 @@ async fn main() -> anyhow::Result<()> {
                 sfs: sfs_client.clone(),
                 properties: system_properties_service.clone(),
                 notifications_enabled: config.notifications_enabled,
+                itip: config
+                    .caldav_itip_queue
+                    .then(|| email_service::selfhost::itip::ItipQueue::new(db.clone())),
             },
         ),
         worker_cancellation_token.clone(),

@@ -126,9 +126,13 @@ impl QueueTransport {
                     .as_ref()
                     .parse::<PgConnectOptions>()?
                     .application_name("email_queue");
+                let (_, max_connections) = super::pool_size(
+                    config.email_queue_db_max_connections,
+                    (0, QUEUE_POOL_CONNECTIONS),
+                );
                 let pool = PgPoolOptions::new()
                     .min_connections(0)
-                    .max_connections(QUEUE_POOL_CONNECTIONS)
+                    .max_connections(max_connections)
                     .idle_timeout(Duration::from_secs(60))
                     .connect_lazy_with(options);
                 Ok(Self(Some(PgSqsConnector::new(pool, routes()))))

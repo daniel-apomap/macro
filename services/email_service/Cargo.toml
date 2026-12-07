@@ -98,6 +98,8 @@ sfs_delete = []
 [dependencies]
 aes-gcm = { workspace = true }
 hmac = { workspace = true }
+channel_labels = { path = "../../crates/channel_labels", features = ["notification_sections"] }
+pg_queue = { path = "../../crates/pg_queue" }
 sealed_credentials = { path = "../../crates/sealed_credentials" }
 sqs_pg_connector = { path = "../../crates/sqs_pg_connector" }
 zeroize = { workspace = true }

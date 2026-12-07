@@ -41,11 +41,14 @@ async fn run_server() -> anyhow::Result<()> {
         .context("expected to be able to resolve config secrets")?;
 
     // At most 200 API pool connections across ten production replicas.
-    let (min_connections, max_connections): (u32, u32) = match config.environment {
-        Environment::Production => (3, 20),
-        Environment::Develop => (1, 10),
-        Environment::Local => (1, 10),
-    };
+    let (min_connections, max_connections): (u32, u32) = crate::selfhost::pool_size(
+        config.email_db_max_connections,
+        match config.environment {
+            Environment::Production => (3, 20),
+            Environment::Develop => (1, 10),
+            Environment::Local => (1, 10),
+        },
+    );
 
     let db = PgPoolOptions::new()
         .min_connections(min_connections)
@@ -138,8 +141,12 @@ async fn run_server() -> anyhow::Result<()> {
             crate::outlook_flags::posthog(&config)?,
             macro_event_broker.clone(),
         )?);
-    let pending_webhook_check =
-        crate::composition::agent_mailboxes::ensure_webhook(&config).await?;
+    // Without agent teammates (self-hosted) nothing reaches deadsimple.email.
+    let pending_webhook_check = if config.agent_mailboxes_enabled {
+        crate::composition::agent_mailboxes::ensure_webhook(&config).await?
+    } else {
+        None
+    };
     let agent_mail_arrivals =
         std::sync::Arc::new(crate::composition::agent_mailboxes::mail_arrivals(
             &config,
@@ -168,29 +175,31 @@ async fn run_server() -> anyhow::Result<()> {
         },
         background_cancellation.clone(),
     ));
-    crate::composition::agent_mailboxes::spawn_relay(
-        agent_mail_arrivals.clone(),
-        agent_mailboxes.clone(),
-        &background_tracker,
-        background_cancellation.clone(),
-    );
-    if let Some(check) = pending_webhook_check {
-        crate::composition::agent_mailboxes::spawn_webhook_retry(
-            check,
+    if config.agent_mailboxes_enabled {
+        crate::composition::agent_mailboxes::spawn_relay(
+            agent_mail_arrivals.clone(),
+            agent_mailboxes.clone(),
+            &background_tracker,
+            background_cancellation.clone(),
+        );
+        if let Some(check) = pending_webhook_check {
+            crate::composition::agent_mailboxes::spawn_webhook_retry(
+                check,
+                &background_tracker,
+                background_cancellation.clone(),
+            );
+        }
+        crate::composition::agent_mailboxes::spawn_reconciler(
+            agent_mailboxes.clone(),
+            &background_tracker,
+            background_cancellation.clone(),
+        );
+        crate::composition::agent_mailboxes::spawn_walker(
+            agent_mailboxes.clone(),
             &background_tracker,
             background_cancellation.clone(),
         );
     }
-    crate::composition::agent_mailboxes::spawn_reconciler(
-        agent_mailboxes.clone(),
-        &background_tracker,
-        background_cancellation.clone(),
-    );
-    crate::composition::agent_mailboxes::spawn_walker(
-        agent_mailboxes.clone(),
-        &background_tracker,
-        background_cancellation.clone(),
-    );
     let mailbox_action_chunks =
         email::domain::models::mailbox_action::MailboxActionChunking::default();
     background_tracker.spawn(feature_flags::polling::run(
@@ -240,6 +249,12 @@ async fn run_server() -> anyhow::Result<()> {
         mailbox_action_chunks,
     })
     .await?;
+    if state.selfhost.employee_mail.is_some() {
+        background_tracker.spawn(crate::selfhost::employee_mail::reconcile(
+            state.clone(),
+            background_cancellation.clone(),
+        ));
+    }
     let api_result = api::setup_and_serve(state).await;
     background_cancellation.cancel();
     background_tracker.close();
