@@ -89,7 +89,11 @@ fn folding_never_splits_a_utf8_sequence() {
 
     let out = serialize(&root);
 
-    for line in out.split("\r\n") {
+    // Unedited lines keep their original folding; check the rewritten one.
+    let start = out.find("DESCRIPTION:").unwrap();
+    let mut lines = out[start..].split("\r\n");
+    let first = lines.next().unwrap();
+    for line in std::iter::once(first).chain(lines.take_while(|line| line.starts_with(' '))) {
         assert!(line.len() <= 75, "{line}");
     }
     let reparsed = parse(out.as_bytes()).unwrap();
