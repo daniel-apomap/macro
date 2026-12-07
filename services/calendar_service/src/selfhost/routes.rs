@@ -83,7 +83,7 @@ pub fn router<A: MacroAuthorizationService, T: Send + Sync + 'static>(
 
 /// A route error with a fixed code; never the provider's or a password's
 /// text.
-struct ApiError(StatusCode, &'static str);
+pub(crate) struct ApiError(StatusCode, &'static str);
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
