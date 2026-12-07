@@ -106,9 +106,8 @@ fn query_code(code: &str) -> Option<&'static str> {
 }
 
 fn response(status: u16, value: &Value) -> HttpResponse {
-    let status = StatusCode::try_from(status).unwrap_or_else(|_| {
-        StatusCode::try_from(500).expect("500 is a valid status code")
-    });
+    let status = StatusCode::try_from(status)
+        .unwrap_or_else(|_| StatusCode::try_from(500).expect("500 is a valid status code"));
     let mut response = HttpResponse::new(status, SdkBody::from(value.to_string()));
     response
         .headers_mut()
@@ -316,7 +315,10 @@ async fn receive_message(
     input: ReceiveMessageInput,
 ) -> Result<Value, Fault> {
     let queue = queue(connector, &input.queue_url)?;
-    let limit = input.max_number_of_messages.unwrap_or(1).clamp(1, MAX_RECEIVE);
+    let limit = input
+        .max_number_of_messages
+        .unwrap_or(1)
+        .clamp(1, MAX_RECEIVE);
     let messages = queue
         .receive(
             u16::try_from(limit).unwrap_or(1),
@@ -427,7 +429,10 @@ async fn hide(queue: &PgQueue, handle: &str, timeout: i64) -> Result<(), Fault> 
         .await
         .map_err(Fault::queue)?;
     if !changed {
-        tracing::debug!(queue = queue.name(), "visibility change with a stale receipt");
+        tracing::debug!(
+            queue = queue.name(),
+            "visibility change with a stale receipt"
+        );
     }
     Ok(())
 }

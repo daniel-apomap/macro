@@ -84,8 +84,14 @@ mod test {
             "smtp": {"endpoint": {"host": "smtp.example.com", "port": 465, "tls": "implicit", "username": "a@example.com"}, "password": "p"},
         }))
         .unwrap();
-        let sealed = cipher.encrypt(link, "macro|a@example.com", &value).await.unwrap();
-        let opened = cipher.decrypt(link, "macro|a@example.com", &sealed).await.unwrap();
+        let sealed = cipher
+            .encrypt(link, "macro|a@example.com", &value)
+            .await
+            .unwrap();
+        let opened = cipher
+            .decrypt(link, "macro|a@example.com", &sealed)
+            .await
+            .unwrap();
         assert_eq!(opened.user_id, value.user_id);
         assert!(matches!(
             cipher.decrypt(link, "macro|b@example.com", &sealed).await,

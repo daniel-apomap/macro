@@ -79,11 +79,12 @@ async fn the_sdk_sends_receives_and_deletes_through_postgres(pool: PgPool) {
         .send()
         .await
         .unwrap();
-    let left: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM workspace_queue.messages WHERE queue = 'email_test'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let left: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM workspace_queue.messages WHERE queue = 'email_test'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(left, 0);
 }
 

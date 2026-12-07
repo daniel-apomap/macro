@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT id\n            FROM email_links\n            WHERE lower(email_address) = lower($1) AND macro_id = $2 AND provider = 'IMAP'\n                AND disconnect_requested_at IS NULL AND deleting_at IS NULL\n            ORDER BY created_at, id\n            LIMIT 1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f897fc259d8e2235932d2a44c24e3521b7f76795f618a7375e1c20bc5777cdc3"
+}

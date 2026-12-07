@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT subject, sealed_credentials\n            FROM workspace_employees.account\n            WHERE user_id = $1 AND team_id = $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subject",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "sealed_credentials",
+        "type_info": "Bytea"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "972b61fb29304dafbdc2844b93b90440dd80545f0a0965e9015e0eb2e07363a3"
+}

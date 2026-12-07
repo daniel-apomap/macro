@@ -15,10 +15,18 @@ fn file(current: u8, ids: &[u8]) -> String {
 fn a_value_opens_only_for_its_purpose_object_and_owner() {
     let cipher = SealedCipher::from_secret_file(&file(1, &[1])).unwrap();
     let id = Uuid::now_v7();
-    let sealed = cipher.seal(PURPOSE, id, "macro|a@example.com", b"secret").unwrap();
+    let sealed = cipher
+        .seal(PURPOSE, id, "macro|a@example.com", b"secret")
+        .unwrap();
     assert_eq!(
         cipher
-            .open(PURPOSE, id, "macro|a@example.com", &sealed.bytes, sealed.key_id)
+            .open(
+                PURPOSE,
+                id,
+                "macro|a@example.com",
+                &sealed.bytes,
+                sealed.key_id
+            )
             .unwrap()
             .as_slice(),
         b"secret"
