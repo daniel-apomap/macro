@@ -14,8 +14,13 @@ use reqwest::{
     },
 };
 
+mod requests;
 #[cfg(test)]
 mod test;
+
+pub use requests::{
+    Fetched, FetchedResource, MULTIGET_BATCH, PutOutcome, ResourceRef, collection_path,
+};
 
 /// Largest multistatus answer accepted from a listing.
 pub const MAX_MULTISTATUS_BYTES: usize = 4 * 1024 * 1024;
@@ -336,7 +341,12 @@ impl CalDavHttp {
     }
 
     /// Send one request and classify its answer. Only `request.success`
-    /// statuses return `Ok`.
+    /// statuses return `Ok`. The span records the method and status only.
+    #[tracing::instrument(
+        name = "caldav.request",
+        skip_all,
+        fields(method = %request.method, status = tracing::field::Empty)
+    )]
     pub async fn send(
         &self,
         server: &ServerOrigin,
@@ -361,6 +371,7 @@ impl CalDavHttp {
         }
         let response = builder.send().await.map_err(|_| CalDavError::Transient)?;
         let status = response.status();
+        tracing::Span::current().record("status", status.as_u16());
         if request.success.contains(&status) {
             return read_reply(response, request.limit).await;
         }
@@ -388,7 +399,13 @@ async fn read_reply(response: Response, limit: usize) -> Result<DavReply, CalDav
     let etag = text(&ETAG);
     let location = text(&LOCATION);
     let schedule_tag = text(&HeaderName::from_static("schedule-tag"));
-    let dav = text(&HeaderName::from_static("dav"));
+    // Servers may split their compliance classes over several DAV headers.
+    let dav: Vec<&str> = headers
+        .get_all(HeaderName::from_static("dav"))
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .collect();
+    let dav = (!dav.is_empty()).then(|| dav.join(", "));
     let body = bounded_body(response, limit).await?;
     Ok(DavReply {
         status,
