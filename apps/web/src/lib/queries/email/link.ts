@@ -1,4 +1,5 @@
 import { useUserId } from '@core/context/user';
+import { emailServiceAvailable } from '@core/email-link/workspace-managed';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { throwOnErr } from '@core/util/result';
 import { Telemetry } from '@macro-inc/observability';
@@ -48,7 +49,7 @@ function inboxHealthQueryOptions(account: QueryAccount | undefined) {
       assertQueryAccount(account);
       return null;
     },
-    enabled: !!account && import.meta.env.MODE !== 'selfhost',
+    enabled: !!account && emailServiceAvailable,
     staleTime: HEALTH_PROBE_STALE_TIME,
     refetchOnWindowFocus: true,
     retry: false,
@@ -77,7 +78,7 @@ export function emailLinksQueryOptions(
       assertQueryAccount(account);
       return links;
     },
-    enabled: !!account && enabled && import.meta.env.MODE !== 'selfhost',
+    enabled: !!account && enabled && emailServiceAvailable,
     staleTime: LINK_STALE_TIME,
     refetchOnWindowFocus: 'always' as const,
   };

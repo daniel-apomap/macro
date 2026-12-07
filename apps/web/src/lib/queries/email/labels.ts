@@ -1,3 +1,4 @@
+import { emailServiceAvailable } from '@core/email-link/workspace-managed';
 import { throwOnErr } from '@core/util/result';
 import { emailClient } from '@service-email/client';
 import { useQuery } from '@tanstack/solid-query';
@@ -24,8 +25,8 @@ export function emailUserLabelsQueryOptions(
       assertQueryAccount(account);
       return labels;
     },
-    // Self-hosted builds have no email service yet.
-    enabled: !!account && enabled && import.meta.env.MODE !== 'selfhost',
+    // Self-hosted builds have an email service only with the mail component.
+    enabled: !!account && enabled && emailServiceAvailable,
     staleTime: LABELS_STALE_TIME,
   };
 }
