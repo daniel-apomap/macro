@@ -283,6 +283,18 @@ pub trait MailboxProjectionEffects: Send + Sync + 'static {
         message_id: Uuid,
         invitations: &[CalendarInvitation],
     ) -> impl Future<Output = Result<(), MailboxError>> + Send;
+    /// The received message's raw calendar parts, for hosts that hand
+    /// scheduling messages to a calendar of their own (self-hosted CalDAV).
+    /// Called with the invitations, for received mail only.
+    fn received_calendar_parts(
+        &self,
+        _link: &Link,
+        _message_id: Uuid,
+        _sender: Option<&str>,
+        _parts: &[CalendarPart],
+    ) -> impl Future<Output = Result<(), MailboxError>> + Send {
+        async { Ok(()) }
+    }
 }
 
 /// Download under an already resolved worker or authorized request binding.
@@ -629,6 +641,16 @@ impl<R: MailboxProjectionRepository, E: MailboxProjectionEffects> MailboxProject
                             self.effects
                                 .invitations(*message_id, &invitation_snapshots(calendar_parts))
                                 .await?;
+                            if !message.is_sent && !calendar_parts.is_empty() {
+                                self.effects
+                                    .received_calendar_parts(
+                                        &context.link,
+                                        *message_id,
+                                        message.from.as_ref().map(|from| from.email.as_str()),
+                                        calendar_parts,
+                                    )
+                                    .await?;
+                            }
                         }
                         let correspondence = correspondence(&context);
                         let crm_jobs = correspondence.contacts.len();

@@ -145,6 +145,7 @@ export async function removeTeamMember({
   profile,
   targetId,
   calendar,
+  disconnectMail,
 }) {
   let userId;
   try {
@@ -190,6 +191,8 @@ export async function removeTeamMember({
       throw new RequestError(422, 'Team removal requires an unbilled team');
     throw error;
   }
+  // The removal also deleted any saved mailbox connection; stop its Mail.
+  if (disconnectMail) await disconnectMail(userId);
   return [204];
 }
 

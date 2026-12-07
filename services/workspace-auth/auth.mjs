@@ -229,6 +229,7 @@ export function workspaceAuth(config) {
           verifyConnection: config.verifyConnection ?? verifyEmployeeConnection,
           connectMail: config.connectMail,
           calendar: config.calendar,
+          disconnectMail: config.disconnectMail,
           features,
           deliverInvite: config.deliverInvite,
         });

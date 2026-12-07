@@ -64,7 +64,14 @@ async fn build(
             .unwrap_or_default(),
         trust_root_pem: trust_root.map(str::to_owned),
     })?;
-    let pool = engine_pool(config.macro_db_url.as_ref())?;
+    let pool = engine_pool_sized(
+        config.macro_db_url.as_ref(),
+        crate::selfhost::pool_size(
+            config.imap_engine_db_max_connections,
+            (0, ENGINE_POOL_CONNECTIONS),
+        )
+        .1,
+    )?;
     let repository = Arc::new(PgRepository::new(pool.clone()));
     let cipher: Arc<dyn imap_engine::domain::ports::CredentialCipher> =
         match config.imap_credential_cipher {
@@ -107,15 +114,22 @@ async fn build(
     ))
 }
 
-/// The engine opens no connection before it is used, and bounds every
-/// statement at 30 seconds.
+/// The engine pool at its built-in size.
+#[cfg(test)]
 pub(crate) fn engine_pool(url: &str) -> Result<sqlx::PgPool, sqlx::Error> {
+    engine_pool_sized(url, ENGINE_POOL_CONNECTIONS)
+}
+
+/// The engine opens no connection before it is used, and bounds every
+/// statement at 30 seconds. At most `max_connections` (a self-hosted
+/// connection budget, or [`ENGINE_POOL_CONNECTIONS`]).
+fn engine_pool_sized(url: &str, max_connections: u32) -> Result<sqlx::PgPool, sqlx::Error> {
     let options = url
         .parse::<PgConnectOptions>()?
         .application_name("imap_engine");
     Ok(PgPoolOptions::new()
         .min_connections(0)
-        .max_connections(ENGINE_POOL_CONNECTIONS)
+        .max_connections(max_connections)
         .idle_timeout(ENGINE_POOL_IDLE)
         .after_connect(|connection, _| {
             Box::pin(async move {

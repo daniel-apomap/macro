@@ -133,7 +133,10 @@ update) auth asks the email service to create or reconnect the employee's
 Mail inbox from the saved row; only the user and team cross that call. If
 that step fails the connection stays saved and the dialog says so; saving
 again retries. Replacing the password reconnects the same inbox and stops
-its previous synchronization.
+its previous synchronization. Removing a team member, and `offboard` when
+the operator job has the same two settings, asks the email service to
+disconnect that employee's inbox (best effort; the email service also
+disconnects inboxes without a saved connection on its own).
 
 With the calendar service installed as well, also set
 `CALENDAR_SERVICE_INTERNAL_URL` (`http://workspace-calendar:8080`) and
@@ -146,10 +149,12 @@ synchronizes. A refusal is reported like the calendar check, and saving again
 retries. The employee dialog shows the calendar's state from the same
 service. Removing the member from the team ends the calendar (forgetting its
 password) before the removal commits; if the calendar service cannot be
-reached the member stays and the removal can be retried. Operator offboarding
-does not end it yet. Before setting the URL, rerun `grants.sql`: auth reads
-the inbox link's id from `email_links`. Without the URL, nothing is sent to a
-calendar service and the dialog reports no calendar state.
+reached the member stays and the removal can be retried. When the email
+service removes the inbox (team removal, `offboard` or its own sweep), the
+calendar's data goes with the inbox's link. Before setting the URL, rerun
+`grants.sql`: auth reads the inbox link's id from `email_links`. Without the
+URL, nothing is sent to a calendar service and the dialog reports no calendar
+state.
 
 Supply a random 32-byte key (standard Base64) from the installation's secret
 manager via `workspace-employee-credentials/encryption-key` to auth pods only.

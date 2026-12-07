@@ -39,7 +39,8 @@ built at startup but never called for IMAP links.
 | PostHog | Outlook flags, contacts list writes, `enable-imap-connections`, mailbox action chunks | IMAP enrollment flag (public connect) | No key: flags read off. The public connect stays off; employee links come only from the internal route, which does not read the user flag. |
 | Google (Gmail API, Pub/Sub topic, Calendar, push keys) | constructed only | none | Endpoints pointed at a closed local port; `OVERRIDE_*` URLs. |
 | Microsoft Graph, auth service (OAuth tokens) | constructed only | none | Closed port. |
-| deadsimple.email (agent mailboxes) | startup webhook check, reconciler | none | Closed port; the check retries and logs. Agent teammates stay off. |
+| deadsimple.email (agent mailboxes) | startup webhook check, reconciler | none | `AGENT_MAILBOXES_ENABLED=false`: the check, relay, reconciler and walker never start. |
+| SQS notification ingress | projection new-mail and reconnect notifications | new mail | `EMAIL_NOTIFICATION_INGRESS=in_app` ([below](#notifications)). |
 | Thunderbird autoconfig, MX hints | engine discovery | public discovery only | Not reached: the internal route supplies fixed hosts. |
 | DSS / SFS clients | "open attachment as document", contact photos | optional | DSS internal URL; contact photos are Gmail/Outlook only. |
 | Mail servers | engine transport (`egress_guard`) | IMAP 993, SMTP 465 | Cilium FQDN egress to the two providers' four hosts only. |
@@ -99,9 +100,13 @@ HMAC-SHA256 (subkey derived from `INTERNAL_API_KEY`); the route checks expiry
 and signature and streams the private S3 object with the same
 `Content-Disposition` rules. Draft uploads get
 `{origin}/email/selfhost/uploads/{key}?…` carrying size, SHA-256, content type
-and expiry; the route verifies the bytes before `PutObject` with the SHA-256
-checksum upstream's `verify_upload` reads. The gateway still requires a
-signed-in session for both (the media session check for downloads).
+and expiry; the route verifies the bytes, then writes them with the digest
+as user metadata (`x-amz-meta-sha256`), and `verify_upload` compares size and
+that metadata. This does not rely on the store's support for S3 additional
+checksums (`x-amz-checksum-sha256`), which is unconfirmed for UpCloud object
+storage; only this service writes the private bucket's draft keys. The
+gateway still requires a signed-in session for both (the media session check
+for downloads).
 
 ### Employee connection
 
@@ -143,10 +148,10 @@ on these:
 | # | Status | Where |
 | --- | --- | --- |
 | I1 internal connect route | Done. Idempotent per saved connection; returns `{linkId, syncGeneration, grantGeneration}`. A password change is an upstream reconnect and advances both generations (the engine fences the old synchronization); custody does not change. | `services/email_service/src/selfhost/employee_mail.rs` |
-| I2 link lifecycle | Upstream: disconnect sets `disconnect_requested_at`, purge sets `deleting_at` then deletes the `email_links` row. Removing a saved connection or offboarding does not disconnect yet (remaining). | `crates/email/src/domain/mailbox/lifecycle*` |
+| I2 link lifecycle | Done. `POST /internal/workspace-employees/mail/disconnect {userId}` (idempotent; called by `workspace-auth` on team removal and by `offboard`) and a five-minute reconciliation in the API disconnect every IMAP inbox whose owner has no saved connection or a blocked address, through upstream `InboxLifecycleService::remove`: `disconnect_requested_at`, engine teardown, then `deleting_at` and deletion of the `email_links` row. | `services/email_service/src/selfhost/employee_mail.rs` |
 | I3 shared cipher | Done. Mail uses purpose `imap-credentials-v1` and key file `IMAP_CREDENTIAL_KEYS`; calendar uses its own purpose and key file. | `crates/sealed_credentials` |
-| I4 scheduling mail route | Not started. Shape as planned: `POST /internal/links/{linkId}/scheduling-messages`. | — |
-| I5 received iTIP queue | Not started. The connector serves only listed queues; add `calendar_caldav_itip` to `selfhost/queues.rs` routes when the producer lands (the email login already has `workspace_queue` grants). | — |
+| I4 scheduling mail route | Done behind `CALDAV_ITIP_QUEUE=true`. `POST /internal/links/{linkId}/scheduling-messages` with `{idempotencyKey, userId, to, subject, textBody, method, ics}` (`to`: addresses or `{email, name}`; `method`: `REQUEST`, `CANCEL` or `REPLY`, which the ICS must declare) answers `202 {messageId}`. The link must be the user's active IMAP inbox. The key binds the message row (a server-derived draft client binding), so a retry answers the first message. The send is upstream's: undo delay, the engine's exactly-once submission, the Sent copy, no signature. Implemented in the service rather than `crates/email`. | `services/email_service/src/selfhost/scheduling_mail.rs` |
+| I5 received iTIP queue | Done behind `CALDAV_ITIP_QUEUE=true`. The projection's new defaulted `received_calendar_parts` effect (received mail only) queues each inline part whose `METHOD` is `REQUEST`, `REPLY`, `CANCEL` or `COUNTER` on an IMAP inbox to `pg_queue` queue `calendar_caldav_itip` (60 s, five receives) as `{link_id, message_id, sender, ics_base64}`, deduplicated by `message_id:part_id` (`message_id:#index` without a part id). It does not check for a CalDAV account; the consumer does. Parts the provider did not include inline are skipped. | `services/email_service/src/selfhost/itip.rs` |
 | I6 separate credential health | Holds: mail health stays in the IMAP engine and `email_links`; nothing here writes calendar state. | — |
 | I7 web links query | Done behind `VITE_ENABLE_SELF_HOST_MAIL`. | `apps/web/src/lib/queries/email/link.ts` |
 
@@ -154,14 +159,27 @@ on these:
 
 Tracked here until each lands; the pilot gap list links to this section.
 
-- New-mail notifications (no SQS notification consumer; needs an in-app
-  ingress adapter in the email processes).
 - Contacts and CRM side effects: contacts queue has no consumer; CRM homepage
   enrichment has no internet egress.
 - Search indexing of mail (search event queue has no consumer).
 - "Open attachment as document" (DSS upload path from email_service not
   qualified).
-- Disconnecting an employee's inbox when an admin removes the connection or
-  offboards the employee (I2).
-- Calendar scheduling mail and iTIP intake (I4, I5).
-- Calendar (CalDAV) is separate work.
+- Mobile push and email notifications (in-app only).
+- The calendar side of I4 and I5 (consumer, sender) is separate work.
+
+## Notifications
+
+`EMAIL_NOTIFICATION_INGRESS=in_app` gives the projection DSS's in-app ingress
+(`selfhost/notifications.rs`): stored in MacroDB and published through the
+connection gateway and Kafka realtime, with the notification service's mute,
+unsubscribe and per-type filtering. Hosted mail marks only Focus "signal"
+mail for the gateway and leaves the rest to the queued notification service,
+which does not run here, so the adapter sends every new-mail notification to
+the gateway.
+
+## Connection budget
+
+Every pool has a self-hosted cap (`EMAIL_DB_MAX_CONNECTIONS`,
+`EMAIL_BACKFILL_DB_MAX_CONNECTIONS`, `IMAP_ENGINE_DB_MAX_CONNECTIONS`,
+`EMAIL_QUEUE_DB_MAX_CONNECTIONS`; 0 keeps upstream's). The component uses 6
+for the API and 8 for the workers; see the component README.

@@ -37,5 +37,7 @@ GRANT INSERT (id, queue, body, group_key, deduplication_key, receive_count, enqu
 GRANT USAGE ON SCHEMA workspace_employees TO :"email_role";
 GRANT SELECT (user_id, team_id, subject, sealed_credentials)
     ON workspace_employees.account TO :"email_role";
+-- Offboarded addresses: their inboxes are disconnected.
+GRANT SELECT (email) ON public."BlockedEmail" TO :"email_role";
 
 COMMIT;

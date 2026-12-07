@@ -18,8 +18,15 @@ data:
   IMAP_CREDENTIAL_CIPHER: sealed
   EMAIL_ATTACHMENT_URLS: service
   WORKSPACE_EMPLOYEE_MAIL: "true"
-  # No SQS consumer for new-mail notifications here; see the README.
-  NOTIFICATIONS_ENABLED: "false"
+  # No agent teammates: nothing calls deadsimple.email.
+  AGENT_MAILBOXES_ENABLED: "false"
+  # New-mail notifications are stored in MacroDB and pushed to open apps
+  # through the connection gateway (no SQS, no mobile push).
+  NOTIFICATIONS_ENABLED: "true"
+  EMAIL_NOTIFICATION_INGRESS: in_app
+  # Scheduling mail for the CalDAV calendar (send route and received iMIP
+  # queue). Turn on only with a calendar that consumes calendar_caldav_itip.
+  CALDAV_ITIP_QUEUE: "false"
   # Gmail and Outlook stay off: no consumers for their queues.
   INBOX_SYNC_QUEUE_WORKERS: "0"
   INBOX_SYNC_RETRY_QUEUE_WORKERS: "0"
@@ -94,6 +101,10 @@ spec:
           envFrom: [{configMapRef: {name: workspace-email-env}}]
           env:
             - {name: PORT, value: "8080"}
+            # Connection budget: 6 (service 3, engine 2, queue 1). See README.
+            - {name: EMAIL_DB_MAX_CONNECTIONS, value: "3"}
+            - {name: IMAP_ENGINE_DB_MAX_CONNECTIONS, value: "2"}
+            - {name: EMAIL_QUEUE_DB_MAX_CONNECTIONS, value: "1"}
             - name: ISSUER
               valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
             - name: AUDIENCE
@@ -194,6 +205,12 @@ spec:
           envFrom: [{configMapRef: {name: workspace-email-env}}]
           env:
             - {name: PORT, value: "8080"}
+            # Connection budget: 8 (shared 3, backfill 1, engine 3, queue 1).
+            # The engine needs 3: LISTEN, one state load, heartbeats. See README.
+            - {name: EMAIL_DB_MAX_CONNECTIONS, value: "3"}
+            - {name: EMAIL_BACKFILL_DB_MAX_CONNECTIONS, value: "1"}
+            - {name: IMAP_ENGINE_DB_MAX_CONNECTIONS, value: "3"}
+            - {name: EMAIL_QUEUE_DB_MAX_CONNECTIONS, value: "1"}
             - name: ISSUER
               valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
             - name: AUDIENCE

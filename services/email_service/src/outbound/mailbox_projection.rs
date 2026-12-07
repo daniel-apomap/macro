@@ -50,6 +50,8 @@ pub struct MailboxEffects<A, I, B, N, C> {
     pub sfs: static_file_service_client::StaticFileServiceClient,
     pub properties: Arc<SystemPropertiesServiceImpl<PgSystemPropertiesRepository>>,
     pub notifications_enabled: bool,
+    /// Self-hosted: received scheduling messages for the CalDAV calendar.
+    pub itip: Option<crate::selfhost::itip::ItipQueue>,
 }
 
 /// A downstream effect (event broker, queue, another service) failed.
@@ -263,6 +265,20 @@ where
             .save(message_id, invitations)
             .await
             .map_err(|report| database_failed(&report, report.downcast_current_context()))
+    }
+    async fn received_calendar_parts(
+        &self,
+        link: &models_email::service::link::Link,
+        message_id: Uuid,
+        sender: Option<&str>,
+        parts: &[email_api_client::domain::models::CalendarPart],
+    ) -> Result<(), MailboxError> {
+        let Some(itip) = &self.itip else {
+            return Ok(());
+        };
+        itip.publish(link, message_id, sender, parts)
+            .await
+            .map_err(failed)
     }
     async fn attachments(
         &self,

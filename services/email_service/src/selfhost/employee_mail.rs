@@ -320,6 +320,137 @@ pub(crate) async fn connect(
     employee_mail.connect(input).await.map(Json)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct DisconnectInput {
+    user_id: String,
+}
+
+struct ActiveLink {
+    id: Uuid,
+}
+
+struct UnmanagedOwner {
+    macro_id: String,
+}
+
+/// Disconnect every active IMAP inbox `actor` owns, through the upstream
+/// inbox lifecycle: the engine's credentials and state go first, then the
+/// local mailbox is purged and `email_links` row deleted (calendar data
+/// keyed on the link goes with it). Inboxes already disconnecting count as
+/// done. Returns how many removals started.
+async fn disconnect_owner(
+    ctx: &ApiContext,
+    actor: &MacroUserIdStr<'static>,
+) -> Result<usize, EmployeeMailError> {
+    use email::domain::mailbox::lifecycle::{InboxActor, InboxLifecycleError};
+    let links = sqlx::query_as!(
+        ActiveLink,
+        r#"
+        SELECT id
+        FROM email_links
+        WHERE macro_id = $1 AND provider = 'IMAP'
+            AND disconnect_requested_at IS NULL AND deleting_at IS NULL
+        "#,
+        actor.as_ref(),
+    )
+    .fetch_all(&ctx.selfhost.db)
+    .await
+    .map_err(|_| EmployeeMailError::Unavailable)?;
+    let owner = InboxActor {
+        macro_id: actor.clone(),
+        // Removal by the owner disconnects; custody is not consulted.
+        credential_owner: String::new(),
+    };
+    let mut started = 0;
+    for link in links {
+        match ctx.inbox_lifecycle.remove(&owner, link.id).await {
+            Ok(()) => started += 1,
+            Err(
+                InboxLifecycleError::NotFound
+                | InboxLifecycleError::Disconnecting
+                | InboxLifecycleError::Changed,
+            ) => {}
+            Err(_) => return Err(EmployeeMailError::Unavailable),
+        }
+    }
+    Ok(started)
+}
+
+/// `POST /internal/workspace-employees/mail/disconnect {userId}`:
+/// idempotent; `workspace-auth` calls it when an employee leaves the team or
+/// is offboarded. [`reconcile`] catches anything this call missed.
+pub(crate) async fn disconnect(
+    State(ctx): State<ApiContext>,
+    _: MacroAuthorizationExtractor<AuthorizationService, InternalOnly>,
+    Json(input): Json<DisconnectInput>,
+) -> Result<StatusCode, EmployeeMailError> {
+    if ctx.selfhost.employee_mail.is_none() {
+        return Err(EmployeeMailError::Disabled);
+    }
+    let actor =
+        MacroUserIdStr::try_from(input.user_id).map_err(|_| EmployeeMailError::Invalid)?;
+    disconnect_owner(&ctx, &actor).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// How often [`reconcile`] looks for inboxes nobody manages any more.
+const RECONCILE_EVERY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// Disconnect IMAP inboxes whose owner no longer has a saved connection
+/// (removed from the team, which deletes the row, or a connection cleared)
+/// or whose address is blocked (offboarded). Only `workspace-auth`'s
+/// internal route creates IMAP inboxes here, so such an inbox has no admin.
+pub(crate) async fn reconcile(ctx: ApiContext, cancel: tokio_util::sync::CancellationToken) {
+    let mut every = tokio::time::interval(RECONCILE_EVERY);
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            () = cancel.cancelled() => return,
+            _ = every.tick() => {}
+        }
+        if let Err(error) = reconcile_once(&ctx).await {
+            tracing::warn!(%error, "employee inbox reconciliation deferred");
+        }
+    }
+}
+
+#[tracing::instrument(name = "email.selfhost.employee_mail.reconcile", skip_all, err(Display))]
+async fn reconcile_once(ctx: &ApiContext) -> Result<(), EmployeeMailError> {
+    let owners = sqlx::query_as!(
+        UnmanagedOwner,
+        r#"
+        SELECT DISTINCT l.macro_id AS "macro_id!"
+        FROM email_links l
+        WHERE l.provider = 'IMAP'
+            AND l.disconnect_requested_at IS NULL AND l.deleting_at IS NULL
+            AND (
+                NOT EXISTS (
+                    SELECT 1 FROM workspace_employees.account a
+                    WHERE a.user_id = l.macro_id AND a.sealed_credentials IS NOT NULL
+                )
+                OR EXISTS (
+                    SELECT 1 FROM "BlockedEmail" b WHERE lower(b.email) = lower(l.email_address)
+                )
+            )
+        LIMIT 20
+        "#,
+    )
+    .fetch_all(&ctx.selfhost.db)
+    .await
+    .map_err(|_| EmployeeMailError::Unavailable)?;
+    for owner in owners {
+        let Ok(actor) = MacroUserIdStr::try_from(owner.macro_id) else {
+            continue;
+        };
+        let started = disconnect_owner(ctx, &actor).await?;
+        if started > 0 {
+            tracing::info!(inboxes = started, "disconnected an unmanaged employee inbox");
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod test {
     use super::*;

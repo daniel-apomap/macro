@@ -355,6 +355,34 @@ export function employeeMail(baseUrl, internalKey) {
   };
 }
 
+// Ask the email service to disconnect a departing employee's inbox. Best
+// effort: the email service also disconnects inboxes without a saved
+// connection or with a blocked address on its own within minutes.
+export function employeeMailDisconnect(baseUrl, internalKey) {
+  if (!baseUrl) return undefined;
+  if (!internalKey)
+    throw new Error('WORKSPACE_EMAIL_SERVICE_URL needs INTERNAL_API_KEY');
+  const target = new URL('/internal/workspace-employees/mail/disconnect', baseUrl);
+  return async (userId) => {
+    try {
+      const response = await fetch(target, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(30000),
+        headers: {
+          'content-type': 'application/json',
+          'x-internal-auth-key': internalKey,
+        },
+        body: JSON.stringify({ userId }),
+      });
+      await response.body?.cancel();
+      if (!response.ok) console.warn('Mail disconnect deferred', response.status);
+    } catch {
+      console.warn('Mail disconnect deferred');
+    }
+  };
+}
+
 export async function protectEmployeeConnection(key, settings, subject, team) {
   if (!key || !/^[A-Za-z0-9+/]{43}=$/.test(key))
     throw new RequestError(

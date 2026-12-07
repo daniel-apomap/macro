@@ -114,6 +114,7 @@ fn effects_with_contacts<
             PgSystemPropertiesRepository::new(db.clone()),
         )),
         notifications_enabled: false,
+        itip: None,
         db,
     }
 }

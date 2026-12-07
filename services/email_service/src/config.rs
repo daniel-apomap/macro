@@ -69,6 +69,16 @@ pub enum CredentialCipherBackend {
     Sealed,
 }
 
+/// Self-hosted: how the mailbox projection delivers notifications.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationIngressBackend {
+    /// The SQS notification queue (hosted).
+    Sqs,
+    /// MacroDB and the connection gateway, as DSS's in-app ingress.
+    InApp,
+}
+
 /// Self-hosted: where attachment download and draft upload URLs point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -253,6 +263,34 @@ pub struct Config {
     pub email_public_origin: EmailPublicOrigin,
     #[macro_config_default(false)]
     pub workspace_employee_mail: bool,
+    /// Self-hosted connection budget: the largest size of each of this
+    /// process's PostgreSQL pools. 0 keeps the built-in size for the
+    /// environment. `EMAIL_DB_MAX_CONNECTIONS` is the API's or the workers'
+    /// shared pool, `EMAIL_BACKFILL_DB_MAX_CONNECTIONS` the workers' backfill
+    /// pool, `IMAP_ENGINE_DB_MAX_CONNECTIONS` the engine's (at least 3 in the
+    /// workers: LISTEN, loads and heartbeats) and
+    /// `EMAIL_QUEUE_DB_MAX_CONNECTIONS` the Postgres queue's.
+    #[macro_config_default(0)]
+    pub email_db_max_connections: u32,
+    #[macro_config_default(0)]
+    pub email_backfill_db_max_connections: u32,
+    #[macro_config_default(0)]
+    pub imap_engine_db_max_connections: u32,
+    #[macro_config_default(0)]
+    pub email_queue_db_max_connections: u32,
+    /// Agent teammates' mailboxes (deadsimple.email): the startup webhook
+    /// check, its retries, the relay, reconciler and walker. Self-hosted
+    /// installations have no teammates and turn these off.
+    #[macro_config_default(true)]
+    pub agent_mailboxes_enabled: bool,
+    /// Self-hosted CalDAV: queue received scheduling messages (iMIP) on IMAP
+    /// inboxes for the calendar (`calendar_caldav_itip`), and accept
+    /// scheduling messages to send. Off until the calendar consumes them.
+    #[macro_config_default(false)]
+    pub caldav_itip_queue: bool,
+    /// How the mailbox projection delivers new-mail notifications.
+    #[macro_config_default(NotificationIngressBackend::Sqs)]
+    pub email_notification_ingress: NotificationIngressBackend,
     pub workspace_employee_credential_key:
         secretsmanager_client::OptionalLocalOrRemoteSecret<WorkspaceEmployeeCredentialKey>,
 }

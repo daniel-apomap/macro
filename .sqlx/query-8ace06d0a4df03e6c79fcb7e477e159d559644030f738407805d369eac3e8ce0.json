@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT id\n        FROM email_links\n        WHERE macro_id = $1 AND provider = 'IMAP'\n            AND disconnect_requested_at IS NULL AND deleting_at IS NULL\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8ace06d0a4df03e6c79fcb7e477e159d559644030f738407805d369eac3e8ce0"
+}

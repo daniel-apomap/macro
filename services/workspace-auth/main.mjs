@@ -5,7 +5,10 @@ import pg from 'pg';
 import { isSessionCheckPath, sessionCheckHeader } from './access-session.mjs';
 import { authOptions, workspaceAuth } from './auth.mjs';
 import { calendarService } from './calendar-connection.mjs';
-import { employeeMail } from './employee-connections.mjs';
+import {
+  employeeMail,
+  employeeMailDisconnect,
+} from './employee-connections.mjs';
 import { enroll, offboard } from './profile.mjs';
 import { deliverWorkspaceInvite, workspaceRelay } from './smtp.mjs';
 
@@ -64,6 +67,13 @@ try {
         throw new Error(`Usage: ${mode} <Macro root UUID> <primary email>`);
       const action = mode === 'offboard' ? offboard : enroll;
       await action(authDb, macroDb, subject, email.trim().toLowerCase());
+      // Stop the offboarded employee's Mail now; the email service would
+      // also find the blocked address on its own.
+      if (mode === 'offboard')
+        await employeeMailDisconnect(
+          process.env.WORKSPACE_EMAIL_SERVICE_URL,
+          process.env.INTERNAL_API_KEY,
+        )?.(`macro|${email.trim().toLowerCase()}`);
       console.log(
         mode === 'offboard'
           ? 'Workspace sign-in removed'
@@ -102,6 +112,10 @@ try {
         credentialKey: process.env.WORKSPACE_EMPLOYEE_CREDENTIAL_KEY,
         connectMail,
         calendar,
+        disconnectMail: employeeMailDisconnect(
+          process.env.WORKSPACE_EMAIL_SERVICE_URL,
+          process.env.INTERNAL_API_KEY,
+        ),
         featureProfiles: [
           ...(process.env.WORKSPACE_FEATURES_TASKS === 'true' ? ['tasks'] : []),
           ...(process.env.WORKSPACE_FEATURES_CRM_MERGE === 'true'
