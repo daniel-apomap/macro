@@ -116,6 +116,10 @@ def run(dsn, repo):
         assert len(queries) > 50, f"only {len(queries)} cached calendar queries matched the source"
         failures = []
         for name, query in sorted(queries.items()):
+            # Session settings (SET LOCAL statement_timeout) cannot be
+            # prepared and touch no table.
+            if re.match(r"\s*(SET|RESET)\b", query, re.I):
+                continue
             params = {int(n) for n in re.findall(r"\$(\d+)", query)}
             args = ", ".join(["NULL"] * max(params, default=0))
             execute = f"EXECUTE q({args})" if args else "EXECUTE q"
