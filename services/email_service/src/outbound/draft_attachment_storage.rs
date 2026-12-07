@@ -15,6 +15,22 @@ pub struct DraftAttachmentS3 {
 }
 impl DraftAttachmentStorage for DraftAttachmentS3 {
     async fn verify_upload(&self, attachment: &AttachmentDraft) -> Result<(), AttachmentError> {
+        if let Some(urls) = &self.signed_urls {
+            return match urls
+                .uploaded(
+                    &attachment.s3_key,
+                    i64::from(attachment.size),
+                    &attachment.sha,
+                )
+                .await
+            {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(AttachmentError::Invalid(
+                    "Uploaded bytes do not match the reserved file",
+                )),
+                Err(_) => Err(AttachmentError::Infrastructure),
+            };
+        }
         let (size, sha) = self
             .s3
             .verified_metadata(&self.bucket, &attachment.s3_key)

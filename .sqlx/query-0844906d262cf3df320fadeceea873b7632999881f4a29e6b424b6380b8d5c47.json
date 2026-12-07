@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT DISTINCT l.macro_id AS \"macro_id!\"\n        FROM email_links l\n        WHERE l.provider = 'IMAP'\n            AND l.disconnect_requested_at IS NULL AND l.deleting_at IS NULL\n            AND (\n                NOT EXISTS (\n                    SELECT 1 FROM workspace_employees.account a\n                    WHERE a.user_id = l.macro_id AND a.sealed_credentials IS NOT NULL\n                )\n                OR EXISTS (\n                    SELECT 1 FROM \"BlockedEmail\" b WHERE lower(b.email) = lower(l.email_address)\n                )\n            )\n        LIMIT 20\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "macro_id!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0844906d262cf3df320fadeceea873b7632999881f4a29e6b424b6380b8d5c47"
+}

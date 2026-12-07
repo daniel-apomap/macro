@@ -306,12 +306,15 @@ pub(crate) async fn upload(
     {
         return Err(status(StatusCode::BAD_REQUEST));
     }
+    // The bytes were checked above. Record their digest as object metadata,
+    // which every S3-compatible store keeps, rather than relying on the
+    // store's support for additional checksums.
     urls.s3
         .put_object()
         .bucket(&urls.bucket)
         .key(&key)
         .content_type(content_type)
-        .checksum_sha256(base64::engine::general_purpose::STANDARD.encode(digest))
+        .metadata(SHA256_METADATA, hex(&digest))
         .body(body.into())
         .send()
         .await
@@ -320,6 +323,29 @@ pub(crate) async fn upload(
             status(StatusCode::BAD_GATEWAY)
         })?;
     Ok(StatusCode::OK)
+}
+
+/// User metadata the upload route stores the verified SHA-256 under.
+const SHA256_METADATA: &str = "sha256";
+
+impl SignedUrls {
+    /// Whether the upload route stored exactly these bytes at `key`: its
+    /// size and the digest it verified before writing. Only this service
+    /// writes the draft keys of the private bucket.
+    pub async fn uploaded(&self, key: &str, size: i64, sha256: &str) -> anyhow::Result<bool> {
+        let head = self
+            .s3
+            .head_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await?;
+        let digest = head
+            .metadata()
+            .and_then(|metadata| metadata.get(SHA256_METADATA));
+        Ok(head.content_length() == Some(size)
+            && digest.is_some_and(|digest| digest.eq_ignore_ascii_case(sha256)))
+    }
 }
 
 #[cfg(test)]
