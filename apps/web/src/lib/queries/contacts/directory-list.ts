@@ -18,6 +18,10 @@ import {
 } from './directory';
 import { createContactDirectoryWindow } from './directory-query';
 import { createContactSearchTrace } from './search-trace';
+import {
+  matchingEmployees,
+  useWorkspaceEmployees,
+} from './workspace-employees';
 
 /** Listed pages stay bounded however far a picker or menu is scrolled. */
 export const MAX_LISTED_CONTACTS = 500;
@@ -230,6 +234,44 @@ export function createContactDirectoryList(
     };
   });
 
+  // Keep the roster separate from stored pages and cursors. Closing a picker
+  // or leaving a team must not leave the previous roster in its results.
+  const employees = useWorkspaceEmployees(() => scope().userId, enabled);
+  const visibleData = createMemo<ContactDirectoryPage | undefined>(() => {
+    const page = data();
+    const roster = employees();
+    const policy = options.policy?.();
+    if (!roster.length || policy?.onlyListed) return page;
+    const excluded = new Set(policy?.excluded.map((id) => id.toLowerCase()));
+    const query = window.search();
+    const extra = eligible(matchingEmployees(roster, query)).filter(
+      (user) => !excluded.has(user.id.toLowerCase())
+    );
+    if (!extra.length) return page;
+    const personal = page?.users ?? [];
+    const seen = new Set(personal.map((u) => u.id.toLowerCase()));
+    const additional = extra.filter((u) => !seen.has(u.id.toLowerCase()));
+    if (!additional.length) return page;
+    // Reserve room for matches from both sources, retaining personal ranking
+    // and the personal window's own continuation independently of the roster.
+    const users = [
+      ...personal.slice(
+        0,
+        Math.max(0, MAX_LISTED_CONTACTS - additional.length)
+      ),
+      ...additional,
+    ].slice(0, MAX_LISTED_CONTACTS);
+    return {
+      ...(page ?? {
+        query,
+        source: 'server' as const,
+        sync: 'partial' as const,
+        offline: typeof navigator !== 'undefined' && !navigator.onLine,
+        nextCursor: null,
+      }),
+      users,
+    };
+  });
   const [loadingMore, setLoadingMore] = createSignal(false);
   /** One page in flight at a time; the bound and the last page end the list. */
   const loadNext = async () => {
@@ -244,9 +286,9 @@ export function createContactDirectoryList(
 
   return {
     ...window,
-    data,
+    data: visibleData,
     /** Names the growing list on screen; appending a page keeps it. */
-    windowKey: () => (data() ? listKey() : undefined),
+    windowKey: () => (visibleData() ? listKey() : undefined),
     /** Whether every row listed that `shown` keeps was read in the current
      * generation. Read after `data`, which it describes. */
     readNow: (shown: (user: IUser) => boolean = () => true) => {

@@ -11,6 +11,7 @@ import {
   resolveContactDirectory,
 } from './lookup';
 import { createContactQueryEpoch } from './query-epoch';
+import { useWorkspaceEmployees } from './workspace-employees';
 
 type LookupQueryHost = ContactLookupHost &
   Pick<CacheHost, 'onCacheGenerationChanged'>;
@@ -80,7 +81,7 @@ export function createContactResolution(
       resolver
     )
   );
-  const data = () => {
+  const resolved = () => {
     if (
       !enabled() ||
       query.error instanceof ContactDirectoryScopeError ||
@@ -97,6 +98,25 @@ export function createContactResolution(
       return undefined;
     return value.resolved;
   };
+  // A selected chip must still show its roster name when the personal
+  // directory has no edge for that ID. Do not fetch unrelated profiles.
+  const missing = createMemo(() => new Set(resolved()?.unresolved));
+  const employees = useWorkspaceEmployees(
+    () => scope().userId,
+    () => enabled() && missing().size > 0,
+    missing
+  );
+  const data = createMemo(() => {
+    const result = resolved();
+    const extra = employees();
+    if (!result || !extra.length) return result;
+    const ids = new Set(extra.map((user) => user.id.toLowerCase()));
+    return {
+      ...result,
+      users: [...result.users, ...extra],
+      unresolved: result.unresolved.filter((id) => !ids.has(id)),
+    };
+  });
   return {
     data,
     loading: () => query.isFetching,

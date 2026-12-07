@@ -42,9 +42,10 @@ The composer labels were literals rather than dictionary entries.
 
 ## Fix
 
-Render the saved summary or an empty state. Offer scoped roster options alongside
-the personal directory in both self-hosted pickers. Use the existing profile name
-reader within the workspace-auth batch limit. Translate the composer at render time.
+Render the saved summary or an empty state. Include scoped roster matches in the
+shared self-hosted people list, not just the two reported pickers. Resolve missing
+selected labels against the same roster. Use the existing profile name reader
+within the workspace-auth batch limit. Translate the composer at render time.
 
 ## How it was found
 

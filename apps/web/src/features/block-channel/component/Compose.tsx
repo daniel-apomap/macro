@@ -22,14 +22,12 @@ import { fireAndForget } from '@core/util/fireAndForget';
 import InfoIcon from '@icon/system/regular/info.svg';
 import { useCreateChannelMutation } from '@queries/channel/channels';
 import { useGetOrCreateDirectMessageMutation } from '@queries/channel/get-or-create-dm';
-import { useWorkspaceEmployeeOptions } from '@queries/contacts/workspace-employees';
 import { createEffect, createMemo, createSignal, on } from 'solid-js';
 
 export function ChannelCompose() {
   const [channelName, setChannelName] = createSignal<string>('');
 
   const agentOptions = ENABLE_AGENT_DMS ? useAgentDmRecipients() : () => [];
-  const employeeOptions = useWorkspaceEmployeeOptions();
   const messageRecipients = createMessageRecipients();
   const selectedRecipients = messageRecipients.selected;
   const selectedChannel = messageRecipients.selectedChannel;
@@ -225,7 +223,7 @@ export function ChannelCompose() {
               }}
             />
             <RecipientSelector<'user' | 'contact' | 'agent' | 'channel'>
-              options={() => [...employeeOptions(), ...agentOptions()]}
+              options={agentOptions}
               createSource={messageRecipients.createSource}
               selectedOptions={selectedRecipients()}
               setSelectedOptions={messageRecipients.select}

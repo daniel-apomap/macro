@@ -13,7 +13,6 @@ import {
   useGetOrCreatePrivateChannelMutation,
 } from '@queries/channel/get-or-create-dm';
 import { useCombinedRecipientSource } from '@queries/contacts/recipient-source';
-import { useWorkspaceEmployeeOptions } from '@queries/contacts/workspace-employees';
 import { useNavigate } from '@solidjs/router';
 import { Button, Dialog, Surface } from '@ui';
 import { createSignal } from 'solid-js';
@@ -21,7 +20,6 @@ import { createSignal } from 'solid-js';
 export function NewCallButton(props: { presentation?: 'sidebar' | 'toolbar' }) {
   const navigate = useNavigate();
   const [isOpen, setIsOpen] = createSignal(false);
-  const employeeOptions = useWorkspaceEmployeeOptions(isOpen);
   const [selectedOptions, setSelectedOptions] = createSignal<
     WithCustomUserInput<'user' | 'contact' | 'channel'>[]
   >([]);
@@ -116,7 +114,6 @@ export function NewCallButton(props: { presentation?: 'sidebar' | 'toolbar' }) {
               <div class="flex flex-col p-4 gap-4">
                 <RecipientSelector<'user' | 'contact' | 'channel'>
                   createSource={useCombinedRecipientSource}
-                  options={employeeOptions}
                   selectedOptions={selectedOptions()}
                   setSelectedOptions={setSelectedOptions}
                   placeholder={t('calls.recipients')}
