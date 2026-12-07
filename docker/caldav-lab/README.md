@@ -91,20 +91,19 @@ values.
 ## Observed server facts
 
 `smoke.sh` prints these per server. The "expected" values come from reading
-the pinned images' code and config; replace "not yet observed" with the
-smoke output after a run.
+the pinned images' code and config; the observed values are `smoke.sh` output.
 
 | Fact | Radicale observed | Radicale expected | Baïkal observed | Baïkal expected |
 | --- | --- | --- | --- | --- |
-| `/.well-known/caldav` | not yet observed | 301 → `/` (before auth) | not yet observed | 302 → `/dav.php` (nginx rewrite) |
-| well-known Location keeps the published port | not yet observed | yes (relative `/`) | not yet observed | maybe not: nginx builds an absolute URL from the container port; follow only its path |
-| current-user-principal | not yet observed | `/alice/` | not yet observed | `/dav.php/principals/alice/` |
-| sync-collection / sync-token | not yet observed | yes | not yet observed | yes |
-| getctag | not yet observed | yes | not yet observed | yes |
-| calendar-multiget | not yet observed | yes | not yet observed | yes |
-| strong ETag on PUT | not yet observed | yes | not yet observed | yes, unless the server changed the data |
-| `Location` on PUT (href rewrite) | not yet observed | no | not yet observed | no |
-| `If-Match` stale ETag | not yet observed | 412 | not yet observed | 412 |
-| `calendar-auto-schedule` in DAV | not yet observed | no | not yet observed | yes |
-| schedule inbox/outbox | not yet observed | no | not yet observed | yes |
-| other user can read alice's calendar | not yet observed | no (403) | not yet observed | no (403) |
+| `/.well-known/caldav` | 301 → `/` | 301 → `/` (before auth) | 302 → `http://127.0.0.1/dav.php` | 302 → `/dav.php` (nginx rewrite) |
+| well-known Location keeps the published port | yes | yes (relative `/`) | no: the absolute URL drops the published port | maybe not: nginx builds an absolute URL from the container port; follow only its path |
+| current-user-principal | `/alice/` | `/alice/` | `/dav.php/principals/alice/` | `/dav.php/principals/alice/` |
+| sync-collection / sync-token | yes | yes | yes | yes |
+| getctag | yes | yes | yes | yes |
+| calendar-multiget | yes | yes | yes | yes |
+| strong ETag on PUT | yes | yes | yes | yes, unless the server changed the data |
+| `Location` on PUT (href rewrite) | no | no | no | no |
+| `If-Match` stale ETag | 412 | 412 | 412 | 412 |
+| `calendar-auto-schedule` in DAV | no | no | yes | yes |
+| schedule inbox/outbox | no | no | yes | yes |
+| other user can read alice's calendar | no (403) | no (403) | no: PROPFIND 207 with 403 per property, GET 403 | no (403 or 207 with a 403 per property) |
