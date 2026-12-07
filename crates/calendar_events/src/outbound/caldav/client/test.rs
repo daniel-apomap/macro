@@ -415,3 +415,61 @@ async fn delete_created_event_deletes_the_macro_resource_found_by_uid() {
 
     assert_eq!(deleted, [href]);
 }
+
+/// Against the local lab only (`docker/caldav-lab`, `CALDAV_LAB=1`): create,
+/// rename and delete an event in Radicale through the real transport.
+#[tokio::test]
+#[ignore = "needs the local CalDAV lab"]
+async fn caldav_lab_create_rename_and_delete_in_radicale() {
+    if std::env::var("CALDAV_LAB").as_deref() != Ok("1") {
+        return;
+    }
+    let origin = std::env::var("CALDAV_LAB_RADICALE_ORIGIN")
+        .unwrap_or_else(|_| "http://127.0.0.1:5232".into());
+    // The lab's throwaway login (docker/caldav-lab/lab-vars.sh): alice.
+    let user = "alice";
+    let auth = "Basic YWxpY2U6YWxpY2UtbGFiLXBhc3M=".to_string();
+    let mut lab_target = target();
+    lab_target.provider_calendar_id = format!("/{user}/personal/");
+    let lab_client = |members: Vec<StoredMember>| {
+        CalDavClient::new(
+            CalDavHttp::new(AllowedOrigins::parse(&origin, true).unwrap()).unwrap(),
+            Facts {
+                origin: origin.clone(),
+                mode: SchedulingMode::Server,
+                members,
+            },
+            Box::leak(Box::<Outbox>::default()) as &'static Outbox,
+            "lab.example".into(),
+        )
+    };
+
+    let mut lab_draft = draft(&[]);
+    lab_draft.idempotency_key = Some(Uuid::now_v7());
+    let created = lab_client(Vec::new())
+        .create_event(&auth, &lab_target, &lab_draft)
+        .await
+        .unwrap();
+    let href = created.source.details().provider_event_id.clone();
+    let stored = vec![StoredMember {
+        href: href.clone(),
+        etag: created.source.details().provider_etag.clone(),
+        ical_uid: Some(created.event.ical_uid.clone()),
+    }];
+
+    let patch = CalendarEventPatch {
+        title: Some("Renamed in the lab".into()),
+        ..CalendarEventPatch::default()
+    };
+    let renamed = lab_client(stored.clone())
+        .update_event(&auth, &lab_target, &href, &patch)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(renamed.event.title, "Renamed in the lab");
+
+    lab_client(stored)
+        .delete_event(&auth, &lab_target, &href)
+        .await
+        .unwrap();
+}
