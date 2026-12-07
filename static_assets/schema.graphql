@@ -4302,6 +4302,10 @@ enum GraphqlCalendarProvider {
 	Microsoft Outlook calendar.
 	"""
 	OUTLOOK
+	"""
+	CalDAV calendar of an administrator-managed inbox (self-hosted).
+	"""
+	CALDAV
 }
 
 """

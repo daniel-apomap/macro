@@ -61,6 +61,76 @@
         }
       }
     },
+    "/caldav/accounts": {
+      "get": {
+        "tags": ["caldav"],
+        "summary": "The requester's own CalDAV accounts.",
+        "operationId": "list_accounts",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CalDavAccount"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/caldav/delivery-failures": {
+      "get": {
+        "tags": ["caldav"],
+        "summary": "The requester's invitation mail that could not be delivered.",
+        "operationId": "list_failures",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeliveryFailure"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/caldav/delivery-failures/{id}/retry": {
+      "post": {
+        "tags": ["caldav"],
+        "summary": "Queue one of the requester's failed messages again.",
+        "operationId": "retry_failure",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/calendars": {
       "get": {
         "tags": ["calendar_events"],
@@ -824,6 +894,107 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/internal/caldav/accounts/{link_id}": {
+      "get": {
+        "tags": ["caldav"],
+        "summary": "One account's state for the administrator's dialog.",
+        "operationId": "get_account",
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalDavAccountStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": ""
+          }
+        }
+      },
+      "put": {
+        "tags": ["caldav"],
+        "summary": "Store or replace an account's calendar login (plan §5.1).",
+        "operationId": "put_account",
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalDavAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registered"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "link_missing"
+          },
+          "422": {
+            "description": "caldav_rejected | caldav_unreachable | caldav_not_writable | caldav_origin | caldav_provider"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["caldav"],
+        "summary": "Forget an account's calendar login; its calendars are disabled.",
+        "operationId": "delete_account",
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": ""
           }
         }
       }
@@ -2489,6 +2660,125 @@
           }
         }
       },
+      "CalDavAccount": {
+        "type": "object",
+        "description": "The requester's CalDAV account, as the web lists it.",
+        "required": [
+          "linkId",
+          "emailAddress",
+          "syncStatus",
+          "schedulingMode",
+          "managedByAdministrator"
+        ],
+        "properties": {
+          "emailAddress": {
+            "type": "string",
+            "description": "The inbox's address."
+          },
+          "failure": {
+            "type": ["string", "null"],
+            "description": "`credentials_rejected`, `sync_failed`, or none."
+          },
+          "linkId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The inbox's link."
+          },
+          "managedByAdministrator": {
+            "type": "boolean",
+            "description": "Always true: an administrator manages the login."
+          },
+          "schedulingMode": {
+            "type": "string",
+            "description": "`server` or `client`."
+          },
+          "syncStatus": {
+            "type": "string",
+            "description": "`calendar_accounts.sync_status`."
+          }
+        }
+      },
+      "CalDavAccountRequest": {
+        "type": "object",
+        "description": "The administrator's request to store an account's calendar login.",
+        "required": [
+          "userId",
+          "provider",
+          "username",
+          "password",
+          "collectionUrl"
+        ],
+        "properties": {
+          "collectionUrl": {
+            "type": "string",
+            "description": "The calendar collection URL the administrator's form resolved."
+          },
+          "password": {
+            "type": "string",
+            "description": "Calendar app password; never logged or echoed."
+          },
+          "provider": {
+            "type": "string",
+            "description": "The provider profile (`zoho-eu`, `mailbox-org`)."
+          },
+          "userId": {
+            "type": "string",
+            "description": "`macro|<address>`: must own the link."
+          },
+          "username": {
+            "type": "string",
+            "description": "Calendar login."
+          }
+        }
+      },
+      "CalDavAccountStatus": {
+        "type": "object",
+        "description": "An account's state for the administrator's dialog and the web.",
+        "required": [
+          "linkId",
+          "emailAddress",
+          "state",
+          "syncStatus",
+          "schedulingMode"
+        ],
+        "properties": {
+          "emailAddress": {
+            "type": "string",
+            "description": "The inbox's address."
+          },
+          "failure": {
+            "type": ["string", "null"],
+            "description": "A failure class (`credentials_rejected`, `sync_failed`), never text."
+          },
+          "lastSyncedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When every calendar last finished a round."
+          },
+          "linkId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The inbox's link."
+          },
+          "schedulingMode": {
+            "$ref": "#/components/schemas/CalDavSchedulingMode",
+            "description": "Scheduling mode."
+          },
+          "state": {
+            "$ref": "#/components/schemas/CredentialState",
+            "description": "Credential state."
+          },
+          "syncStatus": {
+            "type": "string",
+            "description": "`calendar_accounts.sync_status`."
+          }
+        }
+      },
+      "CalDavSchedulingMode": {
+        "type": "string",
+        "description": "Who delivers invitations and replies for an account (plan §9.1).",
+        "enum": ["server", "client"]
+      },
       "CalendarAttendee": {
         "type": "object",
         "description": "An attendee on a calendar event.",
@@ -2943,7 +3233,7 @@
       "CalendarProvider": {
         "type": "string",
         "description": "Provider selected from the persisted calendar account and email binding.",
-        "enum": ["google", "outlook"]
+        "enum": ["google", "outlook", "caldav"]
       },
       "CalendarReplacementChanges": {
         "type": "object",
@@ -3263,6 +3553,53 @@
                 "description": "Event visibility."
               }
             ]
+          }
+        }
+      },
+      "CredentialState": {
+        "type": "string",
+        "description": "The state of a stored credential.",
+        "enum": ["unverified", "valid", "rejected"]
+      },
+      "DeliveryFailure": {
+        "type": "object",
+        "description": "An invitation mail that could not be delivered, for the event warning.",
+        "required": [
+          "id",
+          "linkId",
+          "icalUid",
+          "method",
+          "recipientCount",
+          "failedAt"
+        ],
+        "properties": {
+          "failedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was given up."
+          },
+          "icalUid": {
+            "type": "string",
+            "description": "The UID it concerns."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Outbox id (retry target)."
+          },
+          "linkId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The sending inbox."
+          },
+          "method": {
+            "$ref": "#/components/schemas/OutboxMethod",
+            "description": "Method."
+          },
+          "recipientCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many recipients it had."
           }
         }
       },
@@ -3649,6 +3986,11 @@
           }
         }
       },
+      "OutboxMethod": {
+        "type": "string",
+        "description": "The method of a queued scheduling message.",
+        "enum": ["REQUEST", "CANCEL", "REPLY"]
+      },
       "PrepareCalendarReplacementRequest": {
         "type": "object",
         "description": "A read-only preview request. Confirmation uses the returned operation identity.",
@@ -3766,6 +4108,26 @@
           }
         ],
         "description": "Realtime signal that a connected inbox's calendar projection changed."
+      },
+      "Registered": {
+        "type": "object",
+        "description": "The stored account, as the internal route answers.",
+        "required": ["generation", "state", "schedulingMode"],
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Credential generation."
+          },
+          "schedulingMode": {
+            "type": "string",
+            "description": "Resolved scheduling mode (`server` or `client`)."
+          },
+          "state": {
+            "type": "string",
+            "description": "Always `valid` after a store."
+          }
+        }
       },
       "ReplacementStatus": {
         "type": "string",

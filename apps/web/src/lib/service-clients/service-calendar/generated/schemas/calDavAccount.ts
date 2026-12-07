@@ -4,23 +4,22 @@
  * calendar_service
  * OpenAPI spec version: 0.1.0
  */
+import type { CalDavAccountFailure } from './calDavAccountFailure';
 
 /**
- * The requester's administrator-managed CalDAV calendar account.
+ * The requester's CalDAV account, as the web lists it.
  */
 export interface CalDavAccount {
-  /** The employee's IMAP email link the calendar belongs to. */
-  linkId: string;
+  /** The inbox's address. */
   emailAddress: string;
-  syncStatus:
-    | 'pending'
-    | 'syncing'
-    | 'ready'
-    | 'error'
-    | 'reauth_required'
-    | 'disabled';
-  failure: 'credentials_rejected' | 'sync_failed' | null;
-  /** `server`: the provider delivers invitations; `client`: Macro mails them. */
-  schedulingMode: 'server' | 'client';
-  managedByAdministrator: true;
+  /** `credentials_rejected`, `sync_failed`, or none. */
+  failure?: CalDavAccountFailure;
+  /** The inbox's link. */
+  linkId: string;
+  /** Always true: an administrator manages the login. */
+  managedByAdministrator: boolean;
+  /** `server` or `client`. */
+  schedulingMode: string;
+  /** `calendar_accounts.sync_status`. */
+  syncStatus: string;
 }

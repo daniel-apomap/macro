@@ -10,13 +10,13 @@ import { sleep } from '@core/util/sleep';
 import { type Span, Telemetry } from '@macro-inc/observability';
 import type {
   CalDavAccount,
-  CalDavDeliveryFailure,
   CalendarEvent,
   CalendarEventProviderUrl,
   CalendarJoinRequest,
   CalendarReplacementView,
   CopyCalendarEventRequest,
   CreateCalendarEventRequest,
+  DeliveryFailure,
   InviteCalendarEventGuestsRequest,
   ListCalendarsResponse,
   PrepareCalendarReplacementRequest,
@@ -1100,7 +1100,7 @@ export const emailClient = {
   },
 
   async listCalDavDeliveryFailures(signal?: AbortSignal) {
-    return fetchWithToken<CalDavDeliveryFailure[]>(
+    return fetchWithToken<DeliveryFailure[]>(
       `${calendarHost}/caldav/delivery-failures`,
       { method: 'GET', signal }
     );

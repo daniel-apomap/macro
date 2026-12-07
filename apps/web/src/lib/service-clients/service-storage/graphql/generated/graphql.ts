@@ -1186,7 +1186,7 @@ export type GraphqlCalendarOutOfOfficeAutoDeclineMode =
 
 /** Provider selected from the persisted calendar account and email binding. */
 export type GraphqlCalendarProvider =
-  /** A CalDAV calendar managed by the workspace administrator. */
+  /** CalDAV calendar of an administrator-managed inbox (self-hosted). */
   | 'CALDAV'
   /** Google Calendar. */
   | 'GOOGLE'

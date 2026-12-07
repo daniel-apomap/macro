@@ -14,6 +14,9 @@ import type {
   BookingProfile,
   BookingResponse,
   BookingsResponse,
+  CalDavAccount,
+  CalDavAccountRequest,
+  CalDavAccountStatus,
   CalendarEvent,
   CalendarEventProviderUrl,
   CalendarEventProviderUrlParams,
@@ -25,6 +28,7 @@ import type {
   CreateBookingLinkRequest,
   CreateCalendarEventRequest,
   DeleteCalendarEventParams,
+  DeliveryFailure,
   EditBookingLinkParams,
   EditBookingLinkRequest,
   GetBookingInsightsParams,
@@ -38,6 +42,7 @@ import type {
   PrepareCalendarReplacementRequest,
   ProfileResponse,
   ReceiptResponse,
+  Registered,
   RespondToJoinRequestRequest,
   RsvpCalendarEventRequest,
   SaveBookingSettingsParams,
@@ -131,6 +136,125 @@ export const setAvailabilityCalendar = async (
     status: res.status,
     headers: res.headers,
   } as setAvailabilityCalendarResponse;
+};
+
+/**
+ * @summary The requester's own CalDAV accounts.
+ */
+export type listAccountsResponse200 = {
+  data: CalDavAccount[];
+  status: 200;
+};
+
+export type listAccountsResponseSuccess = listAccountsResponse200 & {
+  headers: Headers;
+};
+
+export type listAccountsResponse = listAccountsResponseSuccess;
+
+export const getListAccountsUrl = () => {
+  return `/caldav/accounts`;
+};
+
+export const listAccounts = async (
+  options?: RequestInit
+): Promise<listAccountsResponse> => {
+  const res = await fetch(getListAccountsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listAccountsResponse['data'] = body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as listAccountsResponse;
+};
+
+/**
+ * @summary The requester's invitation mail that could not be delivered.
+ */
+export type listFailuresResponse200 = {
+  data: DeliveryFailure[];
+  status: 200;
+};
+
+export type listFailuresResponseSuccess = listFailuresResponse200 & {
+  headers: Headers;
+};
+
+export type listFailuresResponse = listFailuresResponseSuccess;
+
+export const getListFailuresUrl = () => {
+  return `/caldav/delivery-failures`;
+};
+
+export const listFailures = async (
+  options?: RequestInit
+): Promise<listFailuresResponse> => {
+  const res = await fetch(getListFailuresUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listFailuresResponse['data'] = body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as listFailuresResponse;
+};
+
+/**
+ * @summary Queue one of the requester's failed messages again.
+ */
+export type retryFailureResponse204 = {
+  data: void;
+  status: 204;
+};
+
+export type retryFailureResponse404 = {
+  data: void;
+  status: 404;
+};
+
+export type retryFailureResponseSuccess = retryFailureResponse204 & {
+  headers: Headers;
+};
+export type retryFailureResponseError = retryFailureResponse404 & {
+  headers: Headers;
+};
+
+export type retryFailureResponse =
+  | retryFailureResponseSuccess
+  | retryFailureResponseError;
+
+export const getRetryFailureUrl = (id: string) => {
+  return `/caldav/delivery-failures/${id}/retry`;
+};
+
+export const retryFailure = async (
+  id: string,
+  options?: RequestInit
+): Promise<retryFailureResponse> => {
+  const res = await fetch(getRetryFailureUrl(id), {
+    ...options,
+    method: 'POST',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: retryFailureResponse['data'] = body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as retryFailureResponse;
 };
 
 /**
@@ -919,6 +1043,158 @@ export const healthHandler = async (
     status: res.status,
     headers: res.headers,
   } as healthHandlerResponse;
+};
+
+/**
+ * @summary One account's state for the administrator's dialog.
+ */
+export type getAccountResponse200 = {
+  data: CalDavAccountStatus;
+  status: 200;
+};
+
+export type getAccountResponse404 = {
+  data: void;
+  status: 404;
+};
+
+export type getAccountResponseSuccess = getAccountResponse200 & {
+  headers: Headers;
+};
+export type getAccountResponseError = getAccountResponse404 & {
+  headers: Headers;
+};
+
+export type getAccountResponse =
+  | getAccountResponseSuccess
+  | getAccountResponseError;
+
+export const getGetAccountUrl = (linkId: string) => {
+  return `/internal/caldav/accounts/${linkId}`;
+};
+
+export const getAccount = async (
+  linkId: string,
+  options?: RequestInit
+): Promise<getAccountResponse> => {
+  const res = await fetch(getGetAccountUrl(linkId), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getAccountResponse['data'] = body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as getAccountResponse;
+};
+
+/**
+ * @summary Store or replace an account's calendar login (plan §5.1).
+ */
+export type putAccountResponse200 = {
+  data: Registered;
+  status: 200;
+};
+
+export type putAccountResponse409 = {
+  data: void;
+  status: 409;
+};
+
+export type putAccountResponse422 = {
+  data: void;
+  status: 422;
+};
+
+export type putAccountResponseSuccess = putAccountResponse200 & {
+  headers: Headers;
+};
+export type putAccountResponseError = (
+  | putAccountResponse409
+  | putAccountResponse422
+) & {
+  headers: Headers;
+};
+
+export type putAccountResponse =
+  | putAccountResponseSuccess
+  | putAccountResponseError;
+
+export const getPutAccountUrl = (linkId: string) => {
+  return `/internal/caldav/accounts/${linkId}`;
+};
+
+export const putAccount = async (
+  linkId: string,
+  calDavAccountRequest: CalDavAccountRequest,
+  options?: RequestInit
+): Promise<putAccountResponse> => {
+  const res = await fetch(getPutAccountUrl(linkId), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(calDavAccountRequest),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: putAccountResponse['data'] = body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as putAccountResponse;
+};
+
+/**
+ * @summary Forget an account's calendar login; its calendars are disabled.
+ */
+export type deleteAccountResponse204 = {
+  data: void;
+  status: 204;
+};
+
+export type deleteAccountResponse404 = {
+  data: void;
+  status: 404;
+};
+
+export type deleteAccountResponseSuccess = deleteAccountResponse204 & {
+  headers: Headers;
+};
+export type deleteAccountResponseError = deleteAccountResponse404 & {
+  headers: Headers;
+};
+
+export type deleteAccountResponse =
+  | deleteAccountResponseSuccess
+  | deleteAccountResponseError;
+
+export const getDeleteAccountUrl = (linkId: string) => {
+  return `/internal/caldav/accounts/${linkId}`;
+};
+
+export const deleteAccount = async (
+  linkId: string,
+  options?: RequestInit
+): Promise<deleteAccountResponse> => {
+  const res = await fetch(getDeleteAccountUrl(linkId), {
+    ...options,
+    method: 'DELETE',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: deleteAccountResponse['data'] = body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as deleteAccountResponse;
 };
 
 /**

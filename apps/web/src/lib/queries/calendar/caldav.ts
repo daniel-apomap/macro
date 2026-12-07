@@ -1,7 +1,7 @@
 import { caldavCalendarsAvailable } from '@core/email-link/workspace-managed';
 import { throwOnErr } from '@core/util/result';
 import type { CalDavAccount } from '@service-calendar/generated/schemas/calDavAccount';
-import type { CalDavDeliveryFailure } from '@service-calendar/generated/schemas/calDavDeliveryFailure';
+import type { DeliveryFailure as CalDavDeliveryFailure } from '@service-calendar/generated/schemas/deliveryFailure';
 import { emailClient } from '@service-email/client';
 import type { Link as EmailLink } from '@service-email/generated/schemas';
 import { useMutation, useQuery } from '@tanstack/solid-query';
