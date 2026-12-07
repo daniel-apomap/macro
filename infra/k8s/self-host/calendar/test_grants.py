@@ -145,7 +145,7 @@ def run(dsn, repo):
             "UPDATE email_links SET macro_id = 'x';",
             "SELECT * FROM agent_session;",
             "UPDATE entity_access SET entity_id = entity_id;",
-            "UPDATE team_user SET role = 'owner';",
+            "UPDATE team_user SET team_role = 'owner';",
             "SELECT * FROM notification;",
             "DELETE FROM \"User\";",
             "SELECT * FROM workspace_employees.account;",
