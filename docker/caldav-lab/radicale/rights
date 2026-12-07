@@ -1,0 +1,29 @@
+# First matching section wins. R/W apply to the root and principal
+# collections, r/w to calendars.
+
+# The seeding account may create and fill every collection.
+[labadmin]
+user: labadmin
+collection: .*
+permissions: RrWw
+
+# A calendar its owner may only read (seeded by labadmin).
+[owner-readonly]
+user: .+
+collection: {user}/readonly
+permissions: r
+
+[root]
+user: .+
+collection:
+permissions: R
+
+[principal]
+user: .+
+collection: {user}
+permissions: RW
+
+[own-calendars]
+user: .+
+collection: {user}/[^/]+
+permissions: rw

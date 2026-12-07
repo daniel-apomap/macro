@@ -1,0 +1,68 @@
+# Local CalDAV lab. See README.md. Never point it at a real provider.
+#   docker compose -p caldav-lab -f docker/caldav-lab/compose.yaml up -d
+name: caldav-lab
+
+services:
+  # Client-mode server: sync-collection and getctag, no RFC 6638 scheduling.
+  # Radicale 3.9.3 (tag `latest` at the time of pinning).
+  radicale:
+    image: tomsquest/docker-radicale:latest@sha256:7e202356e891644306c26254e9624979eb668f9b1c4808df8a6a4c25767f04df
+    volumes:
+      - ./radicale:/config:ro
+      - radicale-data:/data
+    ports:
+      - "127.0.0.1:${CALDAV_LAB_RADICALE_PORT:-5232}:5232"
+    networks:
+      default: {}
+      caldav-net:
+        aliases: [radicale]
+
+  # Server-mode server: sabre/dav with RFC 6638 scheduling between local
+  # principals. Baikal 0.10.1. prepare.sh replaces the install wizard.
+  baikal:
+    image: ckulka/baikal:nginx@sha256:1a901125d121a3e414cda87c617bd322c57ae86b9d2aedbff7b3a7ac84bb23aa
+    environment:
+      # iMIP mail for attendees outside Baikal goes to Mailpit only.
+      MSMTPRC: |
+        account default
+        host mailpit
+        port 1025
+        from baikal@caldav-lab.test
+        auth off
+        tls off
+    volumes:
+      - baikal-config:/var/www/baikal/config
+      - baikal-data:/var/www/baikal/Specific
+    ports:
+      - "127.0.0.1:${CALDAV_LAB_BAIKAL_PORT:-8081}:80"
+    depends_on:
+      - mailpit
+    networks:
+      default: {}
+      caldav-net:
+        aliases: [baikal]
+
+  # SMTP capture for iMIP (Baikal server mode, Macro client mode).
+  mailpit:
+    image: axllent/mailpit:latest@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    ports:
+      - "127.0.0.1:${CALDAV_LAB_MAILPIT_HTTP_PORT:-38025}:8025"
+      - "127.0.0.1:${CALDAV_LAB_MAILPIT_SMTP_PORT:-31025}:1025"
+    networks:
+      default: {}
+      caldav-net:
+        aliases: [mailpit]
+
+networks:
+  # Shared with the container that runs the Rust lab tests
+  # (`docker network create caldav-net` once).
+  caldav-net:
+    external: true
+
+volumes:
+  radicale-data:
+  baikal-config:
+  baikal-data:
