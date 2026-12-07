@@ -175,12 +175,15 @@ impl ViewerCapabilities {
         });
         if is_organizer || access.attendees.is_empty() {
             let is_google = inbox.is_some_and(|inbox| inbox.provider == CalendarProvider::Google);
+            // CalDAV stores the organizer's PARTSTAT like anyone else's, so
+            // an organizer listed as an attendee may answer, as on Google.
+            let may_rsvp = inbox.is_some_and(|inbox| inbox.provider.organizer_may_rsvp());
             return Self {
                 edit_details: true,
                 invite_guests: true,
                 remove_guests: true,
                 set_guest_policy: is_google,
-                rsvp: is_guest && is_google,
+                rsvp: is_guest && may_rsvp,
                 organize: true,
             };
         }
@@ -201,7 +204,9 @@ impl ViewerCapabilities {
                 rsvp: true,
                 organize: false,
             },
-            CalendarProvider::Outlook => Self {
+            // An RFC 6638 server delivers only an attendee's PARTSTAT, so a
+            // CalDAV guest's detail edits would never reach the meeting.
+            CalendarProvider::Outlook | CalendarProvider::CalDav => Self {
                 rsvp: true,
                 ..Self::NONE
             },

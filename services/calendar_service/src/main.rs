@@ -283,6 +283,7 @@ async fn main() -> anyhow::Result<()> {
                         .context("failed to build the google calendar mutation http client")?,
                     RedisCalendarRequestGate::new(rate_limiter),
                 ),
+                caldav: calendar_events::domain::providers::UnconfiguredProvider,
             },
             CalendarTokenProviderAdapter::new(redis_conn, Arc::new(auth_service_client)),
             macro_event_broker.clone(),

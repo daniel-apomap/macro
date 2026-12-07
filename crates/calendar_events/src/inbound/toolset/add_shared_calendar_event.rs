@@ -63,12 +63,10 @@ impl ToolAnnotated for AddSharedCalendarEvent {
         ToolAnnotations::additive("Add shared event to calendar").with_open_world();
 }
 
-/// The calendars the event card offers: only a writable Google calendar that
-/// a person maintains imports a copy under the meeting's own UID.
+/// The calendars the event card offers: only a writable Google or CalDAV
+/// calendar that a person maintains imports a copy under the meeting's own UID.
 fn takes_copies(calendar: &VisibleCalendar) -> bool {
-    calendar.is_writable
-        && calendar.provider == CalendarProvider::Google
-        && !calendar.is_subscription
+    calendar.is_writable && calendar.provider.supports_import() && !calendar.is_subscription
 }
 
 fn refused(description: String) -> ToolCallError {

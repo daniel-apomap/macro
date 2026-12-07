@@ -2,15 +2,18 @@
 use super::{models::*, ports::*};
 use uuid::Uuid;
 
-/// Provider composition without leaking either transport into callers.
-pub struct CalendarProviders<G, O> {
+/// Provider composition without leaking any transport into callers.
+pub struct CalendarProviders<G, O, C = UnconfiguredProvider> {
     /// Google Calendar adapter.
     pub google: G,
     /// Microsoft Graph adapter.
     pub outlook: O,
+    /// CalDAV adapter (self-hosted); [`UnconfiguredProvider`] where CalDAV
+    /// is not composed.
+    pub caldav: C,
 }
-impl<G: CalendarMutationProvider, O: CalendarMutationProvider> CalendarMutationProvider
-    for CalendarProviders<G, O>
+impl<G: CalendarMutationProvider, O: CalendarMutationProvider, C: CalendarMutationProvider>
+    CalendarMutationProvider for CalendarProviders<G, O, C>
 {
     async fn delete_created_event(
         &self,
@@ -22,6 +25,9 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider> CalendarMutationP
             CalendarProvider::Google => self.google.delete_created_event(token, target, key).await,
             CalendarProvider::Outlook => {
                 self.outlook.delete_created_event(token, target, key).await
+            }
+            CalendarProvider::CalDav => {
+                self.caldav.delete_created_event(token, target, key).await
             }
         }
     }
@@ -35,6 +41,9 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider> CalendarMutationP
             CalendarProvider::Google => self.google.create_event(access_token, target, draft).await,
             CalendarProvider::Outlook => {
                 self.outlook.create_event(access_token, target, draft).await
+            }
+            CalendarProvider::CalDav => {
+                self.caldav.create_event(access_token, target, draft).await
             }
         }
     }
@@ -56,6 +65,11 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider> CalendarMutationP
                     .update_event(access_token, target, provider_event_id, patch)
                     .await
             }
+            CalendarProvider::CalDav => {
+                self.caldav
+                    .update_event(access_token, target, provider_event_id, patch)
+                    .await
+            }
         }
     }
     async fn refresh_event(
@@ -72,6 +86,11 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider> CalendarMutationP
             }
             CalendarProvider::Outlook => {
                 self.outlook
+                    .refresh_event(access_token, target, master_provider_event_id)
+                    .await
+            }
+            CalendarProvider::CalDav => {
+                self.caldav
                     .refresh_event(access_token, target, master_provider_event_id)
                     .await
             }
@@ -108,6 +127,17 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider> CalendarMutationP
                     )
                     .await
             }
+            CalendarProvider::CalDav => {
+                self.caldav
+                    .update_event_instance(
+                        access_token,
+                        target,
+                        master_provider_event_id,
+                        original_start,
+                        patch,
+                    )
+                    .await
+            }
         }
     }
     async fn delete_event(
@@ -124,6 +154,11 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider> CalendarMutationP
             }
             CalendarProvider::Outlook => {
                 self.outlook
+                    .delete_event(access_token, target, provider_event_id)
+                    .await
+            }
+            CalendarProvider::CalDav => {
+                self.caldav
                     .delete_event(access_token, target, provider_event_id)
                     .await
             }
@@ -149,6 +184,16 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider> CalendarMutationP
             }
             CalendarProvider::Outlook => {
                 self.outlook
+                    .delete_event_instance(
+                        access_token,
+                        target,
+                        master_provider_event_id,
+                        original_start,
+                    )
+                    .await
+            }
+            CalendarProvider::CalDav => {
+                self.caldav
                     .delete_event_instance(
                         access_token,
                         target,
@@ -187,6 +232,16 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider> CalendarMutationP
                     )
                     .await
             }
+            CalendarProvider::CalDav => {
+                self.caldav
+                    .truncate_recurring_event(
+                        access_token,
+                        target,
+                        master_provider_event_id,
+                        original_start,
+                    )
+                    .await
+            }
         }
     }
     async fn rsvp_event(
@@ -213,6 +268,18 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider> CalendarMutationP
             }
             CalendarProvider::Outlook => {
                 self.outlook
+                    .rsvp_event(
+                        access_token,
+                        target,
+                        master_provider_event_id,
+                        actor,
+                        response,
+                        scope,
+                    )
+                    .await
+            }
+            CalendarProvider::CalDav => {
+                self.caldav
                     .rsvp_event(
                         access_token,
                         target,
@@ -259,6 +326,18 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider> CalendarMutationP
                     )
                     .await
             }
+            CalendarProvider::CalDav => {
+                self.caldav
+                    .add_attendees(
+                        access_token,
+                        target,
+                        master_provider_event_id,
+                        actor,
+                        guests,
+                        scope,
+                    )
+                    .await
+            }
         }
     }
     async fn import_event(
@@ -276,6 +355,11 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider> CalendarMutationP
                     .import_event(access_token, target, source)
                     .await
             }
+            CalendarProvider::CalDav => {
+                self.caldav
+                    .import_event(access_token, target, source)
+                    .await
+            }
         }
     }
     async fn stop_watch_channel(
@@ -285,14 +369,18 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider> CalendarMutationP
         channel_id: &str,
         resource_id: &str,
     ) -> Result<(), CalendarProviderError> {
+        // Only Google opens push channels; CalDAV is polled.
         self.google
             .stop_watch_channel(access_token, email_link_id, channel_id, resource_id)
             .await
     }
 }
 
-impl<G: Send + Sync + 'static, O: super::replacement::CalendarReplacementProvider>
-    super::replacement::CalendarReplacementProvider for CalendarProviders<G, O>
+impl<
+    G: Send + Sync + 'static,
+    O: super::replacement::CalendarReplacementProvider,
+    C: Send + Sync + 'static,
+> super::replacement::CalendarReplacementProvider for CalendarProviders<G, O, C>
 {
     async fn inspect_replacement(
         &self,
@@ -353,5 +441,120 @@ impl<G: Send + Sync + 'static, O: super::replacement::CalendarReplacementProvide
         id: &str,
     ) -> Result<Option<CalendarEventUpsert>, CalendarProviderError> {
         self.outlook.replacement_echo(token, target, id).await
+    }
+}
+
+/// The mutation slot of a provider this process does not compose: every call
+/// fails permanently without a request.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UnconfiguredProvider;
+
+fn unconfigured() -> CalendarProviderError {
+    CalendarProviderError::new(
+        CalendarProviderErrorKind::Permanent,
+        "provider not configured",
+    )
+}
+
+impl CalendarMutationProvider for UnconfiguredProvider {
+    async fn create_event(
+        &self,
+        _access_token: &str,
+        _target: &ProviderCalendarTarget,
+        _draft: &CalendarEventDraft,
+    ) -> Result<CalendarEventUpsert, CalendarProviderError> {
+        Err(unconfigured())
+    }
+    async fn update_event(
+        &self,
+        _access_token: &str,
+        _target: &ProviderCalendarTarget,
+        _provider_event_id: &str,
+        _patch: &CalendarEventPatch,
+    ) -> Result<Option<CalendarEventUpsert>, CalendarProviderError> {
+        Err(unconfigured())
+    }
+    async fn update_event_instance(
+        &self,
+        _access_token: &str,
+        _target: &ProviderCalendarTarget,
+        _master_provider_event_id: &str,
+        _original_start: &str,
+        _patch: &CalendarEventPatch,
+    ) -> Result<ProviderInstanceUpdateOutcome, CalendarProviderError> {
+        Err(unconfigured())
+    }
+    async fn refresh_event(
+        &self,
+        _access_token: &str,
+        _target: &ProviderCalendarTarget,
+        _master_provider_event_id: &str,
+    ) -> Result<Option<CalendarEventUpsert>, CalendarProviderError> {
+        Err(unconfigured())
+    }
+    async fn delete_event(
+        &self,
+        _access_token: &str,
+        _target: &ProviderCalendarTarget,
+        _provider_event_id: &str,
+    ) -> Result<(), CalendarProviderError> {
+        Err(unconfigured())
+    }
+    async fn delete_event_instance(
+        &self,
+        _access_token: &str,
+        _target: &ProviderCalendarTarget,
+        _master_provider_event_id: &str,
+        _original_start: &str,
+    ) -> Result<ProviderSeriesMutationOutcome, CalendarProviderError> {
+        Err(unconfigured())
+    }
+    async fn truncate_recurring_event(
+        &self,
+        _access_token: &str,
+        _target: &ProviderCalendarTarget,
+        _master_provider_event_id: &str,
+        _original_start: &str,
+    ) -> Result<ProviderSeriesMutationOutcome, CalendarProviderError> {
+        Err(unconfigured())
+    }
+    async fn rsvp_event(
+        &self,
+        _access_token: &str,
+        _target: &ProviderCalendarTarget,
+        _master_provider_event_id: &str,
+        _actor: &ActorInboxes,
+        _response: AttendeeResponseStatus,
+        _scope: &CalendarRsvpScope,
+    ) -> Result<ProviderRsvpOutcome, CalendarProviderError> {
+        Err(unconfigured())
+    }
+    async fn add_attendees(
+        &self,
+        _access_token: &str,
+        _target: &ProviderCalendarTarget,
+        _master_provider_event_id: &str,
+        _actor: &ActorInboxes,
+        _guests: &[CalendarAttendeeInput],
+        _scope: &CalendarUpdateScope,
+    ) -> Result<ProviderInviteOutcome, CalendarProviderError> {
+        Err(unconfigured())
+    }
+    async fn import_event(
+        &self,
+        _access_token: &str,
+        _target: &ProviderCalendarTarget,
+        _source: &super::ics::EventSnapshot,
+    ) -> Result<ProviderImportOutcome, CalendarProviderError> {
+        Err(unconfigured())
+    }
+    async fn stop_watch_channel(
+        &self,
+        _access_token: &str,
+        _email_link_id: Uuid,
+        _channel_id: &str,
+        _resource_id: &str,
+    ) -> Result<(), CalendarProviderError> {
+        Ok(())
     }
 }

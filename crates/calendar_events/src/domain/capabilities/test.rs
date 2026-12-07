@@ -16,6 +16,7 @@ fn google(email: &str) -> OwnedInbox {
         email: email.to_string(),
         provider: CalendarProvider::Google,
         writable_calendar_ids: Vec::new(),
+        aliases: Vec::new(),
     }
 }
 
@@ -297,18 +298,21 @@ fn three_inboxes() -> ActorInboxes {
             email: ORGANIZER.to_string(),
             provider: CalendarProvider::Google,
             writable_calendar_ids: Vec::new(),
+            aliases: Vec::new(),
         },
         OwnedInbox {
             link_id: GUEST_LINK,
             email: GUEST.to_string(),
             provider: CalendarProvider::Google,
             writable_calendar_ids: Vec::new(),
+            aliases: Vec::new(),
         },
         OwnedInbox {
             link_id: OUTLOOK_LINK,
             email: OUTLOOK.to_string(),
             provider: CalendarProvider::Outlook,
             writable_calendar_ids: Vec::new(),
+            aliases: Vec::new(),
         },
     ])
     .expect("the actor owns inboxes")
@@ -475,4 +479,76 @@ fn another_of_the_actors_inboxes_writing_the_organizing_calendar_lends_nothing()
 
     assert!(!capabilities.organize);
     assert!(!capabilities.edit_details);
+}
+
+fn caldav(email: &str, aliases: &[&str]) -> OwnedInbox {
+    OwnedInbox {
+        provider: CalendarProvider::CalDav,
+        aliases: aliases.iter().map(|alias| alias.to_string()).collect(),
+        ..google(email)
+    }
+}
+
+#[test]
+fn a_caldav_organizer_does_everything_but_set_a_guest_policy_and_may_answer() {
+    let event = event(
+        vec![attendee(ORGANIZER, true), attendee(GUEST, false)],
+        GuestPolicy::default(),
+    );
+
+    let capabilities = ViewerCapabilities::for_event(&event, Some(&caldav(ORGANIZER, &[])));
+
+    assert_eq!(
+        capabilities,
+        ViewerCapabilities {
+            edit_details: true,
+            invite_guests: true,
+            remove_guests: true,
+            set_guest_policy: false,
+            rsvp: true,
+            organize: true,
+        }
+    );
+}
+
+#[test]
+fn a_caldav_organizer_is_recognized_through_an_alias() {
+    let event = meeting(GuestPolicy::default());
+
+    let capabilities = ViewerCapabilities::for_event(
+        &event,
+        Some(&caldav("olivia.smith@example.com", &[ORGANIZER])),
+    );
+
+    assert!(capabilities.organize);
+}
+
+#[test]
+fn a_caldav_guest_may_only_answer_whatever_the_policy() {
+    let event = meeting(GuestPolicy {
+        can_modify: true,
+        can_invite_others: true,
+        can_see_other_guests: true,
+    });
+
+    let capabilities = ViewerCapabilities::for_event(&event, Some(&caldav(GUEST, &[])));
+
+    assert_eq!(
+        capabilities,
+        ViewerCapabilities {
+            rsvp: true,
+            ..ViewerCapabilities::NONE
+        }
+    );
+}
+
+#[test]
+fn a_read_only_or_snapshot_caldav_copy_allows_nothing() {
+    let mut read_only = meeting(GuestPolicy::default());
+    read_only.is_read_only = true;
+    let mut snapshot = meeting(GuestPolicy::default());
+    snapshot.is_snapshot = true;
+
+    assert!(ViewerCapabilities::for_event(&read_only, Some(&caldav(ORGANIZER, &[]))).is_none());
+    assert!(ViewerCapabilities::for_event(&snapshot, Some(&caldav(ORGANIZER, &[]))).is_none());
 }

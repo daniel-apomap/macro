@@ -45,6 +45,7 @@ fn viewer() -> ActorInboxes {
         email: INBOX.to_string(),
         provider: CalendarProvider::Google,
         writable_calendar_ids: vec![INBOX.to_string(), COLLEAGUE.to_string()],
+        aliases: Vec::new(),
     }])
     .expect("one inbox")
 }

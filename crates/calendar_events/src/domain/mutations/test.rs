@@ -23,6 +23,7 @@ fn owned(link_id: Uuid, email: &str) -> OwnedInbox {
         email: email.to_string(),
         provider: super::super::models::CalendarProvider::Google,
         writable_calendar_ids: Vec::new(),
+        aliases: Vec::new(),
     }
 }
 
@@ -721,7 +722,9 @@ impl FakeProvider {
         let mut upsert = echo_upsert(&target.owner_id);
         if target.provider == CalendarProvider::Outlook {
             upsert.source = match upsert.source {
-                CalendarEventSource::Google(source) | CalendarEventSource::Outlook(source) => {
+                CalendarEventSource::Google(source)
+                | CalendarEventSource::Outlook(source)
+                | CalendarEventSource::CalDav(source) => {
                     CalendarEventSource::Outlook(source)
                 }
             };

@@ -29,11 +29,14 @@ fn calendar_failure(kind: Option<&str>) -> CalendarSyncFailure {
 /// `error` after a failure on any one of its calendars, which records its own
 /// failure, so there the account status says nothing about the others. Either
 /// provider marks an account `syncing` or `pending` while it catches up: a
-/// first import, a retry, or a return from reauthorization.
+/// first import, a retry, or a return from reauthorization. CalDAV records
+/// calendar failures per calendar like Outlook, and marks the account `error`
+/// only for account-wide failures (discovery refused, or a round held for
+/// review), so there the account status is a failure of every calendar.
 fn account_failure(provider: &str, status: &str) -> Option<CalendarSyncFailure> {
     match (provider, status) {
         (_, "reauth_required") => Some(CalendarSyncFailure::ReauthRequired),
-        ("google", "error") => Some(CalendarSyncFailure::Permanent),
+        ("google" | "caldav", "error") => Some(CalendarSyncFailure::Permanent),
         (_, "pending" | "syncing") => Some(CalendarSyncFailure::Transient),
         _ => None,
     }

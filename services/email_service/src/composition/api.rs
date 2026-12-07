@@ -215,6 +215,8 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
                         .context("failed to build the google calendar mutation http client")?,
                     RedisCalendarRequestGate::new((*redis_client).clone()),
                 ),
+                // Fork: CalDAV calendars are written by calendar_service only.
+                caldav: calendar_events::domain::providers::UnconfiguredProvider,
             },
             CalendarTokenProviderAdapter::new(redis_conn.clone(), auth_service_client.clone()),
             macro_event_broker.clone(),

@@ -4,7 +4,7 @@ use super::*;
 use crate::domain::{
     ics::{CalendarEventExportAccess, EventSnapshot},
     join_requests::CalendarJoinRequestStatus,
-    models::{CalendarProvider, EventType},
+    models::EventType,
     ports::CalendarSnapshotImporter,
 };
 
@@ -76,9 +76,9 @@ where
         if target.is_read_only {
             return Err(CalendarMutationError::ReadOnly);
         }
-        // Only Google imports an event under another meeting's UID, which is
-        // what lets the copy stand in for the meeting once it syncs.
-        if target.token_identity.provider != CalendarProvider::Google {
+        // Only Google and CalDAV import an event under another meeting's UID,
+        // which is what lets the copy stand in for the meeting once it syncs.
+        if !target.token_identity.provider.supports_import() {
             return Err(CalendarMutationError::InvalidInput(
                 "shared events can be added to Google calendars only".to_string(),
             ));

@@ -19,6 +19,7 @@ fn inbox(link_id: u128, email: &str) -> OwnedInbox {
         email: email.to_string(),
         provider: CalendarProvider::Google,
         writable_calendar_ids: Vec::new(),
+        aliases: Vec::new(),
     }
 }
 

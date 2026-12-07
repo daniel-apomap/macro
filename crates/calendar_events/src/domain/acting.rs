@@ -19,12 +19,21 @@ pub struct OwnedInbox {
     /// on a secondary calendar is organized by that calendar's id, not the
     /// inbox's address.
     pub writable_calendar_ids: Vec<String>,
+    /// Other addresses of the same mailbox, lower-cased. Only a CalDAV inbox
+    /// has them (its `calendar-user-address-set`), so organizer and self
+    /// detection work when the provider lists an alias; empty for Google and
+    /// Outlook.
+    pub aliases: Vec<String>,
 }
 
 impl OwnedInbox {
-    /// Whether an attendee address is this inbox's.
+    /// Whether an attendee address is this inbox's or one of its aliases.
     pub fn matches(&self, email: &str) -> bool {
         self.email.eq_ignore_ascii_case(email)
+            || self
+                .aliases
+                .iter()
+                .any(|alias| alias.eq_ignore_ascii_case(email))
     }
 
     /// Whether this inbox organizes an event with this organizer: its own
@@ -79,7 +88,11 @@ impl OwnOrganizers {
     /// The organizers of the events `inboxes` made.
     pub fn of(inboxes: &[OwnedInbox]) -> Self {
         Self {
-            addresses: inboxes.iter().map(|inbox| inbox.email.clone()).collect(),
+            addresses: inboxes
+                .iter()
+                .flat_map(|inbox| std::iter::once(&inbox.email).chain(&inbox.aliases))
+                .cloned()
+                .collect(),
             group_calendars: inboxes
                 .iter()
                 .flat_map(OwnedInbox::group_calendars)
@@ -115,6 +128,11 @@ impl ActorInboxes {
             .into_iter()
             .map(|inbox| OwnedInbox {
                 email: inbox.email.to_ascii_lowercase(),
+                aliases: inbox
+                    .aliases
+                    .iter()
+                    .map(|alias| alias.to_ascii_lowercase())
+                    .collect(),
                 ..inbox
             })
             .filter(|inbox| !inbox.email.is_empty())
@@ -138,6 +156,7 @@ impl ActorInboxes {
                 email: email.into().to_ascii_lowercase(),
                 provider: CalendarProvider::Google,
                 writable_calendar_ids: Vec::new(),
+                aliases: Vec::new(),
             }],
         }
     }

@@ -13,6 +13,7 @@ const ORGANIZER_CALENDAR: Uuid = Uuid::from_u128(0xb);
 fn actor() -> Option<ActorInboxes> {
     ActorInboxes::from_owned(vec![OwnedInbox {
         writable_calendar_ids: vec!["self@example.com".to_string(), SECONDARY.to_string()],
+        aliases: Vec::new(),
         ..owned(SELF_LINK, "self@example.com")
     }])
 }

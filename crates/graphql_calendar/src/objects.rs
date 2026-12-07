@@ -597,6 +597,9 @@ pub enum GraphqlCalendarProvider {
     Google,
     /// Microsoft Outlook calendar.
     Outlook,
+    /// CalDAV calendar of an administrator-managed inbox (self-hosted).
+    #[graphql(name = "CALDAV")]
+    Caldav,
 }
 
 impl From<CalendarProvider> for GraphqlCalendarProvider {
@@ -604,6 +607,7 @@ impl From<CalendarProvider> for GraphqlCalendarProvider {
         match provider {
             CalendarProvider::Google => Self::Google,
             CalendarProvider::Outlook => Self::Outlook,
+            CalendarProvider::CalDav => Self::Caldav,
         }
     }
 }

@@ -331,21 +331,18 @@ struct VisibleCalendarRow {
 }
 
 fn visible_calendar(row: VisibleCalendarRow) -> VisibleCalendar {
-    let outlook = row.provider == "outlook";
+    let provider = CalendarProvider::from_account(&row.provider).unwrap_or(CalendarProvider::Google);
+    let outlook = provider == CalendarProvider::Outlook;
     VisibleCalendar {
-        provider: if outlook {
-            CalendarProvider::Outlook
-        } else {
-            CalendarProvider::Google
-        },
-        capabilities: if outlook {
-            CalendarCapabilities::outlook(
+        provider,
+        capabilities: match provider {
+            CalendarProvider::Outlook => CalendarCapabilities::outlook(
                 row.online_meeting_providers
                     .iter()
                     .any(|provider| provider == "teamsForBusiness"),
-            )
-        } else {
-            CalendarCapabilities::google()
+            ),
+            CalendarProvider::CalDav => CalendarCapabilities::caldav(),
+            CalendarProvider::Google => CalendarCapabilities::google(),
         },
         id: row.id,
         email_link_id: row.email_link_id,
@@ -355,7 +352,7 @@ fn visible_calendar(row: VisibleCalendarRow) -> VisibleCalendar {
         custom_color: row.custom_color,
         is_primary: row.is_primary,
         is_writable: matches!(row.access_role.as_deref(), Some("owner" | "writer")),
-        is_subscription: if outlook {
+        is_subscription: if outlook || provider == CalendarProvider::CalDav {
             row.web_subscription
         } else {
             is_google_subscription(&row.provider_calendar_id)
@@ -706,6 +703,11 @@ impl CalendarRepository for PgCalendarRepository {
         let Some(row) = row else {
             return Ok(None);
         };
+        // Fork: an IMAP inbox's CalDAV calendar is managed by an
+        // administrator (Employees), never disconnected by its user.
+        if row.provider == "IMAP" {
+            return Ok(None);
+        }
 
         if row.provider == "OUTLOOK" {
             sqlx::query!("UPDATE email_link_microsoft_scopes SET calendar_disabled_at=now(),updated_at=now() WHERE link_id=$1",email_link_id).execute(&mut *tx).await.map_err(report)?;
@@ -879,6 +881,9 @@ impl CalendarRepository for PgCalendarRepository {
                     return Err(rootcause::report!(
                         "Microsoft calendar ingestion is disabled"
                     ));
+                }
+                if matches!(&upsert.source, CalendarEventSource::CalDav(_)) {
+                    return Err(rootcause::report!("CalDAV calendar ingestion is disabled"));
                 }
                 upsert
             }
@@ -2432,7 +2437,7 @@ impl CalendarRepository for PgCalendarRepository {
                         ON organizer_calendar.id = organizer_source.calendar_id
                        AND organizer_calendar.account_id = organizer_source.account_id
                     WHERE organizer_source.event_id = event.id
-                      AND organizer_source.source_kind IN ('google','outlook')
+                      AND organizer_source.source_kind IN ('google','outlook','caldav')
                       AND organizer_source.calendar_id <> source.calendar_id
                       AND NOT organizer_calendar.is_deleted
                       AND organizer_calendar.access_role IN ('owner', 'writer')
@@ -2443,16 +2448,22 @@ impl CalendarRepository for PgCalendarRepository {
                 account.email_link_id,
                 link.fusionauth_user_id,
                 link.email_address,
-                link.provider::text AS "provider!",link.sync_generation,link.grant_generation
+                account.provider AS account_provider,link.sync_generation,
+                -- A CalDAV binding's grant generation is its credential
+                -- generation, which fences writes after a password change.
+                CASE WHEN account.provider = 'caldav' THEN credential.generation
+                    ELSE link.grant_generation END AS "grant_generation!"
             FROM calendar_events event
             JOIN calendar_event_sources source
                 ON source.event_id = event.id
-               AND source.source_kind IN ('google','outlook')
+               AND source.source_kind IN ('google','outlook','caldav')
             JOIN calendars calendar ON calendar.id = source.calendar_id
                 AND calendar.account_id = source.account_id
             JOIN calendar_accounts account ON account.id = source.account_id
             JOIN email_links link ON link.id = account.email_link_id
+            LEFT JOIN calendar_caldav_credentials credential ON credential.link_id = link.id
             WHERE event.id = $1
+              AND (account.provider <> 'caldav' OR credential.link_id IS NOT NULL)
               AND NOT calendar.is_deleted
               AND account.sync_status <> 'disabled'
               AND CASE
@@ -2494,7 +2505,7 @@ impl CalendarRepository for PgCalendarRepository {
             }),
             fusionauth_user_id: row.fusionauth_user_id,
             email_address: row.email_address,
-            provider: CalendarProvider::from_link(&row.provider)
+            provider: CalendarProvider::from_account(&row.account_provider)
                 .ok_or_else(|| rootcause::report!("unsupported calendar provider"))?,
         };
         Ok(Some(CalendarEventMutationTarget {
@@ -2611,13 +2622,18 @@ impl CalendarRepository for PgCalendarRepository {
                 calendar.is_primary,
                 link.fusionauth_user_id,
                 link.email_address,
-                link.provider::text AS "provider!",link.sync_generation,link.grant_generation
+                account.provider AS account_provider,link.sync_generation,
+                CASE WHEN account.provider = 'caldav' THEN credential.generation
+                    ELSE link.grant_generation END AS "grant_generation!"
             FROM email_links link
             JOIN calendar_accounts account ON account.email_link_id = link.id
             JOIN calendars calendar ON calendar.account_id = account.id
+            LEFT JOIN calendar_caldav_credentials credential ON credential.link_id = link.id
             WHERE NOT calendar.is_deleted
               AND account.sync_status <> 'disabled'
-              AND link.provider IN ('GMAIL', 'OUTLOOK')
+              -- An IMAP inbox has a calendar only through its CalDAV account.
+              AND account.provider IN ('google', 'outlook', 'caldav')
+              AND (account.provider <> 'caldav' OR credential.link_id IS NOT NULL)
               AND (
                     ($3::uuid IS NOT NULL AND calendar.id = $3)
                     OR ($3::uuid IS NULL AND calendar.is_primary)
@@ -2657,7 +2673,7 @@ impl CalendarRepository for PgCalendarRepository {
             }),
             fusionauth_user_id: row.fusionauth_user_id,
             email_address: row.email_address,
-            provider: CalendarProvider::from_link(&row.provider)
+            provider: CalendarProvider::from_account(&row.account_provider)
                 .ok_or_else(|| rootcause::report!("unsupported calendar provider"))?,
         };
         Ok(Some(CalendarCreationTarget {
@@ -2885,6 +2901,8 @@ impl CalendarRepository for PgCalendarRepository {
                 link.id AS link_id,
                 link.email_address::text AS "email_address!",
                 link.provider::text AS "provider!",
+                (SELECT account.provider FROM calendar_accounts account
+                    WHERE account.email_link_id = link.id) AS account_provider,
                 ARRAY(
                     SELECT calendar.provider_calendar_id
                     FROM calendar_accounts account
@@ -2893,10 +2911,15 @@ impl CalendarRepository for PgCalendarRepository {
                       AND account.sync_status <> 'disabled'
                       AND NOT calendar.is_deleted
                       AND calendar.access_role IN ('owner', 'writer')
-                ) AS "writable_calendar_ids!"
+                ) AS "writable_calendar_ids!",
+                COALESCE(credential.calendar_user_addresses, '{}') AS "aliases!"
             FROM email_links link
-            -- Only providers with a calendar: IMAP inboxes have none.
-            WHERE link.macro_id = $1 AND link.provider IN ('GMAIL', 'OUTLOOK')
+            LEFT JOIN calendar_caldav_credentials credential ON credential.link_id = link.id
+            -- Only inboxes with a calendar: an IMAP inbox has one only
+            -- through its CalDAV credentials.
+            WHERE link.macro_id = $1
+              AND (link.provider IN ('GMAIL', 'OUTLOOK')
+                OR (link.provider = 'IMAP' AND credential.link_id IS NOT NULL))
             "#,
             requester_id,
         )
@@ -2905,12 +2928,21 @@ impl CalendarRepository for PgCalendarRepository {
         .map_err(report)?
         .into_iter()
         .map(|row| {
+            let provider = match row.provider.as_str() {
+                "IMAP" => Some(CalendarProvider::CalDav),
+                link => row
+                    .account_provider
+                    .as_deref()
+                    .and_then(CalendarProvider::from_account)
+                    .or_else(|| CalendarProvider::from_link(link)),
+            };
             Ok(OwnedInbox {
                 link_id: row.link_id,
                 email: row.email_address,
-                provider: CalendarProvider::from_link(&row.provider)
+                provider: provider
                     .ok_or_else(|| rootcause::report!("unsupported calendar provider"))?,
                 writable_calendar_ids: row.writable_calendar_ids,
+                aliases: row.aliases,
             })
         })
         .collect()
@@ -2933,7 +2965,7 @@ impl CalendarRepository for PgCalendarRepository {
             r#"
             WITH deleted_sources AS (
                 DELETE FROM calendar_event_sources source
-                WHERE source.source_kind IN ('google', 'outlook')
+                WHERE source.source_kind IN ('google', 'outlook', 'caldav')
                   AND source.account_id = $1
                   AND source.calendar_id = $2
                   AND (
@@ -3296,7 +3328,12 @@ async fn upsert_calendar_tx(
         .as_ref()
         .is_some_and(|previous| previous.needs_verification);
     let access_changed =
-        role_changed || (provider_sync != Some(CalendarProvider::Outlook) && needs_verification);
+        // CalDAV discovery also runs apart from its rounds (fork).
+        role_changed
+            || (!matches!(
+                provider_sync,
+                Some(CalendarProvider::Outlook | CalendarProvider::CalDav)
+            ) && needs_verification);
     let row = sqlx::query_as!(
         StoredCalendarRow,
         r#"
@@ -3870,7 +3907,7 @@ async fn disable_calendar_capability_tx(
         r#"
         WITH deleted_sources AS (
             DELETE FROM calendar_event_sources
-            WHERE source_kind IN ('google','outlook')
+            WHERE source_kind IN ('google','outlook','caldav')
               AND account_id = $1
             RETURNING event_id
         )
@@ -4840,7 +4877,7 @@ async fn fetch_calendar_reminder_context(
     .await
     .map_err(report)?;
     Ok(row.map(|row| CalendarReminderContext {
-        provider: if row.provider=="outlook" {CalendarProvider::Outlook} else {CalendarProvider::Google},
+        provider: CalendarProvider::from_account(&row.provider).unwrap_or(CalendarProvider::Google),
         time_zone: row.time_zone,
         // This feeds the firing schedule: a malformed value silently drops
         // every default reminder on the calendar, so it must leave a trace.

@@ -134,7 +134,7 @@ where
         provider: CalendarProvider,
         retired: Vec<RetiredCalendarEvent>,
     ) {
-        if retired.is_empty() || provider == CalendarProvider::Outlook {
+        if retired.is_empty() || provider.uses_projection_relay() {
             return;
         }
         let team_ooo_changed = retired.iter().any(|event| event.team_ooo_changed);
@@ -233,7 +233,10 @@ where
         // An Outlook copy's change is announced by the projection relay, which
         // publishes the outbox row every change to the event's row queues to
         // the topic and to the inbox's viewers, so neither happens here.
-        let relayed = matches!(upsert.source, CalendarEventSource::Outlook(_));
+        let relayed = matches!(
+            upsert.source,
+            CalendarEventSource::Outlook(_) | CalendarEventSource::CalDav(_)
+        );
         let outcome = self
             .repository
             .upsert_event(CalendarEventWrite::UserMutation(upsert))
@@ -988,6 +991,13 @@ fn validate_conference(
         ) | (
             CalendarProvider::Outlook,
             Some(ConferenceChange::GoogleMeet)
+        ) | (
+            CalendarProvider::CalDav,
+            Some(
+                ConferenceChange::GoogleMeet
+                    | ConferenceChange::MicrosoftTeams
+                    | ConferenceChange::ProviderDefault
+            )
         )
     ) {
         return Err(CalendarMutationError::InvalidInput(

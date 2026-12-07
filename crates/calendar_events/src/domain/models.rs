@@ -1276,6 +1276,9 @@ pub enum CalendarEventSource {
     Google(ProviderEventSource),
     /// Event fetched from Microsoft Outlook Calendar.
     Outlook(ProviderEventSource),
+    /// Calendar object resource read from a CalDAV collection (self-hosted).
+    /// `provider_event_id` is the resource href.
+    CalDav(ProviderEventSource),
 }
 
 impl CalendarEventSource {
@@ -1284,18 +1287,19 @@ impl CalendarEventSource {
         match self {
             Self::Google(_) => "google",
             Self::Outlook(_) => "outlook",
+            Self::CalDav(_) => "caldav",
         }
     }
     /// Provider identity and raw source facts, independent of its transport.
     pub fn details(&self) -> &ProviderEventSource {
         match self {
-            Self::Google(source) | Self::Outlook(source) => source,
+            Self::Google(source) | Self::Outlook(source) | Self::CalDav(source) => source,
         }
     }
     /// Mutable source facts used when constructing a normalized projection.
     pub fn details_mut(&mut self) -> &mut ProviderEventSource {
         match self {
-            Self::Google(source) | Self::Outlook(source) => source,
+            Self::Google(source) | Self::Outlook(source) | Self::CalDav(source) => source,
         }
     }
 }
@@ -1310,9 +1314,14 @@ pub enum CalendarProvider {
     Google,
     /// Microsoft Graph calendar attached to an Outlook grant.
     Outlook,
+    /// CalDAV calendar of an administrator-managed IMAP inbox (self-hosted).
+    #[serde(rename = "caldav")]
+    CalDav,
 }
 impl CalendarProvider {
-    /// Parse the owning email domain's stored provider discriminator.
+    /// Parse the owning email domain's stored provider discriminator. An
+    /// `IMAP` link maps to nothing: it has a calendar only when a CalDAV
+    /// account exists, which [`Self::from_account`] reads.
     pub fn from_link(value: &str) -> Option<Self> {
         match value {
             "GMAIL" => Some(Self::Google),
@@ -1320,12 +1329,39 @@ impl CalendarProvider {
             _ => None,
         }
     }
-    /// Discriminator used by the authentication service's provider cache.
+    /// Parse a stored `calendar_accounts.provider`.
+    pub fn from_account(value: &str) -> Option<Self> {
+        match value {
+            "google" => Some(Self::Google),
+            "outlook" => Some(Self::Outlook),
+            "caldav" => Some(Self::CalDav),
+            _ => None,
+        }
+    }
+    /// Discriminator of the email link the calendar belongs to.
     pub fn link_provider(self) -> &'static str {
         match self {
             Self::Google => "GMAIL",
             Self::Outlook => "OUTLOOK",
+            Self::CalDav => "IMAP",
         }
+    }
+    /// Whether event changes reach Kafka and viewers through the projection
+    /// outbox relay rather than direct publishes after a write.
+    pub fn uses_projection_relay(self) -> bool {
+        matches!(self, Self::Outlook | Self::CalDav)
+    }
+    /// Whether an organizer holds an RSVP of their own on their event.
+    pub fn organizer_may_rsvp(self) -> bool {
+        matches!(self, Self::Google | Self::CalDav)
+    }
+    /// Whether guests may edit an event's details when its policy allows.
+    pub fn guests_may_edit(self) -> bool {
+        matches!(self, Self::Google)
+    }
+    /// Whether a shared event can be imported into this provider's calendar.
+    pub fn supports_import(self) -> bool {
+        matches!(self, Self::Google | Self::CalDav)
     }
 }
 
@@ -1514,14 +1550,17 @@ pub struct CalendarLinkTokenIdentity {
     pub provider: CalendarProvider,
 }
 
-/// Immutable authorization snapshot for a Microsoft calendar request.
+/// Immutable authorization snapshot for a Microsoft or CalDAV calendar
+/// request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CalendarGrantBinding {
     /// Owning connected inbox.
     pub link_id: Uuid,
     /// Current mailbox custody/synchronization generation.
     pub sync_generation: i64,
-    /// Current credential grant generation.
+    /// Current credential grant generation. For CalDAV this is
+    /// `calendar_caldav_credentials.generation`, which rises on every
+    /// credential replacement.
     pub grant_generation: i64,
 }
 
@@ -1723,6 +1762,19 @@ impl CalendarCapabilities {
             email_reminders: true,
             custom_recurrence: false,
             reset_rsvp: false,
+            guest_policy: false,
+        }
+    }
+    /// CalDAV calendars: no provider meeting system (a Macro call is the
+    /// meeting option), any RFC 5545 recurrence, and no guest policy.
+    pub fn caldav() -> Self {
+        Self {
+            conference_provider: None,
+            remove_conference: true,
+            auto_decline: false,
+            email_reminders: false,
+            custom_recurrence: true,
+            reset_rsvp: true,
             guest_policy: false,
         }
     }

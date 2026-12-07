@@ -7,6 +7,7 @@ use crate::domain::models::CalendarProvider;
 /// Why an Outlook event refuses a guest policy, worded like the other
 /// changes Microsoft Graph cannot represent.
 const OUTLOOK_HAS_NO_GUEST_POLICY: &str = "Outlook events have no guest permissions to set";
+const CALDAV_HAS_NO_GUEST_POLICY: &str = "CalDAV events have no guest permissions to set";
 
 /// Keep a new event's guest policy only when it departs from Google's
 /// defaults, which Google applies on its own, and refuse one on Outlook.
@@ -59,6 +60,9 @@ fn require_policy_support(provider: CalendarProvider) -> Result<(), CalendarMuta
         CalendarProvider::Google => Ok(()),
         CalendarProvider::Outlook => Err(CalendarMutationError::ProviderRejected(
             OUTLOOK_HAS_NO_GUEST_POLICY.to_string(),
+        )),
+        CalendarProvider::CalDav => Err(CalendarMutationError::ProviderRejected(
+            CALDAV_HAS_NO_GUEST_POLICY.to_string(),
         )),
     }
 }

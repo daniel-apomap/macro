@@ -35,6 +35,13 @@ impl CalendarAccessTokenProvider for CalendarTokenProviderAdapter {
         &self,
         identity: &CalendarLinkTokenIdentity,
     ) -> Result<String, CalendarTokenError> {
+        // Fork: CalDAV credentials are minted by calendar_service's own
+        // token provider, never through the auth service.
+        if identity.provider == CalendarProvider::CalDav {
+            return Err(CalendarTokenError::ReauthRequired(
+                "CalDAV credentials are not served by the auth service".into(),
+            ));
+        }
         if identity.provider == CalendarProvider::Outlook {
             let binding = identity.binding.ok_or_else(|| {
                 CalendarTokenError::ReauthRequired("Microsoft calendar binding is missing".into())
