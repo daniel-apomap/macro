@@ -157,6 +157,26 @@ Still to verify, for both providers (the Zoho items above are settled)
 
 The design handles every outcome with a fallback.
 
+Write tests on 2026-12-07 (one event each way, organizer on one provider,
+attendee on the other):
+
+| | `zoho-eu` | `mailbox-org` |
+|---|---|---|
+| Emails attendees itself for a CalDAV PUT | **yes** (invite arrived) | **no** (nothing arrived in any folder) |
+| ETag on PUT response | none | none |
+| ETag on GET | none on the written href | strong (`"<id>-1-<ms>"`) |
+| GET on the written href returns the event (UID, VALARM, attendees) | **no** | yes |
+| Stored href | its own, derived from the UID (`<uid with @ encoded>.ics`), not the PUT href | the PUT href |
+| `calendar-query` UID `text-match` filter | **ignored: returns every event** | not tested |
+| `sync-collection` shows the new resource under the PUT name | no | yes |
+
+Consequences: after every PUT, locate the stored resource with
+`sync-collection` (new hrefs since the pre-write token) and match the UID by
+re-reading each candidate; never trust a server-side filter; never DELETE an
+href we did not get back from that matched read. A careless cleanup that
+trusted the Zoho filter deleted a user's whole personal calendar during these
+tests. The client must make that impossible (see §6.5).
+
 ## 2. Architecture decision
 
 **Chosen:** a third provider, `caldav`, inside `calendar_events` (domain sync
@@ -662,6 +682,44 @@ After every PUT:
   call `find_uid`.
 - Normalize from the provider's stored copy, never from what was sent. This
   covers servers that change UIDs, hrefs, attendee status or alarms.
+
+### 6.5 Provider profiles (removable) and write safety
+
+The pilot providers (`zoho-eu`, `mailbox-org`) are temporary; the company's
+real provider is not chosen yet. Keep everything provider-specific in one
+place so a provider is added or removed without touching the sync, mapping or
+scheduling code:
+
+- **Generic path first.** The client is plain RFC 4791/6578/6638 CalDAV with
+  capability detection at link time (`OPTIONS` DAV classes,
+  `supported-report-set`, whether a PUT returns an ETag, whether GET on the PUT
+  href returns the same UID). The detected result is stored per account as a
+  `CalDavCapabilities` row and drives behavior. Nothing branches on a provider
+  name in the domain.
+- **One profile table.** `calendar_events::outbound::caldav::profiles` holds a
+  `const PROFILES: &[ProviderProfile]` keyed by provider id with only data:
+  allowed host, well-known path, personal-calendar fallback (`events/` for
+  Zoho), invitation mode (`Server` for Zoho, `Client` for mailbox.org per the
+  tests), `trusts_query_filters: bool` (false for Zoho), `stable_put_href:
+  bool` (false for Zoho). A profile may only *restrict* the generic path,
+  never add a code path.
+- **Removing a provider** = delete its `PROFILES` entry, its allowlist entry in
+  `services/workspace-auth/employee-connections.mjs`, its FQDNs in the egress
+  policies, its web `PROVIDERS` entry and its provider tests. A test asserts
+  every provider id appears in all four places or none.
+- **Adding the real provider** = one profile entry plus the §17 checklist run
+  with a throwaway account.
+
+Write safety, enforced in the client and covered by tests:
+
+- DELETE and conditional PUT take a `ResourceRef` that can only be built from
+  a href returned by our own matched read (UID compared client-side). There is
+  no API that deletes by query result.
+- A sync round that would delete or overwrite more than a small bound
+  (e.g. 10 resources or 20 % of a calendar) stops and marks the account for
+  review instead of proceeding.
+- Provider checks and the release checks write only to throwaway accounts,
+  never to a person's real calendar.
 
 ## 7. Sync (`domain/caldav.rs`, `outbound/pg/caldav.rs`)
 
