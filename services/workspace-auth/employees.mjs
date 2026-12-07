@@ -1,6 +1,11 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { jsonObject, RequestError, uuidPattern } from './http.mjs';
 import {
+  calendarStatus,
+  employeeMailLink,
+  registerCalendar,
+} from './calendar-connection.mjs';
+import {
   connectionSettings,
   protectEmployeeConnection,
 } from './employee-connections.mjs';
@@ -63,19 +68,26 @@ async function saved(db, email, teamId) {
 export async function employeeSettings(ctx) {
   const body = await jsonObject(ctx.req, ['teamId', 'email']);
   const email = normalizedAddress(body.email);
-  return transaction(ctx.writer, async (db) => {
+  const { row, linkId } = await transaction(ctx.writer, async (db) => {
     const role = await admin(ctx, db, body.teamId);
     await editableMember(db, body.teamId, email, role);
     const row = await saved(db, email, body.teamId);
-    return [
-      200,
-      {
-        provider: row?.provider ?? null,
-        calendarUrl: row?.calendar_url ?? null,
-        loginPending: row?.login_pending ?? false,
-      },
-    ];
+    // Without a calendar service there is no calendar status to look up.
+    const linkId =
+      ctx.calendar && row?.provider
+        ? await employeeMailLink(db, `macro|${email}`)
+        : undefined;
+    return { row, linkId };
   });
+  return [
+    200,
+    {
+      provider: row?.provider ?? null,
+      calendarUrl: row?.calendar_url ?? null,
+      loginPending: row?.login_pending ?? false,
+      calendarStatus: await calendarStatus(ctx.calendar, linkId),
+    },
+  ];
 }
 
 async function saveConnection(db, teamId, email, subject, settings, sealed) {
@@ -112,19 +124,29 @@ export async function updateConnection(ctx) {
     subject,
     body.teamId
   );
-  return transaction(ctx.writer, async (db) => {
+  await transaction(ctx.writer, async (db) => {
     if ((await authorize(db)).subject !== subject)
       throw new RequestError(409, 'Employee changed');
     await saveConnection(db, body.teamId, email, subject, settings, sealed);
   });
-  await connectMail(ctx, email, body.teamId);
+  await connectEmployee(ctx, email, body.teamId, settings);
   return [200, { saved: true }];
 }
 
 // After the transaction commits, so the email service reads the new row.
-// A failure leaves the saved connection; saving again retries.
-async function connectMail(ctx, email, teamId) {
-  if (ctx.connectMail) await ctx.connectMail(email, teamId);
+// Mail goes first: its IMAP link is the calendar account's id. Both calls
+// are idempotent, and every save registers the calendar again so the
+// calendar service rebinds it to the link's current generations. A failure
+// leaves the saved connection; saving again retries.
+export async function connectEmployee(ctx, email, teamId, settings) {
+  if (!ctx.connectMail) return;
+  const { linkId } = await ctx.connectMail(email, teamId);
+  await registerCalendar(ctx.calendar, {
+    linkId,
+    userId: `macro|${email}`,
+    settings,
+    email,
+  });
 }
 
 export async function createEmployee(ctx) {
@@ -200,7 +222,12 @@ export async function createEmployee(ctx) {
           settings,
           sealed
         );
-      return { subject: proposed, login_pending: true };
+      return {
+        subject: proposed,
+        login_pending: true,
+        provider: settings?.provider,
+        calendar_url: settings?.calendarUrl,
+      };
     });
     if (row.login_pending) {
       try {
@@ -213,7 +240,13 @@ export async function createEmployee(ctx) {
         );
       }
     }
-    if (settings) await connectMail(ctx, email, body.teamId);
+    // A retry connects what the first attempt saved: its provider and the
+    // calendar its verification resolved.
+    if (settings && row.provider === settings.provider)
+      await connectEmployee(ctx, email, body.teamId, {
+        ...settings,
+        calendarUrl: row.calendar_url,
+      });
     return [200, { saved: true }];
   } catch (e) {
     if (e.code === '23505' || e.code === 'WA409')

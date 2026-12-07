@@ -73,6 +73,11 @@ GRANT SELECT (user_id,team_id,subject,creation_id,login_pending,provider,calenda
       INSERT (user_id,team_id,subject,creation_id,login_pending,provider,calendar_url,sealed_credentials),
       UPDATE (login_pending,provider,calendar_url,sealed_credentials)
   ON workspace_employees.account TO :"settings_role";
+-- The employee's IMAP inbox id names their calendar account for status
+-- reads and removal. Only the fields that choose the link, never its mail.
+GRANT SELECT (id, macro_id, email_address, provider, disconnect_requested_at,
+              deleting_at, created_at)
+  ON public.email_links TO :"settings_role";
 -- Workspace feature values. The writer also serves their reads, because the
 -- reader has no usage on this schema.
 GRANT SELECT (key, enabled), INSERT (key, enabled, updated_by),

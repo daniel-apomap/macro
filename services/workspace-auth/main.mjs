@@ -4,6 +4,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import pg from 'pg';
 import { isSessionCheckPath, sessionCheckHeader } from './access-session.mjs';
 import { authOptions, workspaceAuth } from './auth.mjs';
+import { calendarService } from './calendar-connection.mjs';
 import { employeeMail } from './employee-connections.mjs';
 import { enroll, offboard } from './profile.mjs';
 import { deliverWorkspaceInvite, workspaceRelay } from './smtp.mjs';
@@ -79,16 +80,28 @@ try {
       const accessSecret = secret('WORKSPACE_JWT_SECRET');
       if (accessSecret === config.sessionSecret)
         throw new Error('Use separate session and JWT secrets');
+      // Optional: create employees' Mail inboxes in the email service.
+      const connectMail = employeeMail(
+        process.env.WORKSPACE_EMAIL_SERVICE_URL,
+        process.env.INTERNAL_API_KEY,
+      );
+      // Optional: register their calendars with the calendar service. A
+      // calendar account belongs to the employee's IMAP link.
+      const calendar = calendarService(
+        process.env.CALENDAR_SERVICE_INTERNAL_URL,
+        process.env.WORKSPACE_CALENDAR_INTERNAL_API_KEY,
+      );
+      if (calendar && !connectMail)
+        throw new Error(
+          'CALENDAR_SERVICE_INTERNAL_URL needs WORKSPACE_EMAIL_SERVICE_URL',
+        );
       const handle = workspaceAuth({
         ...config,
         macroDb,
         settingsDb,
         credentialKey: process.env.WORKSPACE_EMPLOYEE_CREDENTIAL_KEY,
-        // Optional: create employees' Mail inboxes in the email service.
-        connectMail: employeeMail(
-          process.env.WORKSPACE_EMAIL_SERVICE_URL,
-          process.env.INTERNAL_API_KEY,
-        ),
+        connectMail,
+        calendar,
         featureProfiles: [
           ...(process.env.WORKSPACE_FEATURES_TASKS === 'true' ? ['tasks'] : []),
           ...(process.env.WORKSPACE_FEATURES_CRM_MERGE === 'true'

@@ -4,6 +4,7 @@ import {
   onlyFields,
   RequestError,
 } from './http.mjs';
+import { employeeMailLink, removeCalendar } from './calendar-connection.mjs';
 import { assertPrimary, transaction } from './macrodb.mjs';
 import { primaryProfile, profileKey } from './profile.mjs';
 
@@ -139,7 +140,12 @@ export async function lockAdminTeam(db, profile, expectedId) {
   return { team, role };
 }
 
-export async function removeTeamMember({ writer, profile, targetId }) {
+export async function removeTeamMember({
+  writer,
+  profile,
+  targetId,
+  calendar,
+}) {
   let userId;
   try {
     userId = decodeURIComponent(targetId);
@@ -159,10 +165,20 @@ export async function removeTeamMember({ writer, profile, targetId }) {
   const current = await currentTeam(writer, profile.id);
   if (!current) throw new RequestError(403, 'Cannot remove this team member');
   try {
-    await writer.query(
-      'SELECT workspace_auth.remove_team_member($1, $2, $3, $4, $5)',
-      [...profileKey(profile), current.team.id, userId],
-    );
+    await transaction(writer, async (db) => {
+      // An admin-saved connection belongs to this team. Find its calendar
+      // first: the removal cascades to the saved row. The calendar service
+      // forgets the password before the removal commits, so a failure keeps
+      // the membership and the admin can retry.
+      const linkId = calendar
+        ? await employeeCalendarLink(db, current.team.id, userId)
+        : undefined;
+      await db.query(
+        'SELECT workspace_auth.remove_team_member($1, $2, $3, $4, $5)',
+        [...profileKey(profile), current.team.id, userId],
+      );
+      if (linkId) await removeCalendar(calendar, linkId);
+    });
   } catch (error) {
     if (error.code === 'WA403')
       throw new RequestError(403, 'Cannot remove this team member');
@@ -175,6 +191,15 @@ export async function removeTeamMember({ writer, profile, targetId }) {
     throw error;
   }
   return [204];
+}
+
+async function employeeCalendarLink(db, teamId, userId) {
+  const { rowCount } = await db.query(
+    `SELECT 1 FROM workspace_employees.account
+     WHERE user_id = $1 AND team_id = $2 AND provider IS NOT NULL`,
+    [userId, teamId],
+  );
+  return rowCount === 1 ? employeeMailLink(db, userId) : undefined;
 }
 
 export async function patchTeam({ req, writer, profile }) {

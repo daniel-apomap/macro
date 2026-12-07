@@ -133,7 +133,23 @@ update) auth asks the email service to create or reconnect the employee's
 Mail inbox from the saved row; only the user and team cross that call. If
 that step fails the connection stays saved and the dialog says so; saving
 again retries. Replacing the password reconnects the same inbox and stops
-its previous synchronization. Calendar synchronization is separate work.
+its previous synchronization.
+
+With the calendar service installed as well, also set
+`CALENDAR_SERVICE_INTERNAL_URL` (`http://workspace-calendar:8080`) and
+`WORKSPACE_CALENDAR_INTERNAL_API_KEY`; the URL requires the key and the
+email service URL. After the inbox step, each save registers the calendar
+with `PUT /internal/caldav/accounts/{linkId}` on the inbox's link: the
+employee's address as the login, the calendar app password and the resolved
+collection URL. The calendar service checks it again, stores it sealed and
+synchronizes. A refusal is reported like the calendar check, and saving again
+retries. The employee dialog shows the calendar's state from the same
+service. Removing the member from the team ends the calendar (forgetting its
+password) before the removal commits; if the calendar service cannot be
+reached the member stays and the removal can be retried. Operator offboarding
+does not end it yet. Before setting the URL, rerun `grants.sql`: auth reads
+the inbox link's id from `email_links`. Without the URL, nothing is sent to a
+calendar service and the dialog reports no calendar state.
 
 Supply a random 32-byte key (standard Base64) from the installation's secret
 manager via `workspace-employee-credentials/encryption-key` to auth pods only.
@@ -252,7 +268,9 @@ an operator role or have schema creation privileges. The script grants only
 the required columns and does not undo inherited or pre-existing grants.
 The writer gets narrowly scoped `EXECUTE` on the removal function, not `DELETE`
 on `team_user`. It also reads and writes `workspace_auth.feature_flags` and
-`workspace_ai.model_policy`; the reader has no access to either schema. The chat
+`workspace_ai.model_policy`; the reader has no access to either schema. For
+employee calendars the writer reads the id and link-selection columns of
+`email_links`, not their mail. The chat
 agent service's login gets `USAGE` on `workspace_ai` and `SELECT` on that
 table from the agent component's own grants. That is expected and does not
 affect the provisioning checks below. Only the settings service

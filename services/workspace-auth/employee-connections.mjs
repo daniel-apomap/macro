@@ -6,7 +6,9 @@ import { onlyFields, RequestError } from './http.mjs';
 
 // Credentials can leave the cluster only for the selected provider. Do not
 // accept arbitrary service hosts, ports, redirect targets or TLS options.
-const providers = {
+// Adding or removing a provider also changes the calendar service's
+// profiles, the egress policies and the web dialog (test/employees.test.mjs).
+export const providers = {
   'zoho-eu': ['imappro.zoho.eu', 'smtppro.zoho.eu', 'calendar.zoho.eu'],
   'mailbox-org': ['imap.mailbox.org', 'smtp.mailbox.org', 'dav.mailbox.org'],
 };

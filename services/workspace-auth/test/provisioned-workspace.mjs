@@ -54,6 +54,7 @@ export async function workspace(t, {
   deliverInvite = async () => {
     throw new Error('Relay unavailable');
   },
+  employees,
 } = {}) {
   const connectionString = process.env.TEST_DATABASE_URL;
   assert.ok(connectionString, 'set TEST_DATABASE_URL to disposable PostgreSQL');
@@ -196,6 +197,8 @@ export async function workspace(t, {
       inbox.set(email, code);
     },
     deliverInvite,
+    // Employee connection services: verification, mail and calendar fakes.
+    ...employees,
   };
   await (await getMigrations(authOptions(config))).runMigrations();
   const handle = workspaceAuth(config);

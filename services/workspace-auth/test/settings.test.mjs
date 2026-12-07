@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { calendarService } from '../calendar-connection.mjs';
 import { offboard } from '../profile.mjs';
 import { addPrimary, origin, workspace } from './provisioned-workspace.mjs';
 
@@ -826,5 +827,144 @@ test('concurrent acceptance cannot add the same account to two teams', async (t)
       ])
     ).rowCount,
     1,
+  );
+});
+
+test('a saved employee connection registers, reports and removes the calendar of its mail link', async (t) => {
+  const calendarBase = 'http://workspace-calendar.test:8080';
+  const linkId = randomUUID();
+  const steps = [];
+  let removal = 503;
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (!String(url).startsWith(calendarBase)) return realFetch(url, init);
+    steps.push([
+      'calendar',
+      init.method,
+      String(url),
+      init.headers['x-internal-auth-key'],
+      init.body && JSON.parse(init.body),
+    ]);
+    if (init.method === 'PUT')
+      return Response.json({
+        generation: 1,
+        state: 'unverified',
+        schedulingMode: 'server',
+      });
+    if (init.method === 'GET')
+      return Response.json({
+        state: 'valid',
+        syncStatus: 'complete',
+        lastSyncedAt: '2026-12-07T09:00:00Z',
+        failure: null,
+        schedulingMode: 'server',
+      });
+    return new Response(null, { status: removal });
+  });
+  const provisioned = await workspace(t, {
+    employees: {
+      credentialKey: randomBytes(32).toString('base64'),
+      // Verification resolves the calendar from the bare provider host.
+      verifyConnection: async (settings) => {
+        settings.calendarUrl = 'https://calendar.zoho.eu/caldav/abc/events/';
+      },
+      connectMail: async (email, teamId) => {
+        steps.push(['mail', email, teamId]);
+        await provisioned.db.query(
+          `INSERT INTO email_links (id, macro_id, email_address, provider)
+           VALUES ($1, $2, $3, 'IMAP') ON CONFLICT DO NOTHING`,
+          [linkId, `macro|${email}`, email],
+        );
+        return { linkId, syncGeneration: 1, grantGeneration: 1 };
+      },
+      calendar: calendarService(calendarBase, 'internal-test-key'),
+    },
+  });
+  const { addTeam, enrollPerson, db } = provisioned;
+  const owner = await enrollPerson('calendar-owner@example.test');
+  const employee = await enrollPerson('calendar-employee@example.test');
+  const teamId = await addTeam(owner, [[employee, 'member']]);
+  const settings = () =>
+    owner.request('/auth/workspace/employees/settings', 'POST', {
+      teamId,
+      email: employee.email,
+    });
+  assert.equal((await (await settings()).json()).calendarStatus, null);
+
+  const saved = await owner.request(
+    '/auth/workspace/employees/connection',
+    'PUT',
+    {
+      teamId,
+      email: employee.email,
+      connection: {
+        provider: 'zoho-eu',
+        calendarUrl: 'calendar.zoho.eu',
+        mailPassword: 'mail-app-password',
+        calendarPassword: 'calendar-app-password',
+      },
+    },
+  );
+  assert.equal(saved.status, 200);
+  const account = `${calendarBase}/internal/caldav/accounts/${linkId}`;
+  assert.deepEqual(steps, [
+    ['mail', employee.email, teamId],
+    [
+      'calendar',
+      'PUT',
+      account,
+      'internal-test-key',
+      {
+        userId: employee.id,
+        provider: 'zoho-eu',
+        username: employee.email,
+        password: 'calendar-app-password',
+        collectionUrl: 'https://calendar.zoho.eu/caldav/abc/events/',
+      },
+    ],
+  ]);
+
+  const current = await settings();
+  assert.equal(current.status, 200);
+  assert.deepEqual(await current.json(), {
+    provider: 'zoho-eu',
+    calendarUrl: 'https://calendar.zoho.eu/caldav/abc/events/',
+    loginPending: false,
+    calendarStatus: {
+      state: 'valid',
+      syncStatus: 'complete',
+      lastSyncedAt: '2026-12-07T09:00:00Z',
+      failure: null,
+      schedulingMode: 'server',
+    },
+  });
+
+  // The calendar is ended before the removal commits: a failure keeps the
+  // membership so the admin can retry.
+  const remove = () =>
+    owner.request(
+      `/auth/team/remove/${encodeURIComponent(employee.id)}`,
+      'DELETE',
+    );
+  steps.length = 0;
+  assert.equal((await remove()).status, 503);
+  assert.equal(
+    (await db.query('SELECT 1 FROM team_user WHERE user_id=$1', [employee.id]))
+      .rowCount,
+    1,
+  );
+  removal = 204;
+  assert.equal((await remove()).status, 204);
+  assert.deepEqual(
+    steps.map(([, method, url]) => [method, url]),
+    [
+      ['DELETE', account],
+      ['DELETE', account],
+    ],
+  );
+  assert.equal(
+    (await db.query('SELECT 1 FROM team_user WHERE user_id=$1', [employee.id]))
+      .rowCount,
+    0,
   );
 });

@@ -65,3 +65,9 @@ CREATE INDEX idx_comms_cp_active_by_user_channel
 -- Only the columns needed to install the disabled static file binding triggers.
 CREATE TABLE comms_attachments (entity_type text, entity_id text, message_id uuid);
 CREATE TABLE "ChatAttachment" (entity_type text, entity_id uuid, "chatId" text, "messageId" text);
+-- Only the columns that choose an employee's IMAP link.
+CREATE TABLE email_links (
+  id uuid PRIMARY KEY, macro_id text NOT NULL, email_address varchar(320) NOT NULL,
+  provider text NOT NULL, disconnect_requested_at timestamptz, deleting_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
