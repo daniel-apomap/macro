@@ -107,3 +107,52 @@ fn bounce_displays_delivery_failure_and_keeps_returned_mail_only_as_attachment()
     assert_eq!(message.attachments.len(), 1);
     assert_eq!(message.attachments[0].provider_id.as_deref(), Some("3"));
 }
+
+#[test]
+fn inline_and_attached_invitations_become_decoded_calendar_parts() {
+    let ics = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:lab-1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, ics);
+    let raw = format!(
+        "From: Organizer <organizer@example.com>\r\nTo: guest@example.com\r\nSubject: Invitation\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=outer\r\n\r\n--outer\r\nContent-Type: multipart/alternative; boundary=alt\r\n\r\n--alt\r\nContent-Type: text/plain\r\n\r\nYou are invited.\r\n--alt\r\nContent-Type: text/calendar; method=REQUEST; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{encoded}\r\n--alt--\r\n--outer\r\nContent-Type: application/ics; name=invite.ics\r\nContent-Disposition: attachment; filename=invite.ics\r\n\r\n{ics}\r\n--outer\r\nContent-Type: text/calendar; method=REQUEST\r\nContent-Disposition: attachment; filename=copy.ics\r\n\r\n{ics}\r\n--outer--\r\n"
+    );
+    let source = models::Message {
+        id: imap_engine::domain::models::MessageId::new("m:invite").unwrap(),
+        thread_id: imap_engine::domain::models::ThreadId::new("t:invite").unwrap(),
+        folder_id: imap_engine::domain::models::FolderId::new("inbox").unwrap(),
+        flags: Vec::new(),
+        tags: Vec::new(),
+        version: "v1".into(),
+        mime_base64: String::new(),
+        source_complete: true,
+        size: u32::try_from(raw.len()).unwrap(),
+        received_at: Utc::now(),
+        is_sent: false,
+        draft_correlation: None,
+        classification: None,
+    };
+    let message = parse(Uuid::from_u128(1), &source, raw.as_bytes()).unwrap();
+    assert_eq!(
+        message.message.body_text.as_deref(),
+        Some("You are invited.")
+    );
+    // Only text/calendar parts are invitations; each carries its decoded
+    // body and the path the attachment download uses.
+    let parts: Vec<_> = message
+        .calendar_parts
+        .iter()
+        .map(|part| {
+            (
+                part.part_id.as_deref(),
+                part.filename.as_deref(),
+                part.inline_data.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        parts,
+        [
+            (Some("1.2"), None, Some(ics.as_bytes())),
+            (Some("3"), Some("copy.ics"), Some(ics.as_bytes())),
+        ]
+    );
+}
