@@ -1,0 +1,267 @@
+# Upstream email_service in its self-hosted IMAP-only mode: the API
+# (workspace-email) and the queue and IMAP workers (workspace-email-workers)
+# from one image. Both run the IMAP engine in process; only the workers run
+# its account actors. Settings shared by both are in the ConfigMap below.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: workspace-email-env}
+data:
+  ENVIRONMENT: prod
+  PGSSLMODE: verify-full
+  PGSSLROOTCERT: /trust/ca.crt
+  MACRO_SECRETS_DIRECTORY: /run/workspace-email/secrets
+  KAFKA_BROKERS: "workspace-kafka:9092"
+  KAFKA_TRANSPORT: plaintext
+  REDIS_URI: "redis://workspace-dragonfly:6379"
+  # Self-hosted backends (services/email_service/src/selfhost.rs).
+  EMAIL_QUEUE_BACKEND: postgres
+  IMAP_CREDENTIAL_CIPHER: sealed
+  EMAIL_ATTACHMENT_URLS: service
+  WORKSPACE_EMPLOYEE_MAIL: "true"
+  # No SQS consumer for new-mail notifications here; see the README.
+  NOTIFICATIONS_ENABLED: "false"
+  # Gmail and Outlook stay off: no consumers for their queues.
+  INBOX_SYNC_QUEUE_WORKERS: "0"
+  INBOX_SYNC_RETRY_QUEUE_WORKERS: "0"
+  GMAIL_OPS_QUEUE_WORKERS: "0"
+  GMAIL_OPS_RETRY_QUEUE_WORKERS: "0"
+  CRM_CLEANUP_QUEUE_WORKERS: "0"
+  SFS_UPLOADER_WORKERS: "0"
+  # CRM contact population for IMAP mail runs on the backfill queue.
+  BACKFILL_QUEUE_WORKERS: "1"
+  OUTLOOK_CONNECTIONS_ENABLED: "false"
+  OUTLOOK_SYNC_ENABLED: "false"
+  OUTLOOK_WRITES_ENABLED: "false"
+  # These values are filenames in the Secret volume, not credentials.
+  JWT_SECRET_KEY: JWT_SECRET_KEY
+  MACRO_API_TOKEN_PUBLIC_KEY: MACRO_API_TOKEN_PUBLIC_KEY
+  AUTHENTICATION_SERVICE_SECRET_KEY: AUTHENTICATION_SERVICE_SECRET_KEY
+  EMAIL_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY: EMAIL_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY
+  IMAP_CREDENTIAL_KEYS: IMAP_CREDENTIAL_KEYS
+  WORKSPACE_EMPLOYEE_CREDENTIAL_KEY: WORKSPACE_EMPLOYEE_CREDENTIAL_KEY
+  # Required by the binary, unused here: nothing reachable checks them.
+  GMAIL_GCP_QUEUE: unused
+  EMAIL_SERVICE_CLOUDFRONT_DISTRIBUTION_URL: "http://127.0.0.1:1"
+  EMAIL_SERVICE_CLOUDFRONT_SIGNER_PUBLIC_KEY_ID: unused
+  IMAP_CREDENTIAL_KMS_KEY_ID: unused
+  DEADSIMPLE_API_KEY: unused
+  DEADSIMPLE_WEBHOOK_SECRET: unused
+  # Private services this pod talks to.
+  OVERRIDE_DOCUMENT_STORAGE_SERVICE_URL: "http://workspace-storage:8080/dss"
+  OVERRIDE_CONNECTION_GATEWAY_URL: "http://workspace-connection-gateway:8080"
+  OVERRIDE_STATIC_FILE_SERVICE_URL: "http://workspace-static-files:8080"
+  # Keep unported integrations off the network even if a client is built.
+  AWS_EC2_METADATA_DISABLED: "true"
+  AWS_REGION: eu-north-1
+  AWS_ENDPOINT_URL: "http://127.0.0.1:1"
+  OVERRIDE_AUTH_SERVICE_URL: "http://127.0.0.1:1"
+  OVERRIDE_DEAD_SIMPLE_API_URL: "http://127.0.0.1:1"
+  OVERRIDE_GMAIL_API_URL: "http://127.0.0.1:1"
+  OVERRIDE_GOOGLE_CALENDAR_API_URL: "http://127.0.0.1:1"
+  OVERRIDE_GOOGLE_PEOPLE_API_URL: "http://127.0.0.1:1"
+  OVERRIDE_GOOGLE_OAUTH_TOKEN_INFO_URL: "http://127.0.0.1:1"
+  OVERRIDE_MICROSOFT_GRAPH_URL: "http://127.0.0.1:1"
+  OVERRIDE_THUNDERBIRD_AUTOCONFIG_URL: "http://127.0.0.1:1"
+  OVERRIDE_AGENT_HARNESS_SERVICE_URL: "http://127.0.0.1:1"
+  OVERRIDE_CALENDAR_SERVICE_URL: "http://127.0.0.1:1"
+  OVERRIDE_CONTACTS_SERVICE_URL: "http://127.0.0.1:1"
+  OVERRIDE_NOTIFICATION_SERVICE_URL: "http://127.0.0.1:1"
+  OVERRIDE_SEARCH_PROCESSING_SERVICE_URL: "http://127.0.0.1:1"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workspace-email
+  labels: {app: workspace-email}
+spec:
+  # The installation sets 1 after pinning a verified image digest.
+  replicas: 0
+  selector: {matchLabels: {app: workspace-email}}
+  template:
+    metadata:
+      labels: {app: workspace-email}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: api
+          # The installation must replace this reference with a verified digest.
+          image: registry.invalid/workspace-email:build-required
+          imagePullPolicy: Always
+          command: [/usr/local/bin/email_service]
+          envFrom: [{configMapRef: {name: workspace-email-env}}]
+          env:
+            - {name: PORT, value: "8080"}
+            - name: ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
+            - name: AUDIENCE
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: WORKSPACE_JWT_AUDIENCE}}
+            # Signed attachment URLs and read-receipt pixels use the public origin.
+            - {name: EMAIL_PUBLIC_ORIGIN, value: "$(ISSUER)"}
+            - {name: OVERRIDE_EMAIL_SERVICE_URL, value: "$(ISSUER)/email"}
+            - {name: OVERRIDE_APP_SERVICE_URL, value: "$(ISSUER)"}
+            # Shared with DSS: internal calls in both directions and the
+            # derived attachment URL signing key.
+            - name: INTERNAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
+            - name: MACRO_API_TOKEN_ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
+            - name: MACRO_DB_URL
+              valueFrom: {secretKeyRef: {name: workspace-email-config, key: DATABASE_URL}}
+            - name: ATTACHMENT_BUCKET
+              valueFrom: {secretKeyRef: {name: workspace-email-config, key: ATTACHMENT_BUCKET}}
+            - name: AWS_ENDPOINT_URL_S3
+              valueFrom: {secretKeyRef: {name: workspace-email-config, key: AWS_ENDPOINT_URL_S3}}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: workspace-email-config, key: AWS_ACCESS_KEY_ID}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: workspace-email-config, key: AWS_SECRET_ACCESS_KEY}}
+          ports: [{name: http, containerPort: 8080}]
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 2
+          resources:
+            # Draft uploads and attachment downloads (25 MiB) are held in memory.
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 768Mi}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: ca, mountPath: /trust, readOnly: true}
+            - {name: secrets, mountPath: /run/workspace-email/secrets, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: ca
+          configMap:
+            name: workspace-ca
+            items: [{key: ca.crt, path: ca.crt}]
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: workspace-auth-config
+                  items: [{key: WORKSPACE_JWT_SECRET, path: JWT_SECRET_KEY}]
+              - secret:
+                  name: workspace-storage-secrets
+                  items:
+                    - {key: MACRO_API_TOKEN_PUBLIC_KEY, path: MACRO_API_TOKEN_PUBLIC_KEY}
+                    - {key: AUTHENTICATION_SERVICE_SECRET_KEY, path: AUTHENTICATION_SERVICE_SECRET_KEY}
+                    # Unused with EMAIL_ATTACHMENT_URLS=service; the binary only reads it.
+                    - {key: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY, path: EMAIL_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY}
+              # {"current":1,"keys":{"1":"<32 random bytes, base64>"}}
+              - secret:
+                  name: workspace-email-secrets
+                  items: [{key: IMAP_CREDENTIAL_KEYS, path: IMAP_CREDENTIAL_KEYS}]
+              # The key workspace-auth seals employee connections with.
+              - secret:
+                  name: workspace-employee-credentials
+                  items: [{key: encryption-key, path: WORKSPACE_EMPLOYEE_CREDENTIAL_KEY}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workspace-email-workers
+  labels: {app: workspace-email-workers}
+spec:
+  # One replica: account ownership is leased in Postgres, so a rollout
+  # briefly runs two and the newer one takes over.
+  replicas: 0
+  selector: {matchLabels: {app: workspace-email-workers}}
+  template:
+    metadata:
+      labels: {app: workspace-email-workers}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The worker drain is derived from upstream's 120 s stop timeout.
+      terminationGracePeriodSeconds: 120
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: workers
+          image: registry.invalid/workspace-email:build-required
+          imagePullPolicy: Always
+          command: [/usr/local/bin/pubsub_workers]
+          envFrom: [{configMapRef: {name: workspace-email-env}}]
+          env:
+            - {name: PORT, value: "8080"}
+            - name: ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
+            - name: AUDIENCE
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: WORKSPACE_JWT_AUDIENCE}}
+            # Signed attachment URLs and read-receipt pixels use the public origin.
+            - {name: EMAIL_PUBLIC_ORIGIN, value: "$(ISSUER)"}
+            - {name: OVERRIDE_EMAIL_SERVICE_URL, value: "$(ISSUER)/email"}
+            - {name: OVERRIDE_APP_SERVICE_URL, value: "$(ISSUER)"}
+            # Shared with DSS: internal calls in both directions and the
+            # derived attachment URL signing key.
+            - name: INTERNAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
+            - name: MACRO_API_TOKEN_ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
+            - name: MACRO_DB_URL
+              valueFrom: {secretKeyRef: {name: workspace-email-config, key: DATABASE_URL}}
+            - name: ATTACHMENT_BUCKET
+              valueFrom: {secretKeyRef: {name: workspace-email-config, key: ATTACHMENT_BUCKET}}
+            - name: AWS_ENDPOINT_URL_S3
+              valueFrom: {secretKeyRef: {name: workspace-email-config, key: AWS_ENDPOINT_URL_S3}}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: workspace-email-config, key: AWS_ACCESS_KEY_ID}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: workspace-email-config, key: AWS_SECRET_ACCESS_KEY}}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: ca, mountPath: /trust, readOnly: true}
+            - {name: secrets, mountPath: /run/workspace-email/secrets, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: ca
+          configMap:
+            name: workspace-ca
+            items: [{key: ca.crt, path: ca.crt}]
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: workspace-auth-config
+                  items: [{key: WORKSPACE_JWT_SECRET, path: JWT_SECRET_KEY}]
+              - secret:
+                  name: workspace-storage-secrets
+                  items:
+                    - {key: MACRO_API_TOKEN_PUBLIC_KEY, path: MACRO_API_TOKEN_PUBLIC_KEY}
+                    - {key: AUTHENTICATION_SERVICE_SECRET_KEY, path: AUTHENTICATION_SERVICE_SECRET_KEY}
+                    # Unused with EMAIL_ATTACHMENT_URLS=service; the binary only reads it.
+                    - {key: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY, path: EMAIL_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY}
+              # {"current":1,"keys":{"1":"<32 random bytes, base64>"}}
+              - secret:
+                  name: workspace-email-secrets
+                  items: [{key: IMAP_CREDENTIAL_KEYS, path: IMAP_CREDENTIAL_KEYS}]
+              # The key workspace-auth seals employee connections with.
+              - secret:
+                  name: workspace-employee-credentials
+                  items: [{key: encryption-key, path: WORKSPACE_EMPLOYEE_CREDENTIAL_KEY}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: workspace-email
+  labels: {app: workspace-email}
+spec:
+  type: ClusterIP
+  selector: {app: workspace-email}
+  ports: [{name: http, port: 8080, targetPort: http}]

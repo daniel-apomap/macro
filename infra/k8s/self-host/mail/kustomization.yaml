@@ -1,0 +1,35 @@
+# Opt-in employee Mail: upstream email_service in its IMAP-only self-hosted
+# mode. Include it with storage-api, storage-api/browser-graphql (session
+# verifiers and the checked-cookie map), storage-deps and connections in the
+# same overlay. See README.md for migrations, grants and secrets.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+components:
+  - ../media-session
+resources:
+  - email.yaml
+  - network.yaml
+  - provider-egress.yaml
+configMapGenerator:
+  - name: workspace-gateway-nginx
+    behavior: merge
+    files: [email-http.conf]
+  - name: workspace-meeting-routes
+    behavior: merge
+    files: [email.conf, email-route.inc, email-proxy.inc]
+patches:
+  # After Verify and save, workspace-auth asks the email service to create or
+  # reconnect the employee's inbox.
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-auth}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: auth
+                env:
+                  - {name: WORKSPACE_EMAIL_SERVICE_URL, value: "http://workspace-email:8080"}
+                  - name: INTERNAL_API_KEY
+                    valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
