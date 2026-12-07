@@ -815,6 +815,8 @@ export interface EventComposerKindPillProps {
   disabled?: boolean;
   /** The provider event type is immutable, so edits show the kind fixed. */
   readOnly?: boolean;
+  /** Whether a calendar here takes out-of-office events; CalDAV does not. */
+  outOfOfficeAvailable: boolean;
 }
 
 /**
@@ -830,7 +832,10 @@ function createEventKindOptions(props: EventComposerKindPillProps) {
             label: eventKindLabel(props.eventType),
           },
         ]
-      : EVENT_KIND_OPTIONS
+      : EVENT_KIND_OPTIONS.filter(
+          (option) =>
+            props.outOfOfficeAvailable || option.value !== 'out_of_office'
+        )
   );
 }
 

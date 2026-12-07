@@ -25,10 +25,14 @@ export function ComposerKind(props: { f3?: boolean; disabled?: boolean } = {}) {
     ...(taskTab?.available()
       ? [{ value: 'task' as const, label: t('calendar.eventKindTask') }]
       : []),
-    {
-      value: 'out_of_office' as const,
-      label: t('calendar.eventKindOutOfOffice'),
-    },
+    ...(model.controller.outOfOfficeAvailable()
+      ? [
+          {
+            value: 'out_of_office' as const,
+            label: t('calendar.eventKindOutOfOffice'),
+          },
+        ]
+      : []),
   ];
   const value = (): ComposerKindValue =>
     taskTab?.active() ? 'task' : model.controller.eventKind();

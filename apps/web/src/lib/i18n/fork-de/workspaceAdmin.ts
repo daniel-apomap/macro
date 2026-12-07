@@ -173,4 +173,13 @@ export default {
     'Schnell und kostengünstig. Es antwortet ohne vorherigen Analyseschritt und eignet sich für alltägliche Fragen.',
   glmFlashDescription:
     'Ein schnelles Modell, das die Anfrage vor der Antwort kurz analysiert.',
+  calendarStatusSyncing: 'Kalender wird synchronisiert…',
+  calendarStatusReady: 'Kalender synchronisiert',
+  calendarStatusReadyAt: 'Kalender synchronisiert am {{time}}',
+  calendarStatusError: 'Kalendersynchronisierung fehlgeschlagen',
+  calendarStatusErrorSince:
+    'Kalendersynchronisierung fehlgeschlagen. Zuletzt synchronisiert am {{time}}',
+  calendarStatusRejected:
+    'Der Anbieter hat das Kalenderpasswort abgelehnt. Speichern Sie ein neues App-Passwort.',
+  calendarStatusDisabled: 'Kalendersynchronisierung ist aus',
 };

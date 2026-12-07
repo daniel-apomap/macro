@@ -4,6 +4,7 @@ import { AvailabilityPhoneTime } from '@app/features/calendar/availability/time-
 import { createCalendarSettingsControls } from '@app/features/calendar/components/CalendarSettingsDropdown';
 import { TurnOffCalendarDialog } from '@app/features/calendar/components/TurnOffCalendarDialog';
 import { useCalendarPreferences } from '@app/features/calendar/utils/preferences';
+import { calendarProviderLabel } from '@app/features/calendar/utils/provider-label';
 import { useCalendarTeamSettings } from '@app/features/calendar-team/calendar-team';
 import { calendarSharingOptions } from '@app/features/calendar-team/components/team-sharing-settings';
 import { t } from '@app/lib/i18n';
@@ -118,7 +119,13 @@ export function MobileCalendarSettingsPage(props: { onBack: () => void }) {
                   />
                 </CalendarSettingsGroup>
                 <CalendarTimeZoneSettingsGroup />
-                <Show when={!workspaceManagedConnections}>
+                {/* Self-hosted accounts are read-only; none connect here. */}
+                <Show
+                  when={
+                    !workspaceManagedConnections ||
+                    controls.accounts().length > 0
+                  }
+                >
                   <CalendarSettingsGroup title={t('calendar.accounts')}>
                     <For each={controls.accounts()}>
                       {(account) => (
@@ -128,41 +135,58 @@ export function MobileCalendarSettingsPage(props: { onBack: () => void }) {
                               {account.emailAddress}
                             </div>
                             <div class="text-sm text-ink-muted">
-                              {account.provider === 'GMAIL'
-                                ? t('calendar.googleCalendar')
-                                : t('calendar.outlookCalendar')}
+                              {calendarProviderLabel(account.provider)}
                             </div>
                           </div>
-                          <Button
-                            variant={
-                              account.action === 'turnOff'
-                                ? 'danger-ghost'
-                                : 'ghost'
+                          <Show
+                            when={account.action !== 'managedByAdministrator'}
+                            fallback={
+                              <span
+                                class="shrink-0 text-sm"
+                                classList={{
+                                  'text-failure': account.stoppedSyncing,
+                                  'text-ink-muted': !account.stoppedSyncing,
+                                }}
+                              >
+                                {account.stoppedSyncing
+                                  ? t('calendar.syncStopped')
+                                  : t('calendar.managedAccount')}
+                              </span>
                             }
-                            size="sm"
-                            onClick={() => controls.runAccountAction(account)}
                           >
-                            {account.action === 'turnOff'
-                              ? t('calendar.turnOff')
-                              : account.action === 'reconnect'
-                                ? t('calendar.reconnect')
-                                : t('calendar.enable')}
-                          </Button>
+                            <Button
+                              variant={
+                                account.action === 'turnOff'
+                                  ? 'danger-ghost'
+                                  : 'ghost'
+                              }
+                              size="sm"
+                              onClick={() => controls.runAccountAction(account)}
+                            >
+                              {account.action === 'turnOff'
+                                ? t('calendar.turnOff')
+                                : account.action === 'reconnect'
+                                  ? t('calendar.reconnect')
+                                  : t('calendar.enable')}
+                            </Button>
+                          </Show>
                         </CalendarSettingsRow>
                       )}
                     </For>
-                    <CalendarSettingsRow>
-                      <Button
-                        variant="ghost"
-                        fullWidth
-                        size="md"
-                        class="justify-start"
-                        onClick={controls.connectAnotherAccount}
-                      >
-                        <Plus class="size-5" />
-                        {t('viewMenus.connectAnotherAccount')}
-                      </Button>
-                    </CalendarSettingsRow>
+                    <Show when={!workspaceManagedConnections}>
+                      <CalendarSettingsRow>
+                        <Button
+                          variant="ghost"
+                          fullWidth
+                          size="md"
+                          class="justify-start"
+                          onClick={controls.connectAnotherAccount}
+                        >
+                          <Plus class="size-5" />
+                          {t('viewMenus.connectAnotherAccount')}
+                        </Button>
+                      </CalendarSettingsRow>
+                    </Show>
                   </CalendarSettingsGroup>
                 </Show>
                 <CalendarSettingsGroup title={t('calendar.availability')}>

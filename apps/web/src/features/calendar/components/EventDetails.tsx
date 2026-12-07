@@ -3,6 +3,7 @@ import { openDocument } from '@core/component/LexicalMarkdown/component/core/Blo
 import { toast } from '@core/component/Toast/Toast';
 import { UserIcon, type UserIconProps } from '@core/component/UserIcon';
 import { ScrollIndicators } from '@core/component/VerticalScrollIndicators';
+import { caldavCalendarsAvailable } from '@core/email-link/workspace-managed';
 import { isMobile } from '@core/mobile/isMobile';
 import {
   emailToMacroId,
@@ -73,6 +74,7 @@ import {
   zoneReadsReaderClock,
 } from '../utils/recurrence';
 import { CALENDAR_TIME_FORMAT_OPTIONS } from '../utils/time-format';
+import { InvitationDeliveryWarning } from './invitation-delivery-warning';
 
 const ATTENDEE_RESPONSE = {
   accepted: {
@@ -594,6 +596,10 @@ export function EventDetails(props: {
           )}
         </Show>
       </div>
+      {/* Self-hosted CalDAV: calendar mail about the event that bounced. */}
+      <Show when={caldavCalendarsAvailable ? props.event.icalUid : undefined}>
+        {(icalUid) => <InvitationDeliveryWarning icalUid={icalUid()} />}
+      </Show>
 
       <Show when={conferenceUrl()}>
         {(url) => (

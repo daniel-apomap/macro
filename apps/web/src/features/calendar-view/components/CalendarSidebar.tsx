@@ -42,6 +42,7 @@ import { makePersistedState } from '@app/lib/persistence';
 import { beginInteraction } from '@app/observability/flow';
 import { UserIcon } from '@core/component/UserIcon';
 import { useUserId } from '@core/context/user';
+import { calendarServiceAvailable } from '@core/email-link/workspace-managed';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { getDisplayName, tryMacroId } from '@core/user';
 import CaretDownIcon from '@icon/system/regular/caret-down.svg';
@@ -651,8 +652,9 @@ function DesktopCalendarSidebar() {
           <CalendarMiniCalendar />
         </ViewSidebar.Section>
         <CalendarTasksSection />
-        {/* Booking links need the calendar service, not in self-hosted builds. */}
-        <Show when={import.meta.env.MODE !== 'selfhost'}>
+        {/* Booking links need the calendar service: a self-hosted build has it
+            only with the calendar component. */}
+        <Show when={calendarServiceAvailable}>
           <CalendarBookingLinksSection />
         </Show>
         <UpcomingEventsSection />

@@ -963,4 +963,12 @@ export default {
   addRefusedByGoogle: "Google Calendar won't add this event to that calendar",
   addRefusedDetail: 'Download the .ics file to add it another way.',
   addToCalendarFailed: 'Failed to add the event to your calendar',
+  caldavCalendar: 'Calendar (CalDAV)',
+  caldavCredentialsRejected:
+    'Calendar sync for {{address}} stopped: the provider refused the calendar password. Ask your administrator to update it in Employees.',
+  managedAccount: 'Managed',
+  syncStopped: 'Sync stopped',
+  invitationDeliveryFailed:
+    'Some calendar emails about this event weren’t delivered.',
+  invitationRetryFailed: 'Couldn’t send the calendar emails again',
 };

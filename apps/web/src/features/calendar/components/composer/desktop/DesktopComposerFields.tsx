@@ -243,7 +243,7 @@ export function DesktopComposerFields(props: {
             </ComposerFieldRow>
             <ComposerFieldRow size="md" icon={<VideoIcon class="size-4.5" />}>
               <ComposerConference
-                provider={model.capabilities()?.conferenceProvider}
+                provider={model.controller.conferenceProvider()}
                 value={model.state().conference}
                 canKeepExisting={
                   controller.initialConferenceChoice() === 'existing'

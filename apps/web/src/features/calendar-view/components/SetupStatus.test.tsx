@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  */
 
+import type { CalDavAccount } from '@queries/calendar/caldav';
 import type { Link as EmailLink } from '@service-email/generated/schemas';
 import { cleanup, render, screen, within } from '@solidjs/testing-library';
 import userEvent from '@testing-library/user-event';
@@ -16,6 +17,7 @@ const [calendars, setCalendars] = createSignal<
   { emailAddress: string; name: string; syncError?: string }[]
 >([]);
 const [teamEvents, setTeamEvents] = createSignal<{ id: string }[]>([]);
+const [caldavAccounts, setCalDavAccounts] = createSignal<CalDavAccount[]>([]);
 
 const viewportData = {
   range: () => undefined,
@@ -36,6 +38,11 @@ vi.mock('@queries/calendar/calendars', () => ({
       return calendars();
     },
   }),
+}));
+
+vi.mock('@queries/calendar/caldav', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@queries/calendar/caldav')>()),
+  useCalDavAccounts: () => caldavAccounts,
 }));
 
 vi.mock('@queries/email/link', () => ({
@@ -93,6 +100,7 @@ beforeEach(() => {
   setLinks([]);
   setCalendars([]);
   setTeamEvents([]);
+  setCalDavAccounts([]);
 });
 
 afterEach(() => {
@@ -385,6 +393,46 @@ describe('SetupStatus', () => {
     setLinks([link('own')]);
     expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
   });
+  it('says the administrator must replace a refused CalDAV password, without offering consent', () => {
+    setLinks([
+      link('mail-only', { provider: 'IMAP' }),
+      link('caldav', { provider: 'IMAP' }),
+    ]);
+    setCalDavAccounts([
+      {
+        linkId: 'caldav',
+        emailAddress: 'caldav@example.com',
+        syncStatus: 'reauth_required',
+        failure: 'credentials_rejected',
+        schedulingMode: 'server',
+        managedByAdministrator: true,
+      },
+    ]);
+    const view = renderSetup();
+
+    expect(
+      view
+        .aboveGrid()
+        .getByText(
+          'Calendar sync for caldav@example.com stopped: the provider refused the calendar password. Ask your administrator to update it in Employees.'
+        )
+    ).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(mocks.startAddInbox).not.toHaveBeenCalled();
+
+    setCalDavAccounts([
+      {
+        linkId: 'caldav',
+        emailAddress: 'caldav@example.com',
+        syncStatus: 'ready',
+        failure: null,
+        schedulingMode: 'server',
+        managedByAdministrator: true,
+      },
+    ]);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('waits for the viewer’s id before deciding', () => {
     setUserId(undefined);
     setLinks([link('own', { needs_calendar_permission: true })]);

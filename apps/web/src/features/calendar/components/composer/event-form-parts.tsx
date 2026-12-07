@@ -238,6 +238,7 @@ function KindPill() {
         onChange={form.controller.setEventKind}
         disabled={form.formIsDisabled() || form.detailsLocked()}
         readOnly={form.isEdit()}
+        outOfOfficeAvailable={form.controller.outOfOfficeAvailable()}
       />
     </LockedField>
   );
@@ -252,6 +253,7 @@ function KindTabs() {
       onChange={form.controller.setEventKind}
       disabled={form.formIsDisabled() || form.detailsLocked()}
       readOnly={form.isEdit()}
+      outOfOfficeAvailable={form.controller.outOfOfficeAvailable()}
     />
   );
 }
@@ -322,7 +324,7 @@ function ConferencePill() {
     <LockedField reason={form.props.detailsReadOnlyReason}>
       <EventComposerConferencePill
         value={form.state().conference}
-        provider={form.capabilities()?.conferenceProvider}
+        provider={form.controller.conferenceProvider()}
         macroCallsEnabled={form.props.macroCallsEnabled}
         canKeepExisting={
           form.controller.initialConferenceChoice() === 'existing'

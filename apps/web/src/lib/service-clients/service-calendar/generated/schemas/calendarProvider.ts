@@ -15,4 +15,5 @@ export type CalendarProvider =
 export const CalendarProvider = {
   google: 'google',
   outlook: 'outlook',
+  caldav: 'caldav',
 } as const;

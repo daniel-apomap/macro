@@ -5,6 +5,7 @@ import type { JSX } from 'solid-js';
 import { render } from 'solid-js/web';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
+  copyTargetCalendars,
   isAlreadyOnCalendar,
   useCopySharedCalendarEventMutation,
 } from '../copy';
@@ -97,4 +98,44 @@ it('refreshes the mention when the meeting was already on a calendar', async () 
   expect(invalidateSpy).toHaveBeenCalledWith({
     queryKey: previewKeys.item('shared-event').queryKey,
   });
+});
+
+it('offers writable Google and CalDAV calendars as copy targets, never Outlook or subscriptions', () => {
+  const calendars = [
+    {
+      id: 'google',
+      provider: 'google',
+      isWritable: true,
+      isSubscription: false,
+    },
+    {
+      id: 'caldav',
+      provider: 'caldav',
+      isWritable: true,
+      isSubscription: false,
+    },
+    {
+      id: 'caldav-read-only',
+      provider: 'caldav',
+      isWritable: false,
+      isSubscription: false,
+    },
+    {
+      id: 'caldav-subscription',
+      provider: 'caldav',
+      isWritable: true,
+      isSubscription: true,
+    },
+    {
+      id: 'outlook',
+      provider: 'outlook',
+      isWritable: true,
+      isSubscription: false,
+    },
+  ] as const;
+
+  expect(copyTargetCalendars(calendars).map(({ id }) => id)).toEqual([
+    'google',
+    'caldav',
+  ]);
 });

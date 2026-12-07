@@ -4,6 +4,7 @@ import CalendarPlusIcon from '@icon/system/regular/calendar-plus.svg';
 import CaretDownIcon from '@icon/system/regular/caret-down.svg';
 import { useVisibleCalendarsQuery } from '@queries/calendar/calendars';
 import {
+  copyTargetCalendars,
   isAlreadyOnCalendar,
   isCopyRefused,
   isJoinRequestOpen,
@@ -31,7 +32,8 @@ export function toastAddToCalendarFailure(error: unknown) {
 
 /**
  * Add a snapshot of an event the viewer does not hold to one of their Google
- * calendars: one button, or a menu of calendars when they have several.
+ * or CalDAV calendars: one button, or a menu of calendars when they have
+ * several.
  */
 export function AddToCalendarButton(props: {
   size: 'xs' | 'md';
@@ -44,20 +46,14 @@ export function AddToCalendarButton(props: {
   const label = () =>
     inEnglishWhen(props.english, () => t('calendar.addToCalendar'));
   const calendars = useVisibleCalendarsQuery();
-  // Only Google imports a copy under the meeting's own UID, which is what
-  // lets the event resolve to it. Reading `data` while the list is pending
-  // would suspend the host; until it arrives there is nothing to pick.
+  // Reading `data` while the list is pending would suspend the host; until it
+  // arrives there is nothing to pick.
   const visibleCalendars = () =>
     queryReadyGate(calendars) ? calendars.data : [];
   const targetCalendars = createMemo(() =>
-    visibleCalendars().filter(
-      (calendar) =>
-        calendar.isWritable &&
-        calendar.provider === 'google' &&
-        !calendar.isSubscription
-    )
+    copyTargetCalendars(visibleCalendars())
   );
-  const needsGoogleCalendar = () =>
+  const needsImportTarget = () =>
     !calendars.isPlaceholderData &&
     targetCalendars().length === 0 &&
     visibleCalendars().some((calendar) => calendar.provider === 'outlook');
@@ -82,7 +78,7 @@ export function AddToCalendarButton(props: {
         </Button>
       }
     >
-      <Match when={needsGoogleCalendar()}>
+      <Match when={needsImportTarget()}>
         <span role="status" class="text-xs text-ink-muted">
           {inEnglishWhen(props.english, () =>
             t('calendar.addToCalendarNeedsGoogle')

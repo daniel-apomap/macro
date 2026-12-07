@@ -1,5 +1,6 @@
 import { ViewSidebar } from '@app/components/view-shell';
 import { type TranslationKey, t } from '@app/lib/i18n';
+import { toast } from '@core/component/Toast/Toast';
 import { useAddInboxFlow } from '@core/email-link';
 import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
 import { fireAndForget } from '@core/util/fireAndForget';
@@ -77,7 +78,8 @@ export function createCalendarSettingsControls() {
   };
 
   // Enable re-runs Google consent for calendar on an already-connected inbox;
-  // turn off opens the confirmation, which lives outside the closing menu.
+  // turn off opens the confirmation, which lives outside the closing menu. An
+  // administrator-managed calendar only says who manages it.
   const runAccountAction = (account: CalendarAccount) => {
     calendarView.closeEventDetails();
     match(account.action)
@@ -108,6 +110,9 @@ export function createCalendarSettingsControls() {
           linkId: account.linkId,
           emailAddress: account.emailAddress,
         });
+      })
+      .with('managedByAdministrator', () => {
+        toast.alert(t('workspaceAdmin.managedByAdministrator'));
       })
       .exhaustive();
   };
@@ -256,7 +261,10 @@ function DesktopCalendarSettings(props: {
           </Dropdown.Sub>
         </Dropdown.Group>
 
-        <Show when={!workspaceManagedConnections}>
+        {/* Self-hosted accounts are listed read-only and none connect here. */}
+        <Show
+          when={!workspaceManagedConnections || controls.accounts().length > 0}
+        >
           <Dropdown.Group>
             <Dropdown.GroupLabel>
               {t('calendar.settingsMenuAccounts')}
@@ -273,8 +281,14 @@ function DesktopCalendarSettings(props: {
                   <span
                     class="shrink-0 text-xs font-medium"
                     classList={{
-                      'text-accent': account.action !== 'turnOff',
-                      'text-failure': account.action === 'turnOff',
+                      'text-accent':
+                        account.action === 'enable' ||
+                        account.action === 'reconnect',
+                      'text-failure':
+                        account.action === 'turnOff' || account.stoppedSyncing,
+                      'text-ink-muted':
+                        account.action === 'managedByAdministrator' &&
+                        !account.stoppedSyncing,
                     }}
                   >
                     {match(account.action)
@@ -283,25 +297,32 @@ function DesktopCalendarSettings(props: {
                         t('calendar.settingsMenuReconnect')
                       )
                       .with('turnOff', () => t('calendar.settingsMenuTurnOff'))
+                      .with('managedByAdministrator', () =>
+                        account.stoppedSyncing
+                          ? t('calendar.syncStopped')
+                          : t('calendar.managedAccount')
+                      )
                       .exhaustive()}
                   </span>
                 </Dropdown.Item>
               )}
             </For>
-            <Dropdown.Item
-              closeOnSelect
-              onSelect={controls.connectAnotherAccount}
-            >
-              <PlusIcon class="size-3.5 shrink-0 text-ink-muted" />
-              <span class="flex min-w-0 flex-1 flex-col">
-                <span class="truncate">
-                  {t('calendar.settingsMenuConnectAccount')}
+            <Show when={!workspaceManagedConnections}>
+              <Dropdown.Item
+                closeOnSelect
+                onSelect={controls.connectAnotherAccount}
+              >
+                <PlusIcon class="size-3.5 shrink-0 text-ink-muted" />
+                <span class="flex min-w-0 flex-1 flex-col">
+                  <span class="truncate">
+                    {t('calendar.settingsMenuConnectAccount')}
+                  </span>
+                  <span class="truncate text-xs text-ink-muted">
+                    {t('calendar.settingsMenuConnectAccountDetail')}
+                  </span>
                 </span>
-                <span class="truncate text-xs text-ink-muted">
-                  {t('calendar.settingsMenuConnectAccountDetail')}
-                </span>
-              </span>
-            </Dropdown.Item>
+              </Dropdown.Item>
+            </Show>
           </Dropdown.Group>
         </Show>
       </Dropdown.Content>

@@ -11,7 +11,7 @@ export function MobileComposerConference() {
   const model = useCalendarComposer();
   const menus = usePhoneComposerMenu();
   const conference = createComposerConference({
-    provider: () => model.capabilities()?.conferenceProvider,
+    provider: () => model.controller.conferenceProvider(),
     value: () => model.state().conference,
     canKeepExisting: () =>
       model.controller.initialConferenceChoice() === 'existing',

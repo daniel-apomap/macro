@@ -3,6 +3,7 @@ import { Telemetry } from '@macro-inc/observability';
 import { type MutationCallbacks, withCallbacks } from '@queries/utils';
 import type { CalendarEvent } from '@service-calendar/generated/schemas/calendarEvent';
 import { CalendarMutationErrorCode } from '@service-calendar/generated/schemas/calendarMutationErrorCode';
+import type { VisibleCalendar } from '@service-calendar/generated/schemas/visibleCalendar';
 import { emailClient } from '@service-email/client';
 import { useMutation } from '@tanstack/solid-query';
 import { invalidateCalendarEventPreviews } from './mention-preview';
@@ -13,6 +14,26 @@ export interface CopySharedCalendarEventArgs {
   eventId: string;
   /** Google calendar to add the copy to; omit for the primary calendar. */
   calendarId?: string;
+}
+
+/**
+ * The calendars Add to calendar can copy a meeting onto: writable calendars,
+ * not subscriptions, whose provider imports the copy under the meeting's own
+ * UID, which is what lets the event resolve to it. Google does; so does a
+ * self-hosted CalDAV calendar, whose resources are keyed by that UID.
+ */
+export function copyTargetCalendars<
+  Calendar extends Pick<
+    VisibleCalendar,
+    'isWritable' | 'provider' | 'isSubscription'
+  >,
+>(calendars: readonly Calendar[]): Calendar[] {
+  return calendars.filter(
+    (calendar) =>
+      calendar.isWritable &&
+      (calendar.provider === 'google' || calendar.provider === 'caldav') &&
+      !calendar.isSubscription
+  );
 }
 
 /** Whether the meeting turned out to be on one of the viewer's calendars. */

@@ -3,12 +3,16 @@ import { toast } from '@core/component/Toast/Toast';
 import { useUserId } from '@core/context/user';
 import { useAddInboxFlow } from '@core/email-link';
 import { calendarConsentScopes } from '@core/email-link/consent';
-import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
+import {
+  calendarServiceAvailable,
+  workspaceManagedConnections,
+} from '@core/email-link/workspace-managed';
 import { fireAndForget } from '@core/util/fireAndForget';
 import {
   useAvailabilityCalendarsQuery,
   useSetAvailabilityCalendarMutation,
 } from '@queries/calendar/availability';
+import { linkHasCalendar, useCalDavAccounts } from '@queries/calendar/caldav';
 import { useEmailLinksQuery } from '@queries/email/link';
 import { createMemo, createSignal, Suspense } from 'solid-js';
 import { CalendarTeamSettings } from '../calendar-team/calendar-team';
@@ -32,6 +36,7 @@ function CalendarSettingsContent() {
   const links = useEmailLinksQuery();
   const { sources, calendarsQuery } = useCalendarSources();
   const userId = useUserId();
+  const caldavAccounts = useCalDavAccounts();
   const startAddInbox = useAddInboxFlow();
   const [preferences, setPreferences] = useCalendarPreferences();
   const availability = useAvailabilityCalendarsQuery(userId);
@@ -51,7 +56,7 @@ function CalendarSettingsContent() {
     createSignal<TurnOffCalendarTarget | null>(null);
   const ownedLinks = () =>
     (links.isSuccess ? (links.data?.links ?? []) : []).filter(
-      (l) => l.macro_id === userId()
+      (l) => l.macro_id === userId() && linkHasCalendar(l, caldavAccounts())
     );
   const accounts = (): ConnectedCalendarAccount[] => {
     const groups = groupCalendarSourcesByAccount(
@@ -68,8 +73,10 @@ function CalendarSettingsContent() {
               (c) => c.emailLinkId === link.id && c.isPrimary
             )?.color ?? undefined)
           : undefined,
-        needsPermission: link.needs_calendar_permission,
-        canManage: true,
+        // The administrator manages self-hosted calendars in Employees.
+        needsPermission:
+          !workspaceManagedConnections && link.needs_calendar_permission,
+        canManage: !workspaceManagedConnections,
       })),
       ...groups
         .filter((g) => !owned.some((l) => l.id === g.key))
@@ -113,7 +120,7 @@ function CalendarSettingsContent() {
         loading={links.isPending || calendarsQuery.isPending}
         error={links.isError || calendarsQuery.isError}
         connecting={connecting()}
-        canConnect={links.isSuccess}
+        canConnect={!workspaceManagedConnections && links.isSuccess}
         onRetry={() => {
           fireAndForget(links.refetch(), 'calendar-settings');
           fireAndForget(calendarsQuery.refetch(), 'calendar-settings');
@@ -172,22 +179,26 @@ function CalendarSettingsContent() {
 }
 
 export function CalendarConnectionSettings() {
-  if (workspaceManagedConnections)
-    return (
-      <p class="px-6 text-sm text-ink-muted">
-        {t('workspaceAdmin.managedByAdministrator')}
-      </p>
-    );
+  const managedNote = (
+    <p class="px-6 text-sm text-ink-muted">
+      {t('workspaceAdmin.managedByAdministrator')}
+    </p>
+  );
+  // A self-hosted build without the calendar component has no calendars.
+  if (!calendarServiceAvailable) return managedNote;
   return (
-    <Suspense
-      fallback={
-        <p class="px-6 text-sm text-ink-muted">
-          {t('calendar.settingsLoadingConnections')}
-        </p>
-      }
-    >
-      <CalendarSettingsContent />
-    </Suspense>
+    <>
+      {workspaceManagedConnections && managedNote}
+      <Suspense
+        fallback={
+          <p class="px-6 text-sm text-ink-muted">
+            {t('calendar.settingsLoadingConnections')}
+          </p>
+        }
+      >
+        <CalendarSettingsContent />
+      </Suspense>
+    </>
   );
 }
 

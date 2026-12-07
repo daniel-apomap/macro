@@ -152,4 +152,12 @@ export default {
   deepSeekFlashDescription:
     'Fast and inexpensive; answers without a reasoning step. Good for everyday questions.',
   glmFlashDescription: 'Fast model that reasons briefly before it answers.',
+  calendarStatusSyncing: 'Calendar is syncing…',
+  calendarStatusReady: 'Calendar synced',
+  calendarStatusReadyAt: 'Calendar synced {{time}}',
+  calendarStatusError: 'Calendar sync failed',
+  calendarStatusErrorSince: 'Calendar sync failed. Last synced {{time}}',
+  calendarStatusRejected:
+    'The provider refused the calendar password. Save a new app password.',
+  calendarStatusDisabled: 'Calendar sync is off',
 };

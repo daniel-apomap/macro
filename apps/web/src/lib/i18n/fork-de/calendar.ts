@@ -25,4 +25,13 @@ export default {
   removeSession: 'Entfernen',
   logSession: '{{length}} erfassen',
   sessionSaveFailed: 'Ihre geplante Zeit konnte nicht geändert werden',
+  caldavCalendar: 'Kalender (CalDAV)',
+  caldavCredentialsRejected:
+    'Die Kalendersynchronisierung für {{address}} wurde beendet: Der Anbieter hat das Kalenderpasswort abgelehnt. Bitten Sie die Administration Ihres Arbeitsbereichs, es unter „Mitarbeitende“ zu aktualisieren.',
+  managedAccount: 'Verwaltet',
+  syncStopped: 'Synchronisierung beendet',
+  invitationDeliveryFailed:
+    'Einige Kalender-E-Mails zu diesem Termin wurden nicht zugestellt.',
+  invitationRetryFailed:
+    'Die Kalender-E-Mails konnten nicht erneut gesendet werden',
 } satisfies NonNullable<PartialDictionary['calendar']>;

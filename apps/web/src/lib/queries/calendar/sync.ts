@@ -1,5 +1,6 @@
 import { fireAndForget } from '@core/util/fireAndForget';
 import { queryClient } from '@queries/client';
+import { invalidateCalDavQueries } from './caldav';
 import { invalidateCalendarInvitations } from './invitations';
 import {
   CALENDAR_COLOR_MUTATION_KEY,
@@ -78,6 +79,8 @@ export function handleRefreshCalendar(payload: unknown): void {
     return;
   }
   if (event?.event !== 'synced' || typeof event.link_id !== 'string') return;
+  // Self-hosted CalDAV accounts carry their own sync status.
+  invalidateCalDavQueries(event.link_id);
   // Old servers and unknown hints retain immediate revocation behavior.
   fireAndForget(
     refreshTeamCalendarQueries({

@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/solid-query';
 import { type Accessor, createMemo } from 'solid-js';
 import { assertQueryAccount, type QueryAccount } from '../auth/account-scope';
 import { useQueryAccount } from '../auth/use-query-account';
+import { linkHasCalendar, useCalDavAccounts } from './caldav';
 import { useVisibleCalendarsQuery } from './calendars';
 import { mapCalendarSyncStatus } from './graphql/map';
 import { fetchUncached } from './graphql/network';
@@ -56,6 +57,7 @@ function calendarFirstSyncOptions(
 export function useCalendarFirstSync(enabled: Accessor<boolean>) {
   const account = useQueryAccount();
   const links = useEmailLinksQuery(enabled);
+  const caldavAccounts = useCalDavAccounts();
   const calendars = useVisibleCalendarsQuery(() => ({ enabled: enabled() }));
   const awaitingDiscovery = createMemo(() => {
     if (
@@ -76,7 +78,7 @@ export function useCalendarFirstSync(enabled: Accessor<boolean>) {
         (link) =>
           link.is_sync_active &&
           !link.needs_reauth &&
-          link.provider !== 'IMAP' &&
+          linkHasCalendar(link, caldavAccounts()) &&
           !link.needs_calendar_permission &&
           !discoveredLinks.has(link.id)
       )

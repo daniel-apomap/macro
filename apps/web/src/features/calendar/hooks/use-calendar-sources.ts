@@ -1,3 +1,4 @@
+import { calendarServiceAvailable } from '@core/email-link/workspace-managed';
 import { useVisibleCalendarsQuery } from '@queries/calendar/calendars';
 import { queryReadyGate } from '@queries/gate';
 import { createMemo } from 'solid-js';
@@ -48,10 +49,11 @@ export function useCalendarSources() {
     () => new Map(sources().map((source) => [source.id, source]))
   );
   // A failed lookup still permits the default source; a pending one must not
-  // briefly paint every event with the default color. The self-hosted build
-  // never runs the lookup, and a disabled query stays pending forever.
+  // briefly paint every event with the default color. A self-hosted build
+  // without the calendar component never runs the lookup, and a disabled
+  // query stays pending forever.
   const sourcesReady = () =>
-    import.meta.env.MODE === 'selfhost' || !calendarsQuery.isPending;
+    !calendarServiceAvailable || !calendarsQuery.isPending;
 
   return { calendarsQuery, sourceById, sources, sourcesReady };
 }

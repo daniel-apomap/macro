@@ -206,9 +206,17 @@ export function createCalendarEventFormController(
   // picker offers nothing else while creating one — unless no primary is
   // writable, where the full list stays and the backend explains the refusal.
   // An edited event's calendar cannot change, so its single option stays.
+  // Self-hosted CalDAV has no out-of-office event, so its calendars never
+  // take one, and without another calendar the kind is not offered.
   const primaryCalendarOptions = createMemo(() =>
-    options.calendarOptions().filter((option) => option.isPrimary === true)
+    options
+      .calendarOptions()
+      .filter(
+        (option) => option.isPrimary === true && option.provider !== 'caldav'
+      )
   );
+  const outOfOfficeAvailable = () =>
+    options.calendarOptions().some((option) => option.provider !== 'caldav');
   const restrictsCalendars = () =>
     isOutOfOffice() &&
     options.isEdit !== true &&
@@ -239,6 +247,13 @@ export function createCalendarEventFormController(
       .find((option) => option.id === (calendarId ?? defaultCalendarId()));
 
   const selectedCalendarOption = () => calendarOptionFor(effectiveCalendarId());
+  // A self-hosted CalDAV calendar carries only Macro calls. Its provider is
+  // stated as none, since an unknown one would offer Google Meet.
+  const conferenceProvider = () => {
+    const option = selectedCalendarOption();
+    if (option?.provider === 'caldav') return null;
+    return option?.capabilities?.conferenceProvider;
+  };
 
   // Reminder defaults come from the calendar a save would actually target,
   // which the out-of-office restriction may have steered away from the
@@ -675,6 +690,7 @@ export function createCalendarEventFormController(
     selectedGuests,
     effectiveCalendarId,
     selectedCalendarOption,
+    conferenceProvider,
     initialConferenceChoice: () => initialValue().conference,
     reminderMinutes,
     preservedReminderCount,
@@ -687,6 +703,7 @@ export function createCalendarEventFormController(
     setAllDay,
     eventKind,
     isOutOfOffice,
+    outOfOfficeAvailable,
     setEventKind,
     setOutOfOffice,
     guestPolicy: () => guestPolicyOf(state()),

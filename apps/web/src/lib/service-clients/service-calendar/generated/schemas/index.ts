@@ -47,6 +47,8 @@ export * from './bookingStatus';
 export * from './bookingsResponse';
 export * from './bookingTimeWindow';
 export * from './bookingWeeklyDay';
+export * from './calDavAccount';
+export * from './calDavDeliveryFailure';
 export * from './calendarAttendee';
 export * from './calendarAttendeeComment';
 export * from './calendarAttendeeDisplayName';

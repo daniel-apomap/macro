@@ -25,6 +25,12 @@ file are kept, and their variables are not generated.
 
 Run with --check instead of a JSON file to check the committed policy against
 the current web catalog without contacting PostHog or rewriting the file.
+
+Optional components gate their web features with build flags that are not
+PostHog flags (COMPONENT_FLAGS). They stay out of `.env.selfhost`, which every
+installation shares: an installation that runs the component sets the flag
+when it builds the bundle, as the component's README says. --check refuses
+one turned on in the file and one the web app no longer declares.
 """
 
 import json
@@ -36,9 +42,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 FLAGS = ROOT / "apps/web/src/lib/core/constant/featureFlags.ts"
+ENV_TYPES = ROOT / "apps/web/src/vite-env.d.ts"
 OUT = ROOT / "apps/web/.env.selfhost"
 PINS = "# Fork pins: kept on regeneration and preferred over hosted values."
 ASSIGNMENT = re.compile(r"^[ \t]*(?:export[ \t]+)?(VITE_[A-Z0-9_]+)[ \t]*=([^\r\n]*)", re.M)
+# Build flag -> the optional self-host component whose services it needs.
+COMPONENT_FLAGS = {
+    "VITE_ENABLE_SELF_HOST_MAIL": "infra/k8s/self-host/mail",
+    "VITE_ENABLE_SELFHOST_CALENDAR": "infra/k8s/self-host/calendar",
+}
 
 
 def remote_flags() -> list[tuple[str, str | None, bool | None]]:
@@ -89,7 +101,23 @@ def policy_errors(content: str, expected: set[str]) -> list[str]:
         if key in expected and value.strip() not in ("true", "false")
     }
     errors.extend(f"Set {key} to true or false." for key in sorted(invalid))
+    switched_on = sorted(
+        key for key, value in assignments
+        if key in COMPONENT_FLAGS and value.strip() == "true"
+    )
+    errors.extend(
+        f"Set {key} only when building for an installation that runs {COMPONENT_FLAGS[key]}."
+        for key in switched_on
+    )
     return errors
+
+
+def retired_component_flags(env_types: str) -> list[str]:
+    declared = set(re.findall(r"readonly (VITE_[A-Z0-9_]+)\??:", env_types))
+    return [
+        f"Remove retired component flag {key}."
+        for key in sorted(COMPONENT_FLAGS) if key not in declared
+    ]
 
 
 def main() -> None:
@@ -99,6 +127,7 @@ def main() -> None:
     if sys.argv[1] == "--check":
         expected = {f"VITE_{env}" for _, env, _ in flags if env}
         errors = policy_errors(OUT.read_text(encoding="utf-8"), expected)
+        errors += retired_component_flags(ENV_TYPES.read_text(encoding="utf-8"))
         if errors:
             raise SystemExit("Self-host flag policy needs review:\n  " + "\n  ".join(errors))
         print(f"Self-host policy covers all {len(expected)} named remote flags.")

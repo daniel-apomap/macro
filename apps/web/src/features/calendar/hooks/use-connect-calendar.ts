@@ -28,7 +28,8 @@ export function connectCalendarOptions(
   links: readonly EmailLink[],
   userId: string | undefined
 ): ConnectCalendarOptions {
-  const needing = toCalendarAccounts(links, userId).filter(
+  // Administrator-managed CalDAV calendars never connect through consent.
+  const needing = toCalendarAccounts(links, userId, []).filter(
     (account) => account.action !== 'turnOff'
   );
   const turnedOff = (linkId: string) =>

@@ -21,14 +21,66 @@ describe('toCalendarAccounts', () => {
     expect(
       toCalendarAccounts(
         [link('a', { provider: 'IMAP' }), link('b')],
-        'macro|self'
+        'macro|self',
+        []
       ).map(({ linkId }) => linkId)
     ).toEqual(['b']);
   });
 
+  it('keeps an IMAP inbox with an administrator-managed CalDAV calendar and drops other IMAP inboxes', () => {
+    const accounts = toCalendarAccounts(
+      [
+        link('mail-only', { provider: 'IMAP' }),
+        link('caldav', { provider: 'IMAP' }),
+        link('rejected', { provider: 'IMAP' }),
+      ],
+      'macro|self',
+      [
+        {
+          linkId: 'caldav',
+          emailAddress: 'caldav@example.com',
+          syncStatus: 'ready',
+          failure: null,
+          schedulingMode: 'server',
+          managedByAdministrator: true,
+        },
+        {
+          linkId: 'rejected',
+          emailAddress: 'rejected@example.com',
+          syncStatus: 'reauth_required',
+          failure: 'credentials_rejected',
+          schedulingMode: 'server',
+          managedByAdministrator: true,
+        },
+      ]
+    );
+    expect(
+      accounts.map(({ linkId, action, stoppedSyncing }) => ({
+        linkId,
+        action,
+        stoppedSyncing,
+      }))
+    ).toEqual([
+      {
+        linkId: 'caldav',
+        action: 'managedByAdministrator',
+        stoppedSyncing: false,
+      },
+      {
+        linkId: 'rejected',
+        action: 'managedByAdministrator',
+        stoppedSyncing: true,
+      },
+    ]);
+  });
+
   it('offers reconnect when an expired Google grant still has stored calendar scopes', () => {
     expect(
-      toCalendarAccounts([link('a', { needs_reauth: true })], 'macro|self')[0]
+      toCalendarAccounts(
+        [link('a', { needs_reauth: true })],
+        'macro|self',
+        []
+      )[0]
     ).toMatchObject({
       action: 'reconnect',
       stoppedSyncing: false,
@@ -37,7 +89,7 @@ describe('toCalendarAccounts', () => {
   });
 
   it('offers turn-off for an inbox that already has calendar', () => {
-    expect(toCalendarAccounts([link('a')], 'macro|self')).toEqual([
+    expect(toCalendarAccounts([link('a')], 'macro|self', [])).toEqual([
       {
         provider: 'GMAIL',
         linkId: 'a',
@@ -57,7 +109,7 @@ describe('toCalendarAccounts', () => {
         is_sync_active: true,
       }),
     ];
-    expect(toCalendarAccounts(links, 'macro|self')).toEqual([
+    expect(toCalendarAccounts(links, 'macro|self', [])).toEqual([
       {
         provider: 'GMAIL',
         linkId: 'a',
@@ -73,7 +125,9 @@ describe('toCalendarAccounts', () => {
     const links = [
       link('a', { needs_calendar_permission: true, calendar_disabled: true }),
     ];
-    expect(toCalendarAccounts(links, 'macro|self')[0]?.action).toBe('enable');
+    expect(toCalendarAccounts(links, 'macro|self', [])[0]?.action).toBe(
+      'enable'
+    );
   });
 
   it.each([
@@ -95,7 +149,7 @@ describe('toCalendarAccounts', () => {
           has_calendar_data,
         }),
       ];
-      expect(toCalendarAccounts(links, 'macro|self')[0]).toMatchObject({
+      expect(toCalendarAccounts(links, 'macro|self', [])[0]).toMatchObject({
         action: 'reconnect',
         stoppedSyncing: false,
         consentScopes: 'gmail_and_calendar',
@@ -111,7 +165,7 @@ describe('toCalendarAccounts', () => {
         is_sync_active: true,
       }),
     ];
-    expect(toCalendarAccounts(links, 'macro|self')[0]).toMatchObject({
+    expect(toCalendarAccounts(links, 'macro|self', [])[0]).toMatchObject({
       action: 'reconnect',
       stoppedSyncing: true,
       consentScopes: 'calendar',
@@ -125,13 +179,13 @@ describe('toCalendarAccounts', () => {
       link('third'),
     ];
     expect(
-      toCalendarAccounts(links, 'macro|self').map((a) => a.linkId)
+      toCalendarAccounts(links, 'macro|self', []).map((a) => a.linkId)
     ).toEqual(['primary', 'second', 'third']);
   });
 
   it('drops delegated inboxes the viewer does not own', () => {
     const links = [link('own'), link('shared', { macro_id: 'macro|other' })];
-    expect(toCalendarAccounts(links, 'macro|self')).toEqual([
+    expect(toCalendarAccounts(links, 'macro|self', [])).toEqual([
       {
         provider: 'GMAIL',
         linkId: 'own',
@@ -144,6 +198,6 @@ describe('toCalendarAccounts', () => {
   });
 
   it('is empty when the user id is not yet known', () => {
-    expect(toCalendarAccounts([link('a')], undefined)).toEqual([]);
+    expect(toCalendarAccounts([link('a')], undefined, [])).toEqual([]);
   });
 });

@@ -517,6 +517,44 @@ describe('conferencing selection', () => {
     });
     expect(controller.submitValues()?.conference).toBe('google_meet');
   });
+
+  it('states no provider conferencing for a CalDAV calendar, so only a Macro call is offered', () => {
+    const capabilities = {
+      autoDecline: false,
+      emailReminders: false,
+      customRecurrence: true,
+      removeConference: true,
+      resetRsvp: true,
+      guestPolicy: false,
+    };
+    const controller = controllerFor(
+      { title: 'Planning', calendarId: 'google' },
+      {
+        calendarOptions: () => [
+          {
+            id: 'google',
+            label: 'Google',
+            color: '#000000',
+            provider: 'google',
+            capabilities: {
+              ...capabilities,
+              conferenceProvider: 'google_meet',
+            },
+          },
+          {
+            id: 'caldav',
+            label: 'CalDAV',
+            color: '#000000',
+            provider: 'caldav',
+            capabilities,
+          },
+        ],
+      }
+    );
+    expect(controller.conferenceProvider()).toBe('google_meet');
+    controller.setField('calendarId', 'caldav');
+    expect(controller.conferenceProvider()).toBeNull();
+  });
 });
 
 const MIXED_CALENDARS = () => [
@@ -525,6 +563,36 @@ const MIXED_CALENDARS = () => [
 ];
 
 describe('out of office', () => {
+  it('is offered only where a calendar takes it, which CalDAV does not', () => {
+    const caldav = {
+      id: 'caldav-primary',
+      label: 'Mine',
+      color: '#000000',
+      isPrimary: true,
+      provider: 'caldav' as const,
+    };
+    const onlyCalDav = controllerFor(
+      { title: 'Away' },
+      { calendarOptions: () => [caldav] }
+    );
+    expect(onlyCalDav.outOfOfficeAvailable()).toBe(false);
+
+    const google = {
+      ...caldav,
+      id: 'google-primary',
+      provider: 'google' as const,
+    };
+    const controller = controllerFor(
+      { title: 'Away' },
+      { calendarOptions: () => [caldav, google] }
+    );
+    expect(controller.outOfOfficeAvailable()).toBe(true);
+    controller.setEventKind('out_of_office');
+    expect(controller.calendarOptions().map(({ id }) => id)).toEqual([
+      'google-primary',
+    ]);
+  });
+
   it('keeps the all-day range on switch and defaults the decline mode', () => {
     const today = format(new Date(), 'yyyy-MM-dd');
     const controller = controllerFor({

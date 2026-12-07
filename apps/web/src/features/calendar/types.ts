@@ -35,7 +35,7 @@ export type CalendarTimeFormat = '12-hour' | '24-hour';
 
 /** A calendar source used to group and style events. */
 export interface CalendarSource {
-  provider?: 'google' | 'outlook';
+  provider?: 'google' | 'outlook' | 'caldav';
   capabilities?: import('@service-calendar/generated/schemas/calendarCapabilities').CalendarCapabilities;
   /** Stable source identifier. */
   id: string;
@@ -78,6 +78,8 @@ export interface CalendarEvent {
   id: string;
   /** Stable canonical calendar event identifier. */
   eventId: string;
+  /** iCalendar UID shared by every copy of the meeting. */
+  icalUid?: string;
   /** Stable key for this occurrence within its event. */
   occurrenceKey: string;
   /** Provider recurrence identifier, when applicable. */
@@ -319,6 +321,7 @@ export function mapCalendarOccurrence(
     ...range,
     id: JSON.stringify([event.id, occurrence.occurrenceKey]),
     eventId: event.id,
+    icalUid: event.icalUid,
     occurrenceKey: occurrence.occurrenceKey,
     recurrenceId: occurrence.recurrenceId ?? undefined,
     recurrenceLines: event.recurrenceLines ?? [],

@@ -101,4 +101,12 @@ export const calendarKeys = createQueryKeys('calendar', {
   timeZone: (userId: string) => ({
     queryKey: [userId],
   }),
+  // Self-hosted CalDAV: administrator-managed accounts and undelivered
+  // invitation mail.
+  caldavAccounts: (userId: string | undefined) => ({
+    queryKey: [userId],
+  }),
+  caldavDeliveryFailures: (userId: string | undefined) => ({
+    queryKey: [userId],
+  }),
 });

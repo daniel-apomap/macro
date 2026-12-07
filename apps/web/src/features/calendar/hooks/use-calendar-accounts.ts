@@ -3,27 +3,47 @@ import {
   calendarConsentScopes,
   calendarStoppedSyncing,
 } from '@core/email-link/consent';
+import {
+  type CalDavAccount,
+  linkHasCalendar,
+  useCalDavAccounts,
+} from '@queries/calendar/caldav';
 import { useEmailLinksQuery } from '@queries/email/link';
 import type { ConsentScopes } from '@service-auth/client';
 import type { Link as EmailLink } from '@service-email/generated/schemas';
 import { createMemo } from 'solid-js';
 
 /** The one calendar action a connected account offers from the calendar view. */
-type CalendarAccountAction = 'enable' | 'reconnect' | 'turnOff';
-
-/** Providers whose inboxes carry a calendar; IMAP mailboxes have none. */
-type CalendarProvider = Exclude<EmailLink['provider'], 'IMAP'>;
+type ConsentAction = 'enable' | 'reconnect' | 'turnOff';
 
 /** A viewer-owned inbox rendered as a manageable calendar account. */
-export interface CalendarAccount {
+interface CalendarAccountFields {
   linkId: string;
-  provider: CalendarProvider;
   emailAddress: string;
-  action: CalendarAccountAction;
-  /** A `reconnect` for a calendar that used to sync and lost its access. */
+  /**
+   * A `reconnect` for a calendar that used to sync and lost its access, or a
+   * CalDAV calendar whose password the provider refused.
+   */
   stoppedSyncing: boolean;
   consentScopes: ConsentScopes;
 }
+
+/** A Google or Microsoft calendar the viewer grants access to themselves. */
+export type ConsentCalendarAccount = CalendarAccountFields & {
+  provider: Exclude<EmailLink['provider'], 'IMAP'>;
+  action: ConsentAction;
+};
+
+/**
+ * A self-hosted IMAP inbox's CalDAV calendar. It has no action of its own:
+ * the administrator manages it.
+ */
+type ManagedCalendarAccount = CalendarAccountFields & {
+  provider: 'IMAP';
+  action: 'managedByAdministrator';
+};
+
+export type CalendarAccount = ConsentCalendarAccount | ManagedCalendarAccount;
 
 /**
  * Classifies the viewer's own inboxes into one calendar action each. An inbox
@@ -35,22 +55,38 @@ export interface CalendarAccount {
  * capability ({@link calendarStoppedSyncing}) offers `reconnect` instead of
  * `enable`, marked `stoppedSyncing`: its events are gone until it re-grants.
  *
- * IMAP inboxes have no calendar and are dropped. Delegated inboxes are dropped
- * too: the viewer reads the owner's calendar but must not enable or delete the
- * owner's calendar from here. The viewer's primary inbox sorts first; the rest
- * keep the links list's order.
+ * An IMAP inbox has a calendar only in the self-hosted build, where its
+ * administrator manages a CalDAV calendar for it (`caldavAccounts`); it offers
+ * `managedByAdministrator`, and other IMAP inboxes are dropped. Delegated
+ * inboxes are dropped too: the viewer reads the owner's calendar but must not
+ * enable or delete the owner's calendar from here. The viewer's primary inbox
+ * sorts first; the rest keep the links list's order.
  */
 export function toCalendarAccounts(
   links: readonly EmailLink[],
-  userId: string | undefined
+  userId: string | undefined,
+  caldavAccounts: readonly CalDavAccount[]
 ): CalendarAccount[] {
   return links
     .filter(
-      (link): link is EmailLink & { provider: CalendarProvider } =>
-        link.macro_id === userId && link.provider !== 'IMAP'
+      (link) =>
+        link.macro_id === userId && linkHasCalendar(link, caldavAccounts)
     )
     .sort((a, b) => Number(b.is_primary) - Number(a.is_primary))
     .map((link) => {
+      const caldav = caldavAccounts.find(
+        (account) => account.linkId === link.id
+      );
+      if (link.provider === 'IMAP') {
+        return {
+          linkId: link.id,
+          provider: link.provider,
+          emailAddress: link.email_address,
+          consentScopes: calendarConsentScopes(link),
+          stoppedSyncing: caldav?.syncStatus === 'reauth_required',
+          action: 'managedByAdministrator',
+        };
+      }
       const stoppedSyncing = calendarStoppedSyncing(link);
       return {
         linkId: link.id,
@@ -71,11 +107,13 @@ export function toCalendarAccounts(
 /** Reactive {@link toCalendarAccounts} over the current email links. */
 export function useCalendarAccounts() {
   const linksQuery = useEmailLinksQuery();
+  const caldavAccounts = useCalDavAccounts();
   const userId = useUserId();
   return createMemo<CalendarAccount[]>(() =>
     toCalendarAccounts(
       linksQuery.isSuccess ? linksQuery.data.links : [],
-      userId()
+      userId(),
+      caldavAccounts()
     )
   );
 }
@@ -86,10 +124,11 @@ export function useCalendarAccounts() {
  */
 export function useLoadedCalendarAccounts() {
   const linksQuery = useEmailLinksQuery();
+  const caldavAccounts = useCalDavAccounts();
   const userId = useUserId();
   return createMemo<CalendarAccount[] | undefined>(() =>
     linksQuery.isPending || !linksQuery.data
       ? undefined
-      : toCalendarAccounts(linksQuery.data.links, userId())
+      : toCalendarAccounts(linksQuery.data.links, userId(), caldavAccounts())
   );
 }

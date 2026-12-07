@@ -1,4 +1,5 @@
 import { useUserId } from '@core/context/user';
+import { calendarServiceAvailable } from '@core/email-link/workspace-managed';
 import { throwOnErr } from '@core/util/result';
 import type { CacheHost } from '@graphql-cache/index';
 import { Telemetry } from '@macro-inc/observability';
@@ -76,7 +77,7 @@ export function useVisibleCalendarsQuery(
     const enabled =
       account !== undefined &&
       options?.().enabled !== false &&
-      import.meta.env.MODE !== 'selfhost';
+      calendarServiceAvailable;
     return host
       ? cachedVisibleCalendarsQueryOptions(host, account, enabled)
       : visibleCalendarsQueryOptions(account, enabled);
@@ -112,7 +113,7 @@ function visibleCalendarsQueryOptions(
     queryKey: calendarKeys.visibleCalendars(userId).queryKey,
     queryFn: listCalendars,
     staleTime: CALENDAR_LIST_STALE_TIME,
-    refetchInterval: outlookCalendarRefetchInterval,
+    refetchInterval: polledCalendarRefetchInterval,
     enabled,
     placeholderData: keepPreviousData,
     // Polls return new objects for unchanged calendars. Without reconciling,
@@ -121,10 +122,15 @@ function visibleCalendarsQueryOptions(
   };
 }
 
-function outlookCalendarRefetchInterval(query: {
+// Outlook and CalDAV calendars are polled by the server, so new calendars and
+// sync errors show up only on a reread.
+function polledCalendarRefetchInterval(query: {
   state: { data: VisibleCalendar[] | undefined };
 }): number | false {
-  return query.state.data?.some((calendar) => calendar.provider === 'outlook')
+  return query.state.data?.some(
+    (calendar) =>
+      calendar.provider === 'outlook' || calendar.provider === 'caldav'
+  )
     ? 30_000
     : false;
 }

@@ -1,4 +1,9 @@
-import { type PluralKey, type TranslationKey, t } from '@app/lib/i18n';
+import {
+  formatLocale,
+  type PluralKey,
+  type TranslationKey,
+  t,
+} from '@app/lib/i18n';
 import { isMobile } from '@core/mobile/isMobile';
 import { fireAndForget } from '@core/util/fireAndForget';
 import XIcon from '@icon/system/regular/x.svg';
@@ -47,11 +52,51 @@ type ProviderId = (typeof PROVIDERS)[number]['id'];
 const providerName = (id: string) =>
   PROVIDERS.find((provider) => provider.id === id)?.name ?? id;
 
+// `calendarStatus` is null while the calendar component is not installed or
+// the employee has no calendar yet; an older workspace-auth omits it.
+const calendarStatus = z.object({
+  state: z.enum(['unverified', 'valid', 'rejected']),
+  syncStatus: z.string(),
+  lastSyncedAt: z.string().nullable(),
+  failure: z.string().nullable(),
+  schedulingMode: z.enum(['server', 'client']),
+});
+
 const settings = z.object({
   provider: z.enum(['zoho-eu', 'mailbox-org']).nullable(),
   calendarUrl: z.string().nullable(),
   loginPending: z.boolean(),
+  calendarStatus: calendarStatus.nullish(),
 });
+
+/** The calendar sync state an administrator sees, and when it last synced. */
+function calendarStatusLine(status: z.infer<typeof calendarStatus>) {
+  const synced = status.lastSyncedAt
+    ? new Intl.DateTimeFormat(formatLocale(), {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(new Date(status.lastSyncedAt))
+    : undefined;
+  if (status.state === 'rejected' || status.syncStatus === 'reauth_required')
+    return { failed: true, text: t('workspaceAdmin.calendarStatusRejected') };
+  if (status.syncStatus === 'error')
+    return {
+      failed: true,
+      text: synced
+        ? t('workspaceAdmin.calendarStatusErrorSince', { time: synced })
+        : t('workspaceAdmin.calendarStatusError'),
+    };
+  if (status.syncStatus === 'ready')
+    return {
+      failed: false,
+      text: synced
+        ? t('workspaceAdmin.calendarStatusReadyAt', { time: synced })
+        : t('workspaceAdmin.calendarStatusReady'),
+    };
+  if (status.syncStatus === 'disabled')
+    return { failed: false, text: t('workspaceAdmin.calendarStatusDisabled') };
+  return { failed: false, text: t('workspaceAdmin.calendarStatusSyncing') };
+}
 
 // workspace-auth answers in English; show its known messages in the interface
 // language and anything else as the generic failure.
@@ -482,6 +527,22 @@ export function EmployeeDialog(props: {
                           <span class="truncate text-xs text-ink-muted">
                             {current()?.calendarUrl}
                           </span>
+                          <Show when={current()?.calendarStatus}>
+                            {(status) => (
+                              <span
+                                role="status"
+                                class="text-xs"
+                                classList={{
+                                  'text-failure':
+                                    calendarStatusLine(status()).failed,
+                                  'text-ink-muted':
+                                    !calendarStatusLine(status()).failed,
+                                }}
+                              >
+                                {calendarStatusLine(status()).text}
+                              </span>
+                            )}
+                          </Show>
                         </div>
                       )}
                     </Show>

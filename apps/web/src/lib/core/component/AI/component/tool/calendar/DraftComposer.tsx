@@ -44,6 +44,7 @@ import { useAddInboxFlow } from '@core/email-link';
 import { calendarConsentScopes } from '@core/email-link/consent';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
+import { linkHasCalendar, useCalDavAccounts } from '@queries/calendar/caldav';
 import { useVisibleCalendarsQuery } from '@queries/calendar/calendars';
 import { useEmailLinksQuery } from '@queries/email/link';
 import type { CreateCalendarEvent } from '@service-cognition/generated/tools/types';
@@ -126,13 +127,16 @@ function CalendarDraftComposerContent(props: CalendarDraftComposerProps) {
   const calendarsQuery = useVisibleCalendarsQuery();
   const { sourceById } = useCalendarSources();
   const linksQuery = useEmailLinksQuery();
+  const caldavAccounts = useCalDavAccounts();
   const userId = useUserId();
   const startAddInbox = useAddInboxFlow();
   const connectCalendar = useConnectCalendar();
   const calendars = () => (calendarsQuery.isSuccess ? calendarsQuery.data : []);
   const links = () =>
     linksQuery.isSuccess
-      ? linksQuery.data.links.filter((link) => link.provider !== 'IMAP')
+      ? linksQuery.data.links.filter((link) =>
+          linkHasCalendar(link, caldavAccounts())
+        )
       : [];
   const loadingCalendars = () =>
     calendarsQuery.isPending || linksQuery.isPending;

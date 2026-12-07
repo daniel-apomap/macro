@@ -9,6 +9,8 @@ import type { SafeFetchInit } from '@core/util/safeFetch';
 import { sleep } from '@core/util/sleep';
 import { type Span, Telemetry } from '@macro-inc/observability';
 import type {
+  CalDavAccount,
+  CalDavDeliveryFailure,
   CalendarEvent,
   CalendarEventProviderUrl,
   CalendarJoinRequest,
@@ -1086,6 +1088,29 @@ export const emailClient = {
     return fetchWithToken<ListCalendarsResponse>(`${calendarHost}/calendars`, {
       method: 'GET',
     });
+  },
+
+  // Self-hosted CalDAV routes: the viewer's administrator-managed calendar
+  // accounts and the invitation mail that could not be delivered.
+  async listCalDavAccounts(signal?: AbortSignal) {
+    return fetchWithToken<CalDavAccount[]>(`${calendarHost}/caldav/accounts`, {
+      method: 'GET',
+      signal,
+    });
+  },
+
+  async listCalDavDeliveryFailures(signal?: AbortSignal) {
+    return fetchWithToken<CalDavDeliveryFailure[]>(
+      `${calendarHost}/caldav/delivery-failures`,
+      { method: 'GET', signal }
+    );
+  },
+
+  async retryCalDavDeliveryFailure(failureId: string) {
+    return fetchWithToken<EmptyResponse>(
+      `${calendarHost}/caldav/delivery-failures/${encodeURIComponent(failureId)}/retry`,
+      { method: 'POST' }
+    );
   },
 
   async setCalendarColor(calendarId: string, body: SetCalendarColorBody) {

@@ -1,4 +1,7 @@
-import { useLoadedCalendarAccounts } from '@app/features/calendar/hooks/use-calendar-accounts';
+import {
+  type ConsentCalendarAccount,
+  useLoadedCalendarAccounts,
+} from '@app/features/calendar/hooks/use-calendar-accounts';
 import { CALENDAR_ACCOUNTS_PROMOTION as COPY } from '@app/features/sidebar-promotion/core/promotions';
 import { createLastKnown } from '@app/features/sidebar-promotion/primitives/last-known';
 import {
@@ -53,7 +56,11 @@ export function ConnectCalendarsPromotion(props: { class?: string }) {
     'calendar-accounts',
     untrack(userId),
     () => {
-      const loaded = accounts();
+      // Administrator-managed calendars are never fixed from here.
+      const loaded = accounts()?.filter(
+        (account): account is ConsentCalendarAccount =>
+          account.action !== 'managedByAdministrator'
+      );
       if (!loaded) return undefined;
       // An account needing attention comes first: the same consent the
       // calendar settings menu runs for it.

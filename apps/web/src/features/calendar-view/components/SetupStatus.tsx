@@ -6,6 +6,11 @@ import { useAddInboxFlow } from '@core/email-link';
 import { calendarStoppedSyncing } from '@core/email-link/consent';
 import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
 import { fireAndForget } from '@core/util/fireAndForget';
+import {
+  type CalDavAccount,
+  linkHasCalendar,
+  useCalDavAccounts,
+} from '@queries/calendar/caldav';
 import { useVisibleCalendarsQuery } from '@queries/calendar/calendars';
 import { useEmailLinksQuery } from '@queries/email/link';
 import type { Link as EmailLink } from '@service-email/generated/schemas';
@@ -40,7 +45,18 @@ const SETUP_MESSAGES = {
   },
 } as const;
 
-function isWorkingCalendar(link: EmailLink) {
+function isWorkingCalendar(
+  link: EmailLink,
+  caldav: CalDavAccount | undefined
+) {
+  // Self-hosted CalDAV: the account's own sync status, not OAuth grants.
+  if (caldav) {
+    return (
+      link.is_sync_active &&
+      caldav.syncStatus !== 'reauth_required' &&
+      caldav.syncStatus !== 'disabled'
+    );
+  }
   return (
     link.provider !== 'IMAP' &&
     link.is_sync_active &&
@@ -69,27 +85,47 @@ function useCalendarSetup(props: SetupProps) {
   );
   const startAddInbox = useAddInboxFlow();
   const userId = useUserId();
+  const caldavAccounts = useCalDavAccounts();
+  const caldavAccountFor = (link: EmailLink) =>
+    caldavAccounts().find((account) => account.linkId === link.id);
+  const working = (link: EmailLink) =>
+    isWorkingCalendar(link, caldavAccountFor(link));
 
   // Delegated links belong to other users; the viewer cannot repair them,
   // but a working delegated calendar still counts as connected.
   const ownLinks = () =>
     linksQuery.isSuccess
       ? (linksQuery.data?.links ?? []).filter(
-          (link) => link.macro_id === userId() && link.provider !== 'IMAP'
+          (link) =>
+            link.macro_id === userId() &&
+            linkHasCalendar(link, caldavAccounts())
         )
       : [];
+  // The links whose calendar access the viewer grants themselves. The
+  // administrator manages a self-hosted CalDAV calendar's password.
+  const consentLinks = () =>
+    ownLinks().filter((link) => caldavAccountFor(link) === undefined);
+  const rejectedCalDavLink = () =>
+    ownLinks().find(
+      (link) => caldavAccountFor(link)?.syncStatus === 'reauth_required'
+    );
 
   // A working delegated calendar is connected for the viewer too, even though
   // only the owner can change its setup.
   const seesWorkingCalendar = () =>
-    linksQuery.isSuccess &&
-    (linksQuery.data?.links ?? []).some(isWorkingCalendar);
+    linksQuery.isSuccess && (linksQuery.data?.links ?? []).some(working);
 
   // Old calendar data marks a revoked grant even after its events disappear.
-  const stoppedLink = () => ownLinks().find(calendarStoppedSyncing);
+  const stoppedLink = () => consentLinks().find(calendarStoppedSyncing);
 
   const setupState = createMemo<
-    'connect' | 'permission' | 'reauth' | 'disabled' | 'stopped' | undefined
+    | 'connect'
+    | 'permission'
+    | 'reauth'
+    | 'disabled'
+    | 'stopped'
+    | 'caldavRejected'
+    | undefined
   >(() => {
     const activeData = props.data;
     const range = activeData?.range();
@@ -102,13 +138,17 @@ function useCalendarSetup(props: SetupProps) {
       return seesWorkingCalendar() ? undefined : 'connect';
     }
 
-    if (links.some(calendarStoppedSyncing)) return 'stopped';
-    if (links.some(isWorkingCalendar)) return undefined;
-    if (links.some((link) => link.needs_reauth)) return 'reauth';
-    if (links.some((link) => link.needs_calendar_permission)) {
+    // Like a stopped calendar, a refused CalDAV password stays in view
+    // beside working calendars until the administrator saves a new one.
+    if (rejectedCalDavLink()) return 'caldavRejected';
+    const consent = consentLinks();
+    if (consent.some(calendarStoppedSyncing)) return 'stopped';
+    if (links.some(working)) return undefined;
+    if (consent.some((link) => link.needs_reauth)) return 'reauth';
+    if (consent.some((link) => link.needs_calendar_permission)) {
       // A calendar the user turned off is not a missing upgrade; say so, and
       // still offer the way back since they came to the calendar view.
-      return links.every(
+      return consent.every(
         (link) => !link.needs_calendar_permission || link.calendar_disabled
       )
         ? 'disabled'
@@ -118,12 +158,17 @@ function useCalendarSetup(props: SetupProps) {
     return seesWorkingCalendar() ? undefined : 'connect';
   });
 
-  const setupMessage = createMemo(
-    () => SETUP_MESSAGES[setupState() ?? 'connect']
-  );
+  const setupMessage = createMemo(() => {
+    const state = setupState();
+    return SETUP_MESSAGES[
+      state === undefined || state === 'caldavRejected' ? 'connect' : state
+    ];
+  });
   // A stopped calendar beside working ones keeps the sync errors visible.
   const showsWarnings = () =>
-    setupState() === undefined || setupState() === 'stopped';
+    setupState() === undefined ||
+    setupState() === 'stopped' ||
+    setupState() === 'caldavRejected';
   const setupTitle = () => {
     const stopped = setupState() === 'stopped' ? stoppedLink() : undefined;
     return stopped
@@ -136,7 +181,9 @@ function useCalendarSetup(props: SetupProps) {
   // alone. Connecting and reconnecting need the mailbox scopes alongside it.
   const startSetup = () => {
     const state = setupState();
-    const links = ownLinks();
+    // The administrator repairs a CalDAV calendar; there is no consent to run.
+    if (state === 'caldavRejected') return;
+    const links = consentLinks();
     const link =
       state === 'reauth'
         ? links.find((link) => link.needs_reauth)
@@ -164,6 +211,8 @@ function useCalendarSetup(props: SetupProps) {
   return {
     warnings,
     showsWarnings,
+    rejectedCalDavLink: () =>
+      setupState() === 'caldavRejected' ? rejectedCalDavLink() : undefined,
     setupTitle,
     setupMessage,
     startSetup,
@@ -203,39 +252,55 @@ export function SetupBanner(props: SetupProps) {
   return (
     <Show when={setup.besideGrid()}>
       <Show
-        when={!workspaceManagedConnections}
+        when={!setup.rejectedCalDavLink()}
         fallback={
-          <p role="status" class="px-3 py-2 text-sm text-ink-muted">
-            {t('workspaceAdmin.managedByAdministrator')}
+          <p
+            role="status"
+            class="mx-2 mb-2 rounded-lg border border-warning/40 bg-warning-bg px-3 py-2 text-xs text-warning-ink"
+          >
+            {t('calendar.caldavCredentialsRejected', {
+              address: setup.rejectedCalDavLink()?.email_address ?? '',
+            })}
           </p>
         }
       >
-        <div class={props.includeBanner ? 'order-first shrink-0' : 'shrink-0'}>
+        <Show
+          when={!workspaceManagedConnections}
+          fallback={
+            <p role="status" class="px-3 py-2 text-sm text-ink-muted">
+              {t('workspaceAdmin.managedByAdministrator')}
+            </p>
+          }
+        >
           <div
-            role="status"
-            class={cn(
-              'mb-2 flex gap-3 border border-accent bg-accent-bg px-3 py-2 text-xs',
-              props.fullWidth
-                ? 'mx-2 flex-col items-start rounded-(--calendar-phone-card-radius)'
-                : 'mx-2 items-center rounded-lg'
-            )}
+            class={props.includeBanner ? 'order-first shrink-0' : 'shrink-0'}
           >
-            <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span class="font-medium text-ink">{setup.setupTitle()}</span>
-              <span class="text-ink-muted">
-                {setup.setupMessage().description()}
-              </span>
-            </div>
-            <Button
-              variant="primary"
-              size="sm"
-              class={props.fullWidth ? 'self-start' : 'shrink-0'}
-              onClick={setup.startSetup}
+            <div
+              role="status"
+              class={cn(
+                'mb-2 flex gap-3 border border-accent bg-accent-bg px-3 py-2 text-xs',
+                props.fullWidth
+                  ? 'mx-2 flex-col items-start rounded-(--calendar-phone-card-radius)'
+                  : 'mx-2 items-center rounded-lg'
+              )}
             >
-              {setup.setupMessage().action()}
-            </Button>
+              <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span class="font-medium text-ink">{setup.setupTitle()}</span>
+                <span class="text-ink-muted">
+                  {setup.setupMessage().description()}
+                </span>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                class={props.fullWidth ? 'self-start' : 'shrink-0'}
+                onClick={setup.startSetup}
+              >
+                {setup.setupMessage().action()}
+              </Button>
+            </div>
           </div>
-        </div>
+        </Show>
       </Show>
     </Show>
   );
