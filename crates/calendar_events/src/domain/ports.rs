@@ -168,6 +168,14 @@ pub enum CalendarEventWrite {
         /// Normalized provider echo.
         upsert: CalendarEventUpsert,
     },
+    /// CalDAV echo under an exact credential binding and renewable lease.
+    #[cfg(feature = "caldav")]
+    CalDavSync {
+        /// Current synchronization lease.
+        lease: Box<super::caldav::CalDavCalendarLease>,
+        /// Normalized provider resource.
+        upsert: CalendarEventUpsert,
+    },
     /// Google event written while holding a durable backfill lease.
     GoogleBackfill {
         /// Durable job and connected-inbox identity.

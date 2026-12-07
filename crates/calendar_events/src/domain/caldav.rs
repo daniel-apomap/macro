@@ -19,6 +19,8 @@ use super::sync_progress::{CalendarsChange, SkippedOccurrence, SyncCheckpoint, S
 pub mod itip;
 /// Recurrence expansion within the maintained window.
 pub mod expand;
+/// Lease-fenced durable sync of CalDAV collections.
+pub mod sync;
 /// The lossless content-line tree.
 pub mod ical;
 /// Resources read as normalized events.
@@ -276,8 +278,11 @@ pub struct CalDavCalendarLease {
     pub features: CalDavServerFeatures,
     /// Read context for normalization.
     pub context: normalize::NormalizeContext,
-    /// The server origin and collection the account is bound to.
+    /// The server origin the account is bound to.
     pub server_origin: String,
+    /// The collection the administrator chose, which discovery requires
+    /// to stay writable.
+    pub primary_collection: String,
 }
 
 /// Provider reads with normalized results and no persistence policy.
