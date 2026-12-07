@@ -133,7 +133,11 @@ update) auth asks the email service to create or reconnect the employee's
 Mail inbox from the saved row; only the user and team cross that call. If
 that step fails the connection stays saved and the dialog says so; saving
 again retries. Replacing the password reconnects the same inbox and stops
-its previous synchronization. Calendar synchronization is separate work.
+its previous synchronization. Removing a team member, and `offboard` when
+the operator job has the same two settings, asks the email service to
+disconnect that employee's inbox (best effort; the email service also
+disconnects inboxes without a saved connection on its own). Calendar
+synchronization is separate work.
 
 Supply a random 32-byte key (standard Base64) from the installation's secret
 manager via `workspace-employee-credentials/encryption-key` to auth pods only.

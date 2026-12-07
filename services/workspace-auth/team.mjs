@@ -139,7 +139,12 @@ export async function lockAdminTeam(db, profile, expectedId) {
   return { team, role };
 }
 
-export async function removeTeamMember({ writer, profile, targetId }) {
+export async function removeTeamMember({
+  writer,
+  profile,
+  targetId,
+  disconnectMail,
+}) {
   let userId;
   try {
     userId = decodeURIComponent(targetId);
@@ -174,6 +179,8 @@ export async function removeTeamMember({ writer, profile, targetId }) {
       throw new RequestError(422, 'Team removal requires an unbilled team');
     throw error;
   }
+  // The removal also deleted any saved mailbox connection; stop its Mail.
+  if (disconnectMail) await disconnectMail(userId);
   return [204];
 }
 
