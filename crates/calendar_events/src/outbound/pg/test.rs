@@ -1,3 +1,6 @@
+// Self-hosted CalDAV calendars (fork).
+#[cfg(feature = "caldav")]
+mod caldav;
 #[cfg(feature = "outlook")]
 mod outlook;
 use super::*;

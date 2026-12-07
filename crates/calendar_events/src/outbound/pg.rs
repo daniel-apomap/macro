@@ -1,4 +1,7 @@
 //! PostgreSQL implementation of the calendar repository port.
+// Self-hosted CalDAV calendars (fork).
+#[cfg(feature = "caldav")]
+mod caldav;
 mod calendar_color;
 mod change_log;
 mod changes;
@@ -59,12 +62,19 @@ use crate::domain::{
 #[derive(Clone)]
 pub struct PgCalendarRepository {
     pool: PgPool,
+    /// How soon a writable CalDAV collection's next round starts (fork).
+    #[cfg(feature = "caldav")]
+    caldav_poll_interval: std::time::Duration,
 }
 
 impl PgCalendarRepository {
     /// Construct a repository from the shared MacroDB pool.
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            #[cfg(feature = "caldav")]
+            caldav_poll_interval: caldav::DEFAULT_POLL_INTERVAL,
+        }
     }
 
     async fn persist_google_backfill_failure(
@@ -847,6 +857,27 @@ impl CalendarRepository for PgCalendarRepository {
                 }
                 upsert
             }
+            // CalDAV resource read under its lease (fork).
+            #[cfg(feature = "caldav")]
+            CalendarEventWrite::CalDavSync { lease, upsert } => {
+                caldav::fence_caldav(&mut tx, &lease).await?;
+                let source = upsert.source.details();
+                if !matches!(&upsert.source, CalendarEventSource::CalDav(_))
+                    || source.binding != Some(lease.binding)
+                    || source.email_link_id != lease.binding.link_id
+                    || source.account_id != lease.account_id
+                    || upsert.event.owner_id != lease.owner_id
+                    || lease
+                        .target
+                        .as_ref()
+                        .is_none_or(|t| t.calendar_id != source.calendar_id)
+                {
+                    return Err(rootcause::report!(
+                        "CalDAV calendar projection does not match its lease"
+                    ));
+                }
+                upsert
+            }
             CalendarEventWrite::GoogleBackfill {
                 key,
                 lease_token,
@@ -883,6 +914,17 @@ impl CalendarRepository for PgCalendarRepository {
                     ));
                 }
                 if matches!(&upsert.source, CalendarEventSource::CalDav(_)) {
+                    // A Macro write's echo commits only under the credential
+                    // generation it was written with (fork).
+                    #[cfg(feature = "caldav")]
+                    caldav::fence_caldav_binding(
+                        &mut tx,
+                        upsert.source.details().binding.ok_or_else(|| {
+                            rootcause::report!("CalDAV calendar echo requires its binding")
+                        })?,
+                    )
+                    .await?;
+                    #[cfg(not(feature = "caldav"))]
                     return Err(rootcause::report!("CalDAV calendar ingestion is disabled"));
                 }
                 upsert

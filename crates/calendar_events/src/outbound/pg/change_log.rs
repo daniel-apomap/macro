@@ -182,6 +182,9 @@ impl CalendarChangeLogPruner for PgCalendarRepository {
         .execute(&self.pool)
         .await
         .map_err(report)?;
+        // CalDAV scheduling mail sent or given up before the cutoff (fork).
+        #[cfg(feature = "caldav")]
+        super::caldav::prune_itip_outbox(&self.pool, cutoff, limit).await?;
         usize::try_from(removed).map_err(|_| rootcause::report!("pruned row count overflows"))
     }
 }
