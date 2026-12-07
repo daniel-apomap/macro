@@ -41,7 +41,7 @@ resource "upcloud_server" "relay" {
   title    = "${local.prefix}-relay"
   hostname = "${local.prefix}-relay"
   zone     = local.zone
-  plan     = "STARTER-2xCPU-4GB"
+  plan     = "STARTER-1xCPU-1GB"
   metadata = true
   labels   = merge(local.labels, { role = "meeting-relay" })
   login {
@@ -53,7 +53,7 @@ resource "upcloud_server" "relay" {
   template {
     storage = "Debian GNU/Linux 12 (Bookworm)"
     title   = "${local.prefix}-relay-os"
-    size    = 30
+    size    = 10
     tier    = "standard"
     encrypt = true
   }
