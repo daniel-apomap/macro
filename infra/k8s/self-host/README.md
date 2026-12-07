@@ -52,6 +52,7 @@ overlay pins private registry digests and replica counts.
 | `workspace-ai-provider`, `workspace-agents-config`, `workspace-agents-secrets` | agents | See [`agents`](agents/README.md). |
 | `workspace-static-files-config` | static files | See [`static-files`](static-files/README.md). |
 | `workspace-email-config`, `workspace-email-secrets` | employee Mail | See [`mail`](mail/README.md). |
+| `workspace-calendar-config`, `workspace-calendar-secrets` | employee Calendar | See [`calendar`](calendar/README.md). |
 | `workspace-call-recording`, `workspace-call-transcription` | optional call processing | See [`meetings`](meetings/README.md#optional-processing). |
 
 The Rust services read secret references from `MACRO_SECRETS_DIRECTORY`, a
@@ -108,6 +109,7 @@ missing service to Macro's cloud.
 | `/static-file/` | `workspace-static-files` | `static-files` |
 | `/unfurl/`, `/image-proxy/` | `workspace-unfurl`, `workspace-image-proxy` | `link-previews` |
 | `/email/` | `workspace-email` | `mail` |
+| `/calendar/`, public booking pages | `workspace-calendar` | `calendar` |
 
 If another proxy fronts Nginx, trust forwarded IPs only from its addresses,
 or rate limits see one client.
@@ -145,5 +147,6 @@ for the optional EU mailbox connection key and network policy.
 | [`static-files/`](static-files/README.md) | component | Upstream static file service on PostgreSQL. |
 | [`link-previews/`](link-previews/README.md) | component | Unfurl and image proxy. |
 | [`mail/`](mail/README.md) | component | Upstream email service, IMAP only: employees' admin-saved mailboxes in Mail. |
+| [`calendar/`](calendar/README.md) | component | Upstream calendar service, CalDAV only: employees' admin-saved calendars, invitations and booking pages. |
 | [`media-session/`](media-session/README.md) | shared | Session check for `<img>` and media requests. |
 | [`upgrade/`](upgrade/README.md) | tooling | Upstream sync, migration rehearsal and grant scripts. |

@@ -29,8 +29,12 @@ Mail or Calendar.
     find messages; the `email_search_event` queue (upstream search event
     queue) needs a consumer that indexes mail into the PostgreSQL search
     (upstream `search_processing_service` does this for OpenSearch).
-- **Calendar:** upstream supports Google and Microsoft only. CalDAV needs a
-  new provider in `calendar_events` and a deployed `calendar_service`.
+- **Calendar:** the [calendar component](../../self-host/calendar/README.md)
+  runs upstream `calendar_service` with a CalDAV provider (two-way sync,
+  invitations, booking pages, team availability; queues on `pg_queue`, a
+  cluster-held credential key). [`calendar/`](calendar/) wires it into the
+  pilot; it needs the mail component first. The pilot does not install it
+  yet. Out-of-office stays unsupported on CalDAV.
 
 Use the existing screens as the release check:
 
@@ -43,12 +47,42 @@ Use the existing screens as the release check:
   private messages or events or change their provider credentials. Replacing
   credentials must not let an old sync process continue publishing changes.
 
+Calendar, per provider (`zoho-eu`, `mailbox-org`) with two test employees:
+
+1. Create an event at the provider; it appears in Macro within one poll
+   interval. Edit and delete it at the provider; Macro follows.
+2. Create a timed, an all-day and a weekly recurring event in Macro; confirm
+   them at the provider. Reopen and refresh both sides: no duplicates, same
+   time zone (TZID), alarms intact.
+3. Edit one occurrence, delete one occurrence, end the series from an
+   occurrence, both in Macro and at the provider, and check both sides.
+4. Invite the second employee and an outside address from Macro. Each
+   receives **exactly one** invitation, which settles the provider's
+   `CALDAV_SCHEDULING_MODES` entry. Answer from the second employee in Macro;
+   the organizer sees the answer. Answer from the outside client; the
+   organizer's Macro copy updates.
+5. Receive an invitation from an outside organizer; RSVP from the email card
+   and from the event; the organizer receives exactly one reply.
+6. Reminders fire in Macro once.
+7. A Macro call link added in Macro opens the meeting from the provider's
+   copy.
+8. Team availability shows the second employee's busy times.
+9. Neither employee can read the other's private events or credentials.
+10. Replace the calendar password in Employees while a sync is running. The
+    old round's changes are not committed (logs show a fence refusal), and
+    the next round succeeds with the new password.
+11. Revoke the app password at the provider. After two polls the calendar
+    shows the "ask your administrator" state. Re-saving restores it.
+12. Book a public booking page signed out: the host gets the event and one
+    invitation; cancel and reschedule with the receipt link. Repeated
+    bookings from one address are refused with 429.
+
 ## Deliberately deferred
 
 - Macro's password manager (Passwords). Leave the vault, route and browser
   flag off. Workspace sign-in does not use it.
-- Contact sync, scheduling, and CRM email ingestion. Ingestion depends on a
-  working inbox and is separate from permission to view CRM.
+- Contact sync and CRM email ingestion. Ingestion depends on a working
+  inbox and is separate from permission to view CRM.
 - Desktop and mobile apps, [native and SDK sign-in](../../../../services/workspace-auth/README.md),
   and public MCP with OAuth.
 - Operator dashboards, monitoring and alerts (upload failures, queue delays,

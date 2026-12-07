@@ -1,0 +1,46 @@
+# Opt-in employee Calendar: upstream calendar_service with only the CalDAV
+# provider. List it after storage-api, storage-api/browser-graphql (session
+# verifiers), storage-deps, connections and mail in the same overlay; its
+# patches edit their objects. See README.md for migrations, grants and secrets.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - calendar.yaml
+  - network.yaml
+  - provider-egress.yaml
+configMapGenerator:
+  - name: workspace-gateway-nginx
+    behavior: merge
+    files: [calendar-http.conf]
+  - name: workspace-meeting-routes
+    behavior: merge
+    files: [calendar.conf, calendar-proxy.inc, calendar-public.inc]
+patches:
+  # After Verify and save, workspace-auth registers, checks and removes the
+  # employee's CalDAV account on the calendar service's internal routes.
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-auth}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: auth
+                env:
+                  - {name: CALENDAR_SERVICE_INTERNAL_URL, value: "http://workspace-calendar:8080"}
+                  - name: WORKSPACE_CALENDAR_INTERNAL_API_KEY
+                    valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
+  # DSS's calendar mutation client and its team calendar reads.
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-storage}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - {name: OVERRIDE_CALENDAR_SERVICE_URL, value: "http://workspace-calendar:8080"}
+                  - {name: CALENDAR_TEAM_SHARING_ENABLED, value: "true"}

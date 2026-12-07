@@ -13,7 +13,8 @@ into the fork is in the [upgrade runbook](../../infra/k8s/self-host/upgrade/READ
 3. New tables: `sqlx migrate add` in `crates/macro_db_client/migrations`.
    DSS uses route-all's broad `public` grants; grant a new `public` table to
    its login by name in `storage-api/route-all/release-grants.sql`. A component `grants.sql` is only for
-   private schemas, functions and the room service login.
+   private schemas, functions, the room service login and dedicated logins
+   that never got the public bootstrap (notifications, calendar).
 4. Gateway changes: extend `storage-api/route-all/test_gateway.py` or the
    component's `test_proxy.py`; run them in a Linux container with Nginx.
 5. Put test evidence in the commit message, not in docs.
@@ -45,6 +46,7 @@ after a login database failure before promoting the new employee flow.
 - **Auth**: `git -c core.autocrlf=false archive HEAD:services/workspace-auth | docker build -t workspace-auth:<sha> -`.
 - **Agents**: `git -c core.autocrlf=false archive HEAD | docker build --build-arg CARGO_BUILD_JOBS=<n> -f infra/k8s/self-host/agents/harness.Dockerfile -t workspace-agents:<sha> -`.
 - **Static files, link previews, image proxy**: `git -c core.autocrlf=false archive HEAD | docker build -f infra/k8s/self-host/web/service.Dockerfile --build-arg SERVICE=<static_file_service|unfurl_service|image_proxy_service> -t <workspace-static-files|workspace-unfurl|workspace-image-proxy>:<sha> -`.
+- **Calendar**: `git -c core.autocrlf=false archive HEAD | docker build -f infra/k8s/self-host/web/service.Dockerfile --build-arg SERVICE=calendar_service -t workspace-calendar:<sha> -`. Its migrations and grants are in the [calendar component](../../infra/k8s/self-host/calendar/README.md#enable).
 - **Room service and Lexical**: `sh infra/k8s/self-host/web/package-documents.sh`.
 - **Web**: in a Linux container with `llvm-objcopy`, Rust 1.94, wasm-pack 0.14, just ≥ 1.43
   and bun 1.4.5: `bun install --frozen-lockfile`, then in `apps/web`

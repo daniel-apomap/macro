@@ -62,6 +62,22 @@ if ! git merge --no-ff --no-edit -m "chore(selfhost): merge upstream main into t
 fi
 
 python3 "$checks/preflight.py" "$target" --release "$release" --candidate HEAD
+
+# CalDAV is a third calendar provider. Upstream SQL that lists only the two
+# hosted providers silently skips CalDAV calendars; review each new hit and
+# add 'caldav' (docs/design/selfhost-caldav-calendar.md, provider sweep).
+provider_literals() {
+  { git grep -h -i -E "in \('google', *'outlook'\)" "$1" -- '*.rs' || true; } \
+    | sed 's/^[[:space:]]*//' | sort
+}
+new_literals=$(comm -13 <(provider_literals "$release") <(provider_literals HEAD))
+if [ -n "$new_literals" ]; then
+  echo "New upstream SQL limited to IN ('google','outlook'); include 'caldav' where it applies:" >&2
+  printf '%s\n' "$new_literals" >&2
+  echo "Resolve on $sync_branch before fast-forwarding $fork_branch." >&2
+  exit 1
+fi
+
 cat <<EOF
 
 Merged upstream ${target:0:12} into $sync_branch.

@@ -1,0 +1,160 @@
+# Upstream calendar_service with only the CalDAV provider: the user API, the
+# CalDAV sync loops, the projection relay and the iTIP outbox run in one pod.
+# Settings that are not credentials are in the ConfigMap below.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: workspace-calendar-env}
+data:
+  ENVIRONMENT: prod
+  PORT: "8080"
+  PGSSLMODE: verify-full
+  PGSSLROOTCERT: /trust/ca.crt
+  # SSL_CERT_FILE stays unset: the CalDAV client verifies the providers'
+  # public certificates against the image's system roots, and pointing it at
+  # the database CA would reject them.
+  MACRO_SECRETS_DIRECTORY: /run/workspace-calendar/secrets
+  KAFKA_BROKERS: "workspace-kafka:9092"
+  KAFKA_TRANSPORT: plaintext
+  REDIS_URI: "redis://workspace-dragonfly:6379"
+  # Self-hosted mode (services/calendar_service/src/selfhost.rs).
+  CALENDAR_SYNC_ENABLED: "true"
+  CALENDAR_PROVIDERS: caldav
+  CALENDAR_QUEUE_BACKEND: postgres
+  # The same hosts as provider-egress.yaml and workspace-auth's provider list.
+  CALDAV_ALLOWED_ORIGINS: "https://calendar.zoho.eu,https://dav.mailbox.org"
+  # Who sends invitations: the provider (server) or Macro over the
+  # employee's SMTP (client). Confirm with the release check before changing.
+  CALDAV_SCHEDULING_MODES: "https://calendar.zoho.eu=server,https://dav.mailbox.org=client"
+  CALDAV_POLL_INTERVAL_SECS: "120"
+  CALDAV_SYNC_LOOPS: "2"
+  CALENDAR_TEAM_SHARING_ENABLED: "true"
+  # Pools: 4 for the API and 4 for the CalDAV workers (see README.md).
+  CALENDAR_DB_MAX_CONNECTIONS: "4"
+  CALENDAR_WORKER_DB_MAX_CONNECTIONS: "4"
+  # Google and Outlook stay off: no consumers for their queues.
+  BACKFILL_QUEUE_WORKERS: "0"
+  OUTLOOK_SYNC_ENABLED: "false"
+  OUTLOOK_WRITES_ENABLED: "false"
+  # These values are filenames in the Secret volume, not credentials.
+  JWT_SECRET_KEY: JWT_SECRET_KEY
+  MACRO_API_TOKEN_PUBLIC_KEY: MACRO_API_TOKEN_PUBLIC_KEY
+  AUTHENTICATION_SERVICE_SECRET_KEY: AUTHENTICATION_SERVICE_SECRET_KEY
+  CALDAV_CREDENTIAL_KEYS: CALDAV_CREDENTIAL_KEYS
+  # Private services this pod talks to.
+  OVERRIDE_CONNECTION_GATEWAY_URL: "http://workspace-connection-gateway:8080"
+  OVERRIDE_DOCUMENT_STORAGE_SERVICE_URL: "http://workspace-storage:8080/dss"
+  # The mail service's scheduling route sends client-mode invitations.
+  OVERRIDE_EMAIL_SERVICE_URL: "http://workspace-email:8080"
+  # Keep unported integrations off the network even if a client is built.
+  AWS_EC2_METADATA_DISABLED: "true"
+  AWS_REGION: eu-north-1
+  AWS_ENDPOINT_URL: "http://127.0.0.1:1"
+  AWS_ACCESS_KEY_ID: unused
+  AWS_SECRET_ACCESS_KEY: unused
+  OVERRIDE_AUTH_SERVICE_URL: "http://127.0.0.1:1"
+  OVERRIDE_GOOGLE_CALENDAR_API_URL: "http://127.0.0.1:1"
+  OVERRIDE_GOOGLE_OAUTH_TOKEN_INFO_URL: "http://127.0.0.1:1"
+  OVERRIDE_MICROSOFT_GRAPH_URL: "http://127.0.0.1:1"
+  OVERRIDE_CALENDAR_SERVICE_URL: "http://127.0.0.1:1"
+  OVERRIDE_NOTIFICATION_SERVICE_URL: "http://127.0.0.1:1"
+  OVERRIDE_SEARCH_PROCESSING_SERVICE_URL: "http://127.0.0.1:1"
+  OVERRIDE_AGENT_HARNESS_SERVICE_URL: "http://127.0.0.1:1"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workspace-calendar
+  labels: {app: workspace-calendar}
+spec:
+  # The installation sets 1 after pinning a verified image digest. Sync work
+  # is leased in Postgres, so a rollout briefly running two is safe.
+  replicas: 0
+  selector: {matchLabels: {app: workspace-calendar}}
+  template:
+    metadata:
+      labels: {app: workspace-calendar}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: calendar
+          # The installation must replace this reference with a verified digest.
+          image: registry.invalid/workspace-calendar:build-required
+          imagePullPolicy: Always
+          envFrom: [{configMapRef: {name: workspace-calendar-env}}]
+          env:
+            - name: ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
+            - name: AUDIENCE
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: WORKSPACE_JWT_AUDIENCE}}
+            - name: MACRO_API_TOKEN_ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
+            # Booking links and in-app links use the public origin.
+            - {name: SCHEDULING_PUBLIC_ORIGIN, value: "$(ISSUER)"}
+            - {name: OVERRIDE_APP_SERVICE_URL, value: "$(ISSUER)"}
+            # The domain part of event UIDs Macro mints: the installation's
+            # public host name, fixed for the life of the installation.
+            - name: CALDAV_UID_DOMAIN
+              valueFrom: {secretKeyRef: {name: workspace-calendar-config, key: CALDAV_UID_DOMAIN}}
+            # Shared with DSS, the connection gateway, the email service and
+            # workspace-auth: internal calls in every direction.
+            - name: INTERNAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
+            - name: MACRO_DB_URL
+              valueFrom: {secretKeyRef: {name: workspace-calendar-config, key: DATABASE_URL}}
+          ports: [{name: http, containerPort: 8080}]
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 2
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: ca, mountPath: /trust, readOnly: true}
+            - {name: secrets, mountPath: /run/workspace-calendar/secrets, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: ca
+          configMap:
+            name: workspace-ca
+            items: [{key: ca.crt, path: ca.crt}]
+        - name: tmp
+          emptyDir: {sizeLimit: 16Mi}
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: workspace-auth-config
+                  items: [{key: WORKSPACE_JWT_SECRET, path: JWT_SECRET_KEY}]
+              - secret:
+                  name: workspace-storage-secrets
+                  items:
+                    - {key: MACRO_API_TOKEN_PUBLIC_KEY, path: MACRO_API_TOKEN_PUBLIC_KEY}
+                    # Unused placeholder: no authentication service is composed
+                    # without Google or Outlook; the binary only reads it.
+                    - {key: AUTHENTICATION_SERVICE_SECRET_KEY, path: AUTHENTICATION_SERVICE_SECRET_KEY}
+              # {"current":1,"keys":{"1":"<32 random bytes, base64>"}}, its own
+              # key, never the mail key.
+              - secret:
+                  name: workspace-calendar-secrets
+                  items: [{key: CALDAV_CREDENTIAL_KEYS, path: CALDAV_CREDENTIAL_KEYS}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: workspace-calendar
+  labels: {app: workspace-calendar}
+spec:
+  type: ClusterIP
+  selector: {app: workspace-calendar}
+  ports: [{name: http, port: 8080, targetPort: http}]

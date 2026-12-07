@@ -1,0 +1,114 @@
+# Default deny for the calendar pod, then one additive policy per peer. The
+# installation adds database egress (see README); the provider CalDAV servers
+# are in provider-egress.yaml.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-calendar}
+spec:
+  podSelector: {matchLabels: {app: workspace-calendar}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # The gateway (browsers under /calendar), DSS (its calendar mutation
+    # client) and workspace-auth (the internal CalDAV account routes).
+    - from:
+        - podSelector: {matchLabels: {app: workspace-gateway}}
+        - podSelector: {matchLabels: {app: workspace-storage}}
+        - podSelector: {matchLabels: {app: workspace-auth}}
+      ports: [{protocol: TCP, port: 8080}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-dragonfly}}}]
+      ports: [{protocol: TCP, port: 6379}]
+    - to: [{podSelector: {matchLabels: {app: workspace-kafka}}}]
+      ports: [{protocol: TCP, port: 9092}]
+    - to: [{podSelector: {matchLabels: {app: workspace-connection-gateway}}}]
+      ports: [{protocol: TCP, port: 8080}]
+    # Meeting links for events.
+    - to: [{podSelector: {matchLabels: {app: workspace-storage}}}]
+      ports: [{protocol: TCP, port: 8080}]
+    # Client-mode invitations over the employee's SMTP.
+    - to: [{podSelector: {matchLabels: {app: workspace-email}}}]
+      ports: [{protocol: TCP, port: 8080}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchExpressions: [{key: k8s-app, operator: In, values: [kube-dns, coredns]}]}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-gateway-calendar-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-gateway}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-calendar}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-storage-calendar-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-storage}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-calendar}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-auth-calendar-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-auth}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-calendar}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-dragonfly-calendar-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-dragonfly}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-calendar}}}]
+      ports: [{protocol: TCP, port: 6379}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-kafka-calendar-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-kafka}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-calendar}}}]
+      ports: [{protocol: TCP, port: 9092}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-connection-gateway-calendar-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-connection-gateway}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-calendar}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-storage-calendar-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-storage}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-calendar}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-email-calendar-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-email}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-calendar}}}]
+      ports: [{protocol: TCP, port: 8080}]
