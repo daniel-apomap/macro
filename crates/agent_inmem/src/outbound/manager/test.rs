@@ -188,6 +188,7 @@ fn facts(id: AgentSessionId) -> SessionFacts {
     SessionFacts {
         billing: Default::default(),
         delivery: crate::domain::engine::ReplyDelivery::Streamed,
+        routine: false,
         id,
         owner: Owner::User(owner()),
         model: "anthropic/claude-sonnet-5-5".to_owned(),

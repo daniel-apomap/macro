@@ -43,6 +43,9 @@ pub struct SessionFacts {
     pub billing: agent_session::domain::model::SessionBilling,
     /// How the session's replies reach their reader.
     pub delivery: ReplyDelivery,
+    /// Whether the session runs a routine: a routine's run or the hidden
+    /// session drafting one. Its turns take a workspace's routine effort.
+    pub routine: bool,
     /// Model id stamped on the session row.
     pub model: String,
     /// The bot's display name and `@` handle, folded into every turn's
@@ -231,6 +234,7 @@ impl InMemAgentManager {
             owner: facts.owner,
             feature: crate::domain::admission::session_feature(facts.billing),
             delivery: facts.delivery,
+            routine: facts.routine,
             engine: Arc::clone(&self.engine),
             funding: self.funding.clone(),
             model_access: Arc::clone(&self.model_access),

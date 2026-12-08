@@ -1,5 +1,5 @@
 //! The models a self-hosted workspace's owners and admins enabled, and the
-//! reasoning effort each runs at by default, read from
+//! reasoning effort each runs at by default and in routines, read from
 //! `workspace_ai.model_policy` for the in-memory agent's model access.
 //!
 //! workspace-auth writes the table (Settings → AI models). Every model check
@@ -50,12 +50,13 @@ impl PgWorkspaceModels {
 
     /// The stored policy, narrowed to the models the catalog still lists.
     /// No row, or a default the catalog dropped, is `NotConfigured`; only a
-    /// failed read is `Err`. A default effort that is not an effort, or not
-    /// one its model takes, is left out.
+    /// failed read is `Err`. A default or routine effort that is not an
+    /// effort, or not one its model takes, is left out.
     async fn read(&self) -> Result<Result<ModelAccess, ModelAccessError>, ModelAccessError> {
         let row = sqlx::query!(
             r#"SELECT allowed_models, default_model,
-                      default_efforts AS "default_efforts: Json<HashMap<String, String>>"
+                      default_efforts AS "default_efforts: Json<HashMap<String, String>>",
+                      routine_efforts AS "routine_efforts: Json<HashMap<String, String>>"
                FROM workspace_ai.model_policy
                WHERE singleton"#
         )
@@ -80,14 +81,18 @@ impl PgWorkspaceModels {
             );
             return Ok(Err(ModelAccessError::NotConfigured));
         };
-        let efforts = row
-            .default_efforts
-            .0
-            .into_iter()
-            .filter_map(|(model, effort)| Some((model, effort.parse::<ReasoningEffort>().ok()?)));
-        let models = models.with_default_efforts(efforts);
+        let models = models
+            .with_default_efforts(efforts(row.default_efforts.0))
+            .with_routine_efforts(efforts(row.routine_efforts.0));
         Ok(Ok(ModelAccess::Workspace(Arc::new(models))))
     }
+}
+
+/// The stored efforts by model, without values that are not an effort.
+fn efforts(stored: HashMap<String, String>) -> impl Iterator<Item = (String, ReasoningEffort)> {
+    stored
+        .into_iter()
+        .filter_map(|(model, effort)| Some((model, effort.parse::<ReasoningEffort>().ok()?)))
 }
 
 #[async_trait]

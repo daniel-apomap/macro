@@ -194,24 +194,72 @@ fn a_workspace_default_effort_applies_only_while_the_session_chose_none() {
     let session = SessionModels::new(ModelAccess::Workspace(Arc::new(models)), None);
 
     assert_eq!(
-        session.effort(large, ReasoningEffort::Default),
+        session.effort(large, ReasoningEffort::Default, false),
         ReasoningEffort::Low
     );
     assert_eq!(
-        session.effort(large, ReasoningEffort::High),
+        session.effort(large, ReasoningEffort::High, false),
         ReasoningEffort::High,
         "the chat's own choice wins"
     );
     assert_eq!(
-        session.effort(flash, ReasoningEffort::Default),
+        session.effort(flash, ReasoningEffort::Default, false),
         ReasoningEffort::Default
     );
     assert_eq!(
-        session.effort(glm, ReasoningEffort::Default),
+        session.effort(glm, ReasoningEffort::Default, false),
         ReasoningEffort::Default
     );
     assert_eq!(
-        SessionModels::new(ModelAccess::Paid, None).effort(large, ReasoningEffort::Default),
+        SessionModels::new(ModelAccess::Paid, None).effort(
+            large,
+            ReasoningEffort::Default,
+            true
+        ),
         ReasoningEffort::Default
+    );
+}
+
+#[test]
+fn routine_turns_prefer_the_routine_effort_then_the_default_effort() {
+    let large = "mistral/mistral-large-4-0";
+    let flash = "mistral/deepseek-v4-1-flash-1017";
+    let glm = "mistral/zai-glm-5-3-flash";
+    let allowed = vec![large.to_owned(), flash.to_owned(), glm.to_owned()];
+    let models = WorkspaceModels::new(allowed, large.to_owned())
+        .unwrap()
+        .with_default_efforts([
+            (large.to_owned(), ReasoningEffort::Low),
+            (flash.to_owned(), ReasoningEffort::High),
+        ])
+        .with_routine_efforts([
+            (large.to_owned(), ReasoningEffort::Medium),
+            // GLM takes no `medium`: ignored, so GLM stays on its provider's.
+            (glm.to_owned(), ReasoningEffort::Medium),
+        ]);
+    let session = SessionModels::new(ModelAccess::Workspace(Arc::new(models)), None);
+
+    // A chat's own choice wins over both workspace efforts.
+    assert_eq!(
+        session.effort(large, ReasoningEffort::High, true),
+        ReasoningEffort::High
+    );
+    // A routine takes its routine effort, else the default effort.
+    assert_eq!(
+        session.effort(large, ReasoningEffort::Default, true),
+        ReasoningEffort::Medium
+    );
+    assert_eq!(
+        session.effort(flash, ReasoningEffort::Default, true),
+        ReasoningEffort::High
+    );
+    assert_eq!(
+        session.effort(glm, ReasoningEffort::Default, true),
+        ReasoningEffort::Default
+    );
+    // Any other session ignores the routine effort.
+    assert_eq!(
+        session.effort(large, ReasoningEffort::Default, false),
+        ReasoningEffort::Low
     );
 }

@@ -404,3 +404,25 @@ fn only_a_background_session_with_instructions_goes_unread() {
     session.visibility = agent_session::domain::model::SessionVisibility::Listed;
     assert_eq!(reply_delivery(&session), ReplyDelivery::Streamed);
 }
+
+/// A routine's run and the unseen session drafting a routine take the
+/// workspace's routine effort; a chat, even one opened in the background,
+/// does not.
+#[test]
+fn routine_runs_and_drafts_run_a_routine() {
+    let owner = macro_user_id::user_id::MacroUserIdStr::parse_from_str("macro|someone@example.com")
+        .expect("a user id");
+    let mut session = test_agent_session(AgentSessionId::new());
+    session.owner_id = model_owner::Owner::User(owner.clone());
+    session.source = agent_session::domain::model::SessionSource::User;
+    session.visibility = agent_session::domain::model::SessionVisibility::Hidden;
+    session.origin = trigger_context::TriggerOrigin::Requested { by: owner };
+    assert!(!runs_a_routine(&session, reply_delivery(&session)));
+
+    session.instructions = Some("Draft a routine".to_owned());
+    assert!(runs_a_routine(&session, reply_delivery(&session)));
+
+    session.instructions = None;
+    session.source = agent_session::domain::model::SessionSource::Routine;
+    assert!(runs_a_routine(&session, reply_delivery(&session)));
+}

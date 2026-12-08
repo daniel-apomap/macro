@@ -46,4 +46,4 @@ ACP shapes → `crates/agent_runtime_protocol`; the session entity → `crates/a
 
 ## Self-hosted profile
 
-`ModelAccess::Workspace` uses the enabled model list and default written by workspace admins, in place of hosted plan-based selection. Its per-model default effort applies in `run_turn` to every turn whose session effort is `Default`.
+`ModelAccess::Workspace` uses the enabled model list and default written by workspace admins, in place of hosted plan-based selection. Its per-model efforts apply in `run_turn` to every turn whose session effort is `Default`: a routine's session (`SessionFacts::routine`, a run or an unseen draft) takes the routine effort first, then the default effort.

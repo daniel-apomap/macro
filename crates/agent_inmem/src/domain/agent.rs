@@ -153,6 +153,9 @@ pub struct AgentState {
     pub feature: ai_usage::AiFeature,
     /// How the session's replies reach their reader.
     pub delivery: ReplyDelivery,
+    /// Whether the session runs a routine (a run or its draft), whose turns
+    /// take a workspace's routine effort.
+    pub routine: bool,
     /// Runs the actual turns.
     pub engine: Arc<dyn TurnEngine>,
     /// What every provider-backed turn runs on, including direct ACP
@@ -1144,9 +1147,10 @@ async fn run_turn(
     if !access.allows(&model) {
         return Err(model_access_error(access.refusal()));
     }
-    // A chat that left its effort at Default runs at the workspace's default
-    // for the model, where its owners and admins set one.
-    let reasoning_effort = access.effort(&model, reasoning_effort);
+    // A chat that left its effort at Default runs at the workspace's effort
+    // for the model, where its owners and admins set one: the routine effort
+    // first for a routine's session, then the default effort.
+    let reasoning_effort = access.effort(&model, reasoning_effort, state.routine);
     // Check the full history as well: changing models must not send earlier
     // images to a text-only provider or silently discard what the user attached.
     if super::models::supports_images(&model) == Some(false)

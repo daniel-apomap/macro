@@ -22,7 +22,9 @@ use agent_runtime_protocol::domain::connection::ServerChannel;
 use agent_runtime_protocol::domain::ports::{Transport, TransportError, TransportSender};
 use agent_runtime_protocol::domain::schema::v0::{ToRuntimeMessage, ToServerMessage};
 use agent_session::domain::error::AgentSessionError;
-use agent_session::domain::model::{AgentSession, AgentSessionId, SandboxSize, SessionManagement};
+use agent_session::domain::model::{
+    AgentSession, AgentSessionId, SandboxSize, SessionManagement, SessionSource,
+};
 use agent_session::domain::service::AgentSessionService;
 
 #[cfg(test)]
@@ -101,6 +103,13 @@ fn reply_delivery(row: &AgentSession) -> ReplyDelivery {
     }
 }
 
+/// Whether an in-process session runs a routine, so its turns take the
+/// workspace's routine effort: a routine's run, or the unseen session that
+/// drafts a routine.
+fn runs_a_routine(row: &AgentSession, delivery: ReplyDelivery) -> bool {
+    row.source == SessionSource::Routine || delivery == ReplyDelivery::Unseen
+}
+
 #[derive(Debug)]
 enum Route {
     Sandbox,
@@ -153,11 +162,13 @@ where
                 .await
                 .map_err(HarnessError::Session)?;
             let delivery = reply_delivery(&row);
+            let routine = runs_a_routine(&row, delivery);
             return Ok(Route::InMem(Box::new(SessionFacts {
                 id: session,
                 owner: row.owner_id,
                 billing,
                 delivery,
+                routine,
                 model: row.model,
                 identity: Some(AgentIdentity {
                     bot: row.bot_id,

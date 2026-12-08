@@ -66,20 +66,48 @@ async fn chats_default_to_the_workspace_effort_for_their_model(db: PgPool) {
     let access = PgWorkspaceModels::new(db).access(&owner()).await.unwrap();
 
     assert_eq!(
-        access.effort(LARGE, ReasoningEffort::Default),
+        access.effort(LARGE, ReasoningEffort::Default, false),
         ReasoningEffort::Low
     );
     assert_eq!(
-        access.effort(LARGE, ReasoningEffort::High),
+        access.effort(LARGE, ReasoningEffort::High, false),
         ReasoningEffort::High
     );
     assert_eq!(
-        access.effort(FLASH, ReasoningEffort::Default),
+        access.effort(FLASH, ReasoningEffort::Default, false),
         ReasoningEffort::Default
     );
     assert_eq!(
-        access.effort(GLM, ReasoningEffort::Default),
+        access.effort(GLM, ReasoningEffort::Default, false),
         ReasoningEffort::Default
+    );
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn routine_turns_take_the_routine_effort_before_the_default_effort(db: PgPool) {
+    choose(&db, &[LARGE, FLASH], LARGE).await;
+    sqlx::query(
+        "UPDATE workspace_ai.model_policy SET default_efforts = $1, routine_efforts = $2",
+    )
+    .bind(Json(serde_json::json!({LARGE: "low", FLASH: "high"})))
+    .bind(Json(serde_json::json!({LARGE: "medium"})))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let access = PgWorkspaceModels::new(db).access(&owner()).await.unwrap();
+
+    assert_eq!(
+        access.effort(LARGE, ReasoningEffort::Default, true),
+        ReasoningEffort::Medium
+    );
+    assert_eq!(
+        access.effort(FLASH, ReasoningEffort::Default, true),
+        ReasoningEffort::High
+    );
+    assert_eq!(
+        access.effort(LARGE, ReasoningEffort::Default, false),
+        ReasoningEffort::Low
     );
 }
 

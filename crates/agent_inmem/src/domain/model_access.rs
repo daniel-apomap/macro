@@ -25,12 +25,15 @@ pub enum ModelAccess {
 
 /// The models a self-hosted workspace's owners and admins enabled, the one
 /// new conversations start on, and the reasoning effort turns on a model run
-/// at when the session chose none.
+/// at when the session chose none: one for conversations (the Macro agent,
+/// chats, a member's own agents) and one for routines, which falls back to
+/// the first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceModels {
     allowed: Vec<String>,
     default: String,
     default_efforts: HashMap<String, ReasoningEffort>,
+    routine_efforts: HashMap<String, ReasoningEffort>,
 }
 
 impl WorkspaceModels {
@@ -42,6 +45,7 @@ impl WorkspaceModels {
             allowed,
             default,
             default_efforts: HashMap::new(),
+            routine_efforts: HashMap::new(),
         })
     }
 
@@ -52,19 +56,42 @@ impl WorkspaceModels {
         mut self,
         efforts: impl IntoIterator<Item = (String, ReasoningEffort)>,
     ) -> Self {
-        let default_efforts: HashMap<_, _> = efforts
-            .into_iter()
-            .filter(|(model, effort)| self.allows(model) && effort.explicit_for(model).is_some())
-            .collect();
-        self.default_efforts = default_efforts;
+        self.default_efforts = self.fitting(efforts);
         self
     }
 
-    /// The effort turns on `model` run at when the session chose none: the
-    /// workspace's default for it, or `Default` for the provider's.
+    /// The workspace's effort for routine turns on each model in `efforts`,
+    /// kept like [`Self::with_default_efforts`].
     #[must_use]
-    pub fn default_effort(&self, model: &str) -> ReasoningEffort {
-        self.default_efforts.get(model).copied().unwrap_or_default()
+    pub fn with_routine_efforts(
+        mut self,
+        efforts: impl IntoIterator<Item = (String, ReasoningEffort)>,
+    ) -> Self {
+        self.routine_efforts = self.fitting(efforts);
+        self
+    }
+
+    /// The efforts of allowed models that the model takes.
+    fn fitting(
+        &self,
+        efforts: impl IntoIterator<Item = (String, ReasoningEffort)>,
+    ) -> HashMap<String, ReasoningEffort> {
+        efforts
+            .into_iter()
+            .filter(|(model, effort)| self.allows(model) && effort.explicit_for(model).is_some())
+            .collect()
+    }
+
+    /// The effort turns on `model` run at when the session chose none: for a
+    /// routine's session the workspace's routine effort for it, else its
+    /// default effort for it, else `Default` for the provider's.
+    #[must_use]
+    pub fn default_effort(&self, model: &str, routine: bool) -> ReasoningEffort {
+        let routine_effort = routine.then(|| self.routine_efforts.get(model)).flatten();
+        routine_effort
+            .or_else(|| self.default_efforts.get(model))
+            .copied()
+            .unwrap_or_default()
     }
 
     /// Whether members may run `model`.
@@ -115,12 +142,13 @@ impl ModelAccess {
     }
 
     /// The effort a turn on `model` runs at: the session's `chosen` one, or,
-    /// while that is `Default`, a workspace's default for the model.
+    /// while that is `Default`, a workspace's default for the model (its
+    /// routine effort first when the session runs a routine).
     #[must_use]
-    pub fn effort(&self, model: &str, chosen: ReasoningEffort) -> ReasoningEffort {
+    pub fn effort(&self, model: &str, chosen: ReasoningEffort, routine: bool) -> ReasoningEffort {
         match self {
             Self::Workspace(models) if chosen == ReasoningEffort::Default => {
-                models.default_effort(model)
+                models.default_effort(model, routine)
             }
             Self::Free | Self::Paid | Self::Workspace(_) => chosen,
         }
@@ -211,8 +239,8 @@ impl SessionModels {
 
     /// The effort a turn on `model` runs at (see [`ModelAccess::effort`]).
     #[must_use]
-    pub fn effort(&self, model: &str, chosen: ReasoningEffort) -> ReasoningEffort {
-        self.access.effort(model, chosen)
+    pub fn effort(&self, model: &str, chosen: ReasoningEffort, routine: bool) -> ReasoningEffort {
+        self.access.effort(model, chosen, routine)
     }
 
     /// Why a model the session may not run is refused.
