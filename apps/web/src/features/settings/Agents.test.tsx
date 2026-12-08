@@ -252,6 +252,10 @@ vi.mock('@core/context/user', () => ({
   useUserId: () => () => agentMocks.currentUserId,
 }));
 
+vi.mock('@app/features/workspace-ai-models/use-default-agent-model', () => ({
+  useDefaultAgentModel: () => () => 'anthropic/claude-sonnet-5-5',
+}));
+
 vi.mock('@core/component/Toast/Toast', () => ({
   toast: {
     success: agentMocks.toastSuccess,

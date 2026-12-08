@@ -139,22 +139,23 @@ describe('CalendarGrid options', () => {
     // A pane resize rebuilds the settings object on every width change.
     const [width, setWidth] = createSignal(900);
     const [narrow, setNarrow] = createSignal(false);
+    const settings = () => {
+      width();
+      return {
+        initialView: 'dayGridMonth' as const,
+        showWeekends: true,
+        weekStartsOn: 1 as const,
+        timeFormat: '24-hour' as const,
+        useNarrowDayHeaders: narrow(),
+        useNarrowEventContent: false,
+      };
+    };
     render(() => (
       <CalendarGrid
         initialDate={new Date(2026, 11, 8)}
         events={[]}
         eventsById={new Map()}
-        get settings() {
-          width();
-          return {
-            initialView: 'dayGridMonth' as const,
-            showWeekends: true,
-            weekStartsOn: 1 as const,
-            timeFormat: '24-hour' as const,
-            useNarrowDayHeaders: narrow(),
-            useNarrowEventContent: false,
-          };
-        }}
+        settings={settings()}
         selection={{ color: 'blue' }}
       />
     ));
