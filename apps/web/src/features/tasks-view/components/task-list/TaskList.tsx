@@ -21,6 +21,7 @@ import {
 import { useGlobalNotificationSource } from '@components/app/GlobalAppState';
 import { SwipableRowProvider } from '@components/app/mobile/SwipableRow';
 import { useSplitPanelOrThrow } from '@components/app/split-layout/layoutUtils';
+import { CustomScrollbar } from '@core/component/CustomScrollbar';
 import { HotkeyTags } from '@core/hotkey/constants';
 import { registerHotkey } from '@core/hotkey/hotkeys';
 import { isMobile } from '@core/mobile/isMobile';
@@ -787,6 +788,13 @@ export function TaskList(props: TaskListProps) {
             </Show>
           </ListLayoutProvider>
         </div>
+        {/* The app hides native scrollbars; a list with its own scroller draws
+            the shared one, as Soup lists do. A host scroller owns its bar. */}
+        <CustomScrollbar
+          scrollContainer={viewport}
+          enabled={!props.scrollContainer}
+          watchContent
+        />
       </div>
     </MaybeSoupEntityActionDrawerManager>
   );
