@@ -178,4 +178,5 @@ upstream's harness with every model call on Mistral. It refuses a model the
 workspace did not enable and never falls back to another provider. Internal
 calls (titles, summaries, compaction, database questions) use the component's
 fast and smart tier models. Routines follow the same policy; only scheduled
-and manual runs fire.
+and manual runs fire. With `MISTRAL_WEB_SEARCH` set, `WebSearch` runs on
+Mistral's built-in search for every model; `WebFetch` is refused.

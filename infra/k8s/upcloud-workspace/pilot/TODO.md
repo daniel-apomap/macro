@@ -70,8 +70,9 @@ Use the existing screens as the release check:
   [upstream feature switches](../../../../docs/agent-guide/self-hosted.md#workspace-feature-flags)
   are not offered in Settings.
 - **Agents and notifications:** manual and scheduled routines work; event
-  triggers, routine templates and suggestions, web search, prompt image
-  attachments and agent-finished notifications do not.
+  triggers, routine templates and suggestions, web page fetching, prompt
+  image attachments and agent-finished notifications do not. Web search runs
+  on Mistral (`MISTRAL_WEB_SEARCH`) once an image with it is deployed.
   [In-app notifications](../../self-host/notifications/README.md) have no mail
   digests, mobile push or replay after a missed live update.
 - **Identity and calls:** no directory sync, domain auto-join,
