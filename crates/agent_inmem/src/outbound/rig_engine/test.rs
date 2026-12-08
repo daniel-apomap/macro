@@ -341,6 +341,15 @@ fn an_unseen_turn_runs_at_low_effort_where_its_model_takes_one() {
         unseen_effort(true, "some/model", ReasoningEffort::default()),
         ReasoningEffort::default()
     );
+    // Mistral's models run unseen turns at their own default.
+    assert_eq!(
+        unseen_effort(
+            true,
+            "mistral/deepseek-v4-1-flash-1017",
+            ReasoningEffort::default()
+        ),
+        ReasoningEffort::default()
+    );
 }
 
 /// A named agent is told who it is before its instructions, even when it

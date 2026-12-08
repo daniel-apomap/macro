@@ -1260,7 +1260,8 @@ fn stated(instructions: Option<&str>) -> Option<&str> {
 /// The effort a turn runs at. Someone waits on an unseen turn (a routine
 /// draft) and its opener wrote out what the work needs, so it runs at low
 /// effort where its model takes one, unless the session or its workspace
-/// chose an effort.
+/// chose an effort. Mistral's models keep their own default: `low` turns
+/// reasoning off on some and on on others, so it is no cheaper setting there.
 fn unseen_effort(
     unseen: bool,
     model: &str,
@@ -1269,6 +1270,7 @@ fn unseen_effort(
     let low = agent::ReasoningEffort::Low;
     if unseen
         && effort == agent::ReasoningEffort::Default
+        && !model.starts_with("mistral/")
         && agent::ReasoningEffort::supported(model).contains(&low)
     {
         low
