@@ -75,6 +75,7 @@ apply. There is no mobile push or email digest.
 
    The pods also read `workspace-auth-config` (JWT secret, issuer,
    audience), `workspace-storage-config` (`INTERNAL_API_KEY`,
+   `DOCUMENT_STORAGE_SERVICE_AUTH_KEY` for calls to DSS,
    `MACRO_API_TOKEN_ISSUER`) and `workspace-storage-secrets` (token public
    key and two unused placeholder files). Keep `IMAP_CREDENTIAL_KEYS` with the
    database recovery material: without it saved mailbox passwords cannot be

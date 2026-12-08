@@ -447,7 +447,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let dss_client = DocumentStorageServiceClient::new(
-        config.internal_api_key.to_string(),
+        config.document_storage_key().to_owned(),
         DocumentStorageServiceUrl::new()?.to_string(),
     );
 

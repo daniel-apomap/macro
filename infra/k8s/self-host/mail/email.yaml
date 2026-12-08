@@ -117,6 +117,9 @@ spec:
             # derived attachment URL signing key.
             - name: INTERNAL_API_KEY
               valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
+            # DSS checks its internal routes against its own key.
+            - name: DOCUMENT_STORAGE_SERVICE_AUTH_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: DOCUMENT_STORAGE_SERVICE_AUTH_KEY}}
             - name: MACRO_API_TOKEN_ISSUER
               valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
             - name: MACRO_DB_URL
@@ -223,6 +226,9 @@ spec:
             # derived attachment URL signing key.
             - name: INTERNAL_API_KEY
               valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
+            # DSS checks its internal routes against its own key.
+            - name: DOCUMENT_STORAGE_SERVICE_AUTH_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: DOCUMENT_STORAGE_SERVICE_AUTH_KEY}}
             - name: MACRO_API_TOKEN_ISSUER
               valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
             - name: MACRO_DB_URL
