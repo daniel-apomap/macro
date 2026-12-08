@@ -8,6 +8,7 @@ import {
 } from './access-session.mjs';
 import { workspaceFeatureKeys } from './features.mjs';
 import { verifyEmployeeConnection } from './employee-connections.mjs';
+import { invitationLimiter } from './employees.mjs';
 import { jsonObject, reply, RequestError } from './http.mjs';
 import { workspaceProfile } from './profile.mjs';
 import { settingsRoute } from './settings.mjs';
@@ -67,6 +68,7 @@ export function workspaceAuth(config) {
   const features = workspaceFeatureKeys(config.featureProfiles);
   const auth = betterAuth(authOptions(config));
   const access = workspaceAccess(config);
+  const invitations = invitationLimiter({ now: config.invitationClock });
 
   function postToProvider(path, req, peer, body) {
     const headers = new Headers({
@@ -232,6 +234,8 @@ export function workspaceAuth(config) {
           disconnectMail: config.disconnectMail,
           features,
           deliverInvite: config.deliverInvite,
+          deliverEmployeeInvitation: config.deliverEmployeeInvitation,
+          invitations,
         });
         return reply(status, body, res.headers.getSetCookie());
       } catch (error) {

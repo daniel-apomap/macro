@@ -82,8 +82,8 @@ Run from `apps/web` unless noted (`bun` is the package manager and runner):
 
 Self-hosted Vite mode uses the serving origin, Better Auth OTP and the packaged call backgrounds. See [the self-hosted web guide](../../docs/agent-guide/self-hosted.md) for flags, channels and search.
 
-- Keep roster CRM choices per invitee and off by default; existing members use
-  the upstream member access switch.
+- Members has no team invitation: Create employee sets CRM access and emails
+  the sign-in invitation; existing members use the member access switch.
 - Keep employee mail and calendar credentials in the submitting form only.
   Never persist them in query caches, browser storage or telemetry; edits
   send fresh secrets.

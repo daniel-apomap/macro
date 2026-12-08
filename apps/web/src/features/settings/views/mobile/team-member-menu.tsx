@@ -2,6 +2,7 @@ import { t } from '@app/lib/i18n';
 import { MobileDrawer } from '@components/app/mobile/MobileDrawer';
 import CheckIcon from '@icon/system/regular/check.svg';
 import DotsThreeIcon from '@icon/system/regular/dots-three.svg';
+import PaperPlaneTiltIcon from '@icon/system/regular/paper-plane-tilt.svg';
 import PlugsIcon from '@icon/system/regular/plugs.svg';
 import TrashIcon from '@icon/system/regular/trash.svg';
 import WaveformIcon from '@icon/system/regular/waveform.svg';
@@ -129,8 +130,9 @@ function Choices(props: {
 }
 
 /**
- * A person's seat plan, role, CRM access and Remove in a sheet. Choosing a
- * plan or role, or Remove, closes it; the CRM switch changes in place.
+ * A person's seat plan, role, CRM access, invitation resend and Remove in a
+ * sheet. Choosing a plan or role, a resend or Remove closes it; the CRM
+ * switch changes in place.
  */
 export function TeamMemberMenu(props: TeamMemberMenuProps) {
   const [open, setOpen] = createSignal(false);
@@ -226,6 +228,19 @@ export function TeamMemberMenu(props: TeamMemberMenuProps) {
             <p class="text-xs text-ink-muted">{t('crm.memberAccessAlways')}</p>
           </Show>
         </MobileDrawer.Section>
+      </Show>
+      <Show when={props.onResendInvitation}>
+        {(resend) => (
+          <MobileDrawer.Section>
+            <MobileDrawer.Item
+              disabled={props.resendInvitationPending}
+              onClick={() => choose(resend())}
+            >
+              <PaperPlaneTiltIcon class="size-4 shrink-0" />
+              {t('workspaceAdmin.resendInvitation')}
+            </MobileDrawer.Item>
+          </MobileDrawer.Section>
+        )}
       </Show>
       <MobileDrawer.Section>
         <MobileDrawer.Item

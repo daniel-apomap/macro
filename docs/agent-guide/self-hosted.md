@@ -40,13 +40,15 @@ people filters. A complete email can also be entered manually in fields that
 allow it; that alone does not mean someone is on the roster. A list restricted
 to existing participants is not a company directory.
 
-Use **Invite employee** for an existing workspace login to choose CRM
-access beside each address. Leave it unchecked for a member without Customers.
-Other invitation entry points default to no CRM access. When the employee
-accepts, their membership starts with the selected permission. Use the
-member's menu or **Settings → CRM** to change it later. Owners and admins
-always have access. Inviting an address does not create a login, mailbox or
-calendar. Removing a member is not workspace offboarding.
+This build has no **Invite employee** button or team invitation dialog.
+**Create employee** chooses CRM access, creates the login and emails the
+employee an invitation (German for a German team, else English) with the
+sign-in link, their sign-in address and a note that they sign in with an
+emailed one-time code. If that email fails, the employee still exists and a
+warning offers **Resend invitation**; the same action is in the member's ⋯
+menu, at most once a minute per employee. Use the member's menu or
+**Settings → CRM** to change CRM access later. Owners and admins always have
+access. Removing a member is not workspace offboarding.
 
 Members sign in with [email codes](login.md); there is no external sign-in.
 [Calls and meeting links](calls.md) run in DSS; guests can join standalone

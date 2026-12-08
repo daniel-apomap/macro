@@ -16,7 +16,94 @@ import {
 } from './invitations.mjs';
 import { transaction } from './macrodb.mjs';
 import { enroll, primaryProfile } from './profile.mjs';
+import { employeeInvitation, invitationLanguage } from './smtp.mjs';
 import { lockAdminTeam } from './team.mjs';
+
+// Bounds memory if many targets are invited within one interval.
+const maxTrackedInvitations = 1000;
+
+// At most one invitation per employee and interval from each auth pod, so a
+// repeated click or retry cannot flood an inbox. A failed send frees the slot
+// so the admin can retry at once. The relay's own quota stays the backstop.
+export function invitationLimiter({ interval = 60_000, now = Date.now } = {}) {
+  const sent = new Map();
+  return {
+    take(key) {
+      const time = now();
+      for (const [entry, at] of sent)
+        if (time - at >= interval) sent.delete(entry);
+      if (sent.has(key) || sent.size >= maxTrackedInvitations) return false;
+      sent.set(key, time);
+      return true;
+    },
+    release(key) {
+      sent.delete(key);
+    },
+  };
+}
+
+// The team, the inviting admin and the employee's first name, read after
+// the membership has committed. Imported placeholder names read as absent.
+async function invitationFields(ctx, teamId, email) {
+  const {
+    rows: [row],
+  } = await ctx.reader.query(
+    `SELECT t.name AS team, t.language AS team_language,
+            actor.language AS actor_language,
+            NULLIF(actor_info.first_name, 'N/A') AS actor_first,
+            NULLIF(actor_info.last_name, 'N/A') AS actor_last,
+            NULLIF(target_info.first_name, 'N/A') AS first_name
+     FROM team t
+     JOIN "User" actor ON actor.id = $2
+     LEFT JOIN macro_user_info actor_info ON actor_info.macro_user_id = actor.macro_user_id
+     LEFT JOIN "User" target ON target.id = $3
+     LEFT JOIN macro_user_info target_info ON target_info.macro_user_id = target.macro_user_id
+     WHERE t.id = $1`,
+    [teamId, ctx.profile.id, `macro|${email}`]
+  );
+  if (!row) throw new Error('Invitation team not found');
+  const inviter =
+    [row.actor_first, row.actor_last]
+      .map((part) => part?.trim())
+      .filter(Boolean)
+      .join(' ') || ctx.profile.email;
+  return {
+    language: invitationLanguage(row.team_language, row.actor_language),
+    firstName: row.first_name?.trim() || undefined,
+    inviter,
+    team: row.team,
+    signInUrl: `${ctx.origin}/app/login`,
+    email,
+  };
+}
+
+// Sends the sign-in invitation unless one went to this employee within the
+// interval; returns whether it sent. Never hold a database lock across SMTP.
+async function sendInvitation(ctx, teamId, email) {
+  if (!ctx.deliverEmployeeInvitation || !ctx.invitations)
+    throw new Error('Employee invitations are not configured');
+  const key = `${teamId}:${email}`;
+  if (!ctx.invitations.take(key)) return false;
+  try {
+    const message = employeeInvitation(
+      await invitationFields(ctx, teamId, email)
+    );
+    await ctx.deliverEmployeeInvitation(email, message);
+    return true;
+  } catch (error) {
+    ctx.invitations.release(key);
+    throw error;
+  }
+}
+
+// Only a login that exists can be signed in to; a pending enrollment cannot.
+async function hasLogin(authDb, subject, email) {
+  const { rowCount } = await authDb.query(
+    'SELECT 1 FROM "user" WHERE id = $1 AND email = $2',
+    [subject, email]
+  );
+  return rowCount === 1;
+}
 
 function name(value) {
   if (
@@ -247,7 +334,10 @@ export async function createEmployee(ctx) {
         ...settings,
         calendarUrl: row.calendar_url,
       });
-    return [200, { saved: true }];
+    // Last, so only a finished creation invites. A failure never undoes it:
+    // the response reports it and the roster row can resend.
+    const invitation = await inviteAfterSetup(ctx, body.teamId, email);
+    return [200, { saved: true, invitation }];
   } catch (e) {
     if (e.code === '23505' || e.code === 'WA409')
       throw new RequestError(409, 'Employee address is not available');
@@ -259,8 +349,9 @@ export async function createEmployee(ctx) {
 
 // The two databases cannot commit together. The roster receipt survives an
 // auth database outage; retry enrollment only for that same bound subject.
+// Returns whether this call finished a pending enrollment.
 async function finishLogin(ctx, email, teamId, subject) {
-  await transaction(ctx.writer, async (db) => {
+  return transaction(ctx.writer, async (db) => {
     const role = await admin(ctx, db, teamId);
     const member = await editableMember(db, teamId, email, role);
     const account = await saved(db, email, teamId);
@@ -270,12 +361,13 @@ async function finishLogin(ctx, email, teamId, subject) {
       !account.creation_id
     )
       throw new RequestError(409, 'Employee membership changed');
-    if (!account.login_pending) return;
+    if (!account.login_pending) return false;
     await enroll(ctx.authDb, ctx.reader, subject, email);
     await db.query(
       `UPDATE workspace_employees.account SET login_pending=false WHERE user_id=$1 AND subject=$2`,
       [`macro|${email}`, subject]
     );
+    return true;
   });
 }
 
@@ -285,6 +377,48 @@ export async function retryLogin(ctx) {
   const { subject } = await transaction(ctx.writer, async (db) =>
     editableMember(db, body.teamId, email, await admin(ctx, db, body.teamId))
   );
-  await finishLogin(ctx, email, body.teamId, subject);
-  return [200, { saved: true }];
+  // Creation could not invite before the login existed; invite once it does.
+  if (!(await finishLogin(ctx, email, body.teamId, subject)))
+    return [200, { saved: true }];
+  const invitation = await inviteAfterSetup(ctx, body.teamId, email);
+  return [200, { saved: true, invitation }];
+}
+
+// 'sent' when the relay accepted the invitation, or one already went out
+// within the interval (a retried request); 'failed' otherwise.
+async function inviteAfterSetup(ctx, teamId, email) {
+  try {
+    await sendInvitation(ctx, teamId, email);
+    return 'sent';
+  } catch {
+    // Never log the address, names or relay response.
+    console.error('Employee invitation was not delivered');
+    return 'failed';
+  }
+}
+
+export async function resendInvitation(ctx) {
+  const body = await jsonObject(ctx.req, ['teamId', 'email']);
+  const email = normalizedAddress(body.email);
+  const { subject } = await transaction(ctx.writer, async (db) =>
+    editableMember(db, body.teamId, email, await admin(ctx, db, body.teamId))
+  );
+  if (!(await hasLogin(ctx.authDb, subject, email)))
+    throw new RequestError(409, 'Finish workspace login setup first');
+  let sent;
+  try {
+    sent = await sendInvitation(ctx, body.teamId, email);
+  } catch {
+    console.error('Employee invitation was not delivered');
+    throw new RequestError(
+      502,
+      'The invitation could not be sent. Try again later.'
+    );
+  }
+  if (!sent)
+    throw new RequestError(
+      429,
+      'An invitation was sent a moment ago. Wait a minute before resending.'
+    );
+  return [200, { sent: true }];
 }

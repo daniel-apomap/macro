@@ -2,7 +2,10 @@ import { ListSkeleton } from '@app/components/view-shell/ListSkeleton';
 import { SearchBar } from '@app/components/view-shell/SearchBar';
 import { agentCreatorContent } from '@app/features/agent-creator/agent-creator-content';
 import { isUpgrade } from '@app/features/paywall/plans';
-import { EmployeeDialog } from '@app/features/workspace-settings/employee-dialog';
+import {
+  EmployeeDialog,
+  resendEmployeeInvitation,
+} from '@app/features/workspace-settings/employee-dialog';
 import { useFeatureFlag } from '@app/lib/analytics/posthog';
 import { t } from '@app/lib/i18n';
 import { useSplitLayout } from '@components/app/split-layout/layout';
@@ -83,6 +86,7 @@ import { CopyTeamInviteLinkButton } from './TeamInviteLinkSection';
 import {
   canInviteToTeam,
   canRemoveTeamMember,
+  canResendEmployeeInvitation,
   isTeamAdminOrOwner,
 } from './teamMemberPermissions';
 import {
@@ -170,6 +174,12 @@ export function TeamMemberRoster(props: {
   connection?: {
     canEdit: (member: TeamMember) => boolean;
     open: (member: TeamMember) => void;
+  };
+  /** Self-hosted: emails an employee their sign-in invitation again. */
+  invitation?: {
+    canResend: (member: TeamMember) => boolean;
+    pending: (member: TeamMember) => boolean;
+    resend: (member: TeamMember) => void;
   };
 }) {
   const [toRemove, setToRemove] = createSignal<TeamMember | null>(null);
@@ -293,6 +303,12 @@ export function TeamMemberRoster(props: {
                   onCrmAccessChange={(enabled) =>
                     props.crm.onChange(member(), enabled)
                   }
+                  onResendInvitation={
+                    props.invitation?.canResend(member())
+                      ? () => props.invitation?.resend(member())
+                      : undefined
+                  }
+                  resendInvitationPending={props.invitation?.pending(member())}
                   removalLock={removalLockOf(member())}
                   onRemove={() => setToRemove(member())}
                 />
@@ -332,13 +348,11 @@ export function TeamMembers(props: { team: TeamSummary }) {
         description: t('workspaceAdmin.employeesDescription', {
           team: props.team.name,
         }),
-        invite: t('workspaceAdmin.inviteEmployee'),
       };
     }
     return {
       title: t('settingsNav.tabTeamMembers'),
       description: t('teamMembers.pageDescription', { team: props.team.name }),
-      invite: t('teamMembers.inviteHuman'),
     };
   });
   const userId = useUserId();
@@ -463,6 +477,20 @@ export function TeamMembers(props: { team: TeamSummary }) {
     import.meta.env.MODE === 'selfhost' && isAdminOrOwner();
   const canEditEmployeeConnection = (role: TeamRole) =>
     canCreateEmployees() && (isOwner() || role === TeamRole.member);
+  // Whose invitation is being resent; the server also limits each employee
+  // to one a minute.
+  const [resendingInvitation, setResendingInvitation] = createSignal<string>();
+  const resendInvitation = (member: TeamMember) => {
+    const id = tryMacroId(member.user_id);
+    if (!id || resendingInvitation()) return;
+    setResendingInvitation(member.user_id);
+    fireAndForget(
+      resendEmployeeInvitation(props.team.id, macroIdToEmail(id)).finally(() =>
+        setResendingInvitation(undefined)
+      ),
+      'employee-invitation'
+    );
+  };
 
   // The team's auto-join domain doubles as the toggle state: a string means
   // auto-join is on for that domain, null/undefined means it's off.
@@ -587,14 +615,18 @@ export function TeamMembers(props: { team: TeamSummary }) {
                     {t('workspaceAdmin.createEmployee')}
                   </Button>
                 </Show>
-                <Button
-                  variant="secondary"
-                  class="text-[15px]"
-                  onClick={() => setShowInviteModal(true)}
-                >
-                  <PlusIcon class="size-4" />
-                  {labels().invite}
-                </Button>
+                {/* Self-hosted employees are created, and invited by email
+                    when they are; there is no separate team invitation. */}
+                <Show when={import.meta.env.MODE !== 'selfhost'}>
+                  <Button
+                    variant="secondary"
+                    class="text-[15px]"
+                    onClick={() => setShowInviteModal(true)}
+                  >
+                    <PlusIcon class="size-4" />
+                    {t('teamMembers.inviteHuman')}
+                  </Button>
+                </Show>
                 <Show when={canInviteAgents()}>
                   <Button
                     variant="secondary"
@@ -723,6 +755,21 @@ export function TeamMembers(props: { team: TeamSummary }) {
                             if (id)
                               setEmployeeDialog({ email: macroIdToEmail(id) });
                           },
+                        }
+                      : undefined
+                  }
+                  invitation={
+                    canCreateEmployees()
+                      ? {
+                          canResend: (member) =>
+                            canResendEmployeeInvitation(
+                              userId(),
+                              currentUserRole(),
+                              member
+                            ),
+                          // One resend at a time across the roster.
+                          pending: () => resendingInvitation() !== undefined,
+                          resend: resendInvitation,
                         }
                       : undefined
                   }
@@ -901,12 +948,14 @@ export function TeamMembers(props: { team: TeamSummary }) {
         agent={managedConnectionsAgent()}
         onClose={() => setConnectionsAgent(undefined)}
       />
-      <InviteToTeamDialog
-        teamId={props.team.id}
-        canManageLink={isAdminOrOwner()}
-        open={showInviteModal()}
-        onClose={() => setShowInviteModal(false)}
-      />
+      <Show when={import.meta.env.MODE !== 'selfhost'}>
+        <InviteToTeamDialog
+          teamId={props.team.id}
+          canManageLink={isAdminOrOwner()}
+          open={showInviteModal()}
+          onClose={() => setShowInviteModal(false)}
+        />
+      </Show>
     </>
   );
 }

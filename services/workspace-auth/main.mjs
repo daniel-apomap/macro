@@ -10,7 +10,11 @@ import {
   employeeMailDisconnect,
 } from './employee-connections.mjs';
 import { enroll, offboard } from './profile.mjs';
-import { deliverWorkspaceInvite, workspaceRelay } from './smtp.mjs';
+import {
+  deliverEmployeeInvitation,
+  deliverWorkspaceInvite,
+  workspaceRelay,
+} from './smtp.mjs';
 
 function required(name) {
   const value = process.env[name];
@@ -134,6 +138,8 @@ try {
           }),
         deliverInvite: (to, link) =>
           deliverWorkspaceInvite(relay, from, to, link),
+        deliverEmployeeInvitation: (to, message) =>
+          deliverEmployeeInvitation(relay, from, to, message),
       });
       server = http.createServer(
         { requestTimeout: 10000, maxHeaderSize: 16384 },

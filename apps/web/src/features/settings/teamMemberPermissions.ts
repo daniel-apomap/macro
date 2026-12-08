@@ -25,3 +25,19 @@ export function canRemoveTeamMember(
     targetMember.role !== TeamRole.owner
   );
 }
+
+/**
+ * Self-hosted: who can email an employee their sign-in invitation again.
+ * As workspace-auth checks, owners reach any teammate and admins only
+ * ordinary members; nobody resends their own.
+ */
+export function canResendEmployeeInvitation(
+  actingUserId: string | undefined,
+  actingRole: TeamRole | undefined,
+  targetMember: TeamMember
+): boolean {
+  if (actingUserId === undefined || targetMember.user_id === actingUserId)
+    return false;
+  if (actingRole === TeamRole.owner) return true;
+  return actingRole === TeamRole.admin && targetMember.role === TeamRole.member;
+}

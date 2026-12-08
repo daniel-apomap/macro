@@ -124,7 +124,8 @@ or rate limits see one client.
 
 Use the operator procedure below for the first owner. Once the company team
 exists, owners and admins can use **Employees → Create employee** for new
-logins. See [employee setup](../../../services/workspace-auth/README.md#invitation-behavior)
+logins; it emails each employee a sign-in invitation through
+`WORKSPACE_SMTP_URL`. See [employee setup](../../../services/workspace-auth/README.md#invitation-behavior)
 for the optional EU mailbox connection key and network policy.
 
 1. For a new member, verify the address out of band and run

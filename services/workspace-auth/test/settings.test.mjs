@@ -968,3 +968,217 @@ test('a saved employee connection registers, reports and removes the calendar of
     0,
   );
 });
+
+test('creating an employee sends the invitation in the team language and reports a failed delivery without undoing it', async (t) => {
+  const sent = [];
+  let relayDown = false;
+  const { addTeam, authDb, db, enrollPerson } = await workspace(t, {
+    employees: {
+      deliverEmployeeInvitation: async (to, message) => {
+        if (relayDown) throw new Error('SMTP test rejection');
+        sent.push({ to, ...message });
+      },
+    },
+  });
+  const owner = await enrollPerson('inviting-employer@example.test');
+  await db.query(
+    `INSERT INTO macro_user_info (macro_user_id, first_name, last_name)
+     VALUES ($1, 'Test', 'Owner')`,
+    [owner.subject],
+  );
+  const teamId = await addTeam(owner);
+  const create = (email, firstName) =>
+    owner.request('/auth/workspace/employees', 'POST', {
+      teamId,
+      requestId: randomUUID(),
+      email,
+      firstName,
+      lastName: 'Employee',
+      role: 'member',
+      crmAccess: false,
+    });
+  const hasLogin = async (email) =>
+    (await authDb.query('SELECT 1 FROM "user" WHERE email = $1', [email]))
+      .rowCount === 1;
+  const onTeam = async (email) =>
+    (
+      await db.query('SELECT 1 FROM team_user WHERE user_id = $1', [
+        `macro|${email}`,
+      ])
+    ).rowCount === 1;
+
+  const created = await create('first-employee@example.test', 'Erika');
+  assert.equal(created.status, 200);
+  assert.deepEqual(await created.json(), { saved: true, invitation: 'sent' });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, 'first-employee@example.test');
+  assert.equal(sent[0].subject, "You're invited to Test team on Macro");
+  for (const line of [
+    'Hello Erika,',
+    'Test Owner invited you to the Test team team on Macro.',
+    `Sign in: ${origin}/app/login`,
+    'Your sign-in address: first-employee@example.test',
+    'one-time sign-in code',
+  ])
+    assert.ok(sent[0].text.includes(line), line);
+  assert.ok(await hasLogin('first-employee@example.test'));
+
+  await db.query("UPDATE team SET language = 'de' WHERE id = $1", [teamId]);
+  assert.equal(
+    (await create('second-employee@example.test', 'Max')).status,
+    200,
+  );
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].subject, 'Einladung zu Test team bei Macro');
+  for (const line of [
+    'Hallo Max,',
+    'Test Owner lädt Sie in das Team „Test team“ bei Macro ein.',
+    `Anmelden: ${origin}/app/login`,
+    'Ihre Anmeldeadresse: second-employee@example.test',
+    'einmaligen Anmeldecode',
+  ])
+    assert.ok(sent[1].text.includes(line), line);
+
+  // The relay failing leaves the created employee, login and membership.
+  relayDown = true;
+  const unsent = await create('third-employee@example.test', 'Lea');
+  assert.equal(unsent.status, 200);
+  assert.deepEqual(await unsent.json(), { saved: true, invitation: 'failed' });
+  assert.equal(sent.length, 2);
+  assert.ok(await onTeam('third-employee@example.test'));
+  assert.ok(await hasLogin('third-employee@example.test'));
+
+  // The failed attempt does not hold the resend limit.
+  relayDown = false;
+  const resent = await owner.request(
+    '/auth/workspace/employees/invitation',
+    'POST',
+    { teamId, email: 'third-employee@example.test' },
+  );
+  assert.equal(resent.status, 200);
+  assert.deepEqual(await resent.json(), { sent: true });
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].to, 'third-employee@example.test');
+  assert.ok(sent[2].text.includes('Hallo Lea,'));
+});
+
+test('only an admin who manages the employee can resend the invitation, once a minute per employee', async (t) => {
+  let clock = Date.parse('2026-12-08T09:00:00Z');
+  let relayDown = false;
+  const sent = [];
+  const { addTeam, db, enrollPerson } = await workspace(t, {
+    employees: {
+      deliverEmployeeInvitation: async (to, message) => {
+        if (relayDown) throw new Error('SMTP test rejection');
+        sent.push({ to, ...message });
+      },
+      invitationClock: () => clock,
+    },
+  });
+  const owner = await enrollPerson('resend-owner@example.test');
+  const admin = await enrollPerson('resend-admin@example.test');
+  const otherAdmin = await enrollPerson('resend-other-admin@example.test');
+  const member = await enrollPerson('resend-member@example.test');
+  const employee = await enrollPerson('resend-employee@example.test');
+  const outsider = await enrollPerson('resend-outsider@example.test');
+  const teamId = await addTeam(owner, [
+    [admin, 'admin'],
+    [otherAdmin, 'admin'],
+    [member, 'member'],
+    [employee, 'member'],
+  ]);
+  const otherTeam = await addTeam(outsider);
+  const resend = (actor, email, team = teamId) =>
+    actor.request('/auth/workspace/employees/invitation', 'POST', {
+      teamId: team,
+      email,
+    });
+
+  // Members, other teams, admins targeting admins and non-teammates are
+  // refused before anything is sent.
+  assert.equal((await resend(member, employee.email)).status, 403);
+  assert.equal((await resend(outsider, employee.email)).status, 409);
+  assert.equal(
+    (await resend(outsider, employee.email, otherTeam)).status,
+    403,
+  );
+  assert.equal((await resend(admin, otherAdmin.email)).status, 403);
+  assert.equal((await resend(admin, outsider.email)).status, 403);
+  assert.equal((await resend(admin, 'not-a-teammate@example.test')).status, 403);
+  assert.equal((await resend(admin, 'not an address')).status, 400);
+  assert.equal(
+    (
+      await admin.request('/auth/workspace/employees/invitation', 'POST', {
+        teamId,
+        email: employee.email,
+        extra: true,
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await admin.request(
+        '/auth/workspace/employees/invitation',
+        'POST',
+        { teamId, email: employee.email },
+        { origin: undefined },
+      )
+    ).status,
+    403,
+  );
+  assert.equal(sent.length, 0);
+
+  // A human teammate without a login cannot sign in yet.
+  const unenrolled = await addPrimary(db, 'resend-unenrolled@example.test');
+  await db.query(
+    "INSERT INTO team_user (team_id, user_id, team_role) VALUES ($1, $2, 'member')",
+    [teamId, unenrolled.id],
+  );
+  const pending = await resend(owner, unenrolled.email);
+  assert.equal(pending.status, 409);
+  assert.deepEqual(await pending.json(), {
+    message: 'Finish workspace login setup first',
+  });
+  assert.equal(sent.length, 0);
+
+  assert.equal((await resend(admin, employee.email)).status, 200);
+  assert.deepEqual(
+    sent.map(({ to }) => to),
+    [employee.email],
+  );
+  // Within the minute every admin is limited for this employee, not others.
+  const limited = await resend(owner, employee.email);
+  assert.equal(limited.status, 429);
+  assert.deepEqual(await limited.json(), {
+    message:
+      'An invitation was sent a moment ago. Wait a minute before resending.',
+  });
+  assert.equal((await resend(owner, member.email)).status, 200);
+  clock += 59_999;
+  assert.equal((await resend(owner, employee.email)).status, 429);
+  clock += 1;
+  assert.equal((await resend(owner, employee.email)).status, 200);
+  assert.deepEqual(
+    sent.map(({ to }) => to),
+    [employee.email, member.email, employee.email],
+  );
+
+  // A failed delivery is an error and frees the slot for a retry.
+  clock += 60_000;
+  relayDown = true;
+  const failed = await resend(owner, employee.email);
+  assert.equal(failed.status, 502);
+  assert.deepEqual(await failed.json(), {
+    message: 'The invitation could not be sent. Try again later.',
+  });
+  relayDown = false;
+  assert.equal((await resend(owner, employee.email)).status, 200);
+  assert.equal(sent.length, 4);
+
+  // A removed teammate is no longer a target.
+  clock += 60_000;
+  await db.query('DELETE FROM team_user WHERE user_id = $1', [member.id]);
+  assert.equal((await resend(owner, member.email)).status, 403);
+  assert.equal(sent.length, 4);
+});
