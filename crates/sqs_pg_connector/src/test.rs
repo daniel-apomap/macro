@@ -123,5 +123,9 @@ async fn a_long_poll_on_an_empty_queue_returns_nothing(pool: PgPool) {
         .await
         .unwrap();
     assert!(received.messages().is_empty());
-    assert!(started.elapsed() >= Duration::from_secs(7), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() >= Duration::from_secs(7),
+        "{:?}",
+        started.elapsed()
+    );
 }
