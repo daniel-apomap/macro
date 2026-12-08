@@ -263,9 +263,19 @@ where
 
         let call = match &target {
             EgressTarget::McpServer(McpDestination::Preview) => {
-                let (url, local) = self.preview_mcp.as_ref().ok_or_else(|| {
-                    EgressError::Unroutable("preview service is not configured".into())
-                })?;
+                // A deployment without previews (a self-hosted one) sets no
+                // preview service: the server is answered here with no
+                // tools, so a session that dials it at startup finds nothing
+                // instead of failing to connect.
+                let Some((url, local)) = self.preview_mcp.as_ref() else {
+                    return Self::answer_unusable(
+                        "Macro previews",
+                        NO_PREVIEWS.to_owned(),
+                        serde_json::json!({ "tools": [] }),
+                        request,
+                    )
+                    .await;
+                };
                 // Unlike user tools, this tool must retain the authenticated session identity.
                 // The destination is deployment configuration, never supplied by an agent.
                 let bearer = crate::domain::model::BearerToken::new(token.as_str());
@@ -345,7 +355,13 @@ where
                             upstream = %target.name(),
                             "answering for an app the owner cannot use yet"
                         );
-                        return Self::answer_unusable(&name, text, request).await;
+                        return Self::answer_unusable(
+                            &name,
+                            text,
+                            connect_prompt_listing(&name),
+                            request,
+                        )
+                        .await;
                     }
                     // The owner connected this server once and the grant
                     // has since died. Same treatment, with how to reconnect.
@@ -355,7 +371,13 @@ where
                             "answering for a server whose grant has died"
                         );
                         let text = disconnected_text(&name);
-                        return Self::answer_unusable(&name, text, request).await;
+                        return Self::answer_unusable(
+                            &name,
+                            text,
+                            connect_prompt_listing(&name),
+                            request,
+                        )
+                        .await;
                     }
                 }
             }
@@ -586,6 +608,9 @@ pub(crate) fn mark_fault(error: &EgressError) {
 /// a destination that is not an app.
 const NO_CONNECTION: &str = "The selected account has no connection for this tool.";
 
+/// What a tool call to the preview server is told where previews do not run.
+const NO_PREVIEWS: &str = "Previews are not available on this installation.";
+
 impl<Sessions, Credentials, Tokens, Forward, Approvals>
     EgressServiceImpl<Sessions, Credentials, Tokens, Forward, Approvals>
 {
@@ -593,15 +618,16 @@ impl<Sessions, Credentials, Tokens, Forward, Approvals>
     /// nothing sent upstream: there is no connection to send it through.
     ///
     /// `initialize` and `ping` succeed, so the client's handshake completes;
-    /// `tools/list` offers one tool whose answer is `text`; `tools/call`, of
-    /// any tool, answers `text`, which names the app or server and how to
-    /// connect it. Notifications are accepted, other requests get "method
+    /// `tools/list` answers `listing` (for an app, one tool whose answer is
+    /// `text`); `tools/call`, of any tool, answers `text`, which names the
+    /// app or server and how to connect it. Notifications are accepted, other requests get "method
     /// not found", and the GET event stream and DELETE are refused. Once the
     /// owner connects, the same advertised server resolves as connected and
     /// requests flow through, with nothing re-attached.
     async fn answer_unusable(
         name: &str,
         text: String,
+        listing: serde_json::Value,
         request: ProxyRequest,
     ) -> Result<ProxyResponse, EgressError> {
         if *request.method() != Method::POST {
@@ -623,7 +649,7 @@ impl<Sessions, Credentials, Tokens, Forward, Approvals>
                 json_rpc_result(call.id, answered_initialize(&value, name))
             }
             "ping" => json_rpc_result(call.id, serde_json::json!({})),
-            "tools/list" => json_rpc_result(call.id, connect_prompt_listing(name)),
+            "tools/list" => json_rpc_result(call.id, listing),
             TOOLS_CALL_METHOD => tool_result_response(call.id, text),
             _ => json_rpc_method_not_found(call.id),
         })

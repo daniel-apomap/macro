@@ -665,39 +665,44 @@ pub async fn run() -> anyhow::Result<()> {
             held_tool_calls.clone(),
         ),
     ));
-    let egress = Arc::new(
-        EgressServiceImpl::new(
-            StoredTokenSessionAuthority::new(PgAgentSessionRepo::new(
-                pool.clone(),
-                session_registrar,
-            )),
-            mcp_credentials,
-            GithubAppTokens::new(InstallationTokenService::new(
-                InstallationTokenConfig {
-                    client_id: config.github_sync_app_client_id.clone(),
-                    private_key_pem: config.github_sync_app_pem_secret_key.as_ref().to_owned(),
-                },
-                PgGithubSyncRepo::new(pool.clone()),
-                GithubSyncClientImpl::default(),
-            )),
-            forwarder,
-        )
-        .with_preview_mcp(
+    let egress = EgressServiceImpl::new(
+        StoredTokenSessionAuthority::new(PgAgentSessionRepo::new(pool.clone(), session_registrar)),
+        mcp_credentials,
+        GithubAppTokens::new(InstallationTokenService::new(
+            InstallationTokenConfig {
+                client_id: config.github_sync_app_client_id.clone(),
+                private_key_pem: config.github_sync_app_pem_secret_key.as_ref().to_owned(),
+            },
+            PgGithubSyncRepo::new(pool.clone()),
+            GithubSyncClientImpl::default(),
+        )),
+        forwarder,
+    );
+    // `PREVIEW_MCP=off` (a self-hosted installation runs no preview service):
+    // the egress answers the preview server itself, with no tools.
+    let egress = if macro_env_var::maybe_read_env("PREVIEW_MCP").as_deref() == Some("off") {
+        tracing::info!("PREVIEW_MCP=off: sessions' preview server lists no tools");
+        egress
+    } else {
+        egress.with_preview_mcp(
             url::Url::parse(&format!(
                 "{}/mcp",
                 macro_service_urls::PreviewGatewayUrl::new()?
             ))?,
             matches!(config.environment, Environment::Local),
         )?
-        .with_owner_approvals(Arc::clone(&tool_approvals))
-        // Each account's MCP exchanges are paced per upstream, after
-        // approvals, and a 429 is retried after its Retry-After.
-        .with_actor_mcp(Arc::new(
-            agent_egress::outbound::budgeted_mcp::BudgetedMcpTransport::new(
-                Arc::new(actor_mcp),
-                agent_egress::outbound::budgeted_mcp::BudgetPolicy::DEFAULT,
-            ),
-        )),
+    };
+    let egress = Arc::new(
+        egress
+            .with_owner_approvals(Arc::clone(&tool_approvals))
+            // Each account's MCP exchanges are paced per upstream, after
+            // approvals, and a 429 is retried after its Retry-After.
+            .with_actor_mcp(Arc::new(
+                agent_egress::outbound::budgeted_mcp::BudgetedMcpTransport::new(
+                    Arc::new(actor_mcp),
+                    agent_egress::outbound::budgeted_mcp::BudgetPolicy::DEFAULT,
+                ),
+            )),
     );
 
     // The proxy's public address, read once: the provisioner builds the
