@@ -144,6 +144,15 @@ vi.mock('@app/features/projects/project-row', () => ({
     </div>
   ),
 }));
+// jsdom has no ResizeObserver; the section's scrollbar measures with one.
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+);
 
 afterEach(() => {
   cleanup();

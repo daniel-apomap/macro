@@ -5,10 +5,11 @@ import {
 } from '@app/components/view-shell/ListHeader';
 import { MobileListLayout } from '@app/components/view-shell/MobileListLayout';
 import { ViewCreateButton } from '@app/components/view-shell/ViewCreateButton';
+import { CustomScrollbar } from '@core/component/CustomScrollbar';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import PlusIcon from '@icon/system/regular/plus.svg';
 import { Button } from '@ui';
-import { type JSX, type ParentProps, Show } from 'solid-js';
+import { createSignal, type JSX, type ParentProps, Show } from 'solid-js';
 import { useCrmWorkspace } from '../context/workspace-context';
 
 /** Workspace lists share the app header; record tabs keep their own toolbar. */
@@ -25,6 +26,7 @@ export function ActivitySection(
   }>
 ) {
   const view = useCrmWorkspace();
+  const [scroller, setScroller] = createSignal<HTMLDivElement>();
   let focusSearch: (() => void) | undefined;
   useViewControlHotkeys({
     scopeId: view.host.scopeId,
@@ -87,8 +89,16 @@ export function ActivitySection(
             />
           </ListHeader>
         </Show>
-        <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-6 touch:pb-[calc(var(--mobile-content-inset-bottom,0px)+1.5rem)] touch:pt-(--mobile-content-inset-top)">
-          {props.children}
+        {/* The app hides native scrollbars, so the list draws the shared one
+            the Companies and People lists use. */}
+        <div class="relative flex min-h-0 flex-1 flex-col">
+          <div
+            ref={setScroller}
+            class="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-6 touch:pb-[calc(var(--mobile-content-inset-bottom,0px)+1.5rem)] touch:pt-(--mobile-content-inset-top)"
+          >
+            {props.children}
+          </div>
+          <CustomScrollbar scrollContainer={scroller} watchContent />
         </div>
       </MobileListLayout>
     </section>
