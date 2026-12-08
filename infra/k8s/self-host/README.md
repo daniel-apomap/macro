@@ -55,6 +55,12 @@ overlay pins private registry digests and replica counts.
 | `workspace-calendar-config`, `workspace-calendar-secrets` | employee Calendar | See [`calendar`](calendar/README.md). |
 | `workspace-call-recording`, `workspace-call-transcription` | optional call processing | See [`meetings`](meetings/README.md#optional-processing). |
 
+Services use one internal service key, as upstream: set
+`DOCUMENT_STORAGE_SERVICE_AUTH_KEY` to the same value as `INTERNAL_API_KEY`,
+because calendar, mail and other services call DSS internal routes with
+`INTERNAL_API_KEY`. Every holder of that key can therefore call DSS internal
+routes as any user.
+
 The Rust services read secret references from `MACRO_SECRETS_DIRECTORY`, a
 read-only Secret volume with one flat key per secret name, instead of AWS
 Secrets Manager.

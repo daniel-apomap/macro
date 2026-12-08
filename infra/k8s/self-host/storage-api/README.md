@@ -57,7 +57,8 @@ argv or logs. Do not inject `APP_SECRETS_JSON`.
 | --- | --- |
 | `DATABASE_URL`, `DATABASE_URL_READONLY` | Verified TLS DSNs for MacroDB (both may be the primary), never the Better Auth database. |
 | `MACRO_API_TOKEN_ISSUER` | An installation-only issuer nothing mints for. |
-| `DOCUMENT_PERMISSION_JWT`, `INTERNAL_API_KEY`, `DOCUMENT_STORAGE_SERVICE_AUTH_KEY` | Separate random keys of at least 32 bytes. See [sync](sync/README.md) before sharing the first two with the room service. |
+| `DOCUMENT_PERMISSION_JWT`, `INTERNAL_API_KEY` | Separate random keys of at least 32 bytes. See [sync](sync/README.md) before sharing them with the room service. |
+| `DOCUMENT_STORAGE_SERVICE_AUTH_KEY` | The same value as `INTERNAL_API_KEY`: one internal service key, as upstream. Calendar, mail and other services call DSS internal routes with `INTERNAL_API_KEY`; a different value fails those calls with 401. Trade-off: every holder of `INTERNAL_API_KEY` can call DSS internal routes as any user. |
 | `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | The private S3 endpoint and a credential scoped to the approved buckets. |
 | `DOCUMENT_STORAGE_BUCKET`, `DOCX_DOCUMENT_UPLOAD_BUCKET`, `UPLOAD_STAGING_BUCKET`, `GITHUB_PULL_REQUEST_PATCH_BUCKET` | Nonempty bucket names; grant prefixes only for enabled features. |
 | `DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PUBLIC_KEY_ID`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `GITHUB_SYNC_APP_CLIENT_ID`, `GITHUB_SYNC_APP_CLIENT_SECRET`, `GITHUB_INSTALLATION_STATE_SECRET`, `META_PIXEL_ID`, `META_ACCESS_TOKEN`, `POSTHOG_API_KEY`, `OPENAI_API_KEY`, `COHERE_API_KEY` | Required at startup but unused: generate installation-only values and connect none of these providers. |
