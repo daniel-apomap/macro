@@ -8,7 +8,7 @@ import {
   removeCalendar,
 } from '../calendar-connection.mjs';
 import { connectionSettings, providers } from '../employee-connections.mjs';
-import { connectEmployee } from '../employees.mjs';
+import { connectEmployee, invitationLimiter } from '../employees.mjs';
 
 const calendar = calendarService(
   'http://workspace-calendar.test:8080',
@@ -286,6 +286,29 @@ test('a saved connection connects mail first, then registers the calendar on its
     { message: 'mail unavailable' }
   );
   assert.deepEqual(steps, []);
+});
+
+test('the invitation limiter allows one send per employee and interval, and frees a failed one', () => {
+  let now = 0;
+  const limiter = invitationLimiter({ interval: 60_000, now: () => now });
+  const employee = 'team:employee@example.test';
+  assert.equal(limiter.take(employee), true);
+  assert.equal(limiter.take(employee), false);
+  // Another employee has their own slot.
+  assert.equal(limiter.take('team:other@example.test'), true);
+  now = 59_999;
+  assert.equal(limiter.take(employee), false);
+  now = 60_000;
+  assert.equal(limiter.take(employee), true);
+  // A failed delivery releases the slot for an immediate retry.
+  limiter.release(employee);
+  assert.equal(limiter.take(employee), true);
+
+  // Memory stays bounded: once full, new targets wait for the interval.
+  const full = invitationLimiter({ interval: 60_000, now: () => 0 });
+  for (let index = 0; index < 1000; index += 1)
+    assert.equal(full.take(`team:${index}@example.test`), true);
+  assert.equal(full.take('team:late@example.test'), false);
 });
 
 // Removing a provider deletes it from all four places; adding one adds it to

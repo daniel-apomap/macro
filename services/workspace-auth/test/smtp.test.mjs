@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import test from 'node:test';
-import { workspaceRelay } from '../smtp.mjs';
+import {
+  deliverEmployeeInvitation,
+  employeeInvitation,
+  invitationLanguage,
+  workspaceRelay,
+} from '../smtp.mjs';
 
 test('SMTP submission refuses to authenticate or send without STARTTLS', async () => {
   const commands = [];
@@ -51,6 +56,99 @@ test('relay URL cannot override TLS or log supplied credentials', () => {
       (err) =>
         err.message.includes('WORKSPACE_SMTP_URL') &&
         !err.message.includes('not-for-logs'),
+    );
+  }
+});
+
+test('employee invitations name the team, inviter, sign-in page, address and one-time code', () => {
+  const fields = {
+    firstName: 'Erika',
+    inviter: 'Test Owner',
+    team: 'Test team',
+    signInUrl: 'https://workspace.example.test/app/login',
+    email: 'employee@example.test',
+  };
+  const german = employeeInvitation({ language: 'de', ...fields });
+  assert.equal(german.subject, 'Einladung zu Test team bei Macro');
+  for (const line of [
+    'Hallo Erika,',
+    'Test Owner lädt Sie in das Team „Test team“ bei Macro ein.',
+    'Anmelden: https://workspace.example.test/app/login',
+    'Ihre Anmeldeadresse: employee@example.test',
+    'Sie brauchen kein Passwort.',
+    'einmaligen Anmeldecode per E-Mail',
+  ])
+    assert.ok(german.text.includes(line), line);
+
+  const english = employeeInvitation({ language: 'en', ...fields });
+  assert.equal(english.subject, "You're invited to Test team on Macro");
+  for (const line of [
+    'Hello Erika,',
+    'Test Owner invited you to the Test team team on Macro.',
+    'Sign in: https://workspace.example.test/app/login',
+    'Your sign-in address: employee@example.test',
+    "You don't need a password.",
+    'one-time sign-in code',
+  ])
+    assert.ok(english.text.includes(line), line);
+
+  // Without a first name the greeting stays generic; an unknown language
+  // reads as English.
+  const unnamed = employeeInvitation({
+    language: 'fr',
+    ...fields,
+    firstName: undefined,
+  });
+  assert.match(unnamed.text, /^Hello,\n/);
+});
+
+test('the invitation follows the team language, then the inviter, then English', () => {
+  assert.equal(invitationLanguage('de', 'en'), 'de');
+  assert.equal(invitationLanguage('en', 'de'), 'en');
+  assert.equal(invitationLanguage(null, 'de'), 'de');
+  assert.equal(invitationLanguage(null, 'de-AT'), 'de');
+  assert.equal(invitationLanguage('fr', 'de'), 'en');
+  assert.equal(invitationLanguage(null, null), 'en');
+  assert.equal(invitationLanguage(undefined, 'dev'), 'en');
+});
+
+test('an employee invitation succeeds only when the relay accepts exactly its recipient', async () => {
+  const messages = [];
+  const relay = (accepted, rejected = []) => ({
+    sendMail: async (message) => {
+      messages.push(message);
+      return { accepted, rejected };
+    },
+  });
+  const to = 'employee@example.test';
+  const message = { subject: 'Subject', text: 'Body' };
+  await deliverEmployeeInvitation(
+    relay([to]),
+    'workspace@example.test',
+    to,
+    message,
+  );
+  assert.deepEqual(messages, [
+    {
+      from: 'workspace@example.test',
+      to: { address: to, name: '' },
+      subject: 'Subject',
+      text: 'Body',
+    },
+  ]);
+  for (const [accepted, rejected] of [
+    [[], []],
+    [['other@example.test'], []],
+    [[to, 'other@example.test'], []],
+    [[to], ['other@example.test']],
+  ]) {
+    await assert.rejects(
+      deliverEmployeeInvitation(
+        relay(accepted, rejected),
+        'workspace@example.test',
+        to,
+        message,
+      ),
     );
   }
 });
