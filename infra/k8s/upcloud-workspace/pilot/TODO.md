@@ -155,6 +155,14 @@ Calendar, per provider (`zoho-eu`, `mailbox-org`) with two test employees:
   with a bulk import on test data, then fix or bound the cache.
 - Add the renderer's memory request and limit (256 MiB / 768 MiB, live in
   `pilot-release-overlay` since 2026-12-08) to the repo's base manifest.
+- Agent mail gaps: mail search from agents (search events are not consumed),
+  sending from aliases (the sender lookup calls Gmail), the email service's
+  "draft a reply" call into the harness, and agent teammate mailboxes.
+- A code-level switch for trace export: mail and calendar log
+  `BatchSpanProcessor.ExportError` because the pilot runs no collector.
+- `test_spa_redirects_and_deep_links` in `self-host/web/test_request_path.py`
+  fails (403/500 for `/app/`) in the gateway test container at least since
+  237ce635459; find whether it is the container's file permissions.
 
 ## Accepted operating limits
 
