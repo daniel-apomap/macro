@@ -22,6 +22,7 @@ import { createAgendaNavigation } from '../primitives/create-agenda-navigation';
 import { createMonthWheelPicker } from '../primitives/create-month-wheel-picker';
 import type { CalendarGridPeriodView } from '../types';
 import {
+  CALENDAR_RESIZE_SETTLE_MS,
   CalendarPagerContextProvider,
   useCalendarPager,
 } from './CalendarPagerContext';
@@ -406,6 +407,32 @@ describe('calendar navigation and vertical state', () => {
           '.fc-timegrid .fc-scroller-harness-liquid > .fc-scroller'
         )?.scrollTop
       ).toBe(340);
+    }
+  });
+  it('remeasures only the page in view until a viewport resize settles', () => {
+    const { pager, pages } = mountCalendar('timeGridWeek');
+    const activeId = pager().activePageId();
+    const sizes = new Map(
+      [...pages].map(([id, { calendar }]) => [
+        id,
+        vi.spyOn(calendar, 'updateSize'),
+      ])
+    );
+    expect(sizes.size).toBe(7);
+
+    // A split drag reports a new viewport size every frame.
+    for (let frame = 0; frame < 5; frame++) {
+      pager().updateSize();
+      vi.advanceTimersByTime(16);
+    }
+    for (const [id, updateSize] of sizes) {
+      expect(updateSize).toHaveBeenCalledTimes(id === activeId ? 5 : 0);
+      expect(pager().sizingDeferred(id)).toBe(id !== activeId);
+    }
+
+    vi.advanceTimersByTime(CALENDAR_RESIZE_SETTLE_MS);
+    for (const id of sizes.keys()) {
+      expect(pager().sizingDeferred(id)).toBe(false);
     }
   });
   it('restores the saved date and vertical position into every mounted grid', () => {

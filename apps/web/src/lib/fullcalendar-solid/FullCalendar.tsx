@@ -82,6 +82,12 @@ export type FullCalendarOptions = Omit<
 export type FullCalendarRootProps = FullCalendarOptions & {
   /** Calendar controls, content registrations, and a `FullCalendar.Host`. */
   children?: JSX.Element;
+  /**
+   * While true, host resizes and content changes don't remeasure the
+   * calendar; one remeasure runs once it turns false. For a calendar kept off
+   * screen, whose remeasure would only cost layout work nobody sees.
+   */
+  deferSizing?: boolean;
 };
 
 /** Props for the DOM element owned by FullCalendar. */
@@ -158,10 +164,11 @@ const FullCalendarContext = createContext<FullCalendarController>();
  * options. Descendants determine where the calendar and custom content render.
  */
 export function FullCalendarRoot(props: FullCalendarRootProps) {
-  const [local, options] = splitProps(props, ['children']);
+  const [local, options] = splitProps(props, ['children', 'deferSizing']);
   const controller = createFullCalendarController(
     () => ({ ...options }),
-    () => options.datesSet
+    () => options.datesSet,
+    () => local.deferSizing ?? false
   );
 
   onCleanup(() => controller.destroy());
@@ -272,7 +279,8 @@ function useFullCalendarController(): FullCalendarController {
 
 function createFullCalendarController(
   getOptions: Accessor<FullCalendarOptions>,
-  getDatesSet: Accessor<FullCalendarOptions['datesSet']>
+  getDatesSet: Accessor<FullCalendarOptions['datesSet']>,
+  isSizingDeferred: Accessor<boolean>
 ): FullCalendarController {
   const [calendar, setCalendar] = createSignal<Calendar>();
   const [dateInfo, setDateInfo] = createSignal<DatesSetArg>();
@@ -304,8 +312,15 @@ function createFullCalendarController(
     );
   });
 
+  // A deferred calendar owes at most one remeasure, however many resizes it
+  // skipped.
+  let sizingOwed = false;
   const requestResize = () => {
     if (isUnmounting() || !calendar()) return;
+    if (untrack(isSizingDeferred)) {
+      sizingOwed = true;
+      return;
+    }
 
     const currentResizeFrame = resizeFrame();
     if (currentResizeFrame !== undefined) {
@@ -314,6 +329,10 @@ function createFullCalendarController(
     setResizeFrame(
       requestAnimationFrame(() => {
         setResizeFrame(undefined);
+        if (untrack(isSizingDeferred)) {
+          sizingOwed = true;
+          return;
+        }
         calendar()?.updateSize();
       })
     );
@@ -322,6 +341,18 @@ function createFullCalendarController(
   // Split panes and drawers resize without a window event. Reuse the content
   // sizing frame so Month capacity follows the final host geometry too.
   createResizeObserver(hostElement, requestResize);
+
+  createEffect(
+    on(
+      isSizingDeferred,
+      (deferred) => {
+        if (deferred || !sizingOwed) return;
+        sizingOwed = false;
+        requestResize();
+      },
+      { defer: true }
+    )
+  );
 
   const customRenderingManager = createCustomRenderingManager(requestResize);
   const handleCustomRendering = (rendering: AnyCustomRendering) => {
@@ -367,6 +398,7 @@ function createFullCalendarController(
     if (hostElement() !== element) return;
 
     setIsUnmounting(true);
+    sizingOwed = false;
     const currentResizeFrame = resizeFrame();
     if (currentResizeFrame !== undefined) {
       cancelAnimationFrame(currentResizeFrame);

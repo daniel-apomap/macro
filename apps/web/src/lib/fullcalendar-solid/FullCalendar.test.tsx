@@ -393,6 +393,69 @@ describe('FullCalendar Solid connector', () => {
     expect(observer.targets.size).toBe(0);
   });
 
+  it('skips remeasures while sizing is deferred and owes one afterwards', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      window.setTimeout(() => callback(performance.now()), 16)
+    );
+    vi.stubGlobal('cancelAnimationFrame', window.clearTimeout);
+    const updateSize = vi.spyOn(Calendar.prototype, 'updateSize');
+    const [deferred, setDeferred] = createSignal(true);
+    render(() => (
+      <FullCalendar.Root
+        plugins={[dayGridPlugin]}
+        initialView="dayGridMonth"
+        initialDate="2025-02-15"
+        height="100%"
+        headerToolbar={false}
+        handleWindowResize={false}
+        deferSizing={deferred()}
+      >
+        <FullCalendar.Host data-testid="deferred-host" />
+      </FullCalendar.Root>
+    ));
+    const host = screen.getByTestId('deferred-host');
+    const observer = HostResizeObserver.instances.find((candidate) =>
+      candidate.targets.has(host)
+    );
+    if (!observer) throw new Error('Host size must invalidate the calendar');
+    updateSize.mockClear();
+    const resizeTo = (width: number) => {
+      observer.callback(
+        [
+          {
+            target: host,
+            contentRect: new DOMRect(0, 0, width, 400),
+            borderBoxSize: [],
+            contentBoxSize: [],
+            devicePixelContentBoxSize: [],
+          },
+        ],
+        observer
+      );
+      vi.advanceTimersByTime(16);
+    };
+
+    // A drag reports a new width every frame; a deferred grid measures none.
+    for (const width of [700, 690, 680, 670]) resizeTo(width);
+    expect(updateSize).not.toHaveBeenCalled();
+
+    setDeferred(false);
+    vi.advanceTimersByTime(16);
+    expect(updateSize).toHaveBeenCalledTimes(1);
+
+    // Nothing is owed after the catch-up remeasure.
+    updateSize.mockClear();
+    setDeferred(true);
+    setDeferred(false);
+    vi.advanceTimersByTime(16);
+    expect(updateSize).not.toHaveBeenCalled();
+
+    // An undeferred grid keeps following its host.
+    resizeTo(660);
+    expect(updateSize).toHaveBeenCalledTimes(1);
+  });
+
   const cachedEvent: CalendarEvent = {
     id: 'month-event',
     eventId: 'month-event',

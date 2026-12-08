@@ -32,6 +32,9 @@ Grids/composer. Route: `../calendar-view/`; legacy: `../block-calendar/`.
   over the grid, so dismissing a menu never creates an event.
 - Keep composers/details at depth 3; use `MenuLayer` for raw menus. Preserve
   FullCalendar's layerless base and Month surface-3 override.
+- The pager mounts seven FullCalendars: while the viewport resizes only the page
+  in view remeasures (`sizingDeferred` → `deferSizing`); never remeasure every
+  page per resize frame, or dragging a split beside the calendar lags.
 - Share one cache startup read across ranges (`CACHE_READ_DEADLINE_MS`) and
   reread cache updates from cache alone (`waitForCache`); never show another
   range's retained events during an initial load.

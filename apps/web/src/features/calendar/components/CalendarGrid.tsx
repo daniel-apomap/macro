@@ -358,6 +358,8 @@ export interface CalendarGridProps {
   taskSessions?: CalendarGridTaskSessions;
   taskDrops?: CalendarGridTaskDrops;
   eventTimeChangePending?: boolean;
+  /** Skip remeasuring while the grid is off screen; it catches up once false. */
+  deferSizing?: boolean;
   onDatesSet?: (info: DatesSetArg) => void;
   onEventInteractionChange?: (active: boolean) => void;
   onEventTimeChange?: (
@@ -634,6 +636,7 @@ export function CalendarGrid(props: CalendarGridProps) {
 
   return (
     <FullCalendar.Root
+      deferSizing={props.deferSizing}
       plugins={[
         dayGridPlugin,
         interactionPlugin,
