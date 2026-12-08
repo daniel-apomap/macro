@@ -1499,6 +1499,7 @@ dependencies = [
  "soup",
  "sqlx",
  "sqs_client",
+ "sqs_pg_connector",
  "static_file",
  "static_file_service_client",
  "strum 0.27.2",
