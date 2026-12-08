@@ -60,7 +60,7 @@ repeats this check with the original `Origin` and JWT while connected.
 | `POST /auth/workspace/employees`, `POST /auth/workspace/employees/retry-login` | Owners and admins of the caller's current unbilled team create an employee or finish their pending login, then email them an invitation. The 200 body carries `invitation: "sent"` or `"failed"`; a failed invitation never undoes the employee. See [Invitation behavior](#invitation-behavior). |
 | `POST /auth/workspace/employees/invitation` | Send `{"teamId":"…","email":"…"}` to email a current human teammate their sign-in invitation again. Owners reach any teammate, admins ordinary members. Returns 409 until the employee has a login, 429 within a minute of the last invitation to that employee and 502 if the relay refuses it. |
 | `GET` / `PUT /auth/workspace/features` | Any signed-in member reads the workspace's web feature flag values as `{"flags":{"enable-gantt":true}}`; a key without a value is absent. Owners and admins of the caller's current team send `{"flags":{"enable-gantt":false,"enable-recent-view":null}}`, where `null` returns a key to the web build's value. Both answer with all current values. See [Workspace features](#workspace-features). |
-| `GET` / `PUT /auth/workspace/ai-models` | Any signed-in member reads the workspace's AI model policy as `{"allowed":["mistral/mistral-large-4-0"],"default":"mistral/mistral-large-4-0","defaultEfforts":{"mistral/mistral-large-4-0":"low"}}`, or `{"allowed":[],"default":null,"defaultEfforts":{}}` before anyone has chosen. Owners and admins of the caller's current team replace it by sending the same three fields. Both answer with the current policy. See [AI models](#ai-models). |
+| `GET` / `PUT /auth/workspace/ai-models` | Any signed-in member reads the workspace's AI model policy as `{"allowed":["mistral/mistral-large-4-0"],"default":"mistral/mistral-large-4-0","defaultEfforts":{"mistral/mistral-large-4-0":"low"},"routineEfforts":{}}`, or `{"allowed":[],"default":null,"defaultEfforts":{},"routineEfforts":{}}` before anyone has chosen. Owners and admins of the caller's current team replace it by sending the same four fields. Both answer with the current policy. See [AI models](#ai-models). |
 
 These routes reject browser writes without the configured `Origin`. Team
 authorization comes from current `team_user` and `team.owner_id` rows, not
@@ -263,15 +263,18 @@ is the only catalog: the server rejects any other id with 400, and the web app
 imports the same file. The policy applies to the whole workspace, not to one
 team. `allowed` lists the models members may use, without duplicates, and
 `default` is the one of them that new chats start with. `defaultEfforts` maps
-an allowed model to the reasoning effort chats on it run at until a chat picks
-its own; the effort must be one of the model's `efforts` in the catalog, and a
-model left out runs at its provider's default. A write replaces all three.
+an allowed model to the reasoning effort the Macro agent, chats and members'
+own agents on it run at until a chat picks its own, and a model left out runs
+at its provider's default. `routineEfforts` does the same for routine runs
+and drafts, and a model left out there takes its `defaultEfforts` entry. Each
+effort must be one of the model's `efforts` in the catalog. A write replaces
+all four fields.
 The policy is one row in `workspace_ai.model_policy`, stored with the admin's
 `macro_user` ID. Until an owner or admin saves it there is no row, the routes
 return no models and the chat agent refuses to run. Responses list models in
 catalog order. Stored ids the catalog no longer lists are not returned, a
-dropped default reads as `null`, and a default effort for a model no longer
-allowed, or one the catalog no longer lists for it, is left out.
+dropped default reads as `null`, and an effort for a model no longer allowed,
+or one the catalog no longer lists for it, is left out.
 
 The chat agent service reads the same row through its own login and enforces
 it. Here, only the settings writer can read or write it. When upgrading, apply the MacroDB migrations and

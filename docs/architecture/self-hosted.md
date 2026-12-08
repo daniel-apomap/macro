@@ -95,8 +95,8 @@ flowchart LR
   opt-ins.
 - **Agent**: the [agents component](../../infra/k8s/self-host/agents/README.md)
   runs upstream `agent_harness_service` with `MODEL_PROVIDERS=mistral`; owners
-  and admins choose the allowed models and their default reasoning effort in
-  Settings → AI models.
+  and admins choose the allowed models and their reasoning effort for the
+  Macro agent and chats and for routines in Settings → AI models.
 - **Files and previews**: upstream `static_file_service` with
   `STATIC_FILE_METADATA_BACKEND=postgres`; `unfurl_service` and
   `image_proxy_service` fetch public addresses only.

@@ -161,17 +161,28 @@ editors, in-app tours and time tracking stay out.
 
 **Settings → Team → AI models** (`/app/settings/ai-models`) lets the team's
 owners and admins choose which models employees can use with the AI agent,
-which one new chats start with, and the reasoning effort chats on each model
-run at. Only a `selfhost` build shows it. **New chats start on** lists only
-checked models; **Save** stays disabled until one is checked. Until a policy
-is saved, employees cannot use the agent. **Default reasoning effort** has a
-select for each checked model that takes an effort: **Provider default** (the
-model's own: Mistral Large 4 and GLM 5.3 Flash reason, DeepSeek V4.1 Flash
-does not) or one of the model's `efforts` in the catalog. The chat
-composer's effort dial offers the same efforts. Every in-memory agent turn
-whose chat left that dial at Default runs at the workspace default, including
-routines and Macro's own agent; a chat that picks an effort keeps its own.
-Unchecking a model drops its default effort.
+which one new chats start with, and the reasoning effort each model runs at.
+Only a `selfhost` build shows it. **New chats start on** lists only checked
+models; **Save** stays disabled until one is checked. Until a policy is
+saved, employees cannot use the agent.
+
+**Default reasoning effort** has a row for each checked model that takes an
+effort, with two selects (stacked on narrow screens):
+
+- **Macro agent & chats** applies to Macro's own agent (sessions on
+  `MACRO_NEW_BOT_ID`), chats and members' own In Macro agents: **Provider
+  default** (the model's own: Mistral Large 4 and GLM 5.3 Flash reason,
+  DeepSeek V4.1 Flash does not) or one of the model's `efforts` in the
+  catalog.
+- **Routines** applies to routine runs (`SessionSource::Routine`) and the
+  hidden session drafting a routine: **Same as Macro agent** or a level.
+
+A turn uses, in order: the effort its chat picked in the composer's effort
+dial (which offers the same levels), the routine effort for routine turns,
+the Macro agent & chats effort, then the provider's default. Unchecking a
+model drops both efforts. **Settings → Agents** shows the Macro row's effort
+on the default model ("Reasoning effort: High" or the provider default), and
+its edit button opens this page.
 
 The page reads and replaces the policy through `GET` and
 `PUT /auth/workspace/ai-models`. `services/workspace-auth/ai-models.json` is
