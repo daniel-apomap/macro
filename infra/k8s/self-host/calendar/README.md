@@ -51,7 +51,10 @@ sent through the mail service.
    `entity_access` rows; if the Soup `source_items` triggers are installed,
    that also needs their grants, so
    [disable them](../upgrade/README.md#optional-soup-listing-projection)
-   unless DSS uses `source_items`.
+   unless DSS uses `source_items`. DSS reads the CalDAV tables for calendar
+   occurrences: after the `*caldav*` migrations, apply
+   [`release-grants.sql`](../storage-api/route-all/release-grants.sql) for
+   the DSS login too (read only; never the CalDAV password columns).
 3. **Connection budget:** the service holds up to 8 connections (4 for the
    API pool `CALENDAR_DB_MAX_CONNECTIONS`, 4 for the CalDAV workers
    `CALENDAR_WORKER_DB_MAX_CONNECTIONS`), 16 while a rollout overlaps two

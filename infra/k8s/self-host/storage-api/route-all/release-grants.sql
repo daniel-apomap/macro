@@ -22,6 +22,18 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     public.call_recording_settings
 TO :"storage_role";
 
+-- Calendar reads in DSS: calendar_events joins the CalDAV inbox state in its
+-- owned-inbox and occurrence queries. Read only, and never the CalDAV
+-- password columns (password_ciphertext, key_id).
+GRANT SELECT (link_id, generation, calendar_user_addresses)
+    ON TABLE public.calendar_caldav_credentials
+TO :"storage_role";
+GRANT SELECT ON TABLE
+    public.calendar_caldav_itip_outbox,
+    public.calendar_caldav_members,
+    public.calendar_caldav_work
+TO :"storage_role";
+
 -- CRM record removal and import requests.
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     public.crm_import_requests,
