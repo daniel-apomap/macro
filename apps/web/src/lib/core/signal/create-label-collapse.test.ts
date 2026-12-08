@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { changesContent, collapseUntilFits } from './create-label-collapse';
+import {
+  changesContent,
+  collapseFromCurrent,
+  collapseUntilFits,
+} from './create-label-collapse';
 
 describe('collapseUntilFits', () => {
   const fitAt = (needed: number) => {
@@ -26,6 +30,47 @@ describe('collapseUntilFits', () => {
 
   it('collapses every label when even that does not fit', () => {
     expect(fitAt(9)).toEqual({ count: 3, applied: [0, 1, 2, 3], current: 3 });
+  });
+});
+
+describe('collapseFromCurrent', () => {
+  const resize = (start: number, needed: number, total = 5) => {
+    let current = start;
+    let measurements = 0;
+    const count = collapseFromCurrent(
+      total,
+      start,
+      (next) => {
+        current = next;
+      },
+      () => {
+        measurements++;
+        return current >= needed;
+      }
+    );
+    return { count, current, measurements };
+  };
+
+  it('finds the same count as collapsing from none, from any start', () => {
+    for (let start = 0; start <= 5; start++)
+      for (let needed = 0; needed <= 7; needed++) {
+        const { count, current } = resize(start, needed);
+        expect({ start, needed, count, current }).toEqual({
+          start,
+          needed,
+          count: Math.min(needed, 5),
+          current: Math.min(needed, 5),
+        });
+      }
+  });
+
+  it('measures twice when a resize keeps the count', () => {
+    expect(resize(2, 2).measurements).toBe(2);
+  });
+
+  it('measures a step more than the labels it collapses or restores', () => {
+    expect(resize(2, 3).measurements).toBe(2);
+    expect(resize(3, 2).measurements).toBe(3);
   });
 });
 

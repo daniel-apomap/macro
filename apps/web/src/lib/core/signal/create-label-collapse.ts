@@ -26,6 +26,39 @@ export function collapseUntilFits(
 }
 
 /**
+ * {@link collapseUntilFits}, searching from the current count: a resize
+ * usually moves it by one label, so this measures once or twice where
+ * starting from none measures once per label. Each measurement forces a
+ * layout. Assumes collapsing more never stops a fitting row from fitting.
+ */
+export function collapseFromCurrent(
+  total: number,
+  current: number,
+  apply: (count: number) => void,
+  fits: () => boolean
+): number {
+  let count = Math.min(Math.max(current, 0), total);
+  apply(count);
+  if (fits()) {
+    while (count > 0) {
+      apply(count - 1);
+      if (!fits()) {
+        apply(count);
+        return count;
+      }
+      count--;
+    }
+    return 0;
+  }
+  while (count < total) {
+    count++;
+    apply(count);
+    if (fits()) return count;
+  }
+  return total;
+}
+
+/**
  * Whether a row neither overflows nor wraps a child onto a second line.
  * Children without a box of their own (`display: contents` wrappers, hidden
  * controls) have an empty rect, so they are left out of the line check.
@@ -65,7 +98,7 @@ export function createLabelCollapse(
     frame = undefined;
     const element = row();
     if (!element) return;
-    collapseUntilFits(untrack(order).length, setCount, () =>
+    collapseFromCurrent(untrack(order).length, untrack(count), setCount, () =>
       fitsOnOneLine(element)
     );
     // The elements this measure showed and hid are not new content.

@@ -32,6 +32,7 @@ import {
   Show,
   Suspense,
   Switch,
+  untrack,
 } from 'solid-js';
 import {
   CALENDAR_VIEWPORT_KEY,
@@ -76,6 +77,43 @@ function CalendarPeriodPage(props: {
   );
 }
 
+/** How far from the page in view the pager keeps pages mounted. */
+const PAGE_RING_MAX = 3;
+
+/**
+ * Each of the pager's seven pages mounts a FullCalendar and its queries.
+ * Opening the calendar mounts the page in view first, then one ring of
+ * neighbours per frame after it paints, so the calendar shows before the
+ * swipe buffer is ready. Once every ring is in, pages stay mounted.
+ */
+function createPageRings(
+  activePosition: () => number,
+  pagePosition: (page: { position: () => number }) => number
+) {
+  const [radius, setRadius] = createSignal(0);
+  let frame: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const widen = () => {
+    frame = requestAnimationFrame(() => {
+      frame = undefined;
+      // After the paint that frame leads to, not before it.
+      timer = setTimeout(() => {
+        timer = undefined;
+        setRadius((current) => current + 1);
+        if (untrack(radius) < PAGE_RING_MAX) widen();
+      });
+    });
+  };
+  widen();
+  onCleanup(() => {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    if (timer !== undefined) clearTimeout(timer);
+  });
+  return (page: { position: () => number }) =>
+    radius() >= PAGE_RING_MAX ||
+    Math.abs(pagePosition(page) - activePosition()) <= radius();
+}
+
 function CalendarPages() {
   const calendarView = useCalendarView();
   const calendarPager = useCalendarPager();
@@ -94,6 +132,10 @@ function CalendarPages() {
   // every pixel of width would otherwise rebuild the calendar options.
   const useNarrowDayHeaders = createMemo(
     () => viewportSize.width !== null && !breakpoints.fullDayHeaders()
+  );
+  const pageMounted = createPageRings(
+    () => calendarPager.pager.position(),
+    (page) => page.position()
   );
   const pageIsInert = (id: CalendarPageId) => {
     if (!calendarPager.isActive(id)) return true;
@@ -175,10 +217,12 @@ function CalendarPages() {
           <For each={calendarPager.pager.pages()}>
             {(page) => (
               <SnapPager.Page page={page} inert={pageIsInert(page.key)}>
-                <CalendarPeriodPage
-                  id={page.key}
-                  useNarrowDayHeaders={useNarrowDayHeaders()}
-                />
+                <Show when={pageMounted(page)}>
+                  <CalendarPeriodPage
+                    id={page.key}
+                    useNarrowDayHeaders={useNarrowDayHeaders()}
+                  />
+                </Show>
               </SnapPager.Page>
             )}
           </For>

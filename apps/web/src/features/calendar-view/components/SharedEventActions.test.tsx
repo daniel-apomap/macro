@@ -41,6 +41,21 @@ vi.mock('@queries/calendar/calendars', () => ({
 // The mutation's transport and cache invalidation are covered with the
 // query; here it answers with whatever `mocks.copy` returns or throws.
 vi.mock('@queries/calendar/copy', () => ({
+  copyTargetCalendars: <
+    Calendar extends {
+      isWritable: boolean;
+      provider: string;
+      isSubscription: boolean;
+    },
+  >(
+    calendars: readonly Calendar[]
+  ) =>
+    calendars.filter(
+      (calendar) =>
+        calendar.isWritable &&
+        (calendar.provider === 'google' || calendar.provider === 'caldav') &&
+        !calendar.isSubscription
+    ),
   isAlreadyOnCalendar: (error: unknown) =>
     (error as { code?: string }).code === 'already_on_calendar',
   isCopyRefused: (error: unknown) =>
