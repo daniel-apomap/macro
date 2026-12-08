@@ -66,6 +66,8 @@ import {
   useIsTeamAdmin,
   useIsTeamOwner,
 } from '@queries/team/teams';
+import { WORKSPACE_AI_MODELS } from '@app/features/workspace-ai-models/catalog';
+import { useDefaultAgentModel } from '@app/features/workspace-ai-models/use-default-agent-model';
 import type { AgentModelDto } from '@service-agent-harness/generated/schemas/agentModelDto';
 import type { AgentMcpServer } from '@service-storage/generated/schemas/agentMcpServer';
 import type { AgentMcpServers } from '@service-storage/generated/schemas/agentMcpServers';
@@ -159,15 +161,21 @@ const IN_MEMORY_HARNESS: ConnectedHarness = {
   target: { harness: 'in-memory' },
 };
 
-/** Macro's own row, its labels in the interface language. */
-function macroAgentSummary(): AgentSummary {
+/**
+ * Macro's own row, its labels in the interface language. It runs on the
+ * default model: the workspace's choice in a self-hosted build.
+ */
+function macroAgentSummary(defaultModelId: string): AgentSummary {
   return {
     id: MACRO_AGENT_BOT_ID,
     name: 'Macro',
     tag: 'macro',
     instructions: '',
     whereItRuns: t('settingsAgents.inMacro'),
-    defaultModel: MODEL_PRETTYNAME[Model.sonnet55],
+    defaultModel: catalogModelLabel(
+      defaultModelId,
+      WORKSPACE_AI_MODELS.map((model) => ({ id: model.id, name: model.label }))
+    ),
     channelSummary: t('settingsAgents.allChannels'),
     share: 'Team',
   };
@@ -218,6 +226,7 @@ export function Agents(props: {
   const channelDirectory = useChannelDirectory();
   const currentUserId = useUserId();
   const agentsQuery = useAgentsQuery();
+  const defaultAgentModel = useDefaultAgentModel();
   const createAgentMutation = useCreateAgentMutation();
   const deleteAgentMutation = useDeleteAgentMutation();
   const updateAgentMutation = useUpdateAgentMutation();
@@ -337,7 +346,7 @@ export function Agents(props: {
     )
   );
   const teamAgents = createMemo(() => [
-    macroAgentSummary(),
+    macroAgentSummary(defaultAgentModel()),
     ...agents().filter((agent) => agent.share === 'Team'),
   ]);
   const privateAgents = createMemo(() =>
