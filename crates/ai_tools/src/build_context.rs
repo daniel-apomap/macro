@@ -841,7 +841,7 @@ pub async fn build_tool_service_context_from_env(
         crm_transfer_tool_context,
         skill_tool_context,
         schedule_tool_context: crate::build_routine_tool_context()?,
-        web_search_provider: build_web_search_provider_from_env(),
+        web_search_provider: build_web_search_provider_from_env()?,
         admission,
         recorder,
         usage_context: ai_usage::UsageContext::system(ai_usage::AiFeature::Chat),
@@ -859,9 +859,17 @@ pub fn import_rollout(
     }
 }
 
-/// The vendor behind `WebSearch` and `WebFetch`: Tavily, keyed by
-/// `TAVILY_API_KEY`. Without the key the host still boots, logs an error, and
-/// every web call fails with a "not configured" error.
-pub fn build_web_search_provider_from_env() -> Arc<dyn web_search::domain::ports::SearchProvider> {
-    Arc::new(web_search::outbound::tavily::TavilyClient::from_env())
+/// The vendor behind `WebSearch` and `WebFetch`: Mistral's built-in search
+/// when `MISTRAL_WEB_SEARCH` turns it on (self-hosted), otherwise Tavily, keyed
+/// by `TAVILY_API_KEY`. Without that key the host still boots, logs an error,
+/// and every web call fails with a "not configured" error. An unknown
+/// `MISTRAL_WEB_SEARCH` value, or the setting without `MISTRAL_API_KEY`, fails.
+pub fn build_web_search_provider_from_env()
+-> anyhow::Result<Arc<dyn web_search::domain::ports::SearchProvider>> {
+    let provider: Arc<dyn web_search::domain::ports::SearchProvider> =
+        match web_search::outbound::mistral::MistralSearchClient::from_env()? {
+            Some(mistral) => Arc::new(mistral),
+            None => Arc::new(web_search::outbound::tavily::TavilyClient::from_env()),
+        };
+    Ok(provider)
 }
