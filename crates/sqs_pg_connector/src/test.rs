@@ -107,3 +107,21 @@ async fn a_delayed_message_stays_hidden(pool: PgPool) {
         .unwrap();
     assert!(received.messages().is_empty());
 }
+
+/// Workers long-poll with a wait above the SDK's stalled-stream grace period
+/// (5 s). An empty queue answers only when the wait ends, and the client must
+/// not treat that quiet as a stalled request.
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn a_long_poll_on_an_empty_queue_returns_nothing(pool: PgPool) {
+    let started = std::time::Instant::now();
+    let received = client(pool)
+        .receive_message()
+        .queue_url(URL)
+        .max_number_of_messages(10)
+        .wait_time_seconds(8)
+        .send()
+        .await
+        .unwrap();
+    assert!(received.messages().is_empty());
+    assert!(started.elapsed() >= Duration::from_secs(7), "{:?}", started.elapsed());
+}
