@@ -381,8 +381,20 @@ enum OutputEntry {
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 enum MessageContent {
-    Text(String),
+    /// A plain-text answer, which cites no pages.
+    Text(PlainText),
     Chunks(Vec<Chunk>),
+}
+
+/// Answer text without references: its shape is accepted, its text unused.
+#[derive(Debug, Deserialize)]
+#[serde(from = "String")]
+struct PlainText;
+
+impl From<String> for PlainText {
+    fn from(_: String) -> Self {
+        Self
+    }
 }
 
 #[derive(Debug, Deserialize)]
