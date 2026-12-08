@@ -44,6 +44,9 @@ SERVICES = {
     "workspace-unfurl": ("127.0.0.12", 8080),
     "workspace-image-proxy": ("127.0.0.13", 8080),
     "workspace-drive-preview": ("127.0.0.14", 8090),
+    # Present when the overlay includes mail or calendar.
+    "workspace-email": ("127.0.0.15", 8080),
+    "workspace-calendar": ("127.0.0.16", 8080),
 }
 
 
