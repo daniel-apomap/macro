@@ -345,7 +345,7 @@ async fn main() -> anyhow::Result<()> {
         calendar_scheduling::outbound::meeting_links::HttpMeetingLinks::new(
             DocumentStorageServiceUrl::new()?.as_str(),
             AppServiceUrl::new()?.as_str(),
-            config.internal_api_key.to_string(),
+            config.document_storage_key().to_owned(),
         ),
     );
     let scheduling_service = Arc::new(calendar_scheduling::domain::service::Service::new(
