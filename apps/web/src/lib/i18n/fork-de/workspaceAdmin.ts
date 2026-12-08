@@ -160,6 +160,17 @@ export default {
   modelDefaultDescription:
     'Beschäftigte können zu jedem anderen freigegebenen Modell wechseln.',
   modelDefaultPlaceholder: 'Aktivieren Sie zuerst ein Modell',
+  modelEffortDefault: 'Standard-Denkaufwand',
+  modelEffortDefaultDescription:
+    'Chats mit dem jeweiligen Modell starten mit diesem Aufwand. Beschäftigte können in jedem Chat einen anderen wählen.',
+  modelEffortDefaultLabel: 'Standard-Denkaufwand für {{model}}',
+  modelEffortProvider: 'Anbieter-Standard',
+  modelEffortNone: 'Aus',
+  modelEffortLow: 'Niedrig',
+  modelEffortMedium: 'Mittel',
+  modelEffortHigh: 'Hoch',
+  modelEffortXHigh: 'Sehr hoch',
+  modelEffortMax: 'Maximal',
   modelsSave: 'Speichern',
   modelsSaving: 'Wird gespeichert …',
   modelsSaved:
@@ -174,6 +185,10 @@ export default {
   modelsSaveUnknownModel: 'Unbekanntes KI-Modell',
   modelsSaveDuplicateModel: 'Ein KI-Modell wurde mehrfach ausgewählt.',
   modelsSaveInvalidDefault: 'Das Standardmodell muss freigegeben sein.',
+  modelsSaveEffortModel:
+    'Ein Standard-Denkaufwand ist nur für freigegebene Modelle möglich.',
+  modelsSaveInvalidEffort:
+    'Dieses Modell unterstützt den gewählten Denkaufwand nicht.',
   modelsSaveSettingsUnavailable:
     'Die Einstellungen des Arbeitsbereichs sind nicht verfügbar.',
   modelsSaveSessionUnavailable: 'Die Sitzung ist nicht verfügbar.',

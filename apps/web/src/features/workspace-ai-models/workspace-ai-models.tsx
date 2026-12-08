@@ -26,7 +26,9 @@ import {
   editableChoice,
   isChoiceChanged,
   type ModelChoice,
+  PROVIDER_EFFORT,
   savableChoice,
+  setDefaultEffort,
   setDefaultModel,
   setModelAllowed,
 } from './core/model-choice';
@@ -44,6 +46,28 @@ const modelDescriptions: Partial<Record<string, TranslationKey>> = {
 function modelDescription(model: WorkspaceAiModel): string {
   const key = modelDescriptions[model.id];
   return key ? t(key) : model.description;
+}
+
+const effortNames: Partial<Record<string, TranslationKey>> = {
+  none: 'workspaceAdmin.modelEffortNone',
+  low: 'workspaceAdmin.modelEffortLow',
+  medium: 'workspaceAdmin.modelEffortMedium',
+  high: 'workspaceAdmin.modelEffortHigh',
+  xhigh: 'workspaceAdmin.modelEffortXHigh',
+  max: 'workspaceAdmin.modelEffortMax',
+};
+
+// The provider's default first, then the efforts the model takes.
+function effortOptions(model: WorkspaceAiModel) {
+  const provider = {
+    id: PROVIDER_EFFORT,
+    name: t('workspaceAdmin.modelEffortProvider'),
+  };
+  const efforts = model.efforts.map((effort) => {
+    const key = effortNames[effort];
+    return { id: effort, name: key ? t(key) : effort };
+  });
+  return [provider, ...efforts];
 }
 
 function modelFacts(model: WorkspaceAiModel): string {
@@ -72,6 +96,10 @@ function saveErrorMessage(error: unknown): string {
       return t('workspaceAdmin.modelsSaveDuplicateModel');
     case 'The default must be an allowed model':
       return t('workspaceAdmin.modelsSaveInvalidDefault');
+    case 'A default effort must be for an allowed model':
+      return t('workspaceAdmin.modelsSaveEffortModel');
+    case 'Unsupported reasoning effort':
+      return t('workspaceAdmin.modelsSaveInvalidEffort');
     case 'Workspace settings unavailable':
       return t('workspaceAdmin.modelsSaveSettingsUnavailable');
     case 'Session unavailable':
@@ -90,9 +118,10 @@ type Feedback = { text: string; failed?: boolean };
 
 /**
  * Settings → AI models in a self-hosted workspace: team owners and admins
- * choose which catalog models employees may use with the AI agent and which
- * one new chats start with. The agent service applies a saved change within
- * a minute.
+ * choose which catalog models employees may use with the AI agent, which one
+ * new chats start with, and the reasoning effort chats on each model run at
+ * until someone picks one in the chat. The agent service applies a saved
+ * change within a minute.
  */
 export function WorkspaceAiModels() {
   const query = useWorkspaceAiModelsQuery();
@@ -118,6 +147,13 @@ export function WorkspaceAiModels() {
     setDraft(next);
     setOutcome(undefined);
   };
+
+  // Allowed models that take a reasoning effort, in catalog order.
+  const effortModels = () =>
+    WORKSPACE_AI_MODELS.filter(
+      (model) =>
+        model.efforts.length > 0 && choice()?.allowed.includes(model.id)
+    );
 
   const canSave = () => {
     const current = choice();
@@ -269,6 +305,38 @@ export function WorkspaceAiModels() {
                 </SettingsRow>
               </SettingsCard>
             </SettingsSection>
+
+            <Show when={effortModels().length > 0}>
+              <SettingsSection
+                target="default-effort"
+                title={t('workspaceAdmin.modelEffortDefault')}
+                description={t('workspaceAdmin.modelEffortDefaultDescription')}
+              >
+                <SettingsCard>
+                  <For each={effortModels()}>
+                    {(model) => (
+                      <SettingsRow stackOnNarrow label={model.label}>
+                        <SettingsSelect
+                          label={t('workspaceAdmin.modelEffortDefaultLabel', {
+                            model: model.label,
+                          })}
+                          class="w-full @[460px]:w-auto @[460px]:min-w-48 @[460px]:max-w-[22rem]"
+                          options={effortOptions(model)}
+                          value={
+                            current().defaultEfforts[model.id] ??
+                            PROVIDER_EFFORT
+                          }
+                          disabled={save.isPending}
+                          onChange={(effort) =>
+                            edit(setDefaultEffort(current(), model.id, effort))
+                          }
+                        />
+                      </SettingsRow>
+                    )}
+                  </For>
+                </SettingsCard>
+              </SettingsSection>
+            </Show>
 
             <div class="flex flex-wrap items-center justify-end gap-3">
               <p

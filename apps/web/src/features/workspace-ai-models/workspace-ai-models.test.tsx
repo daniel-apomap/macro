@@ -32,14 +32,25 @@ afterEach(() => {
 
 it('localizes a server refusal and retains the model selection for a retry', async () => {
   setInterfaceLanguage('en');
+  // A stored default effort is kept through edits and sent with the save.
   vi.mocked(getWorkspaceAiModels).mockResolvedValue(
-    ok({ allowed: [LARGE], default: LARGE })
+    ok({
+      allowed: [LARGE],
+      default: LARGE,
+      defaultEfforts: { [LARGE]: 'low' },
+    })
   );
   vi.mocked(putWorkspaceAiModels)
     .mockResolvedValueOnce(
       err([{ code: SERVER_MESSAGE, message: 'Unknown AI model' }])
     )
-    .mockResolvedValueOnce(ok({ allowed: [LARGE, FLASH], default: LARGE }));
+    .mockResolvedValueOnce(
+      ok({
+        allowed: [LARGE, FLASH],
+        default: LARGE,
+        defaultEfforts: { [LARGE]: 'low' },
+      })
+    );
   render(() => (
     <QueryClientProvider client={queryClient}>
       <WorkspaceAiModels />
@@ -71,8 +82,13 @@ it('localizes a server refusal and retains the model selection for a retry', asy
   await screen.findByText(
     'Gespeichert. Die Änderung gilt innerhalb einer Minute für alle Beschäftigten.'
   );
+  const change = {
+    allowed: [LARGE, FLASH],
+    default: LARGE,
+    defaultEfforts: { [LARGE]: 'low' },
+  };
   expect(vi.mocked(putWorkspaceAiModels).mock.calls).toEqual([
-    [{ allowed: [LARGE, FLASH], default: LARGE }],
-    [{ allowed: [LARGE, FLASH], default: LARGE }],
+    [change],
+    [change],
   ]);
 });

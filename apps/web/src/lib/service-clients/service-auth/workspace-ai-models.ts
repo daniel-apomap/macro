@@ -7,18 +7,25 @@ import { workspaceSettingRequest } from './workspace-settings';
 const workspaceAiModelsSchema = z.object({
   allowed: z.array(z.string()),
   default: z.string().nullable(),
+  defaultEfforts: z.record(z.string(), z.string()),
 });
 
 const errorBodySchema = z.object({ message: z.string().min(1) });
 
 /**
- * The models workspace members may use and the one new chats start with.
- * Nothing allowed and no default means no admin has chosen yet.
+ * The models workspace members may use, the one new chats start with, and
+ * the reasoning effort chats on a model run at until they choose one (model
+ * id to effort; a model left out runs at its provider's default). Nothing
+ * allowed and no default means no admin has chosen yet.
  */
 export type WorkspaceAiModels = z.infer<typeof workspaceAiModelsSchema>;
 
 /** A complete policy to store; the server refuses an empty list. */
-export type WorkspaceAiModelsChange = { allowed: string[]; default: string };
+export type WorkspaceAiModelsChange = {
+  allowed: string[];
+  default: string;
+  defaultEfforts: Record<string, string>;
+};
 
 /** The server refused the request and said why, in `message`. */
 export const SERVER_MESSAGE = 'SERVER_MESSAGE';
