@@ -4,12 +4,13 @@ import { t } from '@app/lib/i18n';
 import { activeElement } from '@app/signal/focus';
 import { FloatRegion } from '@components/app/mobile/float-regions/FloatRegion';
 import { MobileCreateButton } from '@components/app/mobile/MobileCreateButton';
+import { CustomScrollbar } from '@core/component/CustomScrollbar';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { virtualKeyboardVisible } from '@core/mobile/virtualKeyboard';
 import { isEditableInput } from '@core/util/isEditableInput';
 import PlusIcon from '@icon/system/regular/plus.svg';
 import { Button } from '@ui';
-import { type JSX, type ParentProps, Show } from 'solid-js';
+import { createSignal, type JSX, type ParentProps, Show } from 'solid-js';
 
 type RecordCreateAction = {
   label: string;
@@ -31,6 +32,7 @@ export function RecordSection(
     toolbarCreate?: boolean;
   }>
 ) {
+  const [scroller, setScroller] = createSignal<HTMLDivElement>();
   return (
     <section
       aria-label={props.title}
@@ -92,8 +94,16 @@ export function RecordSection(
           </FloatRegion>
         )}
       </Show>
-      <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-6 touch:pb-[calc(var(--mobile-content-inset-bottom,0px)+1.5rem)] touch:[--mobile-content-inset-top:0px]">
-        {props.children}
+      {/* The app hides native scrollbars, so the section draws the shared one
+          the Companies and People lists use. */}
+      <div class="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={setScroller}
+          class="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-6 touch:pb-[calc(var(--mobile-content-inset-bottom,0px)+1.5rem)] touch:[--mobile-content-inset-top:0px]"
+        >
+          {props.children}
+        </div>
+        <CustomScrollbar scrollContainer={scroller} watchContent />
       </div>
     </section>
   );

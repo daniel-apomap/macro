@@ -125,8 +125,11 @@ export function RecordItemList(props: {
     props.pending || (props.source.isPending && props.source.isEnabled);
   usePending('crm.items', () => Boolean(loading()));
 
+  // The list fills its section's scroller when short (empty states) and grows
+  // with its rows when long, so the scroller's scrollbar and end padding cover
+  // every row rather than a box clipped to the scroller's height.
   return (
-    <div class={contained() ? 'w-full' : 'flex min-h-0 w-full flex-1 flex-col'}>
+    <div class={contained() ? 'w-full' : 'flex w-full flex-1 flex-col'}>
       <Switch>
         <Match when={loading()}>
           <CrmListSkeleton count={skeletonCount()} panel={props.panel} />
