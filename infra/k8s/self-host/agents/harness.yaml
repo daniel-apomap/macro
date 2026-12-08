@@ -55,7 +55,7 @@ spec:
             # WebSearch for every model: Mistral's built-in web_search tool on
             # one search model (premium: web_search_premium). Billed per search
             # by Mistral; remove to turn web search off. WebFetch stays off.
-            - {name: MISTRAL_WEB_SEARCH, value: enabled}
+            - {name: MISTRAL_WEB_SEARCH, value: premium}
             - {name: MISTRAL_WEB_SEARCH_MODEL, value: mistral-medium-latest}
             # INMEM_MODEL stays unset: its upstream default is never an allowed
             # model, so every new chat starts on the workspace's default.

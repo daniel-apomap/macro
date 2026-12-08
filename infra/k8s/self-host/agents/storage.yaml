@@ -20,5 +20,5 @@ spec:
             - {name: MODEL_TIER_FAST, value: mistral/deepseek-v4-1-flash-1017}
             - {name: MODEL_TIER_SMART, value: mistral/mistral-large-4-0}
             # The channel bot's WebSearch, as in harness.yaml.
-            - {name: MISTRAL_WEB_SEARCH, value: enabled}
+            - {name: MISTRAL_WEB_SEARCH, value: premium}
             - {name: MISTRAL_WEB_SEARCH_MODEL, value: mistral-medium-latest}
