@@ -81,7 +81,10 @@ export async function putAiModels({ req, url, writer, profile }) {
     throw new RequestError(400, 'Expected default efforts');
   }
   if (Object.keys(defaultEfforts).some((id) => !allowed.includes(id))) {
-    throw new RequestError(400, 'A default effort must be for an allowed model');
+    throw new RequestError(
+      400,
+      'A default effort must be for an allowed model',
+    );
   }
   const efforts = fittingEfforts(defaultEfforts, allowed);
   if (Object.keys(efforts).length !== Object.keys(defaultEfforts).length) {
