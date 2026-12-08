@@ -85,8 +85,7 @@ sent through the mail service.
 
    The pod also reads `workspace-auth-config` (JWT secret, issuer,
    audience), `workspace-storage-config` (`INTERNAL_API_KEY`, shared with
-   DSS, the connection gateway, mail and auth; `DOCUMENT_STORAGE_SERVICE_AUTH_KEY`,
-   which booking calls to DSS send; `MACRO_API_TOKEN_ISSUER`) and
+   DSS, the connection gateway, mail and auth; `MACRO_API_TOKEN_ISSUER`) and
    `workspace-storage-secrets` (token public key and the unused
    `AUTHENTICATION_SERVICE_SECRET_KEY` placeholder).
 5. **Image:** `git -c core.autocrlf=false archive HEAD | docker build -f

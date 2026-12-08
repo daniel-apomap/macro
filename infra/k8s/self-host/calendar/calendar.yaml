@@ -102,9 +102,6 @@ spec:
             # workspace-auth: internal calls in every direction.
             - name: INTERNAL_API_KEY
               valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
-            # DSS checks its internal routes (booking calls) against its own key.
-            - name: DOCUMENT_STORAGE_SERVICE_AUTH_KEY
-              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: DOCUMENT_STORAGE_SERVICE_AUTH_KEY}}
             - name: MACRO_DB_URL
               valueFrom: {secretKeyRef: {name: workspace-calendar-config, key: DATABASE_URL}}
           ports: [{name: http, containerPort: 8080}]
