@@ -215,6 +215,34 @@ class GatewayRequestPathTest(unittest.TestCase):
                     self.assertEqual(self.request(profile, "PUT", f"{target}/extra")[0], 400)
                     self.assertEqual(self.calls, [])
 
+    def test_team_member_removal_reaches_auth_verbatim(self):
+        # Only the base server routes /auth/ to workspace-auth.
+        for member in (
+            "macro|member@example.com",
+            "macro%7Cmember%40example.com",
+            "macro|first.last@sub.example.com",
+        ):
+            target = f"/auth/team/remove/{member}"
+            with self.subTest(member=member):
+                self.assertEqual(self.request("base", "DELETE", target)[0], 204)
+                self.assertEqual(self.calls, [("auth", "DELETE", target)])
+                self.calls.clear()
+
+        for target in (
+            "/auth/team/remove/macro|../x@example.com",
+            "/auth/team/remove/macro%7C..%2Fx%40example.com",
+            "/auth/team/remove/macro|member@example.com/extra",
+            "/auth/team/remove/other|member@example.com",
+        ):
+            with self.subTest(target=target):
+                self.assertEqual(self.request("base", "DELETE", target)[0], 400)
+                self.assertEqual(self.calls, [])
+        # The exception is for removal only.
+        self.assertEqual(
+            self.request("base", "GET", "/auth/team/remove/macro|member@example.com")[0],
+            400,
+        )
+
     def test_spa_redirects_and_deep_links(self):
         for profile in self.addresses:
             for target, expected in (("/", 302), ("/app", 308)):
