@@ -5,6 +5,8 @@ import {
   isMacroHarness,
 } from '@app/features/agents-view/core/agent-kind';
 import { AGENTS_TOUR } from '@app/features/agents-view/tour';
+import { WORKSPACE_AI_MODELS } from '@app/features/workspace-ai-models/catalog';
+import { useDefaultAgentModel } from '@app/features/workspace-ai-models/use-default-agent-model';
 import { t } from '@app/lib/i18n';
 import { useSplitBackInterceptor } from '@components/app/split-layout/back-interceptor';
 import { useSplitPanel } from '@components/app/split-layout/layoutUtils';
@@ -12,7 +14,7 @@ import { ModelCatalogPicker } from '@core/component/AI/component/input/ModelCata
 import {
   currentModelId,
   MODEL_PRETTYNAME,
-  Model,
+  type Model,
 } from '@core/component/AI/constant/model';
 import {
   catalogModelLabel,
@@ -66,8 +68,6 @@ import {
   useIsTeamAdmin,
   useIsTeamOwner,
 } from '@queries/team/teams';
-import { WORKSPACE_AI_MODELS } from '@app/features/workspace-ai-models/catalog';
-import { useDefaultAgentModel } from '@app/features/workspace-ai-models/use-default-agent-model';
 import type { AgentModelDto } from '@service-agent-harness/generated/schemas/agentModelDto';
 import type { AgentMcpServer } from '@service-storage/generated/schemas/agentMcpServer';
 import type { AgentMcpServers } from '@service-storage/generated/schemas/agentMcpServers';

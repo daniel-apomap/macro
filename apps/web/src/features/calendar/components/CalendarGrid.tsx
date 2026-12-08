@@ -418,9 +418,7 @@ export function CalendarGrid(props: CalendarGridProps) {
   // the values the option objects below depend on through memos, so those
   // objects keep their identity and FullCalendar does not re-render.
   const settingsDayCount = createMemo(() => props.settings.dayCount);
-  const narrowDayHeaders = createMemo(
-    () => props.settings.useNarrowDayHeaders
-  );
+  const narrowDayHeaders = createMemo(() => props.settings.useNarrowDayHeaders);
   const customViewRange = createMemo(
     (): NonNullable<CalendarOptions['views']> => {
       const dayCount = settingsDayCount();
@@ -520,9 +518,7 @@ export function CalendarGrid(props: CalendarGridProps) {
     return dayCount === undefined ? undefined : { days: dayCount };
   });
   const dayHeaderFormat = createMemo(() => ({
-    weekday: narrowDayHeaders()
-      ? ('narrow' as const)
-      : ('short' as const),
+    weekday: narrowDayHeaders() ? ('narrow' as const) : ('short' as const),
   }));
   const tasksById = createMemo(
     () => new Map((props.taskDues?.tasks ?? []).map((task) => [task.id, task]))
