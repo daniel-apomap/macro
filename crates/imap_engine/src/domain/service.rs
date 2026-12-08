@@ -959,10 +959,19 @@ fn models_attachment(
     a: &AttachmentInput,
     data: Vec<u8>,
 ) -> models_email::service::attachment::AttachmentToSend {
+    // An inline `text/calendar` part is the message's iMIP body (RFC 6047),
+    // which no HTML body references. Without a Content-ID the MIME builder
+    // sends it as the calendar alternative to the text, as invitations need;
+    // with the app's durable id it would become a related inline file.
+    let calendar_body = a.inline
+        && a.content_type
+            .trim_start()
+            .to_ascii_lowercase()
+            .starts_with("text/calendar");
     models_email::service::attachment::AttachmentToSend {
         file_name: a.name.clone(),
         content_type: a.content_type.clone(),
-        content_id: Some(a.content_id.clone()),
+        content_id: (!calendar_body).then(|| a.content_id.clone()),
         is_inline: a.inline,
         data,
     }

@@ -700,3 +700,58 @@ async fn a_definite_refusal_clears_the_unknown_fence_without_persisting_new_outc
     assert!(!repository.saved_unknown.load(Ordering::Acquire));
     assert_eq!(transport.submissions.load(Ordering::Acquire), 1);
 }
+
+/// Calendar scheduling mail and event invitations (RFC 6047) reach the engine
+/// as an inline `text/calendar` attachment with the app's durable Content-ID,
+/// plus the same object as a file. The inline part must still be sent as the
+/// calendar alternative to the text body, not as a related inline file.
+#[test]
+fn an_inline_calendar_attachment_is_sent_as_the_calendar_alternative() {
+    let ics = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nEND:VCALENDAR\r\n";
+    let mut send: SendRequest = serde_json::from_value(serde_json::json!({
+        "message_id": "invitation@example.net",
+        "message": {
+            "link_id": Uuid::now_v7(),
+            "subject": "Planning",
+            "to": [{"email": "guest@example.net", "name": null, "photo_url": null}],
+            "body_text": "You are invited."
+        },
+        "from": {"email": "owner@example.net", "name": null, "photo_url": null},
+        "parent_message_id": null,
+        "references": null
+    }))
+    .unwrap();
+    let input = |content_type: &str, content_id: &str, inline: bool| AttachmentInput {
+        name: "invite.ics".into(),
+        content_type: content_type.into(),
+        content_id: content_id.into(),
+        inline,
+        data_base64: String::new(),
+    };
+    send.message.attachments = Some(vec![
+        models_attachment(
+            &input("text/calendar; method=REQUEST", "a@attachments.macro.com", true),
+            ics.into(),
+        ),
+        models_attachment(
+            &input("application/ics", "b@attachments.macro.com", false),
+            ics.into(),
+        ),
+    ]);
+    let mime = send.build_mime().unwrap();
+    let message = mailparse::parse_mail(&mime).unwrap();
+    assert_eq!(message.ctype.mimetype, "multipart/mixed");
+    let alternative = &message.subparts[0];
+    assert_eq!(alternative.ctype.mimetype, "multipart/alternative");
+    let calendar = alternative.subparts.last().unwrap();
+    assert_eq!(calendar.ctype.mimetype, "text/calendar");
+    assert_eq!(
+        calendar.ctype.params.get("method").map(String::as_str),
+        Some("REQUEST")
+    );
+    assert_eq!(calendar.headers.get_first_value("Content-ID"), None);
+    assert_eq!(calendar.get_body().unwrap(), ics);
+    let file = &message.subparts[1];
+    assert_eq!(file.ctype.mimetype, "application/ics");
+    assert_eq!(file.get_content_disposition().disposition, mailparse::DispositionType::Attachment);
+}
