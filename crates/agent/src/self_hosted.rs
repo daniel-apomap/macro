@@ -31,6 +31,12 @@ pub struct CatalogModel {
     pub context_window: u64,
     /// Whether it reads image input.
     pub supports_images: bool,
+    /// The reasoning efforts an owner or admin can make the workspace's
+    /// default for it, as ACP values; the provider's own default aside, the
+    /// same ones [`ReasoningEffort::supported`] lists for it.
+    ///
+    /// [`ReasoningEffort::supported`]: crate::model::ReasoningEffort::supported
+    pub efforts: Vec<String>,
 }
 
 /// Whether this process routes models strictly: `MODEL_PROVIDERS` is set, so

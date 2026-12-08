@@ -1,4 +1,5 @@
 use super::*;
+use crate::model::ReasoningEffort;
 use crate::model::types::Model;
 
 #[test]
@@ -29,4 +30,16 @@ fn catalog_lookups_find_listed_models_only() {
     let first = &catalog()[0];
     assert_eq!(catalog_model(&first.id), Some(first));
     assert_eq!(catalog_model("anthropic/claude-sonnet-5-5"), None);
+}
+
+#[test]
+fn the_catalog_offers_the_efforts_each_model_takes() {
+    for model in catalog() {
+        let takes: Vec<&str> = ReasoningEffort::supported(&model.id)
+            .iter()
+            .filter(|effort| **effort != ReasoningEffort::Default)
+            .map(|effort| effort.as_str())
+            .collect();
+        assert_eq!(model.efforts, takes, "{}", model.id);
+    }
 }

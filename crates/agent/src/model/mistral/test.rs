@@ -66,6 +66,27 @@ fn requests_keep_only_the_fields_mistral_accepts() {
 }
 
 #[test]
+fn an_effort_is_sent_only_to_a_model_that_takes_it() {
+    let effort = |model: &str, effort: &str| {
+        shaped_body(json!({"model": model, "messages": [], "reasoning_effort": effort}))
+            .get("reasoning_effort")
+            .cloned()
+    };
+
+    assert_eq!(effort("mistral-large-4-0", "medium"), Some(json!("medium")));
+    assert_eq!(effort("zai-glm-5-3-flash", "max"), Some(json!("max")));
+    assert_eq!(effort("deepseek-v4-1-flash-1017", "none"), Some(json!("none")));
+    assert_eq!(effort("deepseek-v4-1-flash-1017", "xhigh"), Some(json!("xhigh")));
+    // Values the live API refused for that model, and ones Macro never sends.
+    assert_eq!(effort("mistral-large-4-0", "none"), None);
+    assert_eq!(effort("mistral-large-4-0", "max"), None);
+    assert_eq!(effort("zai-glm-5-3-flash", "medium"), None);
+    assert_eq!(effort("deepseek-v4-1-flash-1017", "medium"), None);
+    assert_eq!(effort("mistral-large-4-0", "default"), None);
+    assert_eq!(effort("mistral-small-unlisted", "high"), None);
+}
+
+#[test]
 fn a_body_that_is_not_a_json_object_is_sent_unchanged() {
     let request = Request::builder()
         .uri("https://api.mistral.ai/v1/models")

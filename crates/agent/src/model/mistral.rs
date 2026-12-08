@@ -8,8 +8,12 @@
 //!   and on each message. Rig's OpenAI messages can carry `name` and
 //!   `reasoning_content`, and callers written for another provider pass
 //!   their own extras (`thinking`, `output_config`, `speed`). Unknown fields
-//!   are dropped here. So is `reasoning_effort`: the reasoning models refuse
-//!   the `none` callers send, and Macro sets no other value for them.
+//!   are dropped here.
+//! - `reasoning_effort` takes only the values each model lists (checked
+//!   2026-12-08; see [`ReasoningEffort::supported`]), and any other is a 400.
+//!   It is kept when the model takes its value and dropped otherwise, as is
+//!   the `none` one-shot callers send to every model, which only DeepSeek
+//!   V4.1 Flash takes.
 //! - Reasoning models answer with `content` as a list of `thinking` and
 //!   `text` chunks. Rig parses a streamed list, keeping the text, but not a
 //!   whole response's; the text is joined into a string here.
@@ -23,6 +27,8 @@ use rig_core::http_client::{
     self, HttpClientExt, LazyBody, MultipartForm, Request, Response, StreamingResponse,
 };
 use serde_json::{Map, Value};
+
+use crate::model::ReasoningEffort;
 
 #[cfg(test)]
 mod test;
@@ -120,7 +126,15 @@ fn shape_request(request: Request<Bytes>) -> Request<Bytes> {
         return Request::from_parts(parts, body);
     };
 
-    let dropped = keep_fields(&mut fields, REQUEST_FIELDS);
+    let effort = fields.remove("reasoning_effort");
+    let mut dropped = keep_fields(&mut fields, REQUEST_FIELDS);
+    match effort {
+        Some(effort) if takes_effort(&fields, &effort) => {
+            fields.insert("reasoning_effort".to_owned(), effort);
+        }
+        Some(_) => dropped.push("reasoning_effort".to_owned()),
+        None => {}
+    }
     if let Some(Value::Array(messages)) = fields.get_mut("messages") {
         for message in messages.iter_mut().filter_map(Value::as_object_mut) {
             let role = message
@@ -140,6 +154,18 @@ fn shape_request(request: Request<Bytes>) -> Request<Bytes> {
     // The body changed length; let the transport compute it.
     parts.headers.remove("content-length");
     Request::from_parts(parts, Bytes::from(shaped))
+}
+
+/// Whether the request's model takes `effort`. The body names the model
+/// without its `mistral/` routing prefix.
+fn takes_effort(fields: &Map<String, Value>, effort: &Value) -> bool {
+    let Some(model) = fields.get("model").and_then(Value::as_str) else {
+        return false;
+    };
+    let Some(Ok(effort)) = effort.as_str().map(str::parse::<ReasoningEffort>) else {
+        return false;
+    };
+    effort.explicit_for(&format!("mistral/{model}")).is_some()
 }
 
 /// Remove every field of `object` not in `allowed`, returning their names.

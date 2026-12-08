@@ -8,6 +8,7 @@
 
 use super::util;
 use crate::model::mistral::MistralWire;
+use crate::model::ReasoningEffort;
 use crate::model::router::ModelRouter;
 use crate::model::strict_routing::StrictRouting;
 use ai_toolset::{
@@ -212,6 +213,7 @@ fn assert_mistral_accepts(body: &Value) {
         "parallel_tool_calls",
         "prediction",
         "safe_prompt",
+        "reasoning_effort",
     ];
     for key in body.as_object().unwrap().keys() {
         assert!(
@@ -291,6 +293,37 @@ async fn deepseek_streams_two_tool_calls_and_answers() {
     assert!(results[0].1.contains("Paris"), "{results:?}");
     assert_eq!(results[1].0, "chatcmpl-tool-b8c04bc5e1f87645");
     assert!(results[1].1.contains("Rome"), "{results:?}");
+}
+
+#[tokio::test]
+async fn a_chosen_effort_reaches_mistral_and_none_leaves_the_models_default() {
+    let model = "mistral/mistral-large-4-0";
+    let transport = ScriptedMistral::new([
+        text_answer("mistral-large-4-0", "Sunny."),
+        text_answer("mistral-large-4-0", "Sunny."),
+    ]);
+    for effort in [ReasoningEffort::Medium, ReasoningEffort::Default] {
+        let mut session = util::test_loop()
+            .with_model(model)
+            .with_reasoning_effort(effort)
+            .test_routed_session(
+                &router(&transport),
+                util::single_tool_set::<Weather, ()>(),
+                Arc::new(()),
+                "test preamble",
+                util::usage_ctx(),
+            )
+            .await;
+        let collected = util::drive(&mut session, "Is it sunny?").await;
+        assert!(collected.error.is_none(), "{:?}", collected.error);
+    }
+
+    let bodies = transport.bodies();
+    assert_eq!(bodies[0]["reasoning_effort"], "medium");
+    assert!(bodies[1].get("reasoning_effort").is_none(), "{}", bodies[1]);
+    for body in &bodies {
+        assert_mistral_accepts(body);
+    }
 }
 
 /// One real tool-using turn per catalog model against Mistral's API. Run with

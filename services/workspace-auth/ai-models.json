@@ -4,20 +4,23 @@
     "label": "Mistral Large 4",
     "description": "Mistral's largest model. Reasons before it answers; best for complex, multi-step work.",
     "contextWindow": 1048576,
-    "supportsImages": true
+    "supportsImages": true,
+    "efforts": ["low", "medium", "high"]
   },
   {
     "id": "mistral/deepseek-v4-1-flash-1017",
     "label": "DeepSeek V4.1 Flash",
     "description": "Fast and inexpensive; answers without a reasoning step. Good for everyday questions.",
     "contextWindow": 1048576,
-    "supportsImages": true
+    "supportsImages": true,
+    "efforts": ["none", "low", "high", "xhigh", "max"]
   },
   {
     "id": "mistral/zai-glm-5-3-flash",
     "label": "GLM 5.3 Flash",
     "description": "Fast model that reasons briefly before it answers.",
     "contextWindow": 1048576,
-    "supportsImages": true
+    "supportsImages": true,
+    "efforts": ["low", "high", "max"]
   }
 ]

@@ -85,17 +85,21 @@ impl<'a, H: HttpClientExt + Clone + Default + std::fmt::Debug + 'static>
     /// Best-effort reasoning config, flattened into the request by rig, or
     /// `None` if the model doesn't support it.
     ///
-    /// The Chat Completions API takes a flat `reasoning_effort` field, accepted
-    /// only by reasoning models (the GPT-5 and GPT-6 families and the
-    /// `o`-series); anything
-    /// else returns `None`, since sending it elsewhere 400s. `mini` / `nano` / `luna`
-    /// variants get a lower effort. `temperature` is never set (reasoning models
-    /// reject it).
+    /// The Chat Completions API takes a flat `reasoning_effort` field. OpenAI's
+    /// reasoning models (the GPT-5 and GPT-6 families and the `o`-series)
+    /// always get one; `mini` / `nano` / `luna` variants default to a lower
+    /// effort. Any other model gets one only when the session chose a value
+    /// [`ReasoningEffort::supported`] lists for it (Mistral's models), and
+    /// otherwise `None`, keeping its provider's default, since sending an
+    /// effort a model does not take 400s. `temperature` is never set
+    /// (reasoning models reject it).
     pub fn thinking_params(
         &self,
         reasoning_effort: Option<ReasoningEffort>,
     ) -> Option<serde_json::Value> {
         let model = self.model.name().to_lowercase();
+        let explicit =
+            reasoning_effort.and_then(|effort| effort.explicit_for(&self.model.to_string()));
 
         let is_reasoning = model.contains("gpt-5")
             || model.contains("gpt-6")
@@ -103,21 +107,20 @@ impl<'a, H: HttpClientExt + Clone + Default + std::fmt::Debug + 'static>
             || model.starts_with("o3")
             || model.starts_with("o4");
         if !is_reasoning {
-            return None;
+            return explicit
+                .map(|effort| serde_json::json!({ "reasoning_effort": effort.as_str() }));
         }
 
-        let effort = reasoning_effort
-            .and_then(|effort| effort.explicit_for(&self.model.to_string()))
-            .map_or_else(
-                || {
-                    if model.contains("mini") || model.contains("nano") || model.contains("luna") {
-                        "low"
-                    } else {
-                        "high"
-                    }
-                },
-                ReasoningEffort::as_str,
-            );
+        let effort = explicit.map_or_else(
+            || {
+                if model.contains("mini") || model.contains("nano") || model.contains("luna") {
+                    "low"
+                } else {
+                    "high"
+                }
+            },
+            ReasoningEffort::as_str,
+        );
 
         Some(serde_json::json!({ "reasoning_effort": effort }))
     }

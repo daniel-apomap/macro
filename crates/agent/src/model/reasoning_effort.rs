@@ -44,6 +44,16 @@ impl ReasoningEffort {
             "openai/gpt-5.5" => &[Default, None, Low, Medium, High, XHigh],
             "openai/gpt-5-mini" => &[Default, Minimal, Low, Medium, High],
             "openai/gpt-5.4-mini" => &[Default, None, Low, Medium, High, XHigh],
+            // Mistral's Chat Completions `reasoning_effort`, checked against
+            // the live API (2026-12-08); any other value is a 400. Large 4
+            // reasons at `high` by default and GLM 5.3 Flash reasons unless
+            // set to `low`, which turns reasoning off. DeepSeek V4.1 Flash
+            // does not reason by default or at `none`; `low` and up turn it
+            // on. `services/workspace-auth/ai-models.json` lists the same
+            // values for the settings page.
+            "mistral/mistral-large-4-0" => &[Default, Low, Medium, High],
+            "mistral/zai-glm-5-3-flash" => &[Default, Low, High, Max],
+            "mistral/deepseek-v4-1-flash-1017" => &[Default, None, Low, High, XHigh, Max],
             _ => &[],
         }
     }
