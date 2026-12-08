@@ -730,7 +730,11 @@ fn an_inline_calendar_attachment_is_sent_as_the_calendar_alternative() {
     };
     send.message.attachments = Some(vec![
         models_attachment(
-            &input("text/calendar; method=REQUEST", "a@attachments.macro.com", true),
+            &input(
+                "text/calendar; method=REQUEST",
+                "a@attachments.macro.com",
+                true,
+            ),
             ics.into(),
         ),
         models_attachment(
@@ -753,5 +757,8 @@ fn an_inline_calendar_attachment_is_sent_as_the_calendar_alternative() {
     assert_eq!(calendar.get_body().unwrap(), ics);
     let file = &message.subparts[1];
     assert_eq!(file.ctype.mimetype, "application/ics");
-    assert_eq!(file.get_content_disposition().disposition, mailparse::DispositionType::Attachment);
+    assert_eq!(
+        file.get_content_disposition().disposition,
+        mailparse::DispositionType::Attachment
+    );
 }
