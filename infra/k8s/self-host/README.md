@@ -143,7 +143,7 @@ for the optional EU mailbox connection key and network policy.
 | [`storage-api/`](storage-api/README.md) | component | Upstream DSS and its optional workflow components. |
 | [`connections/`](connections/README.md) | base + component | Connection gateway; `browser/` routes Channels. |
 | [`notifications/`](notifications/README.md) | base | In-app notification REST service. |
-| [`agents/`](agents/README.md) | component | Upstream agent harness on Mistral. |
+| [`agents/`](agents/README.md) | component | Upstream agent harness on Mistral; `agents/mail` and `agents/calendar` give agents employees' mail and calendars. |
 | [`static-files/`](static-files/README.md) | component | Upstream static file service on PostgreSQL. |
 | [`link-previews/`](link-previews/README.md) | component | Unfurl and image proxy. |
 | [`mail/`](mail/README.md) | component | Upstream email service, IMAP only: employees' admin-saved mailboxes in Mail. |

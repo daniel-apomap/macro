@@ -1,0 +1,24 @@
+# Agents with employee Mail: the harness reads and sends the employee's mail.
+# List it after agents and mail in the same overlay, and run grants.sql. See
+# ../README.md#mail-and-calendar.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - network.yaml
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-agents}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: harness
+                env:
+                  # Code mode's `email` SDK host (the API is also mounted at the root).
+                  - {name: OVERRIDE_EMAIL_SERVICE_URL, value: "http://workspace-email:8080"}
+                  # SendEmail queues the send on workspace_queue's
+                  # email_scheduled, which the email workers consume.
+                  - {name: ENABLE_EMAIL_SCHEDULED_QUEUE, value: "true"}
+                  - {name: EMAIL_QUEUE_BACKEND, value: postgres}

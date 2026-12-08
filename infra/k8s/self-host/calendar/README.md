@@ -100,6 +100,8 @@ sent through the mail service.
    on workspace-auth `CALENDAR_SERVICE_INTERNAL_URL` and
    `WORKSPACE_CALENDAR_INTERNAL_API_KEY`, and on DSS
    `OVERRIDE_CALENDAR_SERVICE_URL` and `CALENDAR_TEAM_SHARING_ENABLED=true`.
+   With the [agents](../agents/README.md#mail-and-calendar) component, add
+   `self-host/agents/calendar` so agents can use calendars and booking pages.
 7. **Web:** build the self-hosted bundle with
    `VITE_ENABLE_SELFHOST_CALENDAR=true` (and `VITE_ENABLE_SELF_HOST_MAIL=true`)
    set at build time; `.env.selfhost` keeps them off for installations without
