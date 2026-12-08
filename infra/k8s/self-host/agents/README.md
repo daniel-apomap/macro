@@ -100,6 +100,15 @@ startup, unset turns the feature off. Do not set `APP_SECRETS_JSON`; it
 replaces every individual setting. If `MISTRAL_API_BASE_URL` changes, change
 [`mistral-egress.yaml`](mistral-egress.yaml) too.
 
+`MISTRAL_WEB_SEARCH=premium` (or `enabled` for standard search) (harness and DSS) answers `WebSearch` and
+`macro.web.search()` for every allowed model with Mistral's built-in
+`web_search` tool on `MISTRAL_WEB_SEARCH_MODEL`; `premium` uses
+`web_search_premium`, and unset turns search off. Mistral runs the search, so
+egress is unchanged, and bills each search on top of the search model's
+tokens. `WebFetch` is refused. An unknown value, or the setting without
+`MISTRAL_API_KEY`, fails startup
+([design](../../../../docs/design/selfhost-mistral-websearch.md)).
+
 ## Routes and network
 
 [`agents-http.conf`](agents-http.conf) forwards only allowlisted families with

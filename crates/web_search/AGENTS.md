@@ -5,7 +5,7 @@ port with a Tavily adapter behind the `WebSearch`/`WebFetch` tools and
 cognition's `POST /web/search` and `/web/fetch`. The service meters vendor
 credits to the user (`UsageAmount::ProviderCredits`, pricing id `tavily`).
 A new vendor also needs its `ai_pricing` row (a migration).
-Check: `cargo test -p web_search --features axum` (Tavily mocked, no network).
+Check: `cargo test -p web_search --features axum` (vendors mocked, no network).
 
 - `TAVILY_API_KEY` is optional at startup so a missing secret can't stop a
   host; calls then fail with `web_search_not_configured`, returned as 404 so an
@@ -13,3 +13,8 @@ Check: `cargo test -p web_search --features axum` (Tavily mocked, no network).
 - Only the HTTP routes are rate limited; tool calls are bounded by agent turns.
 - Usage is recorded only when Tavily reports `usage.credits`.
 - Code mode hides the tools (`covered_by_code_sdk`); agents there use the SDK.
+- `MISTRAL_WEB_SEARCH=enabled|premium` (self-hosted) swaps Tavily for
+  `outbound::mistral`: a stateless Mistral conversation with the built-in
+  search tool, whose cited pages are the results. It cannot fetch pages, and
+  usage is recorded unpriced under `mistral_web_search[_premium]`
+  ([design](../../docs/design/selfhost-mistral-websearch.md)).

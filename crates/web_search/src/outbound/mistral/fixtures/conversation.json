@@ -1,0 +1,65 @@
+{
+  "object": "conversation.response",
+  "conversation_id": "conv_0198c6f2a6b07b3c9e1d2f4a5b6c7d8e",
+  "outputs": [
+    {
+      "type": "tool.execution",
+      "name": "web_search",
+      "object": "entry",
+      "created_at": "2026-11-30T10:00:00.000000Z",
+      "completed_at": "2026-11-30T10:00:01.500000Z",
+      "id": "tool_exec_0198c6f2a6b0"
+    },
+    {
+      "type": "message.output",
+      "object": "entry",
+      "role": "assistant",
+      "model": "mistral-medium-latest",
+      "created_at": "2026-11-30T10:00:01.600000Z",
+      "completed_at": "2026-11-30T10:00:03.000000Z",
+      "id": "msg_0198c6f2a6b1",
+      "content": [
+        { "type": "text", "text": "Tokio 1.48 ships a faster multi-threaded scheduler " },
+        { "type": "text", "text": "and stabilises task dumps." },
+        {
+          "type": "tool_reference",
+          "tool": "web_search",
+          "title": "Announcing Tokio 1.48",
+          "url": "https://tokio.rs/blog/2025-10-tokio-1-48",
+          "favicon": "https://tokio.rs/favicon.ico",
+          "description": null,
+          "source": "brave"
+        },
+        {
+          "type": "tool_reference",
+          "tool": "web_search",
+          "title": "Tokio 1.48 changelog",
+          "url": "https://docs.rs/tokio/1.48.0/tokio/",
+          "description": "Release notes for Tokio 1.48.0."
+        },
+        { "type": "text", "text": " Forum threads compare it with smol." },
+        {
+          "type": "tool_reference",
+          "tool": "web_search",
+          "title": "Tokio vs smol",
+          "url": "https://example.com/tokio-vs-smol"
+        },
+        {
+          "type": "tool_reference",
+          "tool": "web_search",
+          "title": "Announcing Tokio 1.48 (again)",
+          "url": "https://tokio.rs/blog/2025-10-tokio-1-48"
+        },
+        { "type": "tool_reference", "tool": "web_search", "title": "No link", "url": null },
+        { "type": "text", "text": " The blog post lists the full changes." }
+      ]
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 412,
+    "completion_tokens": 58,
+    "total_tokens": 470,
+    "connector_tokens": 1830,
+    "connectors": { "web_search": 1 }
+  }
+}
