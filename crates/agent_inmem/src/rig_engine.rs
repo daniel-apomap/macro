@@ -1259,14 +1259,18 @@ fn stated(instructions: Option<&str>) -> Option<&str> {
 
 /// The effort a turn runs at. Someone waits on an unseen turn (a routine
 /// draft) and its opener wrote out what the work needs, so it runs at low
-/// effort where its model takes one.
+/// effort where its model takes one, unless the session or its workspace
+/// chose an effort.
 fn unseen_effort(
     unseen: bool,
     model: &str,
     effort: agent::ReasoningEffort,
 ) -> agent::ReasoningEffort {
     let low = agent::ReasoningEffort::Low;
-    if unseen && agent::ReasoningEffort::supported(model).contains(&low) {
+    if unseen
+        && effort == agent::ReasoningEffort::Default
+        && agent::ReasoningEffort::supported(model).contains(&low)
+    {
         low
     } else {
         effort

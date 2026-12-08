@@ -177,3 +177,41 @@ fn a_workspace_offers_only_its_enabled_models_whatever_the_agents_key() {
         ModelAccessError::Forbidden
     ));
 }
+
+#[test]
+fn a_workspace_default_effort_applies_only_while_the_session_chose_none() {
+    let large = "mistral/mistral-large-4-0";
+    let flash = "mistral/deepseek-v4-1-flash-1017";
+    let glm = "mistral/zai-glm-5-3-flash";
+    let models = WorkspaceModels::new(vec![large.to_owned(), flash.to_owned()], large.to_owned())
+        .unwrap()
+        .with_default_efforts([
+            (large.to_owned(), ReasoningEffort::Low),
+            // GLM is not enabled and DeepSeek takes no `medium`: both ignored.
+            (glm.to_owned(), ReasoningEffort::Max),
+            (flash.to_owned(), ReasoningEffort::Medium),
+        ]);
+    let session = SessionModels::new(ModelAccess::Workspace(Arc::new(models)), None);
+
+    assert_eq!(
+        session.effort(large, ReasoningEffort::Default),
+        ReasoningEffort::Low
+    );
+    assert_eq!(
+        session.effort(large, ReasoningEffort::High),
+        ReasoningEffort::High,
+        "the chat's own choice wins"
+    );
+    assert_eq!(
+        session.effort(flash, ReasoningEffort::Default),
+        ReasoningEffort::Default
+    );
+    assert_eq!(
+        session.effort(glm, ReasoningEffort::Default),
+        ReasoningEffort::Default
+    );
+    assert_eq!(
+        SessionModels::new(ModelAccess::Paid, None).effort(large, ReasoningEffort::Default),
+        ReasoningEffort::Default
+    );
+}

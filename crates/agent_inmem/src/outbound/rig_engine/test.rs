@@ -318,7 +318,8 @@ fn only_a_background_session_with_instructions_skips_picked_documentation() {
 }
 
 /// An unseen turn (a routine draft) runs at low effort where its model takes
-/// one; any other turn keeps the effort it was given.
+/// one, unless an effort was chosen; any other turn keeps the effort it was
+/// given.
 #[test]
 fn an_unseen_turn_runs_at_low_effort_where_its_model_takes_one() {
     use agent::ReasoningEffort;
@@ -329,6 +330,11 @@ fn an_unseen_turn_runs_at_low_effort_where_its_model_takes_one() {
     );
     assert_eq!(
         unseen_effort(false, model, ReasoningEffort::High),
+        ReasoningEffort::High
+    );
+    // The session's or the workspace's choice holds.
+    assert_eq!(
+        unseen_effort(true, model, ReasoningEffort::High),
         ReasoningEffort::High
     );
     assert_eq!(

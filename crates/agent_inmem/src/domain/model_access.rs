@@ -1,8 +1,10 @@
 //! Plan-based model access for the in-memory runtime only, or, in a
 //! self-hosted workspace, the models its owners and admins enabled.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use agent::ReasoningEffort;
 use agent_api_keys::domain::ModelProvider;
 use async_trait::async_trait;
 use chat::domain::models::{FREE_MODEL, current_model};
@@ -21,22 +23,48 @@ pub enum ModelAccess {
     Workspace(Arc<WorkspaceModels>),
 }
 
-/// The models a self-hosted workspace's owners and admins enabled, and the
-/// one new conversations start on.
+/// The models a self-hosted workspace's owners and admins enabled, the one
+/// new conversations start on, and the reasoning effort turns on a model run
+/// at when the session chose none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceModels {
     allowed: Vec<String>,
     default: String,
+    default_efforts: HashMap<String, ReasoningEffort>,
 }
 
 impl WorkspaceModels {
     /// The workspace's choice, or `None` when `default` is not one of
-    /// `allowed`.
+    /// `allowed`. No model has a default effort.
     #[must_use]
     pub fn new(allowed: Vec<String>, default: String) -> Option<Self> {
-        allowed
-            .contains(&default)
-            .then_some(Self { allowed, default })
+        allowed.contains(&default).then_some(Self {
+            allowed,
+            default,
+            default_efforts: HashMap::new(),
+        })
+    }
+
+    /// The workspace's default effort for each model in `efforts`, keeping
+    /// only allowed models and efforts the model takes.
+    #[must_use]
+    pub fn with_default_efforts(
+        mut self,
+        efforts: impl IntoIterator<Item = (String, ReasoningEffort)>,
+    ) -> Self {
+        let default_efforts: HashMap<_, _> = efforts
+            .into_iter()
+            .filter(|(model, effort)| self.allows(model) && effort.explicit_for(model).is_some())
+            .collect();
+        self.default_efforts = default_efforts;
+        self
+    }
+
+    /// The effort turns on `model` run at when the session chose none: the
+    /// workspace's default for it, or `Default` for the provider's.
+    #[must_use]
+    pub fn default_effort(&self, model: &str) -> ReasoningEffort {
+        self.default_efforts.get(model).copied().unwrap_or_default()
     }
 
     /// Whether members may run `model`.
@@ -84,6 +112,18 @@ impl ModelAccess {
             .copied()
             .filter(|model| self.allows(model))
             .collect()
+    }
+
+    /// The effort a turn on `model` runs at: the session's `chosen` one, or,
+    /// while that is `Default`, a workspace's default for the model.
+    #[must_use]
+    pub fn effort(&self, model: &str, chosen: ReasoningEffort) -> ReasoningEffort {
+        match self {
+            Self::Workspace(models) if chosen == ReasoningEffort::Default => {
+                models.default_effort(model)
+            }
+            Self::Free | Self::Paid | Self::Workspace(_) => chosen,
+        }
     }
 
     /// Why a model this access does not allow is refused.
@@ -167,6 +207,12 @@ impl SessionModels {
             .copied()
             .filter(|model| self.allows(model))
             .collect()
+    }
+
+    /// The effort a turn on `model` runs at (see [`ModelAccess::effort`]).
+    #[must_use]
+    pub fn effort(&self, model: &str, chosen: ReasoningEffort) -> ReasoningEffort {
+        self.access.effort(model, chosen)
     }
 
     /// Why a model the session may not run is refused.

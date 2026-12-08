@@ -1,4 +1,5 @@
-//! The models a self-hosted workspace's owners and admins enabled, read from
+//! The models a self-hosted workspace's owners and admins enabled, and the
+//! reasoning effort each runs at by default, read from
 //! `workspace_ai.model_policy` for the in-memory agent's model access.
 //!
 //! workspace-auth writes the table (Settings → AI models). Every model check
@@ -7,15 +8,18 @@
 //! applies within that time without a restart. The policy covers the whole
 //! workspace, so the owner does not change the answer.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use agent::ReasoningEffort;
 use agent_inmem::domain::model_access::{
     InMemModelAccess, ModelAccess, ModelAccessError, WorkspaceModels,
 };
 use async_trait::async_trait;
 use model_owner::Owner;
 use sqlx::PgPool;
+use sqlx::types::Json;
 
 #[cfg(test)]
 mod test;
@@ -46,10 +50,12 @@ impl PgWorkspaceModels {
 
     /// The stored policy, narrowed to the models the catalog still lists.
     /// No row, or a default the catalog dropped, is `NotConfigured`; only a
-    /// failed read is `Err`.
+    /// failed read is `Err`. A default effort that is not an effort, or not
+    /// one its model takes, is left out.
     async fn read(&self) -> Result<Result<ModelAccess, ModelAccessError>, ModelAccessError> {
         let row = sqlx::query!(
-            r#"SELECT allowed_models, default_model
+            r#"SELECT allowed_models, default_model,
+                      default_efforts AS "default_efforts: Json<HashMap<String, String>>"
                FROM workspace_ai.model_policy
                WHERE singleton"#
         )
@@ -74,6 +80,12 @@ impl PgWorkspaceModels {
             );
             return Ok(Err(ModelAccessError::NotConfigured));
         };
+        let efforts = row
+            .default_efforts
+            .0
+            .into_iter()
+            .filter_map(|(model, effort)| Some((model, effort.parse::<ReasoningEffort>().ok()?)));
+        let models = models.with_default_efforts(efforts);
         Ok(Ok(ModelAccess::Workspace(Arc::new(models))))
     }
 }

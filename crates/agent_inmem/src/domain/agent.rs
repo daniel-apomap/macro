@@ -1144,6 +1144,9 @@ async fn run_turn(
     if !access.allows(&model) {
         return Err(model_access_error(access.refusal()));
     }
+    // A chat that left its effort at Default runs at the workspace's default
+    // for the model, where its owners and admins set one.
+    let reasoning_effort = access.effort(&model, reasoning_effort);
     // Check the full history as well: changing models must not send earlier
     // images to a text-only provider or silently discard what the user attached.
     if super::models::supports_images(&model) == Some(false)

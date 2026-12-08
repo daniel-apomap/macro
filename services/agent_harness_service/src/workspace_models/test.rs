@@ -51,6 +51,37 @@ async fn members_get_the_enabled_models_and_default(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn chats_default_to_the_workspace_effort_for_their_model(db: PgPool) {
+    choose(&db, &[LARGE, FLASH], LARGE).await;
+    // DeepSeek takes no `medium` and GLM is not enabled, so only Large 4's
+    // default applies.
+    sqlx::query("UPDATE workspace_ai.model_policy SET default_efforts = $1")
+        .bind(Json(serde_json::json!({LARGE: "low", FLASH: "medium", GLM: "max"})))
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let access = PgWorkspaceModels::new(db).access(&owner()).await.unwrap();
+
+    assert_eq!(
+        access.effort(LARGE, ReasoningEffort::Default),
+        ReasoningEffort::Low
+    );
+    assert_eq!(
+        access.effort(LARGE, ReasoningEffort::High),
+        ReasoningEffort::High
+    );
+    assert_eq!(
+        access.effort(FLASH, ReasoningEffort::Default),
+        ReasoningEffort::Default
+    );
+    assert_eq!(
+        access.effort(GLM, ReasoningEffort::Default),
+        ReasoningEffort::Default
+    );
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn models_the_catalog_dropped_are_not_offered(db: PgPool) {
     choose(&db, &["mistral/retired-model", GLM], GLM).await;
     let access = PgWorkspaceModels::new(db.clone())

@@ -729,6 +729,56 @@ async fn changing_reasoning_effort_applies_to_the_next_turn() {
 }
 
 #[tokio::test]
+async fn a_workspace_default_effort_applies_until_the_chat_chooses_one() {
+    let model = "anthropic/claude-sonnet-5-5";
+    let workspace = crate::domain::model_access::WorkspaceModels::new(
+        vec![model.to_owned()],
+        model.to_owned(),
+    )
+    .unwrap()
+    .with_default_efforts([(model.to_owned(), agent::ReasoningEffort::Medium)]);
+    let access = crate::testing::TestModelAccess::new(ModelAccess::Workspace(Arc::new(workspace)));
+    let engine = Arc::new(ScriptedEngine::new(vec![]));
+    with_model_access(
+        Arc::clone(&engine),
+        Arc::new(DisabledAiAdmissionService),
+        Arc::new(access),
+        async |connection, session, _| {
+            connection
+                .send_request(text_prompt(&session, "think a little"))
+                .block_task()
+                .await
+                .expect("the prompt should complete");
+            connection
+                .send_request(SetSessionConfigOptionRequest::new(
+                    session.clone(),
+                    REASONING_EFFORT_CONFIG_ID,
+                    SessionConfigValueId::new("high"),
+                ))
+                .block_task()
+                .await
+                .expect("the effort selection should be accepted");
+            connection
+                .send_request(text_prompt(&session, "think hard"))
+                .block_task()
+                .await
+                .expect("the prompt should complete");
+        },
+    )
+    .await;
+
+    let efforts: Vec<_> = engine
+        .requests()
+        .iter()
+        .map(|request| request.reasoning_effort)
+        .collect();
+    assert_eq!(
+        efforts,
+        [agent::ReasoningEffort::Medium, agent::ReasoningEffort::High]
+    );
+}
+
+#[tokio::test]
 async fn new_session_advertises_its_slash_commands() {
     let (notifications, _config_options, ()) = with_agent(
         Arc::new(ScriptedEngine::new(vec![])),

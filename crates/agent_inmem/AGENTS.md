@@ -30,8 +30,8 @@ ACP shapes → `crates/agent_runtime_protocol`; the session entity → `crates/a
 - Conversation turns always run code mode: a catalog without the `mcp__macro_internal__`
   code tools fails the turn (`code_tools_listed`). Keep `NameSearch`, `ContentSearch` and
   `ListEntities` native; `ReadChat` stays out of both runtime catalogs.
-- Background sessions with instructions run unseen (`unseen::CodeModeOnly`: low effort, no
-  opener, docs or skills).
+- Background sessions with instructions run unseen (`unseen::CodeModeOnly`: low effort
+  unless the session or workspace chose one, no opener, docs or skills).
 - `rig_engine::system_prompt` holds only stable text, most stable first. Turn docs ride on
   the request that received them (`domain::turn_docs`); never edit or drop an earlier
   request's docs, or the whole conversation misses the prompt cache.
@@ -46,4 +46,4 @@ ACP shapes → `crates/agent_runtime_protocol`; the session entity → `crates/a
 
 ## Self-hosted profile
 
-`ModelAccess::Workspace` uses the enabled model list and default written by workspace admins, in place of hosted plan-based selection.
+`ModelAccess::Workspace` uses the enabled model list and default written by workspace admins, in place of hosted plan-based selection. Its per-model default effort applies in `run_turn` to every turn whose session effort is `Default`.
