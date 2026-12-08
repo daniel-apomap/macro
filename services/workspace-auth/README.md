@@ -57,6 +57,8 @@ repeats this check with the original `Origin` and JWT while connected.
 | `DELETE /auth/team/remove/{user_id}` | A current owner or admin of the caller's unbilled team removes a human teammate. The caller and the owner cannot be removed. Returns 204 once the membership, seat count, pending invite to that address and team-channel access have changed together. |
 | `POST /auth/team/invite`, `GET /auth/team/invites`, `DELETE /auth/team/invite/{id}` | Owners and admins send, list or cancel an invitation for their current team. Send and list accept an optional `team_id` to reject a stale team selection. |
 | `GET /auth/team/user/invites`, `GET` / `DELETE /auth/team/join/{id}` | The signed-in invited primary address lists, accepts or declines its own invitations. Accept adds `member` to the team and its auto-join channels, increments the seat count and consumes the invite in one transaction. |
+| `POST /auth/workspace/employees`, `POST /auth/workspace/employees/retry-login` | Owners and admins of the caller's current unbilled team create an employee or finish their pending login, then email them an invitation. The 200 body carries `invitation: "sent"` or `"failed"`; a failed invitation never undoes the employee. See [Invitation behavior](#invitation-behavior). |
+| `POST /auth/workspace/employees/invitation` | Send `{"teamId":"…","email":"…"}` to email a current human teammate their sign-in invitation again. Owners reach any teammate, admins ordinary members. Returns 409 until the employee has a login, 429 within a minute of the last invitation to that employee and 502 if the relay refuses it. |
 | `GET` / `PUT /auth/workspace/features` | Any signed-in member reads the workspace's web feature flag values as `{"flags":{"enable-gantt":true}}`; a key without a value is absent. Owners and admins of the caller's current team send `{"flags":{"enable-gantt":false,"enable-recent-view":null}}`, where `null` returns a key to the web build's value. Both answer with all current values. See [Workspace features](#workspace-features). |
 | `GET` / `PUT /auth/workspace/ai-models` | Any signed-in member reads the workspace's AI model policy as `{"allowed":["mistral/mistral-large-4-0"],"default":"mistral/mistral-large-4-0"}`, or `{"allowed":[],"default":null}` before anyone has chosen. Owners and admins of the caller's current team replace it by sending the same two fields. Both answer with the current policy. See [AI models](#ai-models). |
 
@@ -112,6 +114,21 @@ one MacroDB transaction. Better Auth enrollment uses that exact new subject.
 If the identity database is unavailable after commit, repeat the same request
 or use **Mail and calendar → Finish workspace login setup** on the roster.
 Login still requires the code delivered to the employee's mailbox.
+
+Once the login exists and any connection is saved, creation (or the login
+retry that finishes it) emails the employee an invitation through the same
+`WORKSPACE_SMTP_URL` relay and TLS rules as sign-in codes. It names the team
+and the inviting admin and gives the sign-in page
+(`BETTER_AUTH_URL/app/login`), the employee's sign-in address and that they
+sign in with a one-time code by email, without a password. The text is German
+when the team language is German, or, without a team language, when the
+admin's is; otherwise English. A relay failure is reported as
+`invitation: "failed"` and leaves the employee, login and membership in
+place; the web client then offers **Resend invitation**, which is also in the
+employee's roster menu. Each auth pod sends at most one invitation per
+employee a minute; with two replicas that is at most two. A failed send does
+not count. The limit lives in memory and resets when a pod restarts, so keep
+outbound quotas at the relay as well.
 
 Connection settings take the employee's primary email as the IMAP/SMTP/CalDAV
 username. For Zoho EU use a paid business mailbox with IMAP enabled. Entering
