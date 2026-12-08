@@ -1060,6 +1060,38 @@ test('creating an employee sends the invitation in the team language and reports
   assert.equal(sent.length, 3);
   assert.equal(sent[2].to, 'third-employee@example.test');
   assert.ok(sent[2].text.includes('Hallo Lea,'));
+
+  // A removed employee's address can be added again and keeps its profile.
+  const subjectOf = async (email) =>
+    (
+      await db.query('SELECT macro_user_id FROM "User" WHERE id = $1', [
+        `macro|${email}`,
+      ])
+    ).rows[0]?.macro_user_id;
+  const before = await subjectOf('second-employee@example.test');
+  const removed = await owner.request(
+    `/auth/team/remove/${encodeURIComponent('macro|second-employee@example.test')}`,
+    'DELETE',
+  );
+  assert.equal(removed.status, 204);
+  assert.ok(!(await onTeam('second-employee@example.test')));
+  const again = await create('second-employee@example.test', 'Maxi');
+  assert.equal(again.status, 200);
+  assert.deepEqual(await again.json(), { saved: true, invitation: 'sent' });
+  assert.ok(await onTeam('second-employee@example.test'));
+  assert.equal(await subjectOf('second-employee@example.test'), before);
+  assert.ok(await hasLogin('second-employee@example.test'));
+  assert.equal(
+    (
+      await db.query(
+        'SELECT first_name FROM macro_user_info WHERE macro_user_id = $1',
+        [before],
+      )
+    ).rows[0].first_name,
+    'Maxi',
+  );
+  // A current member's address is still refused.
+  assert.equal((await create('first-employee@example.test', 'Erika')).status, 409);
 });
 
 test('only an admin who manages the employee can resend the invitation, once a minute per employee', async (t) => {
