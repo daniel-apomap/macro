@@ -322,10 +322,10 @@ function createFullCalendarController(
       return;
     }
 
-    const currentResizeFrame = resizeFrame();
-    if (currentResizeFrame !== undefined) {
-      cancelAnimationFrame(currentResizeFrame);
-    }
+    // Every mounted chip and cell asks for a resize. One pending frame
+    // measures them all; re-requesting it per mount costs more than the
+    // measurement.
+    if (untrack(resizeFrame) !== undefined) return;
     setResizeFrame(
       requestAnimationFrame(() => {
         setResizeFrame(undefined);

@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  */
 
+import { Calendar } from '@fullcalendar/core';
 import { render } from '@solidjs/testing-library';
 import { createSignal } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -130,5 +131,39 @@ describe('CalendarGrid chips', () => {
     expect(before.filter((chip) => !chip.isConnected)).toHaveLength(0);
     expect(week.chips()).toHaveLength(WEEK_EVENT_COUNT + 1);
     expect(week.chipTitled(`Event ${WEEK_EVENT_COUNT}`)).toBeDefined();
+  });
+});
+
+describe('CalendarGrid options', () => {
+  it('keeps FullCalendar options when the settings object is rebuilt with the same values', () => {
+    // A pane resize rebuilds the settings object on every width change.
+    const [width, setWidth] = createSignal(900);
+    const [narrow, setNarrow] = createSignal(false);
+    render(() => (
+      <CalendarGrid
+        initialDate={new Date(2026, 11, 8)}
+        events={[]}
+        eventsById={new Map()}
+        get settings() {
+          width();
+          return {
+            initialView: 'dayGridMonth' as const,
+            showWeekends: true,
+            weekStartsOn: 1 as const,
+            timeFormat: '24-hour' as const,
+            useNarrowDayHeaders: narrow(),
+            useNarrowEventContent: false,
+          };
+        }}
+        selection={{ color: 'blue' }}
+      />
+    ));
+    const resetOptions = vi.spyOn(Calendar.prototype, 'resetOptions');
+    for (const next of [880, 860, 840]) setWidth(next);
+    expect(resetOptions).not.toHaveBeenCalled();
+
+    setNarrow(true);
+    expect(resetOptions).toHaveBeenCalledOnce();
+    expect(resetOptions.mock.calls[0][1]).toEqual(['dayHeaderFormat']);
   });
 });

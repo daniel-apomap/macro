@@ -414,9 +414,16 @@ export function CalendarGrid(props: CalendarGridProps) {
   // FullCalendar consumes these only at construction; later dates use gotoDate.
   const initialView = untrack(() => props.settings.initialView);
   const initialDate = untrack(() => props.initialDate);
+  // The settings object is rebuilt whenever any of its inputs notify. Read
+  // the values the option objects below depend on through memos, so those
+  // objects keep their identity and FullCalendar does not re-render.
+  const settingsDayCount = createMemo(() => props.settings.dayCount);
+  const narrowDayHeaders = createMemo(
+    () => props.settings.useNarrowDayHeaders
+  );
   const customViewRange = createMemo(
     (): NonNullable<CalendarOptions['views']> => {
-      const dayCount = props.settings.dayCount;
+      const dayCount = settingsDayCount();
       if (dayCount === undefined) return {};
       const duration = { days: dayCount };
       return { timeGridWeek: { duration }, timeGridDay: { duration } };
@@ -508,13 +515,12 @@ export function CalendarGrid(props: CalendarGridProps) {
     },
     ...customViewRange(),
   }));
-  const dateIncrement = createMemo(() =>
-    props.settings.dayCount === undefined
-      ? undefined
-      : { days: props.settings.dayCount }
-  );
+  const dateIncrement = createMemo(() => {
+    const dayCount = settingsDayCount();
+    return dayCount === undefined ? undefined : { days: dayCount };
+  });
   const dayHeaderFormat = createMemo(() => ({
-    weekday: props.settings.useNarrowDayHeaders
+    weekday: narrowDayHeaders()
       ? ('narrow' as const)
       : ('short' as const),
   }));

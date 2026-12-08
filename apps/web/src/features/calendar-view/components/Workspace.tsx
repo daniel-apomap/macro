@@ -90,8 +90,11 @@ function CalendarPages() {
       fullDayHeaders: { min: CALENDAR_GRID_FULL_HEADER_WIDTH },
     }
   );
-  const useNarrowDayHeaders = () =>
-    viewportSize.width !== null && !breakpoints.fullDayHeaders();
+  // A memo, so a pane resize notifies the grid only when the answer flips;
+  // every pixel of width would otherwise rebuild the calendar options.
+  const useNarrowDayHeaders = createMemo(
+    () => viewportSize.width !== null && !breakpoints.fullDayHeaders()
+  );
   const pageIsInert = (id: CalendarPageId) => {
     if (!calendarPager.isActive(id)) return true;
     if (isMobile() && calendarPager.periodView() === 'dayGridMonth')

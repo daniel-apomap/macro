@@ -393,6 +393,53 @@ describe('FullCalendar Solid connector', () => {
     expect(observer.targets.size).toBe(0);
   });
 
+  it('coalesces resize requests within a frame into one measurement', () => {
+    vi.useFakeTimers();
+    const requestFrame = vi.fn((callback: FrameRequestCallback) =>
+      window.setTimeout(() => callback(performance.now()), 16)
+    );
+    vi.stubGlobal('requestAnimationFrame', requestFrame);
+    vi.stubGlobal('cancelAnimationFrame', window.clearTimeout);
+    const updateSize = vi.spyOn(Calendar.prototype, 'updateSize');
+    render(() => (
+      <FullCalendar.Root
+        plugins={[dayGridPlugin]}
+        initialView="dayGridMonth"
+        initialDate="2025-02-15"
+        height="100%"
+        headerToolbar={false}
+        handleWindowResize={false}
+      >
+        <FullCalendar.Host data-testid="coalescing-host" />
+      </FullCalendar.Root>
+    ));
+    const host = screen.getByTestId('coalescing-host');
+    const observer = HostResizeObserver.instances.find((candidate) =>
+      candidate.targets.has(host)
+    );
+    if (!observer) throw new Error('Host size must invalidate Month geometry');
+    vi.advanceTimersByTime(16);
+    requestFrame.mockClear();
+    updateSize.mockClear();
+    for (const width of [700, 690, 680, 670]) {
+      observer.callback(
+        [
+          {
+            target: host,
+            contentRect: new DOMRect(0, 0, width, 400),
+            borderBoxSize: [],
+            contentBoxSize: [],
+            devicePixelContentBoxSize: [],
+          },
+        ],
+        observer
+      );
+    }
+    expect(requestFrame).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(16);
+    expect(updateSize).toHaveBeenCalledTimes(1);
+  });
+
   it('skips remeasures while sizing is deferred and owes one afterwards', () => {
     vi.useFakeTimers();
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
