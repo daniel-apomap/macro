@@ -55,9 +55,9 @@ class PublicGrants(unittest.TestCase):
             CREATE SCHEMA workspace_ai;
             CREATE TABLE workspace_ai.model_policy (
                 singleton boolean PRIMARY KEY, allowed_models text[],
-                default_model text, updated_by uuid
+                default_model text, updated_by uuid, default_efforts jsonb
             );
-            INSERT INTO workspace_ai.model_policy VALUES (true, ARRAY['model'], 'model', NULL);
+            INSERT INTO workspace_ai.model_policy VALUES (true, ARRAY['model'], 'model', NULL, '{}');
             CREATE SCHEMA workspace_auth;
             CREATE TABLE workspace_auth.private_record (id bigint);
         """)
@@ -110,8 +110,9 @@ class PublicGrants(unittest.TestCase):
                 denied = self.run_pg(["psql", "-Xq", "-d", "better_auth", "-U", role], check=False)
                 self.assertIn("permission denied", denied.stderr)
 
-        model = self.psql("SELECT default_model FROM workspace_ai.model_policy", role="agents")
-        self.assertEqual(model.stdout.strip(), "model")
+        model = self.psql("SELECT default_model, default_efforts FROM workspace_ai.model_policy",
+                          role="agents")
+        self.assertEqual(model.stdout.strip(), "model|{}")
         for sql in ("SELECT updated_by FROM workspace_ai.model_policy",
                     "UPDATE workspace_ai.model_policy SET default_model = 'changed'"):
             self.assertIn("permission denied", self.psql(sql, role="agents", check=False).stderr)

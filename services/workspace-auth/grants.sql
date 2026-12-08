@@ -88,9 +88,9 @@ GRANT SELECT (key, enabled), INSERT (key, enabled, updated_by),
 -- As with feature values, the writer serves reads and the reader gets nothing.
 -- The singleton upsert needs SELECT on its conflict column.
 GRANT USAGE ON SCHEMA workspace_ai TO :"settings_role";
-GRANT SELECT (singleton, allowed_models, default_model),
-      INSERT (allowed_models, default_model, updated_by),
-      UPDATE (allowed_models, default_model, updated_by, updated_at)
+GRANT SELECT (singleton, allowed_models, default_model, default_efforts),
+      INSERT (allowed_models, default_model, default_efforts, updated_by),
+      UPDATE (allowed_models, default_model, default_efforts, updated_by, updated_at)
   ON workspace_ai.model_policy TO :"settings_role";
 SELECT workspace_auth.assert_team_bootstrap_grants(
     quote_ident(:'profile_role')::regrole, quote_ident(:'settings_role')::regrole
