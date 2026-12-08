@@ -58,6 +58,17 @@ export default {
   separateCalendarPassword: 'Use a different app password for the calendar',
   calendarAppPassword: 'Calendar app password',
   verifySave: 'Verify and save',
+  invitationHint:
+    'Once the account exists, Macro emails the employee an invitation with the sign-in link. They sign in with a one-time code sent to this address, without a password.',
+  resendInvitation: 'Resend invitation',
+  invitationSent: 'Invitation sent to {{email}}',
+  invitationNotSent:
+    'The employee was created, but the invitation to {{email}} couldn’t be sent.',
+  invitationLoginPending:
+    'Finish the employee’s workspace login setup before sending an invitation.',
+  invitationRateLimited:
+    'An invitation was just sent. Wait a minute before resending.',
+  invitationDeliveryFailed: 'The invitation couldn’t be sent. Try again later.',
   employeesDescription: 'Employees and invitations for {{team}}.',
   inviteEmployee: 'Invite employee',
   addAddress: 'Add another address',

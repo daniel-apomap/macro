@@ -13,8 +13,8 @@ export type RemovalLock = 'owner' | 'self';
 
 /**
  * Everything a person's ⋯ holds in Team › Members, in the order the menu
- * shows it: seat plan, role, CRM access, then Remove. The desktop menu and
- * the touch sheet take the same props.
+ * shows it: seat plan, role, CRM access, the self-hosted invitation resend,
+ * then Remove. The desktop menu and the touch sheet take the same props.
  */
 export type TeamMemberMenuProps = {
   name: string;
@@ -35,6 +35,10 @@ export type TeamMemberMenuProps = {
   crmAccess: boolean;
   crmPending: boolean;
   onCrmAccessChange: (enabled: boolean) => void;
+  /** Self-hosted: emails the employee their sign-in invitation again. Left
+   * out for viewers who can't manage this employee. */
+  onResendInvitation?: () => void;
+  resendInvitationPending?: boolean;
   removalLock?: RemovalLock;
   onRemove: () => void;
 };

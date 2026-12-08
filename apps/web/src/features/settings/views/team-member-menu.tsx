@@ -1,6 +1,7 @@
 import { t } from '@app/lib/i18n';
 import CheckIcon from '@icon/system/regular/check.svg';
 import DotsThreeIcon from '@icon/system/regular/dots-three.svg';
+import PaperPlaneTiltIcon from '@icon/system/regular/paper-plane-tilt.svg';
 import PlugsIcon from '@icon/system/regular/plugs.svg';
 import TrashIcon from '@icon/system/regular/trash.svg';
 import WaveformIcon from '@icon/system/regular/waveform.svg';
@@ -74,7 +75,8 @@ function Choice(props: {
 }
 
 /**
- * A person's seat plan, role, CRM access and Remove, behind their ⋯. Each
+ * A person's seat plan, role, CRM access, invitation resend and Remove,
+ * behind their ⋯. Each
  * section is a `Dropdown.Group`: the menu draws one divider between groups,
  * so a section needs no separator of its own.
  */
@@ -167,6 +169,19 @@ export function TeamMemberMenu(props: TeamMemberMenuProps) {
               </span>
             </Dropdown.CheckboxItem>
           </Dropdown.Group>
+        </Show>
+        <Show when={props.onResendInvitation}>
+          {(resend) => (
+            <Dropdown.Group>
+              <Dropdown.Item
+                disabled={props.resendInvitationPending}
+                onSelect={() => resend()()}
+              >
+                <PaperPlaneTiltIcon class="size-4" />
+                {t('workspaceAdmin.resendInvitation')}
+              </Dropdown.Item>
+            </Dropdown.Group>
+          )}
         </Show>
         <Dropdown.Group>
           <Dropdown.Item

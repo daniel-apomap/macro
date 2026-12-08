@@ -4,6 +4,7 @@ import {
   type TranslationKey,
   t,
 } from '@app/lib/i18n';
+import { toast } from '@core/component/Toast/Toast';
 import { isMobile } from '@core/mobile/isMobile';
 import { fireAndForget } from '@core/util/fireAndForget';
 import XIcon from '@icon/system/regular/x.svg';
@@ -98,9 +99,11 @@ function calendarStatusLine(status: z.infer<typeof calendarStatus>) {
   return { failed: false, text: t('workspaceAdmin.calendarStatusSyncing') };
 }
 
+type MessageKey = Exclude<TranslationKey, PluralKey>;
+
 // workspace-auth answers in English; show its known messages in the interface
 // language and anything else as the generic failure.
-const SERVER_ERRORS = new Map<string, Exclude<TranslationKey, PluralKey>>([
+const SERVER_ERRORS = new Map<string, MessageKey>([
   ['Enter a first and last name', 'workspaceAdmin.employeeNameRequired'],
   ['Invalid team', 'workspaceAdmin.employeeInvalidTeam'],
   ['Cannot manage this employee', 'workspaceAdmin.employeeNotManageable'],
@@ -156,11 +159,29 @@ const SERVER_ERRORS = new Map<string, Exclude<TranslationKey, PluralKey>>([
     'No single writable calendar found. Enter the CalDAV collection URL from the provider.',
     'workspaceAdmin.employeeCalendarNotFound',
   ],
+  ['Team administrator required', 'workspaceAdmin.employeeNotManageable'],
+  [
+    'Finish workspace login setup first',
+    'workspaceAdmin.invitationLoginPending',
+  ],
+  [
+    'An invitation was sent a moment ago. Wait a minute before resending.',
+    'workspaceAdmin.invitationRateLimited',
+  ],
+  [
+    'The invitation could not be sent. Try again later.',
+    'workspaceAdmin.invitationDeliveryFailed',
+  ],
 ]);
 
 // Keep app passwords out of analytics, persisted query data and the mutation
 // cache. The only returned connection fields are the provider and calendar URL.
-async function request(path: string, method: string, body: object) {
+async function request(
+  path: string,
+  method: string,
+  body: object,
+  fallback: MessageKey = 'workspaceAdmin.employeeFailed'
+) {
   const response = await fetch(`/auth/workspace/employees${path}`, {
     method,
     cache: 'no-store',
@@ -175,9 +196,65 @@ async function request(path: string, method: string, body: object) {
     const key = error.success
       ? SERVER_ERRORS.get(error.data.message)
       : undefined;
-    throw new Error(t(key ?? 'workspaceAdmin.employeeFailed'));
+    throw new Error(t(key ?? fallback));
   }
   return data;
+}
+
+/**
+ * Emails an employee their sign-in invitation again, and says how it went.
+ * The server allows one per employee and minute.
+ */
+export async function resendEmployeeInvitation(teamId: string, email: string) {
+  try {
+    await request(
+      '/invitation',
+      'POST',
+      { teamId, email },
+      'workspaceAdmin.invitationDeliveryFailed'
+    );
+    toast.success(t('workspaceAdmin.invitationSent', { email }));
+  } catch (e) {
+    toast.failure(
+      e instanceof Error
+        ? e.message
+        : t('workspaceAdmin.invitationDeliveryFailed')
+    );
+  }
+}
+
+const invitationResult = z.object({
+  invitation: z.enum(['sent', 'failed']).optional(),
+});
+
+/**
+ * After creating an employee (or finishing their login), say whether their
+ * invitation went out. A failed one doesn't undo the account: the warning
+ * offers the same resend as the roster row.
+ */
+function reportInvitation(teamId: string, email: string, data: unknown) {
+  const parsed = invitationResult.safeParse(data);
+  const status = parsed.success ? parsed.data.invitation : undefined;
+  if (status === 'sent') {
+    toast.success(t('workspaceAdmin.invitationSent', { email }));
+  } else if (status === 'failed') {
+    toast.alert(t('workspaceAdmin.invitationNotSent', { email }), {
+      persistent: true,
+      actions: [
+        {
+          get label() {
+            return t('workspaceAdmin.resendInvitation');
+          },
+          variant: 'primary',
+          onClick: () =>
+            fireAndForget(
+              resendEmployeeInvitation(teamId, email),
+              'employee-invitation'
+            ),
+        },
+      ],
+    });
+  }
 }
 
 function Section(props: ParentProps<{ title: string }>) {
@@ -202,9 +279,10 @@ function Field(props: ParentProps<{ label: string; hint?: JSX.Element }>) {
 }
 
 /**
- * Create an employee (login, membership and optionally their company mailbox
- * and calendar), or replace a saved mailbox and calendar connection. Secrets
- * live only in this form's signals and go straight to workspace-auth.
+ * Create an employee (login, membership, an emailed invitation and optionally
+ * their company mailbox and calendar), or replace a saved mailbox and
+ * calendar connection. Secrets live only in this form's signals and go
+ * straight to workspace-auth.
  */
 export function EmployeeDialog(props: {
   teamId: string;
@@ -329,10 +407,11 @@ export function EmployeeDialog(props: {
             connection,
           });
         } else {
-          await request('', 'POST', {
+          const address = email().trim();
+          const created = await request('', 'POST', {
             teamId: props.teamId,
             requestId: requestId(),
-            email: email().trim(),
+            email: address,
             firstName: firstName().trim(),
             lastName: lastName().trim(),
             role: role(),
@@ -340,6 +419,7 @@ export function EmployeeDialog(props: {
             crmAccess: role() === 'member' && crmAccess(),
             connection,
           });
+          reportInvitation(props.teamId, address, created);
         }
         if (mounted) {
           props.onSaved();
@@ -353,10 +433,13 @@ export function EmployeeDialog(props: {
   const retryLogin = () =>
     fireAndForget(
       run(async () => {
-        await request('/retry-login', 'POST', {
+        const address = props.email;
+        if (!address) return;
+        const finished = await request('/retry-login', 'POST', {
           teamId: props.teamId,
-          email: props.email,
+          email: address,
         });
+        reportInvitation(props.teamId, address, finished);
         if (mounted) await refetch();
       }),
       'employee-login-retry'
@@ -451,6 +534,9 @@ export function EmployeeDialog(props: {
                       {t('workspaceAdmin.employeeAddressVerified')}
                     </Checkbox.Label>
                   </Checkbox>
+                  <p class="text-xs text-ink-muted">
+                    {t('workspaceAdmin.invitationHint')}
+                  </p>
                 </Section>
                 <Section title={t('workspaceAdmin.employeeAccess')}>
                   <div class="grid gap-1 text-sm">

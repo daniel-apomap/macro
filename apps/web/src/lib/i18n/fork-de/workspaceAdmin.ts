@@ -66,6 +66,18 @@ export default {
     'Für den Kalender ein anderes App-Passwort verwenden',
   calendarAppPassword: 'App-Passwort für den Kalender',
   verifySave: 'Prüfen und speichern',
+  invitationHint:
+    'Nach dem Anlegen sendet Macro der Person eine Einladung mit dem Anmeldelink per E-Mail. Die Anmeldung erfolgt ohne Passwort mit einem einmaligen Code, der an diese Adresse gesendet wird.',
+  resendInvitation: 'Einladung erneut senden',
+  invitationSent: 'Einladung an {{email}} gesendet',
+  invitationNotSent:
+    'Die Person wurde angelegt, aber die Einladung an {{email}} konnte nicht gesendet werden.',
+  invitationLoginPending:
+    'Schließen Sie zuerst die Einrichtung der Anmeldung ab, bevor Sie eine Einladung senden.',
+  invitationRateLimited:
+    'Gerade wurde eine Einladung gesendet. Warten Sie eine Minute, bevor Sie sie erneut senden.',
+  invitationDeliveryFailed:
+    'Die Einladung konnte nicht gesendet werden. Versuchen Sie es später erneut.',
   employeesDescription: 'Mitarbeitende und Einladungen für {{team}}.',
   inviteEmployee: 'Mitarbeitende einladen',
   addAddress: 'Weitere Adresse hinzufügen',

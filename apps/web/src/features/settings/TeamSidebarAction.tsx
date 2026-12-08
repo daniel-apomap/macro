@@ -75,12 +75,16 @@ function InviteToTeamAction(props: { teamId: string }) {
 
   return (
     <Show when={canInvite()}>
-      <ActionItem
-        icon={UserPlusIcon}
-        label={t('settingsNav.inviteTeam')}
-        gradient
-        onPress={() => setOpen(true)}
-      />
+      {/* Self-hosted employees are created and invited from Members, not
+          sent a separate team invitation. */}
+      <Show when={import.meta.env.MODE !== 'selfhost'}>
+        <ActionItem
+          icon={UserPlusIcon}
+          label={t('settingsNav.inviteTeam')}
+          gradient
+          onPress={() => setOpen(true)}
+        />
+      </Show>
       <Show when={canInviteAgents()}>
         <ActionItem
           icon={RobotIcon}
@@ -89,12 +93,14 @@ function InviteToTeamAction(props: { teamId: string }) {
           onPress={() => layout.replaceOrInsertSplit(agentCreatorContent())}
         />
       </Show>
-      <InviteToTeamDialog
-        teamId={props.teamId}
-        canManageLink={isTeamAdminOrOwner(role())}
-        open={open()}
-        onClose={() => setOpen(false)}
-      />
+      <Show when={import.meta.env.MODE !== 'selfhost'}>
+        <InviteToTeamDialog
+          teamId={props.teamId}
+          canManageLink={isTeamAdminOrOwner(role())}
+          open={open()}
+          onClose={() => setOpen(false)}
+        />
+      </Show>
     </Show>
   );
 }

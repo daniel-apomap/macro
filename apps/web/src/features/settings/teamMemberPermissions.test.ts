@@ -6,6 +6,7 @@ import { canResendInvite, inviteResendAvailableAt } from './teamInviteResend';
 import {
   canInviteToTeam,
   canRemoveTeamMember,
+  canResendEmployeeInvitation,
   isTeamAdminOrOwner,
 } from './teamMemberPermissions.ts';
 
@@ -95,6 +96,46 @@ describe('canRemoveTeamMember', function () {
     expect(canRemoveTeamMember(undefined, TeamRole.admin, ordinaryMember)).toBe(
       false
     );
+  });
+});
+
+describe('canResendEmployeeInvitation', function () {
+  const ordinaryMember = teamMember('member-id', TeamRole.member);
+
+  it.each([
+    [TeamRole.owner, TeamRole.member, true],
+    [TeamRole.owner, TeamRole.admin, true],
+    [TeamRole.admin, TeamRole.member, true],
+    [TeamRole.admin, TeamRole.admin, false],
+    [TeamRole.admin, TeamRole.owner, false],
+    [TeamRole.member, TeamRole.member, false],
+    [undefined, TeamRole.member, false],
+  ])(
+    'lets the %s role resend to a teammate with the %s role: %s',
+    function (role, targetRole, expected) {
+      const target = teamMember('target-id', targetRole);
+
+      expect(canResendEmployeeInvitation(ACTING_USER_ID, role, target)).toBe(
+        expected
+      );
+    }
+  );
+
+  it.each([TeamRole.owner, TeamRole.admin])(
+    'never lets the %s role resend their own invitation',
+    function (role) {
+      const actingMember = teamMember(ACTING_USER_ID, role);
+
+      expect(
+        canResendEmployeeInvitation(ACTING_USER_ID, role, actingMember)
+      ).toBe(false);
+    }
+  );
+
+  it('refuses when the acting user ID is unavailable', function () {
+    expect(
+      canResendEmployeeInvitation(undefined, TeamRole.owner, ordinaryMember)
+    ).toBe(false);
   });
 });
 
