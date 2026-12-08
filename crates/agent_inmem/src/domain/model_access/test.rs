@@ -211,11 +211,7 @@ fn a_workspace_default_effort_applies_only_while_the_session_chose_none() {
         ReasoningEffort::Default
     );
     assert_eq!(
-        SessionModels::new(ModelAccess::Paid, None).effort(
-            large,
-            ReasoningEffort::Default,
-            true
-        ),
+        SessionModels::new(ModelAccess::Paid, None).effort(large, ReasoningEffort::Default, true),
         ReasoningEffort::Default
     );
 }
