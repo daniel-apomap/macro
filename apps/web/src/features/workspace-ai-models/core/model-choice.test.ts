@@ -2,27 +2,26 @@ import { describe, expect, it } from 'vitest';
 import {
   editableChoice,
   isChoiceChanged,
-  PROVIDER_EFFORT,
   savableChoice,
   setDefaultEffort,
   setDefaultModel,
   setModelAllowed,
+  setRoutineEffort,
+  UNSET_EFFORT,
 } from './model-choice';
 
 const catalog = ['mistral/large', 'mistral/flash', 'mistral/glm'];
 
 describe('editableChoice', () => {
   it('checks nothing and preselects no default before an admin chooses', () => {
-    expect(
-      editableChoice(
-        { allowed: [], default: null, defaultEfforts: {} },
-        catalog
-      )
-    ).toEqual({
+    const nothing = {
       allowed: [],
       default: null,
       defaultEfforts: {},
-    });
+      routineEfforts: {},
+    };
+
+    expect(editableChoice(nothing, catalog)).toEqual(nothing);
   });
 
   it('orders stored models by the catalog and drops ids it no longer lists', () => {
@@ -32,6 +31,7 @@ describe('editableChoice', () => {
           allowed: ['mistral/glm', 'mistral/retired', 'mistral/large'],
           default: 'mistral/glm',
           defaultEfforts: { 'mistral/glm': 'max', 'mistral/retired': 'low' },
+          routineEfforts: { 'mistral/retired': 'high' },
         },
         catalog
       )
@@ -39,6 +39,7 @@ describe('editableChoice', () => {
       allowed: ['mistral/large', 'mistral/glm'],
       default: 'mistral/glm',
       defaultEfforts: { 'mistral/glm': 'max' },
+      routineEfforts: {},
     });
   });
 
@@ -49,6 +50,7 @@ describe('editableChoice', () => {
           allowed: ['mistral/flash', 'mistral/glm'],
           default: null,
           defaultEfforts: {},
+          routineEfforts: {},
         },
         catalog
       )
@@ -56,6 +58,7 @@ describe('editableChoice', () => {
       allowed: ['mistral/flash', 'mistral/glm'],
       default: 'mistral/flash',
       defaultEfforts: {},
+      routineEfforts: {},
     });
   });
 });
@@ -66,18 +69,20 @@ describe('setModelAllowed', () => {
       allowed: ['mistral/large', 'mistral/flash', 'mistral/glm'],
       default: 'mistral/large',
       defaultEfforts: {},
+      routineEfforts: {},
     };
 
     expect(setModelAllowed(choice, catalog, 'mistral/large', false)).toEqual({
       allowed: ['mistral/flash', 'mistral/glm'],
       default: 'mistral/flash',
       defaultEfforts: {},
+      routineEfforts: {},
     });
   });
 
   it('makes the first checked model the default and keeps it as more are checked', () => {
     const first = setModelAllowed(
-      { allowed: [], default: null, defaultEfforts: {} },
+      { allowed: [], default: null, defaultEfforts: {}, routineEfforts: {} },
       catalog,
       'mistral/glm',
       true
@@ -88,11 +93,13 @@ describe('setModelAllowed', () => {
       allowed: ['mistral/glm'],
       default: 'mistral/glm',
       defaultEfforts: {},
+      routineEfforts: {},
     });
     expect(savableChoice(second)).toEqual({
       allowed: ['mistral/large', 'mistral/glm'],
       default: 'mistral/glm',
       defaultEfforts: {},
+      routineEfforts: {},
     });
   });
 
@@ -102,21 +109,28 @@ describe('setModelAllowed', () => {
         allowed: ['mistral/flash'],
         default: 'mistral/flash',
         defaultEfforts: {},
+        routineEfforts: {},
       },
       catalog,
       'mistral/flash',
       false
     );
 
-    expect(choice).toEqual({ allowed: [], default: null, defaultEfforts: {} });
+    expect(choice).toEqual({
+      allowed: [],
+      default: null,
+      defaultEfforts: {},
+      routineEfforts: {},
+    });
     expect(savableChoice(choice)).toBeUndefined();
   });
 
-  it('drops the default effort of a model that is unchecked', () => {
+  it('drops the efforts of a model that is unchecked', () => {
     const choice = {
       allowed: ['mistral/large', 'mistral/glm'],
       default: 'mistral/large',
       defaultEfforts: { 'mistral/large': 'low', 'mistral/glm': 'max' },
+      routineEfforts: { 'mistral/glm': 'high' },
     };
     const unchecked = setModelAllowed(choice, catalog, 'mistral/glm', false);
 
@@ -124,11 +138,12 @@ describe('setModelAllowed', () => {
       allowed: ['mistral/large'],
       default: 'mistral/large',
       defaultEfforts: { 'mistral/large': 'low' },
+      routineEfforts: {},
     });
-    // Checking it again does not bring its old effort back.
-    expect(
-      setModelAllowed(unchecked, catalog, 'mistral/glm', true).defaultEfforts
-    ).toEqual({ 'mistral/large': 'low' });
+    // Checking it again does not bring its old efforts back.
+    const rechecked = setModelAllowed(unchecked, catalog, 'mistral/glm', true);
+    expect(rechecked.defaultEfforts).toEqual({ 'mistral/large': 'low' });
+    expect(rechecked.routineEfforts).toEqual({});
   });
 });
 
@@ -138,6 +153,7 @@ describe('setDefaultModel', () => {
       allowed: ['mistral/large'],
       default: 'mistral/large',
       defaultEfforts: {},
+      routineEfforts: {},
     };
 
     expect(setDefaultModel(choice, 'mistral/glm')).toEqual(choice);
@@ -147,6 +163,7 @@ describe('setDefaultModel', () => {
           allowed: ['mistral/large', 'mistral/glm'],
           default: 'mistral/large',
           defaultEfforts: {},
+          routineEfforts: {},
         },
         'mistral/glm'
       )
@@ -154,16 +171,18 @@ describe('setDefaultModel', () => {
       allowed: ['mistral/large', 'mistral/glm'],
       default: 'mistral/glm',
       defaultEfforts: {},
+      routineEfforts: {},
     });
   });
 });
 
-describe('setDefaultEffort', () => {
-  it('sets and clears the effort of a checked model only', () => {
+describe('setDefaultEffort and setRoutineEffort', () => {
+  it('set and clear the effort of a checked model only', () => {
     const choice = {
       allowed: ['mistral/large', 'mistral/glm'],
       default: 'mistral/large',
       defaultEfforts: { 'mistral/glm': 'max' },
+      routineEfforts: {},
     };
     const low = setDefaultEffort(choice, 'mistral/large', 'low');
 
@@ -172,9 +191,28 @@ describe('setDefaultEffort', () => {
       'mistral/large': 'low',
     });
     expect(
-      setDefaultEffort(low, 'mistral/glm', PROVIDER_EFFORT).defaultEfforts
+      setDefaultEffort(low, 'mistral/glm', UNSET_EFFORT).defaultEfforts
     ).toEqual({ 'mistral/large': 'low' });
     expect(setDefaultEffort(choice, 'mistral/flash', 'high')).toEqual(choice);
+  });
+
+  it('keep routine efforts apart from default efforts', () => {
+    const choice = {
+      allowed: ['mistral/large'],
+      default: 'mistral/large',
+      defaultEfforts: { 'mistral/large': 'low' },
+      routineEfforts: {},
+    };
+    const medium = setRoutineEffort(choice, 'mistral/large', 'medium');
+
+    expect(medium).toEqual({
+      ...choice,
+      routineEfforts: { 'mistral/large': 'medium' },
+    });
+    expect(setRoutineEffort(medium, 'mistral/large', UNSET_EFFORT)).toEqual(
+      choice
+    );
+    expect(setRoutineEffort(choice, 'mistral/glm', 'high')).toEqual(choice);
   });
 });
 
@@ -184,6 +222,7 @@ describe('isChoiceChanged', () => {
       allowed: ['mistral/large', 'mistral/flash'],
       default: 'mistral/flash',
       defaultEfforts: {},
+      routineEfforts: {},
     };
     const unchecked = setModelAllowed(stored, catalog, 'mistral/large', false);
     const restored = setModelAllowed(unchecked, catalog, 'mistral/large', true);
@@ -197,6 +236,7 @@ describe('isChoiceChanged', () => {
       allowed: ['mistral/large', 'mistral/flash'],
       default: 'mistral/flash',
       defaultEfforts: {},
+      routineEfforts: {},
     };
 
     expect(
@@ -204,19 +244,28 @@ describe('isChoiceChanged', () => {
     ).toBe(true);
   });
 
-  it('reports a new default effort as a change until it is set back', () => {
+  it('reports a new effort as a change until it is set back', () => {
     const stored = {
       allowed: ['mistral/large', 'mistral/flash'],
       default: 'mistral/flash',
       defaultEfforts: { 'mistral/flash': 'none' },
+      routineEfforts: {},
     };
     const high = setDefaultEffort(stored, 'mistral/flash', 'high');
-    const cleared = setDefaultEffort(stored, 'mistral/flash', PROVIDER_EFFORT);
+    const cleared = setDefaultEffort(stored, 'mistral/flash', UNSET_EFFORT);
+    const routine = setRoutineEffort(stored, 'mistral/flash', 'max');
 
     expect(isChoiceChanged(high, stored)).toBe(true);
     expect(isChoiceChanged(cleared, stored)).toBe(true);
+    expect(isChoiceChanged(routine, stored)).toBe(true);
     expect(
       isChoiceChanged(setDefaultEffort(high, 'mistral/flash', 'none'), stored)
+    ).toBe(false);
+    expect(
+      isChoiceChanged(
+        setRoutineEffort(routine, 'mistral/flash', UNSET_EFFORT),
+        stored
+      )
     ).toBe(false);
   });
 });

@@ -162,8 +162,13 @@ export default {
   modelDefaultPlaceholder: 'Aktivieren Sie zuerst ein Modell',
   modelEffortDefault: 'Standard-Denkaufwand',
   modelEffortDefaultDescription:
-    'Chats mit dem jeweiligen Modell starten mit diesem Aufwand. Beschäftigte können in jedem Chat einen anderen wählen.',
-  modelEffortDefaultLabel: 'Standard-Denkaufwand für {{model}}',
+    'Der Macro-Agent, Chats und eigene Agenten nutzen den ersten Aufwand, Routinen den zweiten. Die Aufwandseinstellung im Chat hat Vorrang vor beiden.',
+  modelEffortDefaultLabel:
+    'Denkaufwand für Macro-Agent und Chats mit {{model}}',
+  modelEffortRoutineLabel: 'Denkaufwand für Routinen mit {{model}}',
+  modelEffortChatsColumn: 'Macro-Agent & Chats',
+  modelEffortRoutinesColumn: 'Routinen',
+  modelEffortSameAsChats: 'Wie Macro-Agent',
   modelEffortProvider: 'Anbieter-Standard',
   modelEffortNone: 'Aus',
   modelEffortLow: 'Niedrig',

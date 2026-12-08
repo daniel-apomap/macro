@@ -26,11 +26,12 @@ import {
   editableChoice,
   isChoiceChanged,
   type ModelChoice,
-  PROVIDER_EFFORT,
   savableChoice,
   setDefaultEffort,
   setDefaultModel,
   setModelAllowed,
+  setRoutineEffort,
+  UNSET_EFFORT,
 } from './core/model-choice';
 import {
   useSaveWorkspaceAiModelsMutation,
@@ -57,17 +58,14 @@ const effortNames: Partial<Record<string, TranslationKey>> = {
   max: 'workspaceAdmin.modelEffortMax',
 };
 
-// The provider's default first, then the efforts the model takes.
-function effortOptions(model: WorkspaceAiModel) {
-  const provider = {
-    id: PROVIDER_EFFORT,
-    name: t('workspaceAdmin.modelEffortProvider'),
-  };
+// What leaving the effort unset means (`unset`) first, then the efforts the
+// model takes.
+function effortOptions(model: WorkspaceAiModel, unset: string) {
   const efforts = model.efforts.map((effort) => {
     const key = effortNames[effort];
     return { id: effort, name: key ? t(key) : effort };
   });
-  return [provider, ...efforts];
+  return [{ id: UNSET_EFFORT, name: unset }, ...efforts];
 }
 
 function modelFacts(model: WorkspaceAiModel): string {
@@ -119,9 +117,9 @@ type Feedback = { text: string; failed?: boolean };
 /**
  * Settings → AI models in a self-hosted workspace: team owners and admins
  * choose which catalog models employees may use with the AI agent, which one
- * new chats start with, and the reasoning effort chats on each model run at
- * until someone picks one in the chat. The agent service applies a saved
- * change within a minute.
+ * new chats start with, and the reasoning effort each model runs at, for the
+ * Macro agent and chats and for routines, until someone picks one in the
+ * chat. The agent service applies a saved change within a minute.
  */
 export function WorkspaceAiModels() {
   const query = useWorkspaceAiModelsQuery();
@@ -316,21 +314,59 @@ export function WorkspaceAiModels() {
                   <For each={effortModels()}>
                     {(model) => (
                       <SettingsRow stackOnNarrow label={model.label}>
-                        <SettingsSelect
-                          label={t('workspaceAdmin.modelEffortDefaultLabel', {
-                            model: model.label,
-                          })}
-                          class="w-full @[460px]:w-auto @[460px]:min-w-48 @[460px]:max-w-[22rem]"
-                          options={effortOptions(model)}
-                          value={
-                            current().defaultEfforts[model.id] ??
-                            PROVIDER_EFFORT
-                          }
-                          disabled={save.isPending}
-                          onChange={(effort) =>
-                            edit(setDefaultEffort(current(), model.id, effort))
-                          }
-                        />
+                        {/* Two columns side by side, stacked when narrow. */}
+                        <div class="grid w-full grid-cols-1 gap-3 @[460px]:w-auto @[460px]:grid-cols-[repeat(2,minmax(0,12rem))]">
+                          <div class="flex min-w-0 flex-col gap-1.5">
+                            <span class="text-xs font-medium text-ink-muted">
+                              {t('workspaceAdmin.modelEffortChatsColumn')}
+                            </span>
+                            <SettingsSelect
+                              label={t(
+                                'workspaceAdmin.modelEffortDefaultLabel',
+                                { model: model.label }
+                              )}
+                              options={effortOptions(
+                                model,
+                                t('workspaceAdmin.modelEffortProvider')
+                              )}
+                              value={
+                                current().defaultEfforts[model.id] ??
+                                UNSET_EFFORT
+                              }
+                              disabled={save.isPending}
+                              onChange={(effort) =>
+                                edit(
+                                  setDefaultEffort(current(), model.id, effort)
+                                )
+                              }
+                            />
+                          </div>
+                          <div class="flex min-w-0 flex-col gap-1.5">
+                            <span class="text-xs font-medium text-ink-muted">
+                              {t('workspaceAdmin.modelEffortRoutinesColumn')}
+                            </span>
+                            <SettingsSelect
+                              label={t(
+                                'workspaceAdmin.modelEffortRoutineLabel',
+                                { model: model.label }
+                              )}
+                              options={effortOptions(
+                                model,
+                                t('workspaceAdmin.modelEffortSameAsChats')
+                              )}
+                              value={
+                                current().routineEfforts[model.id] ??
+                                UNSET_EFFORT
+                              }
+                              disabled={save.isPending}
+                              onChange={(effort) =>
+                                edit(
+                                  setRoutineEffort(current(), model.id, effort)
+                                )
+                              }
+                            />
+                          </div>
+                        </div>
                       </SettingsRow>
                     )}
                   </For>

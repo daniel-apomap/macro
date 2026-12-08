@@ -32,12 +32,13 @@ afterEach(() => {
 
 it('localizes a server refusal and retains the model selection for a retry', async () => {
   setInterfaceLanguage('en');
-  // A stored default effort is kept through edits and sent with the save.
+  // Stored efforts are kept through edits and sent with the save.
   vi.mocked(getWorkspaceAiModels).mockResolvedValue(
     ok({
       allowed: [LARGE],
       default: LARGE,
       defaultEfforts: { [LARGE]: 'low' },
+      routineEfforts: { [LARGE]: 'medium' },
     })
   );
   vi.mocked(putWorkspaceAiModels)
@@ -49,6 +50,7 @@ it('localizes a server refusal and retains the model selection for a retry', asy
         allowed: [LARGE, FLASH],
         default: LARGE,
         defaultEfforts: { [LARGE]: 'low' },
+        routineEfforts: { [LARGE]: 'medium' },
       })
     );
   render(() => (
@@ -86,6 +88,7 @@ it('localizes a server refusal and retains the model selection for a retry', asy
     allowed: [LARGE, FLASH],
     default: LARGE,
     defaultEfforts: { [LARGE]: 'low' },
+    routineEfforts: { [LARGE]: 'medium' },
   };
   expect(vi.mocked(putWorkspaceAiModels).mock.calls).toEqual([
     [change],

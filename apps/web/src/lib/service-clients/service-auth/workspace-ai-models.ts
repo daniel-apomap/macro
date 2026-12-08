@@ -8,15 +8,18 @@ const workspaceAiModelsSchema = z.object({
   allowed: z.array(z.string()),
   default: z.string().nullable(),
   defaultEfforts: z.record(z.string(), z.string()),
+  routineEfforts: z.record(z.string(), z.string()),
 });
 
 const errorBodySchema = z.object({ message: z.string().min(1) });
 
 /**
  * The models workspace members may use, the one new chats start with, and
- * the reasoning effort chats on a model run at until they choose one (model
- * id to effort; a model left out runs at its provider's default). Nothing
- * allowed and no default means no admin has chosen yet.
+ * the reasoning effort turns on a model run at until their chat chooses one
+ * (model id to effort): `defaultEfforts` for the Macro agent, chats and own
+ * agents (a model left out runs at its provider's default), `routineEfforts`
+ * for routines (a model left out takes its default effort). Nothing allowed
+ * and no default means no admin has chosen yet.
  */
 export type WorkspaceAiModels = z.infer<typeof workspaceAiModelsSchema>;
 
@@ -25,6 +28,7 @@ export type WorkspaceAiModelsChange = {
   allowed: string[];
   default: string;
   defaultEfforts: Record<string, string>;
+  routineEfforts: Record<string, string>;
 };
 
 /** The server refused the request and said why, in `message`. */
