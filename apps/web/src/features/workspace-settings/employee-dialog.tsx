@@ -295,7 +295,6 @@ export function EmployeeDialog(props: {
   const [firstName, setFirstName] = createSignal('');
   const [lastName, setLastName] = createSignal('');
   const [email, setEmail] = createSignal('');
-  const [verified, setVerified] = createSignal(false);
   const [role, setRole] = createSignal<'member' | 'admin'>('member');
   const [crmAccess, setCrmAccess] = createSignal(false);
   const [provider, setProvider] = createSignal<ProviderId | ''>('');
@@ -366,8 +365,7 @@ export function EmployeeDialog(props: {
     return (
       firstName().trim() !== '' &&
       lastName().trim() !== '' &&
-      email().trim() !== '' &&
-      verified()
+      email().trim() !== ''
     );
   };
 
@@ -524,16 +522,6 @@ export function EmployeeDialog(props: {
                       onInput={(e) => setEmail(e.currentTarget.value)}
                     />
                   </Field>
-                  <Checkbox
-                    checked={verified()}
-                    onChange={setVerified}
-                    class="text-sm"
-                  >
-                    <Checkbox.Control />
-                    <Checkbox.Label>
-                      {t('workspaceAdmin.employeeAddressVerified')}
-                    </Checkbox.Label>
-                  </Checkbox>
                   <p class="text-xs text-ink-muted">
                     {t('workspaceAdmin.invitationHint')}
                   </p>

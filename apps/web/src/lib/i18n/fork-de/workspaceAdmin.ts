@@ -4,7 +4,6 @@ export default {
   employees: 'Mitarbeitende',
   createEmployee: 'Mitarbeitende anlegen',
   employeeFirstName: 'Vorname',
-  employeeAddressVerified: 'Diese Geschäftsadresse gehört der Person',
   employeeEmailHint: 'Die Anmeldecodes werden an diese Adresse gesendet.',
   employeeLastName: 'Nachname',
   employeeFailed:

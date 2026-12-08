@@ -4,7 +4,6 @@ export default {
   employees: 'Employees',
   createEmployee: 'Create employee',
   employeeFirstName: 'First name',
-  employeeAddressVerified: 'This work address belongs to the employee',
   employeeEmailHint: 'Their login codes are sent to this address.',
   employeeLastName: 'Last name',
   employeeFailed: 'Employee setup failed. Check the settings and try again.',

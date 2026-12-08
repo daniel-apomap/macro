@@ -265,8 +265,19 @@ export async function createEmployee(ctx) {
       throw new RequestError(409, 'Employee already exists');
     return row;
   };
-  const existing = await transaction(ctx.writer, authorize);
-  const proposed = existing?.subject ?? randomUUIDv7();
+  // A removed employee's address rejoins their earlier profile.
+  const { existing, removed } = await transaction(ctx.writer, async (db) => {
+    const row = await authorize(db);
+    if (row) return { existing: row };
+    const {
+      rows: [profile],
+    } = await db.query(
+      'SELECT workspace_employees.removed_profile($1) AS subject',
+      [email]
+    );
+    return { removed: profile.subject };
+  });
+  const proposed = existing?.subject ?? removed ?? randomUUIDv7();
   const settings = body.connection
     ? connectionSettings(body.connection)
     : undefined;
