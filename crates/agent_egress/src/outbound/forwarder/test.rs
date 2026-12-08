@@ -56,6 +56,51 @@ async fn internal_upstreams_are_refused_outside_local_development() {
     assert_eq!(hits.load(Ordering::SeqCst), 0);
 }
 
+/// A self-hosted harness reaches Macro's MCP server on its own listener:
+/// exactly that loopback origin, and no other port, name or scheme for it.
+#[tokio::test]
+async fn only_the_configured_loopback_origin_is_reachable() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let port = serve(Arc::clone(&hits)).await;
+    let other = serve(Arc::clone(&hits)).await;
+    let forwarder = ReqwestForwarder::new(AddressPolicy::PublicOnly)
+        .unwrap()
+        .with_loopback_origin(&format!("http://127.0.0.1:{port}/mcp").parse().unwrap())
+        .unwrap();
+
+    let response = forwarder
+        .forward(get_request(&format!("http://127.0.0.1:{port}/")))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    for url in [
+        format!("http://127.0.0.1:{other}/"),
+        format!("http://localhost:{port}/"),
+        format!("https://127.0.0.1:{port}/"),
+    ] {
+        assert!(forwarder.forward(get_request(&url)).await.is_err(), "{url}");
+    }
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn only_a_loopback_address_literal_can_be_reached_besides_public_ones() {
+    for url in [
+        "http://10.0.0.1:8101/mcp",
+        "http://localhost:8101/mcp",
+        "http://workspace-agents:8101/mcp",
+    ] {
+        let forwarder = ReqwestForwarder::new(AddressPolicy::PublicOnly).unwrap();
+        assert!(
+            forwarder
+                .with_loopback_origin(&url.parse().unwrap())
+                .is_err(),
+            "{url}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn redirects_go_back_to_the_caller() {
     let hits = Arc::new(AtomicUsize::new(0));

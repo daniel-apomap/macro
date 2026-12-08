@@ -7,6 +7,7 @@
 
 use connectors::guarded_http::{self, AddressPolicy};
 use http_body_util::{BodyDataStream, BodyExt};
+use url::Url;
 
 use crate::domain::error::EgressError;
 use crate::domain::model::{BoxError, ProxyRequest, ProxyResponse};
@@ -16,6 +17,8 @@ use crate::domain::ports::Forwarder;
 pub struct ReqwestForwarder {
     policy: AddressPolicy,
     client: reqwest::Client,
+    /// The one loopback origin also reached, and the client that may.
+    loopback: Option<(url::Origin, reqwest::Client)>,
 }
 
 impl ReqwestForwarder {
@@ -35,16 +38,48 @@ impl ReqwestForwarder {
     ///   event stream stays open for a tool call, a packfile takes as long as
     ///   the repository is big.
     pub fn new(policy: AddressPolicy) -> Result<Self, EgressError> {
-        let client = guarded_http::client_builder(policy)
-            .build()
-            .map_err(|error| {
-                EgressError::Internal(rootcause::report!(
-                    "could not build the egress http client: {error}"
-                ))
-            })?;
-
-        Ok(Self { policy, client })
+        Ok(Self {
+            policy,
+            client: client(policy)?,
+            loopback: None,
+        })
     }
+
+    /// Also reach `url`'s origin, which must be a loopback address: the
+    /// process's own listener, where a self-hosted deployment serves Macro's
+    /// MCP server to its sessions. Only that exact scheme, host and port skip
+    /// the address policy; every other private address is still refused, and
+    /// no custom server can name it, since those must be `https`.
+    pub fn with_loopback_origin(mut self, url: &Url) -> Result<Self, EgressError> {
+        self.loopback = Some((loopback_origin(url)?, client(AddressPolicy::AnyAddress)?));
+        Ok(self)
+    }
+}
+
+fn client(policy: AddressPolicy) -> Result<reqwest::Client, EgressError> {
+    guarded_http::client_builder(policy)
+        .build()
+        .map_err(|error| {
+            EgressError::Internal(rootcause::report!(
+                "could not build the egress http client: {error}"
+            ))
+        })
+}
+
+/// `url`'s origin, if its host is a loopback address literal. A name never
+/// qualifies: what it resolves to is not this process's to decide.
+pub(crate) fn loopback_origin(url: &Url) -> Result<url::Origin, EgressError> {
+    let loopback = match url.host() {
+        Some(url::Host::Ipv4(address)) => address.is_loopback(),
+        Some(url::Host::Ipv6(address)) => address.is_loopback(),
+        Some(url::Host::Domain(_)) | None => false,
+    };
+    if !loopback {
+        return Err(EgressError::Internal(rootcause::report!(
+            "{url} is not a loopback address"
+        )));
+    }
+    Ok(url.origin())
 }
 
 impl Forwarder for ReqwestForwarder {
@@ -63,9 +98,15 @@ impl Forwarder for ReqwestForwarder {
             EgressError::Internal(rootcause::report!("request is not sendable: {error}"))
         })?;
 
-        guarded_http::check_url(self.policy, request.url())
-            .map_err(|error| EgressError::Upstream(rootcause::report!(error).into()))?;
-        let response = self.client.execute(request).await.map_err(|error| {
+        let client = match &self.loopback {
+            Some((origin, client)) if request.url().origin() == *origin => client,
+            _ => {
+                guarded_http::check_url(self.policy, request.url())
+                    .map_err(|error| EgressError::Upstream(rootcause::report!(error).into()))?;
+                &self.client
+            }
+        };
+        let response = client.execute(request).await.map_err(|error| {
             EgressError::Upstream(rootcause::report!(
                 "upstream did not answer: {}",
                 with_causes(&error.without_url())

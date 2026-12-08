@@ -50,4 +50,4 @@ Docs: [computers](../../docs/architecture/macro-computers.md),
 
 ## Self-hosted profile
 
-The [self-hosted agents component](../../infra/k8s/self-host/agents/README.md) boots with `MODEL_PROVIDERS=mistral` and no hosted inference credentials. `PgWorkspaceModels` reads the workspace model policy in place of hosted plan access.
+The [self-hosted agents component](../../infra/k8s/self-host/agents/README.md) boots with `MODEL_PROVIDERS=mistral` and no hosted inference credentials. `PgWorkspaceModels` reads the workspace model policy in place of hosted plan access. Its sessions reach Macro's MCP server on this process's own listener (`OVERRIDE_MCP_SERVICE_URL=http://127.0.0.1:8101`, see `is_own_listener`).

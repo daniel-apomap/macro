@@ -126,22 +126,27 @@ pub async fn router(
 }
 
 /// Public MCP for an installation without the OAuth broker
-/// (`PUBLIC_MCP=api-key`): the same tools, authenticated only by the caller's
-/// own user API key. Delegated account-manager keys are refused.
+/// (`PUBLIC_MCP=api-key`): the same tools, authenticated by the caller's own
+/// user API key (delegated account-manager keys are refused), or by the token
+/// this process's egress signs when its sessions reach Macro's MCP server on
+/// this listener over loopback.
 pub fn api_key_router(
     config: &Config,
     tool_context: ai_tools::ToolServiceContext,
     db: sqlx::PgPool,
+    jwt_args: JwtValidationArgs,
     code_mode: Option<PublicCodeMode>,
 ) -> anyhow::Result<axum::Router> {
     let public_url = macro_service_urls::McpPublicUrl::new()?;
-    let user_api_keys: Arc<dyn mcp_auth_proxy::domain::user_api_keys::McpUserApiKeys> =
-        Arc::new(macro_authorization::PgUserApiKeyAuthorizer::new(
+    let auth = mcp_auth_proxy::inbound::middleware::ApiKeyAuth {
+        user_api_keys: Arc::new(macro_authorization::PgUserApiKeyAuthorizer::new(
             macro_authorization::PgUserApiKeyAuthorizationRepo::new(db.clone()),
-        ));
+        )),
+        jwt_args,
+    };
     let mcp_service = mcp_service(config, &public_url, tool_context, db, code_mode)?;
     Ok(
-        mcp_auth_proxy::inbound::axum_router::api_key_mcp_router(user_api_keys, mcp_service).layer(
+        mcp_auth_proxy::inbound::axum_router::api_key_mcp_router(auth, mcp_service).layer(
             macro_tower_layers::MacroRequestIdAndTracingLayer::new(
                 std::time::Duration::from_millis(200),
             )
