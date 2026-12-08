@@ -100,6 +100,12 @@ Use the existing screens as the release check:
   list as the hosted default.
 - Make the upstream sync check fail on web flag declarations it cannot parse
   (double-quoted strings are missed).
+- Find what the `lexical` renderer in `workspace-documents` keeps after bulk
+  work. A large CRM import grew it to 1.4 and 2.3 GiB with no memory limit and
+  starved both app nodes (2026-12-08); idle it sits near 115 MiB. Reproduce
+  with a bulk import on test data, then fix or bound the cache.
+- Add the renderer's memory request and limit (256 MiB / 768 MiB, live in
+  `pilot-release-overlay` since 2026-12-08) to the repo's base manifest.
 
 ## Accepted operating limits
 
