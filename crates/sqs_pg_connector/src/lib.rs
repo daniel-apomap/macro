@@ -25,8 +25,10 @@ use aws_smithy_runtime_api::client::{
         HttpClient, HttpConnector, HttpConnectorFuture, HttpConnectorSettings, SharedHttpConnector,
     },
     orchestrator::HttpRequest,
+    result::ConnectorError,
     runtime_components::RuntimeComponents,
 };
+use http_body_util::BodyExt;
 use pg_queue::PgQueue;
 pub use pg_queue::QueueSettings;
 use sqlx::PgPool;
@@ -97,9 +99,15 @@ impl HttpConnector for PgSqsConnector {
             .get("x-amz-target")
             .and_then(|target| target.strip_prefix("AmazonSQS."))
             .map(str::to_owned);
-        let body = request.body().bytes().map(<[u8]>::to_vec);
+        let body = request.into_body();
         HttpConnectorFuture::new(async move {
-            Ok(protocol::serve(&connector, operation.as_deref(), body.as_deref()).await)
+            // Read the body as a socket transport would. The SDK's
+            // stalled-stream protection watches the upload until its body is
+            // consumed, and times out a request whose body is never read once
+            // the grace period (5 s by default) ends: every long poll that
+            // waits longer would fail.
+            let body = body.collect().await.map_err(ConnectorError::user)?;
+            Ok(protocol::serve(&connector, operation.as_deref(), &body.to_bytes()).await)
         })
     }
 }

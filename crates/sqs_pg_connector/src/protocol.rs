@@ -62,11 +62,11 @@ impl Fault {
 pub(crate) async fn serve(
     connector: &PgSqsConnector,
     operation: Option<&str>,
-    body: Option<&[u8]>,
+    body: &[u8],
 ) -> HttpResponse {
-    let outcome = match (operation, body) {
-        (Some(operation), Some(body)) => dispatch(connector, operation, body).await,
-        _ => Err(Fault::client("InvalidAction", "unsupported request")),
+    let outcome = match operation {
+        Some(operation) => dispatch(connector, operation, body).await,
+        None => Err(Fault::client("InvalidAction", "unsupported request")),
     };
     match outcome {
         Ok(value) => response(200, &value),
