@@ -4,9 +4,6 @@ pub use macro_env::Environment;
 use macro_env_var::{env_vars, maybe_env_vars};
 use secretsmanager_client::LocalOrRemoteSecret;
 
-#[cfg(test)]
-mod test;
-
 env_vars! {
     pub struct EmailServiceCloudfrontSignerPrivateKey;
     pub struct KafkaBrokers;
@@ -50,19 +47,6 @@ maybe_env_vars! {
     /// Self-hosted: the workspace's https origin, for signed attachment URLs
     /// (`EMAIL_ATTACHMENT_URLS=service`).
     pub struct EmailPublicOrigin;
-    /// Self-hosted: the key DSS checks its internal routes against, when it
-    /// is not `INTERNAL_API_KEY`.
-    pub struct DocumentStorageServiceAuthKey;
-}
-
-/// The key sent to DSS's internal routes. DSS checks its own
-/// `DOCUMENT_STORAGE_SERVICE_AUTH_KEY`, which a self-hosted installation keeps
-/// apart from the shared internal key; unset or blank means both are one key,
-/// as hosted.
-pub fn document_storage_key<'a>(dss_key: Option<&'a str>, internal_api_key: &'a str) -> &'a str {
-    dss_key
-        .filter(|key| !key.trim().is_empty())
-        .unwrap_or(internal_api_key)
 }
 
 /// Self-hosted: transport for the SQS queues the email processes use.
@@ -244,9 +228,6 @@ pub struct Config {
     /// The internal api key
     pub internal_api_key: InternalApiKey,
 
-    /// Fork: the key for calls to DSS (see [`Config::document_storage_key`]).
-    pub document_storage_service_auth_key: DocumentStorageServiceAuthKey,
-
     /// PostHog project key (optional). Without one, the Outlook sync's and
     /// the contacts list writes' feature flags read off.
     pub posthog_api_key: PosthogApiKey,
@@ -317,15 +298,6 @@ pub struct Config {
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         macro_config::ConfigLoader::load::<Config>().context("failed to load config")
-    }
-
-    /// The key outbound calls to DSS's internal routes send; inbound
-    /// internal routes keep checking `INTERNAL_API_KEY`.
-    pub fn document_storage_key(&self) -> &str {
-        document_storage_key(
-            self.document_storage_service_auth_key.value(),
-            self.internal_api_key.as_ref(),
-        )
     }
 
     /// The PostHog project key, when one is configured. A blank value counts

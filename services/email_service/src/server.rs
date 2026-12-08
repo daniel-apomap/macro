@@ -109,7 +109,7 @@ async fn run_server() -> anyhow::Result<()> {
     );
 
     let dss_client = DocumentStorageServiceClient::new(
-        config.document_storage_key().to_owned(),
+        config.internal_api_key.to_string(),
         DocumentStorageServiceUrl::new()?.to_string(),
     );
 
