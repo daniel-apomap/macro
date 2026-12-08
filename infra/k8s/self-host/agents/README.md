@@ -23,7 +23,9 @@ adds the database policy and registry pull Secret.
    `MODEL_PROVIDERS=mistral` (only
    the Mistral client; an unroutable model is an error, never a fallback), and
    `LEXICAL_SERVICE_AUTH_KEY` for Lexical calls.
-3. **Migrations.** Including `20261130210125_workspace_ai_model_policy.sql`.
+3. **Migrations.** Including `20261130210125_workspace_ai_model_policy.sql`
+   and `20261208140213_workspace_ai_default_efforts.sql` (rerun both
+   `grants.sql` files after it).
    If `source_items` is unused,
    [disable its write triggers](../upgrade/README.md#optional-soup-listing-projection)
    so chat creation does not need `TEMPORARY`.
@@ -85,7 +87,9 @@ patches:
 
 `/health` answers 200 once the service is subscribed to its command bus.
 Until an owner or admin saves a policy in **Settings → AI models**, the agent
-refuses to run. Internal titles, summaries and classifiers use
+refuses to run. A turn whose chat left its effort at Default runs at the
+policy's default effort for the model, if one is set; Mistral receives
+`reasoning_effort` only with a value that model takes. Internal titles, summaries and classifiers use
 `MODEL_TIER_FAST` and `MODEL_TIER_SMART`.
 
 ## Mail and calendar

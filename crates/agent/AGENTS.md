@@ -44,4 +44,4 @@ Add or change models with the `upgrade-model` skill; pricing is in `ai_usage`.
 
 ## Self-hosted profile
 
-`MODEL_PROVIDERS=mistral` builds only Mistral. Keep strict routing and the catalog shared with `services/workspace-auth/ai-models.json`. `src/model/mistral.rs` owns the provider wire adaptation.
+`MODEL_PROVIDERS=mistral` builds only Mistral. Keep strict routing and the catalog shared with `services/workspace-auth/ai-models.json`, its `efforts` equal to `ReasoningEffort::supported`. `src/model/mistral.rs` owns the provider wire adaptation.

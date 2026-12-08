@@ -160,14 +160,24 @@ editors, in-app tours and time tracking stay out.
 ## AI models
 
 **Settings → Team → AI models** (`/app/settings/ai-models`) lets the team's
-owners and admins choose which models employees can use with the AI agent and
-which one new chats start with. Only a `selfhost` build shows it. **New chats
-start on** lists only checked models; **Save** stays disabled until one is
-checked. Until a policy is saved, employees cannot use the agent.
+owners and admins choose which models employees can use with the AI agent,
+which one new chats start with, and the reasoning effort chats on each model
+run at. Only a `selfhost` build shows it. **New chats start on** lists only
+checked models; **Save** stays disabled until one is checked. Until a policy
+is saved, employees cannot use the agent. **Default reasoning effort** has a
+select for each checked model that takes an effort: **Provider default** (the
+model's own: Mistral Large 4 and GLM 5.3 Flash reason, DeepSeek V4.1 Flash
+does not) or one of the model's `efforts` in the catalog. The chat
+composer's effort dial offers the same efforts. Every in-memory agent turn
+whose chat left that dial at Default runs at the workspace default, including
+routines and Macro's own agent; a chat that picks an effort keeps its own.
+Unchecking a model drops its default effort.
 
 The page reads and replaces the policy through `GET` and
 `PUT /auth/workspace/ai-models`. `services/workspace-auth/ai-models.json` is
-the catalog shared by the page, `workspace-auth` and the agent service. The
+the catalog shared by the page, `workspace-auth` and the agent service; each
+model's `efforts` must match `ReasoningEffort::supported` in the `agent`
+crate (a test checks it). The
 settings page translates descriptions by model ID and leaves model names
 unchanged. The agent's model picker lists only allowed models with the admin
 default preselected; a remembered model that is no longer allowed falls back to that
