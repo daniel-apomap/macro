@@ -253,7 +253,7 @@ impl<R: ViewRepository, M: MembershipPort, N: ChangeNotifier> SavedViewService<R
     async fn visible_configurations(
         &self,
         viewer: &str,
-        mut views: Vec<View>,
+        views: Vec<View>,
     ) -> Result<Vec<View>, Error> {
         let kinds = views
             .iter()
