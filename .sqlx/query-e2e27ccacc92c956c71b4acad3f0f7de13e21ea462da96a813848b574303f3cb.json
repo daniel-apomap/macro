@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT allowed_models, default_model,\n                      default_efforts AS \"default_efforts: Json<HashMap<String, String>>\"\n               FROM workspace_ai.model_policy\n               WHERE singleton",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "allowed_models",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 1,
+        "name": "default_model",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "default_efforts: Json<HashMap<String, String>>",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e2e27ccacc92c956c71b4acad3f0f7de13e21ea462da96a813848b574303f3cb"
+}

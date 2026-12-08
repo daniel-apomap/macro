@@ -56,7 +56,9 @@ async fn chats_default_to_the_workspace_effort_for_their_model(db: PgPool) {
     // DeepSeek takes no `medium` and GLM is not enabled, so only Large 4's
     // default applies.
     sqlx::query("UPDATE workspace_ai.model_policy SET default_efforts = $1")
-        .bind(Json(serde_json::json!({LARGE: "low", FLASH: "medium", GLM: "max"})))
+        .bind(Json(
+            serde_json::json!({LARGE: "low", FLASH: "medium", GLM: "max"}),
+        ))
         .execute(&db)
         .await
         .unwrap();

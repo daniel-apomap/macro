@@ -7,8 +7,8 @@
 //! with `chatcmpl-tool-…` ids.
 
 use super::util;
-use crate::model::mistral::MistralWire;
 use crate::model::ReasoningEffort;
+use crate::model::mistral::MistralWire;
 use crate::model::router::ModelRouter;
 use crate::model::strict_routing::StrictRouting;
 use ai_toolset::{

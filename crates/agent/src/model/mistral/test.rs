@@ -75,8 +75,14 @@ fn an_effort_is_sent_only_to_a_model_that_takes_it() {
 
     assert_eq!(effort("mistral-large-4-0", "medium"), Some(json!("medium")));
     assert_eq!(effort("zai-glm-5-3-flash", "max"), Some(json!("max")));
-    assert_eq!(effort("deepseek-v4-1-flash-1017", "none"), Some(json!("none")));
-    assert_eq!(effort("deepseek-v4-1-flash-1017", "xhigh"), Some(json!("xhigh")));
+    assert_eq!(
+        effort("deepseek-v4-1-flash-1017", "none"),
+        Some(json!("none"))
+    );
+    assert_eq!(
+        effort("deepseek-v4-1-flash-1017", "xhigh"),
+        Some(json!("xhigh"))
+    );
     // Values the live API refused for that model, and ones Macro never sends.
     assert_eq!(effort("mistral-large-4-0", "none"), None);
     assert_eq!(effort("mistral-large-4-0", "max"), None);
