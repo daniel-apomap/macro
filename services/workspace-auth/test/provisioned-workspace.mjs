@@ -140,6 +140,9 @@ export async function workspace(t, {
     readFileSync(new URL('20261208140213_workspace_ai_default_efforts.sql', migrations), 'utf8')
   );
   await db.query(
+    readFileSync(new URL('20261208155515_workspace_ai_routine_efforts.sql', migrations), 'utf8')
+  );
+  await db.query(
     readFileSync(new URL('20261205171801_workspace_invite_crm_access.sql', migrations), 'utf8')
   );
 
