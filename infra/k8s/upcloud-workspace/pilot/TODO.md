@@ -163,6 +163,12 @@ Calendar, per provider (`zoho-eu`, `mailbox-org`) with two test employees:
 - `test_spa_redirects_and_deep_links` in `self-host/web/test_request_path.py`
   fails (403/500 for `/app/`) in the gateway test container at least since
   237ce635459; find whether it is the container's file permissions.
+- `SharedEventActions.test.tsx` (12 tests) fails since the CalDAV work: its
+  `@queries/calendar/copy` mock lacks `copyTargetCalendars`.
+- Reasoning effort for Mistral: the agent drops `reasoning_effort`, so Mistral
+  Large 4 always runs at its default (`high`). It accepts `low`, `medium` and
+  `high`; listing them in `ReasoningEffort::supported` and passing the value
+  in the Mistral adapter would show upstream's effort dial for it.
 
 ## Accepted operating limits
 
