@@ -1,0 +1,24 @@
+# Agents with employee Calendar: the harness reads the employee's calendars
+# and booking pages and changes them through the calendar service. List it
+# after agents and calendar in the same overlay, and run grants.sql. See
+# ../README.md#mail-and-calendar.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - network.yaml
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-agents}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: harness
+                env:
+                  # Event and booking writes (INTERNAL_API_KEY with the acting
+                  # user) and code mode's `calendar` SDK host.
+                  - {name: OVERRIDE_CALENDAR_SERVICE_URL, value: "http://workspace-calendar:8080"}
+                  # Team availability, as DSS reads it.
+                  - {name: CALENDAR_TEAM_SHARING_ENABLED, value: "true"}

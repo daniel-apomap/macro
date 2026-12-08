@@ -1,0 +1,21 @@
+# Calendar tools' writes and code mode call the calendar API as the acting
+# user. Reads use MacroDB.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-agents-calendar-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-agents}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-calendar}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-calendar-agents-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-calendar}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-agents}}}]
+      ports: [{protocol: TCP, port: 8080}]

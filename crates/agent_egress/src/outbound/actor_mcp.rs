@@ -39,6 +39,8 @@ struct AccountSession {
 pub struct HttpActorMcpTransport {
     policy: AddressPolicy,
     client: TracedClient,
+    /// The one loopback origin also reached, and the client that may.
+    loopback: Option<(url::Origin, TracedClient)>,
     sessions: Mutex<lru::LruCache<AccountSession, Connection>>,
 }
 
@@ -46,18 +48,24 @@ impl HttpActorMcpTransport {
     /// Reuse an HTTP client with bounded requests, no credential-bearing
     /// redirects, and only the addresses `policy` allows.
     pub fn new(policy: AddressPolicy) -> Result<Self, EgressError> {
-        let client = guarded_http::client_builder(policy)
-            .timeout(std::time::Duration::from_secs(30 * 60))
-            .connect_timeout(std::time::Duration::from_secs(15))
-            .build()
-            .map_err(|error| EgressError::Internal(rootcause::report!(error).into()))?;
         Ok(Self {
             policy,
-            client: TracedClient(client),
+            client: client(policy)?,
+            loopback: None,
             sessions: Mutex::new(lru::LruCache::new(
                 NonZeroUsize::new(128).expect("pool capacity is positive"),
             )),
         })
+    }
+
+    /// Also reach `url`'s origin, which must be a loopback address; see
+    /// [`ReqwestForwarder::with_loopback_origin`](super::forwarder::ReqwestForwarder::with_loopback_origin).
+    pub fn with_loopback_origin(mut self, url: &url::Url) -> Result<Self, EgressError> {
+        self.loopback = Some((
+            super::forwarder::loopback_origin(url)?,
+            client(AddressPolicy::AnyAddress)?,
+        ));
+        Ok(self)
     }
 
     async fn connection(
@@ -66,8 +74,14 @@ impl HttpActorMcpTransport {
         actor: MacroUserIdStr<'static>,
         upstream: UpstreamCall,
     ) -> Result<Arc<Client>, EgressError> {
-        guarded_http::check_url(self.policy, upstream.url())
-            .map_err(|error| EgressError::Upstream(rootcause::report!(error).into()))?;
+        let client = match &self.loopback {
+            Some((origin, client)) if upstream.url().origin() == *origin => client.clone(),
+            _ => {
+                guarded_http::check_url(self.policy, upstream.url())
+                    .map_err(|error| EgressError::Upstream(rootcause::report!(error).into()))?;
+                self.client.clone()
+            }
+        };
         let mut config = StreamableHttpClientTransportConfig::with_uri(upstream.url().to_string());
         for (name, value) in upstream.scope_headers() {
             config.custom_headers.insert(name.clone(), value.clone());
@@ -109,8 +123,7 @@ impl HttpActorMcpTransport {
         };
         cell.get_or_try_init(|| {
             async {
-                let transport =
-                    StreamableHttpClientTransport::with_client(self.client.clone(), config);
+                let transport = StreamableHttpClientTransport::with_client(client, config);
                 let client = tokio::time::timeout(
                     std::time::Duration::from_secs(30),
                     mcp_toolset::client_info().serve(transport),
@@ -126,6 +139,16 @@ impl HttpActorMcpTransport {
         .await
         .cloned()
     }
+}
+
+/// A bounded-request client reaching only the addresses `policy` allows.
+fn client(policy: AddressPolicy) -> Result<TracedClient, EgressError> {
+    let client = guarded_http::client_builder(policy)
+        .timeout(std::time::Duration::from_secs(30 * 60))
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|error| EgressError::Internal(rootcause::report!(error).into()))?;
+    Ok(TracedClient(client))
 }
 
 #[async_trait::async_trait]

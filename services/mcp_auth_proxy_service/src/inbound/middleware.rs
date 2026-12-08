@@ -128,15 +128,32 @@ fn unauthorized_response(request: &Request<Body>, error: Option<&str>) -> Respon
     response
 }
 
-/// Authenticates MCP on an installation without the OAuth broker: only the
-/// caller's own user API key (`x-macro-user-api-key`) is accepted, and a
-/// refusal is a plain 401 with no OAuth challenge to follow. Stores the same
-/// extensions as an API key accepted by [`validate_bearer`].
+/// What MCP accepts on an installation without the OAuth broker.
+#[derive(Clone)]
+pub struct ApiKeyAuth {
+    /// The caller's own user API keys.
+    pub user_api_keys: std::sync::Arc<dyn crate::domain::user_api_keys::McpUserApiKeys>,
+    /// Verifies the Macro API tokens the agent harness signs for its own
+    /// sessions' calls to Macro's MCP server.
+    pub jwt_args: JwtValidationArgs,
+}
+
+/// Authenticates MCP on an installation without the OAuth broker, such as a
+/// self-hosted one. Accepted:
+/// - the caller's own user API key (`x-macro-user-api-key`), as
+///   [`ToolCaller::ApiKey`];
+/// - a Macro API token signed for an agent session (agent and session claims,
+///   no session scope), as [`ToolCaller::Agent`]: what the harness's egress
+///   presents when its sessions reach Macro's MCP server over loopback, and
+///   what [`validate_bearer`] accepts from them upstream. Only key holders
+///   sign one, and the self-hosted gateway forwards no `Authorization` header
+///   to `/mcp`.
+///
+/// Anything else is a plain 401 with no OAuth challenge to follow. Stores the
+/// same extensions as [`validate_bearer`].
 #[tracing::instrument(skip_all, fields(caller = tracing::field::Empty))]
 pub async fn validate_user_api_key(
-    axum::extract::State(keys): axum::extract::State<
-        std::sync::Arc<dyn crate::domain::user_api_keys::McpUserApiKeys>,
-    >,
+    axum::extract::State(auth): axum::extract::State<ApiKeyAuth>,
     mut request: Request<Body>,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
@@ -145,21 +162,70 @@ pub async fn validate_user_api_key(
         .get("x-macro-user-api-key")
         .and_then(|value| value.to_str().ok());
     let user_id = match key {
-        Some(key) => keys.user(key).await,
+        Some(key) => auth.user_api_keys.user(key).await,
         None => None,
     };
-    let Some(user_id) = user_id else {
-        tracing::debug!("MCP request without a valid user API key");
-        let mut response = Response::new(Body::empty());
-        *response.status_mut() = StatusCode::UNAUTHORIZED;
-        return response;
+    if let Some(user_id) = user_id {
+        tracing::Span::current().record("caller", tracing::field::debug(&ToolCaller::ApiKey));
+        request.extensions_mut().insert(user_id);
+        request.extensions_mut().insert(McpAuthMethod::ApiKey);
+        request.extensions_mut().insert(ToolCaller::ApiKey);
+        request.extensions_mut().insert(McpCallerIds::default());
+        return next.run(request).await;
+    }
+
+    let token = request
+        .headers()
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .map(str::to_owned);
+    let Some(token) = token else {
+        tracing::debug!("MCP request without a valid user API key or bearer token");
+        return plain_unauthorized();
     };
-    tracing::Span::current().record("caller", tracing::field::debug(&ToolCaller::ApiKey));
+    // Only an agent session's own token: a user's session token, a token
+    // without a session, or a scoped code-mode credential never authenticates
+    // here.
+    let session_token = match handler(&auth.jwt_args, &token) {
+        Ok(JwtToken::MacroApiToken(api)) if api.agent_scope.is_none() => {
+            match (api.agent_id, api.agent_session_id) {
+                (Some(agent), Some(session)) => Some((api, agent, session)),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let Some((api, agent, session)) = session_token else {
+        tracing::warn!("MCP bearer token is not an agent session token");
+        return plain_unauthorized();
+    };
+    let Ok(user_id) = MacroUserIdStr::try_from(api.macro_user_id) else {
+        tracing::warn!("MCP agent session token contained an invalid macro user id");
+        return plain_unauthorized();
+    };
+
+    let caller = ToolCaller::Agent(BotId::new_from_uuid(agent));
+    tracing::Span::current().record("caller", tracing::field::debug(&caller));
     request.extensions_mut().insert(user_id);
     request.extensions_mut().insert(McpAuthMethod::ApiKey);
-    request.extensions_mut().insert(ToolCaller::ApiKey);
-    request.extensions_mut().insert(McpCallerIds::default());
+    request.extensions_mut().insert(caller);
+    request.extensions_mut().insert(McpCallerIds {
+        fusionauth_user_id: Some(api.fusion_user_id),
+        oauth_client_id: None,
+    });
+    request
+        .extensions_mut()
+        .insert(ManagedAgentSession(session));
+    request.extensions_mut().insert(JwtAccessToken(token));
     next.run(request).await
+}
+
+/// A 401 without an OAuth challenge: there is no broker to send a client to.
+fn plain_unauthorized() -> axum::response::Response {
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::UNAUTHORIZED;
+    response
 }
 
 /// Validates an existing user API key or `Authorization: Bearer <token>` and stores the authenticated

@@ -277,6 +277,16 @@ fn macro_mcp_endpoint(base_url: &McpServiceUrl) -> Result<url::Url, url::ParseEr
     url::Url::parse(&format!("{}/mcp", base_url.trim_end_matches('/')))
 }
 
+/// Whether `url` is this process's own API listener on IPv4 loopback over
+/// http: where a self-hosted harness (`PUBLIC_MCP=api-key`) serves Macro's
+/// MCP server to its own sessions, as a local stack does. Cleartext there
+/// never leaves the pod.
+fn is_own_listener(url: &url::Url, port: u16) -> bool {
+    url.scheme() == "http"
+        && url.host() == Some(url::Host::Ipv4(std::net::Ipv4Addr::LOCALHOST))
+        && url.port() == Some(port)
+}
+
 // Share the exact authenticated internal router between the listener and the
 // in-process MCP transport; internal tools are not third-party egress apps.
 fn internal_mcp_handler(
@@ -601,6 +611,20 @@ pub async fn run() -> anyhow::Result<()> {
     let mcp_address_policy =
         connectors::guarded_http::AddressPolicy::for_environment(config.environment);
 
+    // Macro's own MCP server: the MCP service over https, or this process's
+    // own listener over loopback (a self-hosted installation). The egress
+    // reaches that one loopback origin and no other private address.
+    let macro_mcp_url =
+        macro_mcp_endpoint(&McpServiceUrl::new()?).context("MCP service endpoint is not a URL")?;
+    let macro_mcp_on_own_listener = is_own_listener(&macro_mcp_url, config.port);
+    let mut forwarder = ReqwestForwarder::new(mcp_address_policy)?;
+    let mut actor_mcp =
+        agent_egress::outbound::actor_mcp::HttpActorMcpTransport::new(mcp_address_policy)?;
+    if macro_mcp_on_own_listener {
+        forwarder = forwarder.with_loopback_origin(&macro_mcp_url)?;
+        actor_mcp = actor_mcp.with_loopback_origin(&macro_mcp_url)?;
+    }
+
     // Every session's MCP servers: Macro's own under the reserved `macro`
     // slug, then the owner's connections as the connectors decide them. The
     // `macro` credential is signed inline with the same key
@@ -613,11 +637,12 @@ pub async fn run() -> anyhow::Result<()> {
             config.macro_api_token_issuer.as_ref(),
             config.macro_api_token_private_secret_key.as_ref(),
         ),
-        macro_mcp_endpoint(&McpServiceUrl::new()?).context("MCP service endpoint is not a URL")?,
-        // The one gate on cleartext: a local stack's mcp-service is dialed
-        // across the compose bridge, where TLS would be theater. Everywhere
-        // else, an http URL refuses to boot.
-        matches!(config.environment, Environment::Local),
+        macro_mcp_url,
+        // The gates on cleartext: a local stack's mcp-service is dialed
+        // across the compose bridge, and a self-hosted harness's own listener
+        // over loopback, where TLS would be theater. Everywhere else, an http
+        // URL refuses to boot.
+        matches!(config.environment, Environment::Local) || macro_mcp_on_own_listener,
     )
     .context("the macro MCP upstream is misconfigured")?;
 
@@ -640,43 +665,44 @@ pub async fn run() -> anyhow::Result<()> {
             held_tool_calls.clone(),
         ),
     ));
-    let egress = Arc::new(
-        EgressServiceImpl::new(
-            StoredTokenSessionAuthority::new(PgAgentSessionRepo::new(
-                pool.clone(),
-                session_registrar,
-            )),
-            mcp_credentials,
-            GithubAppTokens::new(InstallationTokenService::new(
-                InstallationTokenConfig {
-                    client_id: config.github_sync_app_client_id.clone(),
-                    private_key_pem: config.github_sync_app_pem_secret_key.as_ref().to_owned(),
-                },
-                PgGithubSyncRepo::new(pool.clone()),
-                GithubSyncClientImpl::default(),
-            )),
-            ReqwestForwarder::new(mcp_address_policy)?,
-        )
-        .with_preview_mcp(
+    let egress = EgressServiceImpl::new(
+        StoredTokenSessionAuthority::new(PgAgentSessionRepo::new(pool.clone(), session_registrar)),
+        mcp_credentials,
+        GithubAppTokens::new(InstallationTokenService::new(
+            InstallationTokenConfig {
+                client_id: config.github_sync_app_client_id.clone(),
+                private_key_pem: config.github_sync_app_pem_secret_key.as_ref().to_owned(),
+            },
+            PgGithubSyncRepo::new(pool.clone()),
+            GithubSyncClientImpl::default(),
+        )),
+        forwarder,
+    );
+    // `PREVIEW_MCP=off` (a self-hosted installation runs no preview service):
+    // the egress answers the preview server itself, with no tools.
+    let egress = if macro_env_var::maybe_read_env("PREVIEW_MCP").as_deref() == Some("off") {
+        tracing::info!("PREVIEW_MCP=off: sessions' preview server lists no tools");
+        egress
+    } else {
+        egress.with_preview_mcp(
             url::Url::parse(&format!(
                 "{}/mcp",
                 macro_service_urls::PreviewGatewayUrl::new()?
             ))?,
             matches!(config.environment, Environment::Local),
         )?
-        .with_owner_approvals(Arc::clone(&tool_approvals))
-        // Each account's MCP exchanges are paced per upstream, after
-        // approvals, and a 429 is retried after its Retry-After.
-        .with_actor_mcp(Arc::new(
-            agent_egress::outbound::budgeted_mcp::BudgetedMcpTransport::new(
-                Arc::new(
-                    agent_egress::outbound::actor_mcp::HttpActorMcpTransport::new(
-                        mcp_address_policy,
-                    )?,
+    };
+    let egress = Arc::new(
+        egress
+            .with_owner_approvals(Arc::clone(&tool_approvals))
+            // Each account's MCP exchanges are paced per upstream, after
+            // approvals, and a 429 is retried after its Retry-After.
+            .with_actor_mcp(Arc::new(
+                agent_egress::outbound::budgeted_mcp::BudgetedMcpTransport::new(
+                    Arc::new(actor_mcp),
+                    agent_egress::outbound::budgeted_mcp::BudgetPolicy::DEFAULT,
                 ),
-                agent_egress::outbound::budgeted_mcp::BudgetPolicy::DEFAULT,
-            ),
-        )),
+            )),
     );
 
     // The proxy's public address, read once: the provisioner builds the
@@ -905,6 +931,7 @@ pub async fn run() -> anyhow::Result<()> {
             &config,
             tool_context.clone(),
             pool.clone(),
+            JwtValidationArgs::new_with_secret_manager(config.environment, &secrets).await?,
             public_code_mode,
         )
         .context("failed to compose API-key public MCP")?

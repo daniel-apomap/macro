@@ -167,8 +167,12 @@ spec:
             # In-process only: the in-memory agent calls the egress service directly.
             - {name: OVERRIDE_AGENT_HARNESS_EGRESS_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_TELEMETRY_INTAKE_URL, value: "http://127.0.0.1:1"}
-            # The egress refuses a cleartext MCP upstream outside local stacks.
-            - {name: OVERRIDE_MCP_SERVICE_URL, value: "https://127.0.0.1:1"}
+            # Sessions reach Macro's MCP server (served below at /mcp) on this
+            # listener over loopback; the egress reaches only that origin.
+            - {name: OVERRIDE_MCP_SERVICE_URL, value: "http://127.0.0.1:8101"}
+            # No preview service: the egress answers sessions' preview MCP
+            # server itself, with no tools.
+            - {name: PREVIEW_MCP, value: "off"}
             - {name: OVERRIDE_PREVIEW_GATEWAY_URL, value: "https://127.0.0.1:1/preview"}
             # Public MCP is served at $(ISSUER)/mcp; rmcp accepts this Host.
             - {name: OVERRIDE_MCP_PUBLIC_URL, value: "$(ISSUER)"}

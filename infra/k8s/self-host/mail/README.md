@@ -86,7 +86,9 @@ apply. There is no mobile push or email digest.
    workspace-email-workers)`) to the installation's database and
    object-storage egress policies. The component adds Dragonfly, Kafka, DSS
    and connection-gateway peers, the gateway and auth callers, and
-   [provider egress](provider-egress.yaml) to the four mail hosts.
+   [provider egress](provider-egress.yaml) to the four mail hosts. With the
+   [agents](../agents/README.md#mail-and-calendar) component, add
+   `self-host/agents/mail` so agents can read and send mail.
 7. Web: build the self-hosted bundle with `VITE_ENABLE_SELF_HOST_MAIL=true`.
 8. Existing saved connections: open each employee's **Mail and calendar** and
    save again, or have an operator call the internal route once per employee.

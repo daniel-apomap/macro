@@ -1,4 +1,4 @@
-use super::macro_mcp_endpoint;
+use super::{is_own_listener, macro_mcp_endpoint};
 use macro_service_urls::McpServiceUrl;
 
 #[test]
@@ -38,4 +38,22 @@ fn macro_mcp_endpoint_appends_to_overridden_bases_with_or_without_a_trailing_sla
 #[test]
 fn macro_mcp_endpoint_rejects_an_invalid_base_url() {
     assert!(macro_mcp_endpoint(&McpServiceUrl::from_static("not a url")).is_err());
+}
+
+/// Only this process's own port on IPv4 loopback over http counts; a name,
+/// another port or https does not.
+#[test]
+fn only_the_own_loopback_listener_counts_as_the_own_listener() {
+    let endpoint =
+        |base: &'static str| macro_mcp_endpoint(&McpServiceUrl::from_static(base)).unwrap();
+    assert!(is_own_listener(&endpoint("http://127.0.0.1:8101"), 8101));
+    for base in [
+        "http://127.0.0.1:8102",
+        "http://localhost:8101",
+        "https://127.0.0.1:8101",
+        "http://workspace-agents:8101",
+        "https://gateway.macro.com/mcp",
+    ] {
+        assert!(!is_own_listener(&endpoint(base), 8101), "{base}");
+    }
 }

@@ -182,3 +182,9 @@ calls (titles, summaries, compaction, database questions) use the component's
 fast and smart tier models. Routines follow the same policy; only scheduled
 and manual runs fire. With `MISTRAL_WEB_SEARCH` set, `WebSearch` runs on
 Mistral's built-in search for every model; `WebFetch` is refused.
+
+With the agents [mail and calendar subcomponents](../../infra/k8s/self-host/agents/README.md#mail-and-calendar),
+the agent reads, drafts and sends mail from the employee's own inbox, reads
+and changes their calendar, checks team availability, and creates booking
+pages, in chat and in code mode. It acts only as the employee who prompted
+it: it cannot see another employee's inbox or private calendar.

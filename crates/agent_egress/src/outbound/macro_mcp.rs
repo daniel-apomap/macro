@@ -61,7 +61,8 @@ pub struct WithMacroMcp<Inner, Tokens> {
     tokens: Tokens,
     url: Url,
     /// Whether [`UpstreamCall::bearer_over_local_cleartext`] is permitted.
-    /// Set only by a composition root that has checked `ENVIRONMENT=local`.
+    /// Set only by a composition root that has checked `ENVIRONMENT=local`,
+    /// or that `url` is its own listener on loopback.
     local_cleartext: bool,
     /// Keyed by owner, agent, and session: a cached credential cannot attribute
     /// another session's code-mode invocation to this one. Bounded, so
@@ -90,11 +91,12 @@ where
     /// from `tokens`.
     ///
     /// `local_cleartext` permits an `http` URL, and the caller must gate it on
-    /// `ENVIRONMENT=local` - it exists for the one destination that never
-    /// leaves the machine, the local stack's own `mcp-service` across the
-    /// compose bridge. Refused here, at boot, rather than at the first tool
-    /// call: a deployed environment with a cleartext URL is misconfigured,
-    /// not unlucky.
+    /// `ENVIRONMENT=local` or on `url` being its own listener on loopback - it
+    /// exists for the destinations that never leave the machine: the local
+    /// stack's own `mcp-service` across the compose bridge, and a self-hosted
+    /// harness serving Macro's MCP server to its own sessions. Refused here,
+    /// at boot, rather than at the first tool call: a deployed environment
+    /// with any other cleartext URL is misconfigured, not unlucky.
     pub fn new(
         inner: Inner,
         tokens: Tokens,

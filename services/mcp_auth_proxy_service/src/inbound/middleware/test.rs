@@ -49,7 +49,7 @@ const PUBLIC: &str = include_str!(
     "../../../../../tooling/xtask/crates/xtask_local/src/local/identity/macro-api-token.local.public.pem"
 );
 
-fn agent_token(scope: Option<&str>) -> String {
+fn agent_token(scope: Option<&str>, session: Option<uuid::Uuid>) -> String {
     macro_auth::macro_api_token::encode_macro_api_token(
         macro_auth::macro_api_token::EncodeMacroApiTokenArgs {
             fusionauth_id: "fixture".into(),
@@ -61,7 +61,7 @@ fn agent_token(scope: Option<&str>) -> String {
             agent_id: Some(uuid::Uuid::from_u128(3)),
             agent_via: None,
             agent_correlation_id: Some(uuid::Uuid::from_u128(1)),
-            agent_session_id: None,
+            agent_session_id: session,
             routine_id: None,
             routine_run: None,
             agent_scope: scope.map(str::to_owned),
@@ -116,7 +116,7 @@ async fn a_scoped_code_mode_credential_is_refused() {
                     .uri("/mcp")
                     .header(
                         axum::http::header::AUTHORIZATION,
-                        format!("Bearer {}", agent_token(scope)),
+                        format!("Bearer {}", agent_token(scope, None)),
                     )
                     .body(Body::empty())
                     .unwrap(),
@@ -174,7 +174,7 @@ async fn an_api_token_carries_the_callers_opaque_ids() {
                 .uri("/mcp")
                 .header(
                     axum::http::header::AUTHORIZATION,
-                    format!("Bearer {}", agent_token(None)),
+                    format!("Bearer {}", agent_token(None, None)),
                 )
                 .body(Body::empty())
                 .unwrap(),
@@ -189,5 +189,108 @@ async fn an_api_token_carries_the_callers_opaque_ids() {
             fusionauth_user_id: Some("fixture".to_owned()),
             oauth_client_id: None,
         })
+    );
+}
+
+/// Knows no user API key.
+struct NoUserApiKeys;
+
+impl crate::domain::user_api_keys::McpUserApiKeys for NoUserApiKeys {
+    fn user<'a>(
+        &'a self,
+        _key: &'a str,
+    ) -> std::pin::Pin<
+        Box<
+            dyn Future<Output = Option<macro_user_id::user_id::MacroUserIdStr<'static>>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async { None })
+    }
+}
+
+/// Without the OAuth broker, MCP accepts a Macro API token only when it is
+/// signed for an agent session and carries no session scope: what the
+/// harness's egress presents for its sessions, read as that agent.
+#[tokio::test]
+async fn the_api_key_route_accepts_only_an_agent_sessions_own_token() {
+    use ai_toolset::ToolCaller;
+    use axum::http::StatusCode;
+    use std::sync::{Arc, Mutex};
+    use tower::ServiceExt;
+
+    let auth = super::ApiKeyAuth {
+        user_api_keys: Arc::new(NoUserApiKeys),
+        jwt_args: macro_auth::middleware::decode_jwt::JwtValidationArgs::testing_macro_token(
+            "fixture", PUBLIC,
+        ),
+    };
+    let seen = Arc::new(Mutex::new(None));
+    let recorded = Arc::clone(&seen);
+    let app = axum::Router::new()
+        .route(
+            "/mcp",
+            axum::routing::post(move |request: Request<Body>| async move {
+                *recorded.lock().unwrap() = Some((
+                    request.extensions().get::<ToolCaller>().cloned(),
+                    request
+                        .extensions()
+                        .get::<super::ManagedAgentSession>()
+                        .map(|session| session.0),
+                ));
+            }),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            auth,
+            super::validate_user_api_key,
+        ));
+    let session = uuid::Uuid::from_u128(7);
+
+    for (authorization, expected) in [
+        (
+            Some(format!("Bearer {}", agent_token(None, Some(session)))),
+            StatusCode::OK,
+        ),
+        (
+            Some(format!(
+                "Bearer {}",
+                agent_token(Some("generation"), Some(session))
+            )),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            Some(format!("Bearer {}", agent_token(None, None))),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            Some("Bearer not-a-token".to_owned()),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (None, StatusCode::UNAUTHORIZED),
+    ] {
+        let mut builder = Request::builder()
+            .method("POST")
+            .uri("/mcp")
+            .header("x-macro-user-api-key", "mak_unknown");
+        if let Some(authorization) = &authorization {
+            builder = builder.header(axum::http::header::AUTHORIZATION, authorization);
+        }
+        let response = app
+            .clone()
+            .oneshot(builder.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected, "{authorization:?}");
+    }
+
+    assert_eq!(
+        seen.lock().unwrap().take(),
+        Some((
+            Some(ToolCaller::Agent(bot_id::BotId::new_from_uuid(
+                uuid::Uuid::from_u128(3)
+            ))),
+            Some(session),
+        ))
     );
 }

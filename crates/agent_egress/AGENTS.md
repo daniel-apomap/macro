@@ -30,7 +30,9 @@ socket.
   (`agent_session.bot_id`), never one from the request; cache credentials by
   owner, agent and session.
 - Outbound clients come from `connectors::guarded_http::client_builder` and
-  check IP-literal URLs: a custom server's URL is user input.
+  check IP-literal URLs: a custom server's URL is user input. The one private
+  exception is `with_loopback_origin`, an exact loopback origin the composition
+  root sets for a self-hosted harness's own MCP listener; never widen it.
 - Refusals (`EgressError::is_refusal`) log at `info` and never mark spans as
   errors; never put `err` on a route's or resolver's `#[tracing::instrument]`.
   Spans record sizes and outcomes, never MCP arguments or results.

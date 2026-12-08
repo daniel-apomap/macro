@@ -1,0 +1,21 @@
+# Code mode calls the email API as the run's user. Native mail tools use
+# MacroDB and the scheduled-send queue, not the network.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-agents-email-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-agents}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-email}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-email-agents-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-email}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-agents}}}]
+      ports: [{protocol: TCP, port: 8080}]

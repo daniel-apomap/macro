@@ -88,6 +88,36 @@ Until an owner or admin saves a policy in **Settings → AI models**, the agent
 refuses to run. Internal titles, summaries and classifiers use
 `MODEL_TIER_FAST` and `MODEL_TIER_SMART`.
 
+## Mail and calendar
+
+Two subcomponents give agents the employee's mail and calendar, the way
+upstream agents reach them (design:
+[`selfhost-agent-calendar-mail.md`](../../../../docs/design/selfhost-agent-calendar-mail.md)).
+Add each after `agents` and its service's component, and run its grant file
+as the migration owner (`-v agents_role=pilot_agents`):
+
+| Subcomponent | Needs | Harness settings | Grants |
+| --- | --- | --- | --- |
+| [`mail/`](mail/kustomization.yaml) | [`mail`](../mail/README.md) | `OVERRIDE_EMAIL_SERVICE_URL=http://workspace-email:8080`, `ENABLE_EMAIL_SCHEDULED_QUEUE=true`, `EMAIL_QUEUE_BACKEND=postgres` | [`mail/grants.sql`](mail/grants.sql): send on `workspace_queue` |
+| [`calendar/`](calendar/kustomization.yaml) | [`calendar`](../calendar/README.md) | `OVERRIDE_CALENDAR_SERVICE_URL=http://workspace-calendar:8080`, `CALENDAR_TEAM_SHARING_ENABLED=true` | [`calendar/grants.sql`](calendar/grants.sql): which links have a CalDAV calendar |
+
+Each adds the harness's egress to the service's port 8080 and the service's
+ingress from the harness. What reaches what, always as the acting employee:
+
+- Native tools read mail, calendars, availability and booking-page settings
+  from MacroDB as the harness login. `SendEmail` and `SendConfirmedEmail`
+  queue the send on `email_scheduled`, which the email workers deliver.
+- Calendar writes and booking administration call the calendar service with
+  `INTERNAL_API_KEY` and the acting user (`x-internal-macro-user-id`); the
+  service checks the calendar against that user's links.
+- Code mode's `email` and `calendar` SDK hosts are the two services, with the
+  per-run Macro API token the harness signs (the services already hold its
+  public key).
+
+The compatibility bootstrap covers the upstream mail and calendar tables only
+if the harness login was created after their migrations; otherwise grant
+them by name as for any upgrade.
+
 ## Configuration
 
 [`harness.yaml`](harness.yaml) holds the real and placeholder environment.
@@ -128,14 +158,24 @@ host. The harness refuses delegated account-manager keys.
 
 Ingress to 8101 comes only from the gateway and DSS. Egress reaches
 Dragonfly, Kafka, DSS, the connection gateway, the room service's private
-sync and Lexical ports, DNS and `api.mistral.ai:443`.
+sync and Lexical ports, DNS and `api.mistral.ai:443` (plus the mail and
+calendar services with the subcomponents above).
+
+Sessions reach Macro's own MCP server (the `macro` server every session is
+given) on this harness's `/mcp` over loopback
+(`OVERRIDE_MCP_SERVICE_URL=http://127.0.0.1:8101`), as a local stack does.
+The egress signs each call with a short-lived token for the session's owner
+and agent; the API-key route accepts that token, and the gateway never
+forwards an `Authorization` header to `/mcp`. That one loopback origin is
+the only non-public address the session egress reaches. `PREVIEW_MCP=off`:
+the `macro-preview` server is answered by the egress with no tools.
 
 ## Features that stay off
 
-Daytona sandboxes, Macro computers, Cursor and Codex, connectors and MCP
-OAuth (so no Claude.ai or ChatGPT web connector), KMS-encrypted keys, web
-search, image generation, email,
-calendar and SQS notifications (so no "agent finished" notifications), event
+Daytona sandboxes, Macro computers, Cursor and Codex, previews, connectors
+and MCP OAuth (so no Claude.ai or ChatGPT web connector), KMS-encrypted keys,
+web search, image generation, mail and calendar without the subcomponents
+above, SQS notifications (so no "agent finished" notifications), event
 triggers and routine templates (`VITE_ENABLE_EVENT_ROUTINES=false` in the web
 build), TypeSafe classification, and image attachments in prompts.
 
@@ -146,7 +186,8 @@ its docstring; needs Nginx with `http_auth_request_module`). Before deploying
 an image, run it against a disposable migrated database with the harness
 login: check `/health`, a chat turn using `ExecuteCode` on each allowed
 model, a one-shot routine's `/history`, and a signed-in browser receiving the
-reply.
+reply. With the mail and calendar subcomponents, run the design's
+[release checks](../../../../docs/design/selfhost-agent-calendar-mail.md#release-checks).
 
 ## Rollback
 

@@ -998,12 +998,11 @@ where
 }
 
 /// The `/mcp` route for an installation without the OAuth broker, such as a
-/// self-hosted one: a user's own API key authenticates every request, and no
-/// OAuth or discovery routes are served.
-pub fn api_key_mcp_router<S>(
-    user_api_keys: std::sync::Arc<dyn crate::domain::user_api_keys::McpUserApiKeys>,
-    mcp_service: S,
-) -> Router
+/// self-hosted one: a user's own API key, or the harness's token for one of
+/// its agent sessions, authenticates every request (see
+/// [`super::middleware::validate_user_api_key`]), and no OAuth or discovery
+/// routes are served.
+pub fn api_key_mcp_router<S>(auth: super::middleware::ApiKeyAuth, mcp_service: S) -> Router
 where
     S: tower::Service<axum::http::Request<axum::body::Body>, Error = std::convert::Infallible>
         + Clone
@@ -1017,7 +1016,7 @@ where
         Router::new()
             .nest_service("/mcp", mcp_service)
             .layer(axum_mw::from_fn_with_state(
-                user_api_keys,
+                auth,
                 super::middleware::validate_user_api_key,
             ));
     mount_at_root_and_prefix(mcp_route).layer(mcp_cors_layer())

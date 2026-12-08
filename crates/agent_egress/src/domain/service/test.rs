@@ -1570,6 +1570,57 @@ async fn preview_uses_only_the_authenticated_session_token_at_a_fixed_destinatio
     assert!(service.credentials.asked.lock().unwrap().is_empty());
 }
 
+/// Without a preview service the preview server is answered here: its
+/// handshake works and it lists no tools, so a session dialing it at startup
+/// finds nothing to fail on, and a call says previews are unavailable.
+#[tokio::test]
+async fn an_unconfigured_preview_server_answers_with_no_tools() {
+    let service = EgressServiceImpl::new(
+        StubSessions::granting(),
+        SpyCredentials::knowing(),
+        SpyGithubTokens::default(),
+        SpyForwarder::answering(&[]),
+    );
+    let token = SessionToken::new("session-token");
+    let preview = || EgressTarget::McpServer(McpDestination::Preview);
+
+    let initialized = service
+        .proxy(
+            &token,
+            preview(),
+            json_request(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#),
+        )
+        .await
+        .unwrap();
+    assert!(body_json(initialized).await["result"]["capabilities"]["tools"].is_object());
+    let listed = service
+        .proxy(
+            &token,
+            preview(),
+            json_request(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        body_json(listed).await["result"]["tools"],
+        serde_json::json!([])
+    );
+    let called = service
+        .proxy(
+            &token,
+            preview(),
+            json_request(
+                r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"open"}}"#,
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(body_json(called).await["result"]["isError"], true);
+
+    assert!(!service.forward.was_called());
+    assert!(service.credentials.asked.lock().unwrap().is_empty());
+}
+
 fn asker() -> MacroUserIdStr<'static> {
     MacroUserIdStr::try_from_email("asker@macro.com").expect("a valid user id")
 }

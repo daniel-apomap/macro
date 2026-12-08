@@ -46,4 +46,5 @@ the token minter port); see also [MCP surfaces](../../docs/architecture/mcp-surf
   Redis-only replica running.
 - Spans carry only opaque ids (`McpCallerIds`), never the Macro user id.
 - MCP accepts only a user's own API key (`x-macro-user-api-key`), rechecked per request;
-  delegated account-manager keys are rejected.
+  delegated account-manager keys are rejected. Without the broker (`api_key_mcp_router`)
+  the only bearer accepted is an unscoped Macro API token signed for an agent session.

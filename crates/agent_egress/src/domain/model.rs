@@ -995,13 +995,15 @@ impl UpstreamCall {
     ///
     /// The one sanctioned exception to the https rule, for a destination that
     /// never leaves the machine: a local dev stack's own Macro MCP server,
-    /// dialed across the compose bridge. TLS there would be theater - the
-    /// bytes never touch a wire anyone else can see - and the alternative,
-    /// looping through a public tunnel for a same-host hop, only *adds* an
-    /// internet round trip to the same cleartext segment.
+    /// dialed across the compose bridge, or a self-hosted harness's own
+    /// listener on loopback. TLS there would be theater - the bytes never
+    /// touch a wire anyone else can see - and the alternative, looping
+    /// through a public tunnel for a same-host hop, only *adds* an internet
+    /// round trip to the same cleartext segment.
     ///
     /// The composition root must gate every call to this on
-    /// `ENVIRONMENT=local`. It is named this way so a grep for it audits that.
+    /// `ENVIRONMENT=local` or on the URL being its own loopback listener. It
+    /// is named this way so a grep for it audits that.
     pub fn bearer_over_local_cleartext(url: Url, token: BearerToken) -> Self {
         Self {
             url,

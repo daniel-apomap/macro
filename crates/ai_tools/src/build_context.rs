@@ -75,6 +75,7 @@ env_var! {
 
 maybe_env_var! {
     struct ToolContextMaybeEnvVars {
+        EmailQueueBackend,
         EnableEmailScheduledQueue,
         EnableGmailOpsQueue,
         EnableNotificationQueue,
@@ -179,7 +180,9 @@ pub fn build_cognition_tool_context() -> anyhow::Result<crate::ToolCognitionTool
 ///
 /// Queue wiring is opt-in via boolean flags (default `false`); the queue name
 /// itself comes from `macro_queues` when enabled:
-/// - `ENABLE_EMAIL_SCHEDULED_QUEUE`
+/// - `ENABLE_EMAIL_SCHEDULED_QUEUE` (with `EMAIL_QUEUE_BACKEND=postgres`, sent
+///   to `workspace_queue`'s `email_scheduled`, as a self-hosted email service
+///   consumes it, instead of SQS)
 /// - `ENABLE_GMAIL_OPS_QUEUE` (if disabled, thread-label updates can't enqueue Gmail sync ops)
 /// - `ENABLE_NOTIFICATION_QUEUE` (if disabled, notification status updates skip push clearing)
 ///
@@ -269,7 +272,14 @@ pub async fn build_tool_service_context_from_env(
         .and_then(|v| v.parse::<bool>().ok())
         .unwrap_or(false);
 
-    let mut sqs_client = sqs_client::SQS::new(aws_sqs_client.clone());
+    let mut sqs_client = sqs_client::SQS::new(email_sqs_client(
+        &aws_sqs_client,
+        &pool,
+        maybe_env
+            .email_queue_backend
+            .as_ref()
+            .and_then(|v| v.value()),
+    )?);
     if enable_email_scheduled_queue {
         let email_scheduled_queue = macro_queues::EmailScheduledQueue::new();
         sqs_client = sqs_client.email_scheduled_queue(email_scheduled_queue.as_ref());
@@ -846,6 +856,37 @@ pub async fn build_tool_service_context_from_env(
         recorder,
         usage_context: ai_usage::UsageContext::system(ai_usage::AiFeature::Chat),
     })
+}
+
+/// The SQS client the email tools send with: `aws_sqs_client` itself, or with
+/// `EMAIL_QUEUE_BACKEND=postgres` one whose scheduled-send queue is
+/// `workspace_queue`'s `email_scheduled` on `pool`, the queue a self-hosted
+/// email service's workers consume (`email_service::selfhost::queues`, whose
+/// visibility timeout and receive limit this repeats). Any other queue URL
+/// answers `QueueDoesNotExist`; nothing falls back to SQS.
+fn email_sqs_client(
+    aws_sqs_client: &aws_sdk_sqs::Client,
+    pool: &sqlx::PgPool,
+    backend: Option<&str>,
+) -> anyhow::Result<aws_sdk_sqs::Client> {
+    match backend {
+        None | Some("sqs") => Ok(aws_sqs_client.clone()),
+        Some("postgres") => {
+            let scheduled = sqs_pg_connector::QueueRoute {
+                url: macro_queues::EmailScheduledQueue::new().to_string(),
+                queue: "email_scheduled",
+                settings: sqs_pg_connector::QueueSettings {
+                    visibility_timeout: std::time::Duration::from_secs(30),
+                    max_receives: 5,
+                },
+            };
+            Ok(
+                sqs_pg_connector::PgSqsConnector::new(pool.clone(), [scheduled])
+                    .client(aws_sqs_client.config().to_builder()),
+            )
+        }
+        Some(other) => anyhow::bail!("EMAIL_QUEUE_BACKEND must be sqs or postgres, not {other}"),
+    }
 }
 
 /// Which users may plan an import still being rolled out: its flag where the
