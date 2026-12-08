@@ -23,6 +23,7 @@ export default {
   teamMachine: 'Teamcomputer',
   offline: 'Offline',
   allChannels: 'Alle Kanäle',
+  effortSummary: 'Denkaufwand: {{effort}}',
   selectedChannels: {
     one: '{{count}} ausgewählter Kanal',
     other: '{{count}} ausgewählte Kanäle',

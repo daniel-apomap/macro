@@ -20,6 +20,7 @@ export default {
   teamMachine: 'Team machine',
   offline: 'Offline',
   allChannels: 'All channels',
+  effortSummary: 'Reasoning effort: {{effort}}',
   selectedChannels: {
     one: '{{count}} selected channel',
     other: '{{count}} selected channels',

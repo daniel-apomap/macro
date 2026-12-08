@@ -18,6 +18,7 @@ import {
   SettingsSection,
 } from '../settings/primitives';
 import {
+  effortLabel,
   WORKSPACE_AI_MODEL_IDS,
   WORKSPACE_AI_MODELS,
   type WorkspaceAiModel,
@@ -49,22 +50,13 @@ function modelDescription(model: WorkspaceAiModel): string {
   return key ? t(key) : model.description;
 }
 
-const effortNames: Partial<Record<string, TranslationKey>> = {
-  none: 'workspaceAdmin.modelEffortNone',
-  low: 'workspaceAdmin.modelEffortLow',
-  medium: 'workspaceAdmin.modelEffortMedium',
-  high: 'workspaceAdmin.modelEffortHigh',
-  xhigh: 'workspaceAdmin.modelEffortXHigh',
-  max: 'workspaceAdmin.modelEffortMax',
-};
-
 // What leaving the effort unset means (`unset`) first, then the efforts the
 // model takes.
 function effortOptions(model: WorkspaceAiModel, unset: string) {
-  const efforts = model.efforts.map((effort) => {
-    const key = effortNames[effort];
-    return { id: effort, name: key ? t(key) : effort };
-  });
+  const efforts = model.efforts.map((effort) => ({
+    id: effort,
+    name: effortLabel(effort),
+  }));
   return [{ id: UNSET_EFFORT, name: unset }, ...efforts];
 }
 

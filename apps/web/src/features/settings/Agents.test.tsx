@@ -120,6 +120,7 @@ const agentMocks = vi.hoisted(() => ({
   currentTeam: { team: { id: 'team-1' } } as { team: { id: string } } | null,
   isTeamOwner: false,
   isTeamAdmin: false,
+  defaultAgentEffort: undefined as string | undefined,
 }));
 
 const avatarMocks = vi.hoisted(() => ({ upload: vi.fn() }));
@@ -254,6 +255,7 @@ vi.mock('@core/context/user', () => ({
 
 vi.mock('@app/features/workspace-ai-models/use-default-agent-model', () => ({
   useDefaultAgentModel: () => () => 'anthropic/claude-sonnet-5-5',
+  useDefaultAgentEffort: () => () => agentMocks.defaultAgentEffort,
 }));
 
 vi.mock('@core/component/Toast/Toast', () => ({
@@ -370,6 +372,7 @@ beforeEach(() => {
   agentMocks.currentTeam = { team: { id: 'team-1' } };
   agentMocks.isTeamOwner = false;
   agentMocks.isTeamAdmin = false;
+  agentMocks.defaultAgentEffort = undefined;
   harnessMocks.query.data = [];
   connectorMocks.connected = [];
   connectorMocks.connect.mockReset();
@@ -529,6 +532,18 @@ describe('Agents', () => {
     expect(
       within(list).queryByRole('button', { name: 'Edit Macro' })
     ).toBeNull();
+  });
+
+  it("names the Macro agent's reasoning effort when the workspace sets one", () => {
+    agentMocks.defaultAgentEffort = 'High';
+    render(() => <Agents {...agentsPageProps} />);
+
+    const list = screen.getByRole('region', { name: 'Your agents' });
+    expect(
+      within(list).getByText(
+        'In Macro · Sonnet 5.5 · Reasoning effort: High · All channels'
+      )
+    ).toBeTruthy();
   });
 
   it('shows loading and error states in the agent list', () => {

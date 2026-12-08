@@ -6,7 +6,10 @@ import {
 } from '@app/features/agents-view/core/agent-kind';
 import { AGENTS_TOUR } from '@app/features/agents-view/tour';
 import { WORKSPACE_AI_MODELS } from '@app/features/workspace-ai-models/catalog';
-import { useDefaultAgentModel } from '@app/features/workspace-ai-models/use-default-agent-model';
+import {
+  useDefaultAgentEffort,
+  useDefaultAgentModel,
+} from '@app/features/workspace-ai-models/use-default-agent-model';
 import { t } from '@app/lib/i18n';
 import { useSplitBackInterceptor } from '@components/app/split-layout/back-interceptor';
 import { useSplitPanel } from '@components/app/split-layout/layoutUtils';
@@ -22,6 +25,7 @@ import {
 } from '@core/component/AI/constant/model-label';
 import { toast } from '@core/component/Toast/Toast';
 import { ENABLE_AGENT_DMS } from '@core/constant/featureFlags';
+import { useSettingsState } from '@core/constant/SettingsState';
 import {
   MACRO_AGENT_BOT_ID,
   MACRO_HARNESS_NAME,
@@ -131,6 +135,8 @@ type AgentSummary = {
   /** "In Macro", "In Cursor", … for the row's subtitle. */
   whereItRuns: string;
   defaultModel: string;
+  /** The reasoning effort it runs at, named, when the row shows one. */
+  effort?: string;
   channelSummary: string;
   share: AgentShare;
   persistedAgent?: AgentWithHarnessId;
@@ -163,9 +169,12 @@ const IN_MEMORY_HARNESS: ConnectedHarness = {
 
 /**
  * Macro's own row, its labels in the interface language. It runs on the
- * default model: the workspace's choice in a self-hosted build.
+ * default model, and in a self-hosted build at the workspace's effort for it.
  */
-function macroAgentSummary(defaultModelId: string): AgentSummary {
+function macroAgentSummary(
+  defaultModelId: string,
+  effort: string | undefined
+): AgentSummary {
   return {
     id: MACRO_AGENT_BOT_ID,
     name: 'Macro',
@@ -176,6 +185,7 @@ function macroAgentSummary(defaultModelId: string): AgentSummary {
       defaultModelId,
       WORKSPACE_AI_MODELS.map((model) => ({ id: model.id, name: model.label }))
     ),
+    effort: effort && t('settingsAgents.effortSummary', { effort }),
     channelSummary: t('settingsAgents.allChannels'),
     share: 'Team',
   };
@@ -227,6 +237,20 @@ export function Agents(props: {
   const currentUserId = useUserId();
   const agentsQuery = useAgentsQuery();
   const defaultAgentModel = useDefaultAgentModel();
+  const defaultAgentEffort = useDefaultAgentEffort();
+  const settings =
+    import.meta.env.MODE === 'selfhost' ? useSettingsState() : undefined;
+  // A persisted agent's edit button opens its editor. A self-hosted Macro
+  // agent's model and effort are set in Settings → AI models, so its button
+  // opens that page.
+  const editAgent = (agent: AgentSummary) => {
+    const persisted = agent.persistedAgent;
+    if (agent.editable && persisted) return () => setEditingAgent(persisted);
+    if (agent.id === MACRO_AGENT_BOT_ID && settings) {
+      return () => settings.openSettings('AI Models');
+    }
+    return undefined;
+  };
   const createAgentMutation = useCreateAgentMutation();
   const deleteAgentMutation = useDeleteAgentMutation();
   const updateAgentMutation = useUpdateAgentMutation();
@@ -346,7 +370,7 @@ export function Agents(props: {
     )
   );
   const teamAgents = createMemo(() => [
-    macroAgentSummary(defaultAgentModel()),
+    macroAgentSummary(defaultAgentModel(), defaultAgentEffort()),
     ...agents().filter((agent) => agent.share === 'Team'),
   ]);
   const privateAgents = createMemo(() =>
@@ -479,11 +503,7 @@ export function Agents(props: {
                           : undefined
                       }
                       messagePending={agentDm?.pending()}
-                      onEdit={
-                        agent.editable && agent.persistedAgent
-                          ? () => setEditingAgent(agent.persistedAgent)
-                          : undefined
-                      }
+                      onEdit={editAgent(agent)}
                       onDelete={
                         agent.persistedAgent &&
                         canDeleteAgent(agent.persistedAgent)
@@ -641,6 +661,9 @@ function AgentRow(props: {
         </div>
         <p class="mt-0.5 text-xs text-ink-extra-muted">
           {props.agent.whereItRuns} · {props.agent.defaultModel} ·{' '}
+          <Show when={props.agent.effort}>
+            {(effort) => <>{effort()} · </>}
+          </Show>
           {props.agent.channelSummary}
         </p>
       </div>
