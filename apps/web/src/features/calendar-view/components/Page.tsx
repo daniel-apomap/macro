@@ -556,6 +556,9 @@ export function Page(props: {
     get eventTimeChangePending() {
       return updateEventTime.isPending;
     },
+    get deferSizing() {
+      return pager.sizingDeferred(props.id);
+    },
     onEventTimeChange: handleEventTimeChange,
     onEventInteractionChange: (active) => {
       if (!active || isActive()) pager.setPagingLocked(active);

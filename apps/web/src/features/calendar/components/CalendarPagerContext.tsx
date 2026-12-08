@@ -32,6 +32,9 @@ import type { CalendarGridProps } from './CalendarGrid';
 
 export type CalendarPageId = number;
 
+/** How long the viewport keeps its size before off-screen pages remeasure. */
+export const CALENDAR_RESIZE_SETTLE_MS = 200;
+
 interface DateAnchor {
   date: Date;
   position: number;
@@ -112,6 +115,13 @@ function createCalendarPagerContext(props: CalendarPagerContextProps) {
   let scrollViewportSize: { width: number; height: number } | undefined;
   let todayTarget: Date | undefined;
   let todayFrame: number | undefined;
+  // While the viewport resizes (a split or sidebar drag, a window resize),
+  // only the page in view follows it. The six recycled pages beside it are
+  // off screen, and remeasuring each FullCalendar every frame made dragging
+  // a split beside the calendar lag; they remeasure once the size settles.
+  const [resizing, setResizing] = createSignal(false);
+  let resizeSettleTimer: ReturnType<typeof setTimeout> | undefined;
+  let resizeSettleFrame: number | undefined;
 
   const pager = createSnapPager({
     onSettle() {
@@ -138,6 +148,30 @@ function createCalendarPagerContext(props: CalendarPagerContextProps) {
   // Navigation and heading follow the viewport centre, not a settled anchor.
   const navigationDate = activeDate;
   const pageDate = (id: CalendarPageId) => dateAt(pager.pages()[id].position());
+  // Paging brings neighbours into view, so it ends deferral at once.
+  const sizingDeferred = (id: CalendarPageId) =>
+    resizing() && pager.phase() === 'idle' && activePageId() !== id;
+  const restoreSharedScrollTop = () => {
+    const scrollTop = sharedScrollTop;
+    if (scrollTop === undefined) return;
+    for (const handle of handles.values()) {
+      const scroller = timeGridScroller(handle.element());
+      if (scroller && scroller.scrollTop !== scrollTop)
+        scroller.scrollTop = scrollTop;
+    }
+  };
+  const settleSize = () => {
+    resizeSettleTimer = undefined;
+    // Ending deferral schedules each owed remeasure for the next frame; this
+    // frame is requested after them, so it realigns the remeasured grids.
+    setResizing(false);
+    if (resizeSettleFrame !== undefined)
+      cancelAnimationFrame(resizeSettleFrame);
+    resizeSettleFrame = requestAnimationFrame(() => {
+      resizeSettleFrame = undefined;
+      restoreSharedScrollTop();
+    });
+  };
   const pageDateInfo = (id: CalendarPageId) =>
     calendarPageDateInfo(pageDate(id), periodView(), {
       weekStartsOn: props.weekStartsOn() === 1 ? 1 : 0,
@@ -333,6 +367,9 @@ function createCalendarPagerContext(props: CalendarPagerContextProps) {
     disposed = true;
     selectionVersion++;
     if (todayFrame !== undefined) cancelAnimationFrame(todayFrame);
+    if (resizeSettleTimer !== undefined) clearTimeout(resizeSettleTimer);
+    if (resizeSettleFrame !== undefined)
+      cancelAnimationFrame(resizeSettleFrame);
   });
 
   return {
@@ -358,9 +395,20 @@ function createCalendarPagerContext(props: CalendarPagerContextProps) {
     scrollTop: () => sharedScrollTop,
     registerPage,
     isActive: (id: CalendarPageId) => activePageId() === id,
+    /** Whether a page skips remeasuring until the viewport stops resizing. */
+    sizingDeferred,
+    /**
+     * Remeasures the page in view after a viewport resize, and the pages off
+     * screen once the size has held for {@link CALENDAR_RESIZE_SETTLE_MS}.
+     */
     updateSize: () => {
+      setResizing(true);
+      if (resizeSettleTimer !== undefined) clearTimeout(resizeSettleTimer);
+      resizeSettleTimer = setTimeout(settleSize, CALENDAR_RESIZE_SETTLE_MS);
       const scrollTop = sharedScrollTop;
-      for (const handle of handles.values()) handle.api()?.updateSize();
+      for (const handle of handles.values()) {
+        if (!sizingDeferred(handle.id)) handle.api()?.updateSize();
+      }
       const activeScroller = timeGridScroller(activePage()?.element());
       if (activeScroller)
         scrollViewportSize = {
@@ -369,10 +417,7 @@ function createCalendarPagerContext(props: CalendarPagerContextProps) {
         };
       if (scrollTop === undefined) return;
       sharedScrollTop = scrollTop;
-      for (const handle of handles.values()) {
-        const scroller = timeGridScroller(handle.element());
-        if (scroller) scroller.scrollTop = scrollTop;
-      }
+      restoreSharedScrollTop();
     },
     setPagingLocked: pager.setLocked,
     gotoDate,
