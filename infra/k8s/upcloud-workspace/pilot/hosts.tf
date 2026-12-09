@@ -9,7 +9,7 @@ variable "host_ssh_public_key" {
 }
 
 variable "app_worker_ips" {
-  description = "InternalIPv4 addresses of the pilot app node group; refresh when replacing workers."
+  description = "InternalIPv4 addresses of the two pilot workers (app and app-large); refresh when replacing workers."
   type        = set(string)
   nullable    = false
   validation {
@@ -68,5 +68,10 @@ resource "upcloud_server" "relay" {
     workers  = sort(tolist(var.app_worker_ips))
     operator = var.operator_ipv4
   })
-  lifecycle { prevent_destroy = true }
+  # The worker addresses are first-boot data. When workers change, update the
+  # relay's /etc/nftables.conf over SSH (see README) instead of replacing it.
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes  = [user_data]
+  }
 }

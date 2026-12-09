@@ -115,14 +115,20 @@ relay address changes, update `media-address` and restart LiveKit. Run the
 [meeting checks](../../self-host/meetings/README.md#checks) over UDP and with
 UDP blocked before relying on calls.
 
-LiveKit runs alone on the tainted 4 vCPU `macro-pilot-recording` worker with
-one core reserved ([`direct-media/`](direct-media/kustomization.yaml)); the
-relay still forwards to the app workers' NodePorts, which route to it. The
-group keeps its recording name because renaming replaces the node.
+The pilot has two workers: `macro-pilot-app` (one 2 vCPU node) and
+`macro-pilot-app-large` (one 4 vCPU node). Both run application services;
+LiveKit is pinned to the large one with a core reserved
+([`direct-media/`](direct-media/kustomization.yaml)). The relay forwards to
+both workers' NodePorts, which route to LiveKit. OpenTofu ignores later
+changes to the relay's first-boot data: after replacing a worker, render
+`/etc/nftables.conf` from `relay-init.sh.tftpl` with the new addresses,
+check it with `nft -c -f`, install it and restart `nftables` over SSH.
 
 Video recording is off. The record button starts transcription only: audio
 goes to Mistral for the transcript and summary, and no audio or video is
-stored. To turn MP4 recording back on, give Egress its own node group, add the
+stored. To turn MP4 recording back on, give Egress its own 4 vCPU node group
+(the removed `macro-pilot-recording` group was tainted `dedicated=call-recording`
+for it), add the
 `upcloud-workspace/pilot/recording` component back to `pilot-release-overlay`,
 and run the [recording checks](../../self-host/meetings/recording/README.md).
 `enable_call_recording_storage=true` keeps the private recording bucket and its

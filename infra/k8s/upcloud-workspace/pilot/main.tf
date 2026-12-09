@@ -77,12 +77,26 @@ resource "upcloud_kubernetes_node_group" "app" {
   name                   = "${local.prefix}-app"
   plan                   = "STARTER-2xCPU-4GB"
   cluster                = upcloud_kubernetes_cluster.pilot.id
-  node_count             = 2
+  node_count             = 1
   anti_affinity          = true
   utility_network_access = false
   labels                 = local.labels
   # Let nodes receive the managed services' routes on their first DHCP lease.
   depends_on = [upcloud_managed_object_storage.app, upcloud_managed_database_postgresql.app]
+}
+
+# The second worker is larger: it runs application services like the first
+# and LiveKit, which is pinned to it with a reserved core. A node group has
+# one plan, so the two sizes are two groups.
+resource "upcloud_kubernetes_node_group" "app_large" {
+  name                   = "${local.prefix}-app-large"
+  plan                   = "STARTER-4xCPU-8GB"
+  cluster                = upcloud_kubernetes_cluster.pilot.id
+  node_count             = 1
+  utility_network_access = false
+  storage_encryption     = "data-at-rest"
+  labels                 = merge(local.labels, { role = "app-large" })
+  depends_on             = [upcloud_managed_object_storage.app, upcloud_managed_database_postgresql.app]
 }
 
 resource "upcloud_managed_database_postgresql" "app" {
