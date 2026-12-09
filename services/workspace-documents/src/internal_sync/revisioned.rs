@@ -129,8 +129,9 @@ async fn document_state(
             StatusCode::SERVICE_UNAVAILABLE.into_response()
         })?;
     let doc = &room.doc;
+    let frontiers = doc.state_frontiers();
     let mode = if shallow {
-        ExportMode::shallow_snapshot(&doc.state_frontiers())
+        ExportMode::shallow_snapshot(&frontiers)
     } else {
         ExportMode::Snapshot
     };
