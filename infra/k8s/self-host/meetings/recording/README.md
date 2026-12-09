@@ -38,8 +38,10 @@ The Redis instance holds LiveKit signaling and recording coordination, not
 recording content. It is not HA. The Egress process needs room-composite
 capacity and temporarily stages output in pod storage. Configure the bucket's
 30-day expiry, including noncurrent versions, and failed multipart cleanup.
-DSS stops serving the recording and purges its database fields 30 days after
-the call ends. Bucket lifecycle owns deletion of the underlying objects.
+DSS keeps the recording's database fields with the transcript, so before
+turning recording on, give `capture_kept_until` in `crates/call` a deadline that
+matches the bucket expiry. Bucket lifecycle owns deletion of the underlying
+objects.
 DSS serves the MP4 at `/dss/call/record/{call_id}/recording`, not a bearer
 URL to S3. No public object URL or preview image is issued.
 

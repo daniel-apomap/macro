@@ -51,4 +51,4 @@ never in HTTP handlers.
 
 ## Self-hosted profile
 
-`src/domain/service/capture.rs` owns private capture consent. Recording and transcription use independent organizer opt-ins. Archive stamps the 30-day deadline in `workspace_call_capture`; the sweeper removes due artifacts and preserves ordinary history. The authorized, range-capable DSS endpoint serves recording parts without redirecting to object storage.
+`src/domain/service/capture.rs` owns private capture consent. Recording and transcription use independent organizer opt-ins. Archive stamps the `capture_kept_until` deadline (end of 9999, so transcripts and summaries are kept) in `workspace_call_capture`; the sweeper removes due artifacts and preserves ordinary history. The authorized, range-capable DSS endpoint serves recording parts without redirecting to object storage.

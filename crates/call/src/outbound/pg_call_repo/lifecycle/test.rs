@@ -860,3 +860,11 @@ async fn a_resumed_session_keeps_the_calls_recording_choices(
     );
     Ok(())
 }
+
+#[test]
+fn capture_is_kept_until_the_end_of_9999() {
+    assert_eq!(
+        super::capture_kept_until().to_rfc3339(),
+        "9999-12-31T23:59:59+00:00"
+    );
+}

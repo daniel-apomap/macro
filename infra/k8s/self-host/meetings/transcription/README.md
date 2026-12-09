@@ -29,5 +29,4 @@ recording bucket or agent harness.
 
 To disable new transcription, remove the component or dispatch setting and
 roll DSS. Drain the worker, then remove its access to Mistral. Previously saved
-transcripts are not erased by disabling the worker. DSS stops serving them
-30 days after the call ends and removes the database rows in bounded batches.
+transcripts are not erased by disabling the worker, and DSS keeps them.

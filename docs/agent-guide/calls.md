@@ -19,8 +19,8 @@ confirm) and start it again; each restart records a new part. Before joining,
 the waiting room shows the pill or a line saying nothing is recorded until
 someone starts it. Hangup and the rest of the call still work. Where recording
 is enabled, an authorized member plays or downloads it on the workspace
-origin. The meeting link alone cannot open a saved recording. Capture
-artifacts expire 30 days after hangup. The call and chat remain. Calendar
+origin. The meeting link alone cannot open a saved recording. Transcripts
+and summaries are kept. The call and chat remain. Calendar
 scheduling is off in this profile.
 
 Blur and uploaded backgrounds run in the browser. The self-hosted web bundle

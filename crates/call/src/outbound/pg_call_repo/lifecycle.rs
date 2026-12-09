@@ -185,7 +185,7 @@ impl PgCallRepo {
         sqlx::query!(
             "UPDATE workspace_call_capture SET expires_at = $2 WHERE call_id = $1 AND expires_at IS NULL",
             call_id,
-            ended_at + chrono::TimeDelta::days(30)
+            capture_kept_until()
         )
         .execute(tx.as_mut())
         .await?;
@@ -364,6 +364,14 @@ pub(super) async fn lock_active_call(
         .await?;
     Ok(())
 }
+
+/// The capture deadline archive stamps. The workspace keeps transcripts and
+/// summaries, so it is the last second of 9999 and the sweeper never reaches
+/// it. Turning video recording back on needs a shorter deadline for its MP4s.
+pub(super) fn capture_kept_until() -> chrono::DateTime<chrono::Utc> {
+    chrono::DateTime::from_timestamp(253_402_300_799, 0).unwrap_or(chrono::DateTime::<chrono::Utc>::MAX_UTC)
+}
+
 
 #[cfg(test)]
 mod test;

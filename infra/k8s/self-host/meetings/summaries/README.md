@@ -20,4 +20,4 @@ silence or without a transcript.
 Remove this component to return to `DSS_CALL_SUMMARIZER=disabled`. DSS stops
 sending new summaries, titles and speaker attribution requests. Existing results
 remain in MacroDB, and separately configured speech and recording still run.
-The 30-day database expiry clears generated summaries together with transcripts.
+DSS keeps generated summaries together with transcripts.
