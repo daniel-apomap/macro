@@ -43,7 +43,7 @@ root as the Dockerfile header shows.
 | --- | --- | --- |
 | `MISTRAL_API_KEY` | pod environment, required | Turns on Mistral mode. |
 | `SYNC_WS_BASE` | `config.capnp` | `ws://workspace-sync:8081` |
-| `CANVAS_RENDER_URL` | `config.capnp` | `http://workspace-gateway:8080/app/canvas-render.html` |
+| `CANVAS_RENDER_URL` | `config.capnp` | `http://localhost:8090/app/canvas-render.html` |
 | `CANVAS_BROWSER_URL` | `config.capnp` | `http://127.0.0.1:9222` |
 | `MISTRAL_MODEL_SMART`, `MISTRAL_MODEL_FAST`, `MISTRAL_API_BASE_URL` | unbound (defaults) | `mistral-large-4-0`, `deepseek-v4-1-flash-1017`, Mistral's API |
 

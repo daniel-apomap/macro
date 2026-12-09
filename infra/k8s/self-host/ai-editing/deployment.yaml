@@ -40,20 +40,18 @@ spec:
           image: registry.invalid/chrome-headless-shell
           # Listen on the pod's loopback only; the worker is the sole client.
           # The renderer blocks every request but the canvas page's own files.
-          command: [/headless-shell/headless-shell]
+          # The page needs a secure context (crypto.randomUUID), which plain
+          # HTTP gets only on localhost: socat forwards localhost:8090 to the
+          # gateway, and the worker loads http://localhost:8090/app/....
+          command: [/bin/bash, -c]
           args:
-            - --no-sandbox
-            - --disable-gpu
-            - --disable-dev-shm-usage
-            - --no-first-run
-            - --user-data-dir=/tmp/chromium
-            # The render page needs a secure context (crypto.randomUUID); the
-            # gateway serves it over plain HTTP inside the cluster.
-            - --unsafely-treat-insecure-origin-as-secure=http://workspace-gateway:8080
-            - --remote-debugging-address=127.0.0.1
-            - --remote-debugging-port=9222
-            - --remote-allow-origins=*
-            - about:blank
+            - >-
+              socat TCP4-LISTEN:8090,fork,reuseaddr,bind=127.0.0.1 TCP4:workspace-gateway:8080 &
+              exec /headless-shell/headless-shell
+              --no-sandbox --disable-gpu --disable-dev-shm-usage --no-first-run
+              --user-data-dir=/tmp/chromium
+              --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222
+              --remote-allow-origins=* about:blank
           env:
             - {name: HOME, value: /tmp}
           resources:

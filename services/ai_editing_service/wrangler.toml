@@ -138,7 +138,7 @@ name = "ai-editing-worker-selfhost"
 compatibility_flags = ["nodejs_compat", "enable_request_signal"]
 
 [env.selfhost.vars]
-CANVAS_RENDER_URL = "http://workspace-gateway:8080/app/canvas-render.html"
+CANVAS_RENDER_URL = "http://localhost:8090/app/canvas-render.html"
 CANVAS_BROWSER_URL = "http://127.0.0.1:9222"
 ENVIRONMENT = "selfhost"
 OTEL_EXPORTER_OTLP_ENDPOINT = ""

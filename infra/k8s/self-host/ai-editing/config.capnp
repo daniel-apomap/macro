@@ -38,7 +38,7 @@ const worker :Workerd.Worker = (
     (name = "ENVIRONMENT", text = "selfhost"),
     (name = "OTEL_EXPORTER_OTLP_ENDPOINT", text = ""),
     (name = "SYNC_WS_BASE", text = "ws://workspace-sync:8081"),
-    (name = "CANVAS_RENDER_URL", text = "http://workspace-gateway:8080/app/canvas-render.html"),
+    (name = "CANVAS_RENDER_URL", text = "http://localhost:8090/app/canvas-render.html"),
     (name = "CANVAS_BROWSER_URL", text = "http://127.0.0.1:9222"),
     # The pod must set it: unset, workerd binds null, which getEnv rejects.
     (name = "MISTRAL_API_KEY", fromEnvironment = "MISTRAL_API_KEY"),
