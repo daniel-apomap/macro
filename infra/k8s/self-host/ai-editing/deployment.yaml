@@ -46,10 +46,13 @@ spec:
             - --disable-gpu
             - --disable-dev-shm-usage
             - --no-first-run
+            - --user-data-dir=/tmp/chromium
             - --remote-debugging-address=127.0.0.1
             - --remote-debugging-port=9222
             - --remote-allow-origins=*
             - about:blank
+          env:
+            - {name: HOME, value: /tmp}
           resources:
             requests: {cpu: 100m, memory: 384Mi}
             limits: {memory: 1536Mi}
