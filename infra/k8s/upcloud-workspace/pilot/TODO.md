@@ -163,8 +163,10 @@ Calendar, per provider (`zoho-eu`, `mailbox-org`) with two test employees:
 - `test_spa_redirects_and_deep_links` in `self-host/web/test_request_path.py`
   fails (403/500 for `/app/`) in the gateway test container at least since
   237ce635459; find whether it is the container's file permissions.
-- `SharedEventActions.test.tsx` (12 tests) fails since the CalDAV work: its
-  `@queries/calendar/copy` mock lacks `copyTargetCalendars`.
+- The `call` crate's tests do not compile (`cargo test -p call --lib`): the
+  recording mocks in `domain/ports.rs` and `domain/service/test/recording.rs`
+  lag the recording ports (`content_range`, `EgressS3Config::endpoint`,
+  `open_recording`'s third parameter).
 
 ## Accepted operating limits
 
