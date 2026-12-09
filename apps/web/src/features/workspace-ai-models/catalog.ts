@@ -16,6 +16,7 @@ export const WORKSPACE_AI_MODEL_IDS: readonly string[] = catalog.map(
 
 const effortNames: Partial<Record<string, TranslationKey>> = {
   none: 'workspaceAdmin.modelEffortNone',
+  minimal: 'workspaceAdmin.modelEffortMinimal',
   low: 'workspaceAdmin.modelEffortLow',
   medium: 'workspaceAdmin.modelEffortMedium',
   high: 'workspaceAdmin.modelEffortHigh',

@@ -25,8 +25,12 @@ mod test;
 /// The variable that turns strict routing on. Its only supported value is
 /// [`STRICT_PROVIDER`].
 const MODEL_PROVIDERS: &str = "MODEL_PROVIDERS";
-/// The one provider a strict deployment builds.
+/// The one provider a strict deployment always builds.
 pub(crate) const STRICT_PROVIDER: &str = "mistral";
+/// The optional second provider: built only when `OPENROUTER_API_KEY` is set,
+/// and it serves only catalog models an admin allows. Internal calls stay on
+/// the Mistral tiers.
+pub(crate) const OPENROUTER_PROVIDER: &str = "openrouter";
 /// The model internal quick tasks (titles, classifiers, short summaries) run on.
 const MODEL_TIER_FAST: &str = "MODEL_TIER_FAST";
 /// The model internal tasks that need the best answer (call summaries,

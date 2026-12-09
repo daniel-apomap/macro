@@ -1,0 +1,12 @@
+# The harness and DSS may also reach OpenRouter's API when this component is
+# in the overlay; DNS egress comes from the Mistral policy.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: workspace-agents-openrouter-egress}
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [workspace-agents, workspace-storage]}
+  egress:
+    - toFQDNs: [{matchName: openrouter.ai}]
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]

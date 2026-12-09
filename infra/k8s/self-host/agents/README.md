@@ -145,6 +145,17 @@ tokens. `WebFetch` is refused. An unknown value, or the setting without
 `MISTRAL_API_KEY`, fails startup
 ([design](../../../../docs/design/selfhost-mistral-websearch.md)).
 
+## OpenRouter models
+
+[`openrouter/`](openrouter/kustomization.yaml) adds OpenRouter next to
+Mistral: supply `workspace-openrouter` (`api-key`) and add the component after
+this one. The harness and DSS then route the catalog's `openrouter/` models
+(listed in `services/workspace-auth/ai-models.json`, with OpenRouter's own
+name in `providerModel`) to `https://openrouter.ai/api/v1`, only once an admin
+allows them. Titles, summaries and every other internal call stay on the
+Mistral tiers. Content of a chat on such a model leaves to OpenRouter and the
+upstream host it picks; free models may log prompts.
+
 ## Routes and network
 
 [`agents-http.conf`](agents-http.conf) forwards only allowlisted families with

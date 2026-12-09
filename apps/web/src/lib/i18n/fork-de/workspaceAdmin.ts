@@ -171,6 +171,7 @@ export default {
   modelEffortSameAsChats: 'Wie Macro-Agent',
   modelEffortProvider: 'Anbieter-Standard',
   modelEffortNone: 'Aus',
+  modelEffortMinimal: 'Minimal',
   modelEffortLow: 'Niedrig',
   modelEffortMedium: 'Mittel',
   modelEffortHigh: 'Hoch',
@@ -204,6 +205,8 @@ export default {
     'Schnell und kostengünstig. Es antwortet ohne vorherigen Analyseschritt und eignet sich für alltägliche Fragen.',
   glmFlashDescription:
     'Ein schnelles Modell, das die Anfrage vor der Antwort kurz analysiert.',
+  museEmberDescription:
+    'Metas Modell über die kostenlose Stufe von OpenRouter. Denkt vor der Antwort nach; teilt sich das kostenlose Tageslimit des Schlüssels.',
   calendarStatusSyncing: 'Kalender wird synchronisiert…',
   calendarStatusReady: 'Kalender synchronisiert',
   calendarStatusReadyAt: 'Kalender synchronisiert am {{time}}',

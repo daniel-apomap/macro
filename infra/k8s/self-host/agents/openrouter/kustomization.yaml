@@ -1,0 +1,24 @@
+# Optional OpenRouter models next to Mistral. Add after self-host/agents.
+# The harness and DSS build OpenRouter only when OPENROUTER_API_KEY is set,
+# and route to it only the catalog's openrouter/ models an admin allows;
+# internal calls (titles, summaries, call summaries) stay on the Mistral tiers.
+# Supply secret workspace-openrouter with key `api-key`.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - egress.yaml
+patches:
+  - target: {kind: Deployment, name: workspace-agents}
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OPENROUTER_API_KEY
+          valueFrom: {secretKeyRef: {name: workspace-openrouter, key: api-key}}
+  - target: {kind: Deployment, name: workspace-storage}
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OPENROUTER_API_KEY
+          valueFrom: {secretKeyRef: {name: workspace-openrouter, key: api-key}}

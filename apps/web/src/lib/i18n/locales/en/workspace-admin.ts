@@ -154,6 +154,7 @@ export default {
   modelEffortSameAsChats: 'Same as Macro agent',
   modelEffortProvider: 'Provider default',
   modelEffortNone: 'None',
+  modelEffortMinimal: 'Minimal',
   modelEffortLow: 'Low',
   modelEffortMedium: 'Medium',
   modelEffortHigh: 'High',
@@ -179,6 +180,8 @@ export default {
   deepSeekFlashDescription:
     'Fast and inexpensive; answers without a reasoning step. Good for everyday questions.',
   glmFlashDescription: 'Fast model that reasons briefly before it answers.',
+  museEmberDescription:
+    "Meta's model through OpenRouter's free tier. Reasons before it answers; shares the key's free daily request limit.",
   calendarStatusSyncing: 'Calendar is syncing…',
   calendarStatusReady: 'Calendar synced',
   calendarStatusReadyAt: 'Calendar synced {{time}}',

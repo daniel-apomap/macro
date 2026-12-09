@@ -8,12 +8,19 @@ fn the_catalog_lists_routable_models_once() {
     assert!(!models.is_empty());
     for (index, model) in models.iter().enumerate() {
         let parsed = Model::try_from(model.id.as_str()).unwrap();
-        assert_eq!(
-            parsed.provider(),
-            "mistral",
-            "{} is not a Mistral model",
+        assert!(
+            matches!(parsed.provider(), "mistral" | "openrouter"),
+            "{} is not a Mistral or OpenRouter model",
             model.id
         );
+        assert!(
+            !parsed.name().contains('/'),
+            "{}: the policy accepts one `/`; use providerModel",
+            model.id
+        );
+        if parsed.provider() == "openrouter" {
+            assert!(model.provider_model.is_some(), "{} needs providerModel", model.id);
+        }
         assert!(!parsed.name().is_empty());
         assert!(!model.label.is_empty() && !model.description.is_empty());
         assert!(model.context_window > 0);

@@ -46,7 +46,7 @@ use super::mistral::MistralWire;
 use super::openai::{
     CompatibleClient, CompatibleCompletionModel, OpenAiChatCompletionsModel, OpenAiResponsesModel,
 };
-use super::strict_routing::{STRICT_PROVIDER as MISTRAL_PROVIDER, StrictRouting};
+use super::strict_routing::{OPENROUTER_PROVIDER, STRICT_PROVIDER as MISTRAL_PROVIDER, StrictRouting};
 use super::types::Model;
 use super::usage_amount::usage_amount;
 use super::{ModelSpeed, PredefinedModel, ReasoningEffort};
@@ -86,6 +86,7 @@ const FIREWORKS_BASE_URL: &str = "https://api.fireworks.ai/inference/v1";
 const GOOGLE_PROVIDER: &str = "google";
 /// Mistral's API, unless `MISTRAL_API_BASE_URL` names another.
 const MISTRAL_BASE_URL: &str = "https://api.mistral.ai/v1";
+const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
 /// Output cap for OpenAI-compatible Chat Completions hosts, whose limits
 /// differ per host and model.
 const COMPATIBLE_MAX_TOKENS: u64 = 16_000;
@@ -527,8 +528,10 @@ impl ModelRouter {
             )
     }
 
-    /// Mistral, with its key required, and no other provider. Its API is
-    /// `https://api.mistral.ai/v1` unless `MISTRAL_API_BASE_URL` names another.
+    /// Mistral, with its key required, and OpenRouter when `OPENROUTER_API_KEY`
+    /// is set. Mistral's API is `https://api.mistral.ai/v1` unless
+    /// `MISTRAL_API_BASE_URL` names another; OpenRouter's is
+    /// `https://openrouter.ai/api/v1` unless `OPENROUTER_API_BASE_URL` does.
     fn strict_from_env(
         strict: StrictRouting,
     ) -> Result<ModelRouter<MeteredHttpClient>, AgentError> {
@@ -544,6 +547,18 @@ impl ModelRouter {
 
         let mut router =
             ModelRouter::<MeteredHttpClient>::empty().with_mistral_provider(&base_url, &api_key)?;
+        if let Some(openrouter_key) = macro_env_var::maybe_read_env("OPENROUTER_API_KEY")
+            .filter(|key| !key.trim().is_empty())
+        {
+            let openrouter_url = macro_env_var::maybe_read_env("OPENROUTER_API_BASE_URL")
+                .filter(|url| !url.trim().is_empty())
+                .unwrap_or_else(|| OPENROUTER_BASE_URL.to_owned());
+            router = router.with_openai_provider(
+                OPENROUTER_PROVIDER,
+                &openrouter_url,
+                openrouter_key.trim(),
+            )?;
+        }
         router.strict = Some(Arc::new(strict));
         Ok(router)
     }
@@ -733,10 +748,22 @@ impl<H: HttpClientExt + Clone + Default + std::fmt::Debug + 'static> ModelRouter
         let mut parsed = Model::try_from(model)?;
 
         // Strict routing runs an internal id of another provider on that id's
-        // tier, refuses any other, and on Mistral runs only the catalog's
-        // models and the tier models.
+        // tier, refuses any other, on Mistral runs only the catalog's models
+        // and the tier models, and on OpenRouter only the catalog's models,
+        // under the provider's own name for them.
         if let Some(strict) = &self.strict {
-            if parsed.provider() == MISTRAL_PROVIDER {
+            if parsed.provider() == OPENROUTER_PROVIDER {
+                let Some(entry) = crate::self_hosted::catalog_model(model.trim()) else {
+                    tracing::error!(model, "OpenRouter model is not in the catalog; refusing it");
+                    return Err(AgentError::UnknownModel(model.to_string()));
+                };
+                if let Some(provider_model) = &entry.provider_model {
+                    parsed = Model {
+                        provider: std::borrow::Cow::Borrowed(OPENROUTER_PROVIDER),
+                        name: std::borrow::Cow::Owned(provider_model.clone()),
+                    };
+                }
+            } else if parsed.provider() == MISTRAL_PROVIDER {
                 if crate::self_hosted::catalog_model(model.trim()).is_none()
                     && !strict.is_tier_model(model)
                 {

@@ -37,6 +37,11 @@ pub struct CatalogModel {
     ///
     /// [`ReasoningEffort::supported`]: crate::model::ReasoningEffort::supported
     pub efforts: Vec<String>,
+    /// The provider's own name for the model, when it differs from the part
+    /// of `id` after the provider. OpenRouter names contain a `/`, which the
+    /// workspace model policy does not accept in an id.
+    #[serde(default)]
+    pub provider_model: Option<String>,
 }
 
 /// Whether this process routes models strictly: `MODEL_PROVIDERS` is set, so

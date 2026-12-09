@@ -54,6 +54,12 @@ impl ReasoningEffort {
             "mistral/mistral-large-4-0" => &[Default, Low, Medium, High],
             "mistral/zai-glm-5-3-flash" => &[Default, Low, High, Max],
             "mistral/deepseek-v4-1-flash-1017" => &[Default, None, Low, High, XHigh, Max],
+            // OpenRouter's Muse Ember 1.1 (free), checked against the live API
+            // (2026-12-09): reasoning cannot be turned off (`none` is a 400).
+            // The catalog id and the provider name both reach this lookup.
+            "openrouter/muse-ember-1.1-free" | "openrouter/meta/muse-ember-1.1:free" => {
+                &[Default, Minimal, Low, Medium, High, XHigh]
+            }
             _ => &[],
         }
     }

@@ -43,6 +43,7 @@ const modelDescriptions: Partial<Record<string, TranslationKey>> = {
   'mistral/mistral-large-4-0': 'workspaceAdmin.mistralLargeDescription',
   'mistral/deepseek-v4-1-flash-1017': 'workspaceAdmin.deepSeekFlashDescription',
   'mistral/zai-glm-5-3-flash': 'workspaceAdmin.glmFlashDescription',
+  'openrouter/muse-ember-1.1-free': 'workspaceAdmin.museEmberDescription',
 };
 
 function modelDescription(model: WorkspaceAiModel): string {

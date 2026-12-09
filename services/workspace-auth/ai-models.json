@@ -22,5 +22,14 @@
     "contextWindow": 1048576,
     "supportsImages": true,
     "efforts": ["low", "high", "max"]
+  },
+  {
+    "id": "openrouter/muse-ember-1.1-free",
+    "label": "Muse Ember 1.1 (free)",
+    "description": "Meta's model through OpenRouter's free tier. Reasons before it answers; shares the key's free daily request limit.",
+    "contextWindow": 1048576,
+    "supportsImages": true,
+    "efforts": ["minimal", "low", "medium", "high", "xhigh"],
+    "providerModel": "meta/muse-ember-1.1:free"
   }
 ]
