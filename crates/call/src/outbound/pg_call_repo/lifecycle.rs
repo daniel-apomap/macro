@@ -369,9 +369,9 @@ pub(super) async fn lock_active_call(
 /// summaries, so it is the last second of 9999 and the sweeper never reaches
 /// it. Turning video recording back on needs a shorter deadline for its MP4s.
 pub(super) fn capture_kept_until() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::from_timestamp(253_402_300_799, 0).unwrap_or(chrono::DateTime::<chrono::Utc>::MAX_UTC)
+    chrono::DateTime::from_timestamp(253_402_300_799, 0)
+        .unwrap_or(chrono::DateTime::<chrono::Utc>::MAX_UTC)
 }
-
 
 #[cfg(test)]
 mod test;
