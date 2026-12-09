@@ -46,7 +46,9 @@ use super::mistral::MistralWire;
 use super::openai::{
     CompatibleClient, CompatibleCompletionModel, OpenAiChatCompletionsModel, OpenAiResponsesModel,
 };
-use super::strict_routing::{OPENROUTER_PROVIDER, STRICT_PROVIDER as MISTRAL_PROVIDER, StrictRouting};
+use super::strict_routing::{
+    OPENROUTER_PROVIDER, STRICT_PROVIDER as MISTRAL_PROVIDER, StrictRouting,
+};
 use super::types::Model;
 use super::usage_amount::usage_amount;
 use super::{ModelSpeed, PredefinedModel, ReasoningEffort};
@@ -547,8 +549,8 @@ impl ModelRouter {
 
         let mut router =
             ModelRouter::<MeteredHttpClient>::empty().with_mistral_provider(&base_url, &api_key)?;
-        if let Some(openrouter_key) = macro_env_var::maybe_read_env("OPENROUTER_API_KEY")
-            .filter(|key| !key.trim().is_empty())
+        if let Some(openrouter_key) =
+            macro_env_var::maybe_read_env("OPENROUTER_API_KEY").filter(|key| !key.trim().is_empty())
         {
             let openrouter_url = macro_env_var::maybe_read_env("OPENROUTER_API_BASE_URL")
                 .filter(|url| !url.trim().is_empty())

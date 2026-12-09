@@ -19,7 +19,11 @@ fn the_catalog_lists_routable_models_once() {
             model.id
         );
         if parsed.provider() == "openrouter" {
-            assert!(model.provider_model.is_some(), "{} needs providerModel", model.id);
+            assert!(
+                model.provider_model.is_some(),
+                "{} needs providerModel",
+                model.id
+            );
         }
         assert!(!parsed.name().is_empty());
         assert!(!model.label.is_empty() && !model.description.is_empty());
