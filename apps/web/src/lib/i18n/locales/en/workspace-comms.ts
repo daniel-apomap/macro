@@ -93,6 +93,8 @@ export default {
     'Everyone in the call sees that it’s recorded. The recording stays in your workspace, and its audio is sent to Mistral for the transcript. Members with access can open both for 30 days.',
   startCaptureBodyRecordingOnly:
     'Everyone in the call sees that it’s recorded. The recording stays in your workspace, and members with access can open it for 30 days.',
+  startCaptureBodyTranscriptionOnly:
+    'Everyone in the call sees that it’s recorded. Its audio is sent to Mistral for the transcript and summary; no audio or video is stored. Members with access can open the transcript and summary for 30 days.',
   startCaptureFailed: 'Recording couldn’t be started. Try again.',
   captureNotice:
     'Calls aren’t recorded until someone in the call starts recording. Everyone sees when it’s on.',

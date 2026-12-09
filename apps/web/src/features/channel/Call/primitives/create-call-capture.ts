@@ -129,6 +129,8 @@ export function createCallCapture(options: {
     canResume: () => status() === 'stopped' && canStart(),
     /** Whether audio goes to the transcription provider while it runs. */
     transcribes: () => capture()?.transcription !== 'unavailable',
+    /** Whether the call's media is stored as a recording while it runs. */
+    records: () => capture()?.recording !== 'unavailable',
     start,
     stop,
     resume: start,

@@ -1029,9 +1029,11 @@ export function CallOverlay(props: {
           }
           title={t('workspaceComms.startCaptureTitle')}
           body={
-            capture?.transcribes()
-              ? t('workspaceComms.startCaptureBody')
-              : t('workspaceComms.startCaptureBodyRecordingOnly')
+            capture?.records() === false
+              ? t('workspaceComms.startCaptureBodyTranscriptionOnly')
+              : capture?.transcribes()
+                ? t('workspaceComms.startCaptureBody')
+                : t('workspaceComms.startCaptureBodyRecordingOnly')
           }
           confirmLabel={t('workspaceComms.startRecording')}
           cancelLabel={t('common.cancel')}

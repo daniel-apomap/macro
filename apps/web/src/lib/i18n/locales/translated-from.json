@@ -10857,6 +10857,7 @@
     "workspaceComms.startCall": "99e5d804a4",
     "workspaceComms.startCaptureBody": "035c18777f",
     "workspaceComms.startCaptureBodyRecordingOnly": "b35516659f",
+    "workspaceComms.startCaptureBodyTranscriptionOnly": "f1d9820eff",
     "workspaceComms.startCaptureFailed": "9f2f4bd8fc",
     "workspaceComms.startCaptureTitle": "7eec62fd9d",
     "workspaceComms.startingCall": "bbe5fc3b9e",

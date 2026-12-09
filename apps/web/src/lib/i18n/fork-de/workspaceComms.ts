@@ -100,6 +100,8 @@ export default {
     'Alle im Anruf sehen, dass aufgezeichnet wird. Die Aufzeichnung bleibt in Ihrem Arbeitsbereich, und ihr Ton wird für das Transkript an Mistral gesendet. Mitglieder mit Zugriff können beides 30 Tage lang öffnen.',
   startCaptureBodyRecordingOnly:
     'Alle im Anruf sehen, dass aufgezeichnet wird. Die Aufzeichnung bleibt in Ihrem Arbeitsbereich, und Mitglieder mit Zugriff können sie 30 Tage lang öffnen.',
+  startCaptureBodyTranscriptionOnly:
+    'Alle im Anruf sehen, dass aufgezeichnet wird. Der Ton wird für Transkript und Zusammenfassung an Mistral gesendet; Ton und Video werden nicht gespeichert. Mitglieder mit Zugriff können Transkript und Zusammenfassung 30 Tage lang öffnen.',
   startCaptureFailed:
     'Die Aufzeichnung konnte nicht gestartet werden. Versuchen Sie es erneut.',
   captureNotice:
