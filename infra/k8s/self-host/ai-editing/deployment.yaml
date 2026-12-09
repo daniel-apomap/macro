@@ -47,6 +47,9 @@ spec:
             - --disable-dev-shm-usage
             - --no-first-run
             - --user-data-dir=/tmp/chromium
+            # The render page needs a secure context (crypto.randomUUID); the
+            # gateway serves it over plain HTTP inside the cluster.
+            - --unsafely-treat-insecure-origin-as-secure=http://workspace-gateway:8080
             - --remote-debugging-address=127.0.0.1
             - --remote-debugging-port=9222
             - --remote-allow-origins=*
