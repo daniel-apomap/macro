@@ -88,8 +88,6 @@ Calendar, per provider (`zoho-eu`, `mailbox-org`) with two test employees:
 - Operator dashboards, monitoring and alerts (upload failures, queue delays,
   overdue backups).
 - AI beyond the Mistral chat agent ([agents component](../../self-host/agents/README.md)):
-  - Inline AI editing in notes, Canvas and spreadsheets (upstream runs it as a
-    Cloudflare Worker joined to the hosted sync service).
   - General dictation. Call transcription is a separate Voxtral opt-in.
   - Duplicate-task detection (OpenAI embeddings and Cohere reranking);
     Mistral embeddings change the vector size and need a migration.
@@ -163,6 +161,12 @@ Calendar, per provider (`zoho-eu`, `mailbox-org`) with two test employees:
 - `test_spa_redirects_and_deep_links` in `self-host/web/test_request_path.py`
   fails (403/500 for `/app/`) in the gateway test container at least since
   237ce635459; find whether it is the container's file permissions.
+- AI editing worker (`self-host/ai-editing`): Markdown reads and Canvas
+  renders are verified live; AI edits through Mistral (document, Canvas and
+  spreadsheet edits) are not yet. The worker keeps no edit traces.
+- `workspace-documents` tests `browser_editors_converge_across_replicas…` and
+  `project_description_uses_live_access…` fail (fixture 404 and a database
+  grant) on the code before the AI editing change too.
 - The `call` crate's tests do not compile (`cargo test -p call --lib`): the
   recording mocks in `domain/ports.rs` and `domain/service/test/recording.rs`
   lag the recording ports (`content_range`, `EgressS3Config::endpoint`,
