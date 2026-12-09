@@ -1,0 +1,74 @@
+# The AI editing worker (services/ai_editing_service) on workerd, with
+# chrome-headless-shell beside it for Canvas renders. DSS and the agent harness
+# call it for Canvas renders and edits, Markdown reads and writes, and document
+# AI edits; browsers reach only POST /ai-editing/edit through the gateway.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-ai-editing}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: workspace-ai-editing}}
+  template:
+    metadata: {labels: {app: workspace-ai-editing}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: worker
+          # The installation must replace this reference with a verified digest.
+          image: registry.invalid/workspace-ai-editing
+          ports: [{name: http, containerPort: 8080}]
+          env:
+            - name: MISTRAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-ai-provider, key: MISTRAL_API_KEY}}
+            # Tier models and the other settings are config.capnp bindings and
+            # src/env.ts defaults (see README.md); only the key comes from here.
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 768Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: worker-tmp, mountPath: /tmp}
+        - name: chromium
+          # chromedp/headless-shell (chrome-headless-shell); pin by digest.
+          image: registry.invalid/chrome-headless-shell
+          # Listen on the pod's loopback only; the worker is the sole client.
+          # The renderer blocks every request but the canvas page's own files.
+          command: [/headless-shell/headless-shell]
+          args:
+            - --no-sandbox
+            - --disable-gpu
+            - --disable-dev-shm-usage
+            - --no-first-run
+            - --remote-debugging-address=127.0.0.1
+            - --remote-debugging-port=9222
+            - --remote-allow-origins=*
+            - about:blank
+          resources:
+            requests: {cpu: 100m, memory: 384Mi}
+            limits: {memory: 1536Mi}
+          securityContext:
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: chromium-tmp, mountPath: /tmp}
+      volumes:
+        - name: worker-tmp
+          emptyDir: {sizeLimit: 64Mi}
+        - name: chromium-tmp
+          emptyDir: {sizeLimit: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: workspace-ai-editing}
+spec:
+  type: ClusterIP
+  selector: {app: workspace-ai-editing}
+  ports: [{name: http, port: 8080, targetPort: http}]

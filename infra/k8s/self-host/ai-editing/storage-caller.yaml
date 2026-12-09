@@ -1,0 +1,11 @@
+# DSS and the agent harness call the worker instead of the disabled address.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-storage}
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            - {name: OVERRIDE_AI_EDITING_WORKER_URL, value: "http://workspace-ai-editing:8080"}

@@ -151,6 +151,7 @@ for the optional EU mailbox connection key and network policy.
 | [`connections/`](connections/README.md) | base + component | Connection gateway; `browser/` routes Channels. |
 | [`notifications/`](notifications/README.md) | base | In-app notification REST service. |
 | [`agents/`](agents/README.md) | component | Upstream agent harness on Mistral; `agents/mail` and `agents/calendar` give agents employees' mail and calendars. |
+| [`ai-editing/`](ai-editing/README.md) | component | Upstream AI editing worker on workerd with a headless Chromium: Canvas renders and edits, Markdown reads and writes, inline AI edits, on Mistral. |
 | [`static-files/`](static-files/README.md) | component | Upstream static file service on PostgreSQL. |
 | [`link-previews/`](link-previews/README.md) | component | Unfurl and image proxy. |
 | [`mail/`](mail/README.md) | component | Upstream email service, IMAP only: employees' admin-saved mailboxes in Mail. |

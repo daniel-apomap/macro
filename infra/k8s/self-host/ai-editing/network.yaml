@@ -1,0 +1,74 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-ai-editing}
+spec:
+  podSelector: {matchLabels: {app: workspace-ai-editing}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: workspace-storage}}
+        - podSelector: {matchLabels: {app: workspace-agents}}
+        - podSelector: {matchLabels: {app: workspace-gateway}}
+      ports: [{protocol: TCP, port: 8080}]
+  egress:
+    # Sync: document state, updates and edit sockets.
+    - to: [{podSelector: {matchLabels: {app: workspace-documents}}}]
+      ports: [{protocol: TCP, port: 8081}]
+    # Chromium loads /app/canvas-render.html and its own assets.
+    - to: [{podSelector: {matchLabels: {app: workspace-gateway}}}]
+      ports: [{protocol: TCP, port: 8080}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchExpressions: [{key: k8s-app, operator: In, values: [kube-dns, coredns]}]}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+# Model calls go to Mistral only.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: workspace-ai-editing-mistral-egress}
+spec:
+  endpointSelector: {matchLabels: {app: workspace-ai-editing}}
+  egress:
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system}
+          matchExpressions:
+            - {key: "k8s:k8s-app", operator: In, values: [kube-dns, coredns]}
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+          rules: {dns: [{matchPattern: "*"}]}
+    - toFQDNs: [{matchName: api.mistral.ai}]
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-documents-ai-editing-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-documents}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-ai-editing}}}]
+      ports: [{protocol: TCP, port: 8081}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-gateway-ai-editing}
+spec:
+  podSelector: {matchLabels: {app: workspace-gateway}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-ai-editing}}}]
+      ports: [{protocol: TCP, port: 8080}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-ai-editing}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-ai-editing-callers-egress}
+spec:
+  podSelector:
+    matchExpressions: [{key: app, operator: In, values: [workspace-storage, workspace-agents]}]
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-ai-editing}}}]
+      ports: [{protocol: TCP, port: 8080}]

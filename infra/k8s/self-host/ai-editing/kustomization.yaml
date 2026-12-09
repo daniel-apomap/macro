@@ -1,0 +1,17 @@
+# Self-hosted AI editing worker: Canvas renders and edits, Markdown reads and
+# writes, and inline document AI edits, on Mistral. Add after storage-api/sync,
+# web and agents. Needs the sync service's token-authorized state, update and
+# exists routes (services/workspace-documents) and secrets workspace-ai-provider
+# (MISTRAL_API_KEY) and workspace-storage-config (INTERNAL_API_KEY).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - deployment.yaml
+  - network.yaml
+patches:
+  - path: storage-caller.yaml
+  - path: agents-caller.yaml
+configMapGenerator:
+  - name: workspace-meeting-routes
+    behavior: merge
+    files: [ai-editing.conf]

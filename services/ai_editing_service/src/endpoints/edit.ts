@@ -9,6 +9,7 @@ import { createFallback } from 'ai-fallback';
 import { Hono } from 'hono';
 import * as z from 'zod';
 import { type Bindings, getEnv } from '../env';
+import { mistralChain } from '../mistral';
 import {
   type ProviderModel,
   reportingAccountFailures,
@@ -125,7 +126,8 @@ const EditBody = z
 /** Resolve the mode's model lists into live models (single) or fallback
  *  chains (multiple, advancing on provider errors/rate limits). Roles the mode
  *  does not run are left unresolved, so their providers' keys are never
- *  required. The schema refinements guarantee the mode's roles are present. */
+ *  required. The schema refinements guarantee the mode's roles are present.
+ *  With MISTRAL_API_KEY set, each chain maps to Mistral (`src/mistral.ts`). */
 export function buildModels(
   env: ReturnType<typeof getEnv>,
   models: EditModels,
@@ -141,7 +143,10 @@ export function buildModels(
     return reportingAccountFailures(provider, create({ apiKey })(model));
   };
   const resolveModel = (specs: Model[]): LanguageModel => {
-    const resolved = specs.map(resolveOne);
+    // Self-host: MISTRAL_API_KEY runs every requested model on Mistral.
+    const resolved = env.MISTRAL_API_KEY
+      ? mistralChain(env, specs)
+      : specs.map(resolveOne);
     if (resolved.length === 1) return resolved[0];
     return createFallback({
       models: resolved,

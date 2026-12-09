@@ -1,0 +1,10 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: workspace-agents}
+spec:
+  template:
+    spec:
+      containers:
+        - name: harness
+          env:
+            - {name: OVERRIDE_AI_EDITING_WORKER_URL, value: "http://workspace-ai-editing:8080"}

@@ -126,3 +126,20 @@ AUTH_SERVICE_BASE = "https://gateway.macro.com/auth"
 binding = "TRACES_DB"
 database_name = "ai-editing-traces-prod"
 database_id = "2af569f1-2edb-4e6a-99a2-f2f9ee82c0d1"
+
+# Self-host: bundled with `wrangler deploy --dry-run --env selfhost` and run on
+# workerd inside the cluster (infra/k8s/self-host/ai-editing), never deployed
+# to Cloudflare. No D1 or Browser binding: traces are not stored and renders
+# use CANVAS_BROWSER_URL. Drops global_fetch_strictly_public so fetch and
+# WebSockets reach cluster services. Keep compatibility_flags in step with
+# infra/k8s/self-host/ai-editing/config.capnp.
+[env.selfhost]
+name = "ai-editing-worker-selfhost"
+compatibility_flags = ["nodejs_compat", "enable_request_signal"]
+
+[env.selfhost.vars]
+CANVAS_RENDER_URL = "http://workspace-gateway:8080/app/canvas-render.html"
+CANVAS_BROWSER_URL = "http://127.0.0.1:9222"
+ENVIRONMENT = "selfhost"
+OTEL_EXPORTER_OTLP_ENDPOINT = ""
+SYNC_WS_BASE = "ws://workspace-sync:8081"
