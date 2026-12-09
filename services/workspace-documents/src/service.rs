@@ -7,8 +7,8 @@ use documents::outbound::pg_document_repo::PgDocumentRepo;
 use entity_access::{
     domain::{
         models::{
-            AccessError, EditAccessLevel, EntityAccessReceipt, EntityType, RequiredPermission,
-            ViewAccessLevel,
+            AccessError, EditAccessLevel, EntityAccessReceipt, EntityPermission, EntityType,
+            RequiredPermission, ViewAccessLevel,
         },
         ports::EntityAccessService,
         service::EntityAccessServiceImpl,
@@ -337,22 +337,25 @@ impl Workspace {
             Err(AccessError::NotFound("No private document"))
         }
     }
-    fn document_claims(&self, token: &str, id: Uuid) -> Option<DocumentPermissionsToken> {
+    fn document_claims(&self, token: &str, id: Uuid) -> Option<SocketClaims> {
         let claims =
             macro_sync_service_jwt::decode::<SocketClaims>(token, &self.document_key).ok()?;
-        let document = claims.document;
+        let document = &claims.document;
         (document.iss == ISSUER
             && document.exp > now_seconds().ok()?
             && document.document_id == id.to_string()
             && claims.session_kind.unwrap_or(SessionKind::Document) == SessionKind::Document
-            && claims.surface_id.is_none()
-            && claims.actor.is_none()
-            && claims.agent_correlation_id.is_none())
-        .then_some(document)
+            && claims.surface_id.is_none())
+        .then_some(claims)
     }
 
-    pub(crate) fn socket_grant(&self, token: &str, id: Uuid) -> Option<SocketGrant> {
-        let document = self.document_claims(token, id)?;
+    /// The grant for a proxied socket or an AI editing worker request. When an
+    /// agent edits, DSS signs its `actor` (and agent session) beside the human
+    /// `user_id` whose access the agent uses. Those claims only attribute the
+    /// edit; access is the human's, and the native store records the human as
+    /// the author because it has no agent attribution.
+    pub(crate) fn document_grant(&self, token: &str, id: Uuid) -> Option<SocketGrant> {
+        let document = self.document_claims(token, id)?.document;
         Some(SocketGrant {
             user: document.user_id?,
             exp: document.exp,
@@ -365,8 +368,32 @@ impl Workspace {
     /// the internal key and a live private form binding.
     pub(crate) fn form_service_level(&self, token: &str, id: Uuid) -> Option<AccessLevel> {
         self.document_claims(token, id)
-            .filter(|claims| claims.user_id.is_none())
-            .map(|claims| claims.access_level)
+            .filter(|claims| {
+                claims.document.user_id.is_none()
+                    && claims.actor.is_none()
+                    && claims.agent_correlation_id.is_none()
+            })
+            .map(|claims| claims.document.access_level)
+    }
+
+    /// Admit an AI editing worker request like its proxied socket: the same
+    /// enrolled human profile and current document ACL, and never more than
+    /// the signed grant's level.
+    pub(crate) async fn grant_receipt<T: RequiredPermission>(
+        &self,
+        id: Uuid,
+        grant: &SocketGrant,
+    ) -> Result<EntityAccessReceipt<T>, AccessError> {
+        let ceiling = EntityPermission::AccessLevel {
+            access_level: grant.ceiling,
+        };
+        if !T::is_satisfied_by(&ceiling) {
+            return Err(AccessError::Unauthorized);
+        }
+        self.active_profile(&grant.user)
+            .await?
+            .ok_or(AccessError::Unauthorized)?;
+        self.receipt::<T>(&grant.user, id).await
     }
 
     pub(crate) async fn proxy_socket_access(

@@ -44,7 +44,15 @@ async fn retry_and_cold_replica_cross_checkpoint_without_another_edit(
         let bytes = delta(&peer, &vv)?;
         for _ in 0..2 {
             let writer = Writer::authorize(receipt.clone(), AccessLevel::Edit, false)?;
-            append(&pool, writer, &mut first, &[bytes.as_slice()], &lexical).await?;
+            append(
+                &pool,
+                writer,
+                &mut first,
+                &[bytes.as_slice()],
+                &lexical,
+                None,
+            )
+            .await?;
         }
     }
     let mut cold = Replica::new();
@@ -67,7 +75,7 @@ async fn retry_and_cold_replica_cross_checkpoint_without_another_edit(
     let bad = delta(&peer, &vv)?;
     let writer = Writer::authorize(receipt.clone(), AccessLevel::Edit, true)?;
     assert!(
-        append(&pool, writer, &mut first, &[&bad], &lexical)
+        append(&pool, writer, &mut first, &[&bad], &lexical, None)
             .await
             .is_err()
     );

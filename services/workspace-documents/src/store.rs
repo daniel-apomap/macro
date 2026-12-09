@@ -250,8 +250,18 @@ pub async fn refresh(
     Ok(())
 }
 
+/// A revisioned write was built on a version the room has since moved past.
+#[derive(Debug, thiserror::Error)]
+#[error("document room revision changed")]
+pub(crate) struct Conflict;
+
 /// The caller must discard its replica on any error. Only commit can make
 /// speculative imports visible to any other client.
+///
+/// With `expected`, a write that adds operations applies only if the room's
+/// version under the row lock is still `expected`; otherwise it fails with
+/// [`Conflict`]. A write that adds nothing succeeds either way, so a request
+/// whose response was lost can be retried. Returns whether anything was added.
 #[tracing::instrument(skip_all, err)]
 pub async fn append(
     pool: &PgPool,
@@ -259,7 +269,8 @@ pub async fn append(
     local: &mut Replica,
     updates: &[&[u8]],
     lexical: &crate::service::Lexical,
-) -> anyhow::Result<()> {
+    expected: Option<&VersionVector>,
+) -> anyhow::Result<bool> {
     let (id, author) = match &access {
         Writer::Full(r) => (&r.entity().entity_id, r.acting_user_id()),
         Writer::Comment(r) => (&r.entity().entity_id, r.acting_user_id()),
@@ -300,7 +311,11 @@ pub async fn append(
         );
     }
     let after = local.doc.oplog_vv();
-    if before != after {
+    let applied = before != after;
+    if applied {
+        if expected.is_some_and(|expected| *expected != before) {
+            anyhow::bail!(Conflict);
+        }
         ensure!(
             head.kind.is_valid(&local.doc),
             "invalid document room format"
@@ -365,7 +380,7 @@ pub async fn append(
         });
     }
     tx.commit().await?;
-    Ok(())
+    Ok(applied)
 }
 
 async fn notify(tx: &mut Transaction<'_, Postgres>, id: &str) -> anyhow::Result<()> {

@@ -5,11 +5,12 @@ use std::{
 
 use anyhow::{Context, ensure};
 use axum::http::Method;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use bebop::SliceWrapper;
 use documents::domain::permission_token::encode_permission_token;
 use entity_access::domain::models::AccessLevel;
 use futures::{SinkExt, StreamExt};
-use loro::{LoroDoc, ToJson};
+use loro::{LoroDoc, ToJson, VersionVector};
 use macro_db_migrator::MACRO_DB_MIGRATIONS;
 use sqlx::PgPool;
 use sync_service_bebop_schema::{FromPeer, FromRemote};
@@ -536,5 +537,226 @@ async fn proxied_sockets_use_live_access_and_persist_updates(pool: PgPool) -> an
     client.delete(SOURCE).await?;
     // The writer may still have its own most recent update queued.
     while !matches!(receive(&mut writer).await?, Message::Close(_)) {}
+    Ok(())
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS", fixtures("rooms"))]
+async fn worker_reads_and_writes_document_rooms_with_a_document_token(
+    pool: PgPool,
+) -> anyhow::Result<()> {
+    let app = workspace(pool.clone()).await?;
+    let private = Server::start(router(app, KEY)).await?;
+    let client = private.client()?;
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()?;
+    // DSS mints an agent's edit token for the human it acts for, with the
+    // agent as the signed actor and, from an agent session, its correlation.
+    let agent = encode_permission_token(
+        Some(OWNER.to_owned()),
+        SOURCE.into(),
+        AccessLevel::Edit,
+        SIGNING_KEY,
+        Some("bot|018f0000-0000-7000-8000-000000000031".to_owned()),
+    )?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let correlated = macro_sync_service_jwt::encode(
+        &serde_json::json!({
+            "document_id": SOURCE, "user_id": OWNER, "access_level": "edit",
+            "iss": macro_sync_service_jwt::ISSUER, "exp": now + 60,
+            "actor": "bot|018f0000-0000-7000-8000-000000000031",
+            "agent_correlation_id": "018f0000-0000-7000-8000-000000000032",
+        }),
+        SIGNING_KEY,
+    )?;
+    let view = encode_permission_token(
+        Some(READER.to_owned()),
+        SOURCE.into(),
+        AccessLevel::View,
+        SIGNING_KEY,
+        None,
+    )?;
+    let comment = encode_permission_token(
+        Some(READER.to_owned()),
+        SOURCE.into(),
+        AccessLevel::Comment,
+        SIGNING_KEY,
+        None,
+    )?;
+    let ungranted = encode_permission_token(
+        Some(READER.to_owned()),
+        COPY.into(),
+        AccessLevel::Edit,
+        SIGNING_KEY,
+        None,
+    )?;
+    let service =
+        encode_permission_token(None, SOURCE.into(), AccessLevel::Edit, SIGNING_KEY, None)?;
+    let expired = macro_sync_service_jwt::encode(
+        &serde_json::json!({
+            "document_id": SOURCE, "user_id": OWNER, "access_level": "edit",
+            "iss": macro_sync_service_jwt::ISSUER, "exp": now - 1,
+        }),
+        SIGNING_KEY,
+    )?;
+
+    let exists = |id: &str| http.head(format!("http://{}/document/{id}/exists", private.address));
+    assert_eq!(
+        exists(SOURCE)
+            .bearer_auth(agent.as_str())
+            .send()
+            .await?
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    client.initialize_from_snapshot(SOURCE, store::SEED).await?;
+    client.initialize_from_snapshot(COPY, store::SEED).await?;
+    assert!(client.exists(SOURCE).await?);
+    for (request, status) in [
+        (exists(SOURCE).bearer_auth(agent.as_str()), StatusCode::OK),
+        (
+            exists(SOURCE).bearer_auth(correlated.as_str()),
+            StatusCode::OK,
+        ),
+        (exists(SOURCE).bearer_auth(view.as_str()), StatusCode::OK),
+        (exists(SOURCE), StatusCode::UNAUTHORIZED),
+        (
+            exists(SOURCE).bearer_auth("not-a-grant"),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            exists(SOURCE).bearer_auth(expired.as_str()),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            exists(SOURCE).bearer_auth(service.as_str()),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            exists(COPY).bearer_auth(agent.as_str()),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            exists(COPY).bearer_auth(ungranted.as_str()),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            exists(SOURCE)
+                .header(KEY_HEADER, "wrong-key")
+                .bearer_auth(agent.as_str()),
+            StatusCode::UNAUTHORIZED,
+        ),
+    ] {
+        assert_eq!(request.send().await?.status(), status);
+    }
+
+    let state_url = format!(
+        "http://{}/document/{SOURCE}/state?shallow=true",
+        private.address
+    );
+    let state: serde_json::Value = http
+        .get(&state_url)
+        .bearer_auth(correlated.as_str())
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let base = state["revision"]
+        .as_str()
+        .context("missing revision")?
+        .to_owned();
+    let doc = LoroDoc::new();
+    doc.import(&STANDARD.decode(state["snapshot"].as_str().context("missing snapshot")?)?)?;
+    assert_eq!(
+        VersionVector::decode(&STANDARD.decode(&base)?)?,
+        doc.oplog_vv()
+    );
+    assert_eq!(
+        doc.get_deep_value().to_json(),
+        LoroDoc::from_snapshot(store::SEED)?
+            .get_deep_value()
+            .to_json()
+    );
+    // With the key, these routes still serve only DSS's form drafts.
+    assert_eq!(
+        http.get(&state_url)
+            .header(KEY_HEADER, KEY)
+            .bearer_auth(agent.as_str())
+            .send()
+            .await?
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+
+    let stale = doc.fork();
+    doc.set_peer_id(41)?;
+    let vv = doc.oplog_vv();
+    doc.get_text("qualification").push_str("agent")?;
+    doc.commit();
+    let edit = serde_json::json!({
+        "expectedRevision": base,
+        "update": STANDARD.encode(store::delta(&doc, &vv)?),
+    });
+    let update_url = format!("http://{}/document/{SOURCE}/update", private.address);
+    for (token, status) in [
+        (view.as_str(), StatusCode::FORBIDDEN),
+        (comment.as_str(), StatusCode::FORBIDDEN),
+        (service.as_str(), StatusCode::UNAUTHORIZED),
+    ] {
+        let response = http
+            .post(&update_url)
+            .bearer_auth(token)
+            .json(&edit)
+            .send()
+            .await?;
+        assert_eq!(response.status(), status);
+    }
+    let mut revisions = Vec::new();
+    for applied in [true, false] {
+        let response: serde_json::Value = http
+            .post(&update_url)
+            .bearer_auth(agent.as_str())
+            .json(&edit)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        assert_eq!(response["applied"].as_bool(), Some(applied));
+        let revision = response["revision"].as_str().context("missing revision")?;
+        revisions.push(VersionVector::decode(&STANDARD.decode(revision)?)?);
+    }
+    assert_eq!(revisions, [doc.oplog_vv(), doc.oplog_vv()]);
+
+    stale.set_peer_id(42)?;
+    let vv = stale.oplog_vv();
+    stale.get_text("qualification").push_str("stale")?;
+    stale.commit();
+    let response = http
+        .post(&update_url)
+        .bearer_auth(agent.as_str())
+        .json(&serde_json::json!({
+            "expectedRevision": base,
+            "update": STANDARD.encode(store::delta(&stale, &vv)?),
+        }))
+        .send()
+        .await?;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let raw: serde_json::Value = serde_json::from_str(&client.get_raw(SOURCE).await?)?;
+    assert_eq!(raw["qualification"], "agent");
+    // The native store attributes the agent's peer to the human it acts for.
+    assert!(
+        client
+            .get_metadata(SOURCE)
+            .await?
+            .peers
+            .iter()
+            .any(|peer| peer.peer_id == "41" && peer.user_id == OWNER)
+    );
+
+    let (mut socket, _) = connect_async(private.socket_url(SOURCE, agent.as_str())).await?;
+    let live = initial_sync(&mut socket).await?;
+    assert_eq!(live.get_text("qualification").to_string(), "agent");
     Ok(())
 }

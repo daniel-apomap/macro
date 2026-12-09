@@ -33,6 +33,11 @@ The gateway sends only these to the public listener (`api::router`):
   uses a signed document grant, a current enrolled human profile and live
   document access, but is not bound to a browser session; self-host builds
   always select the cookie-bound socket. Keep `/sync/ws` off the gateway.
+- Only `exists`, `state` and `update` on 8081 also accept the AI editing
+  worker's bearer document grant instead of the key, with the socket's
+  profile and ACL checks; with the key they keep serving DSS (forms only for
+  `state`/`update`). A grant's agent `actor` and correlation only attribute
+  the edit: the native store authors it as the grant's human user.
 - Before enabling 8081, apply `guard_workspace_room_identity` as the owner of
   `workspace_sync.rooms`. The listener requires an enabled trigger, a guard
   function and tombstone table owned by the room owner, and a non-owner

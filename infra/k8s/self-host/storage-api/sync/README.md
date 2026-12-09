@@ -29,6 +29,10 @@ Drive, Tasks, editor and Share screens.
 
 DSS uses the route-all grants; it reaches rooms only through the private
 listener and the `Document` foreign key, never through `workspace_sync`.
+The AI editing worker also uses the private listener, with only the document
+token DSS mints for its edit: `HEAD /document/{id}/exists`,
+`GET /document/{id}/state`, revision-checked `POST /document/{id}/update`
+and `/document/{id}/connect`. Every other private route needs the key.
 
 ## Public boundary
 

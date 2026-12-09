@@ -381,7 +381,7 @@ async fn process(
             match (local, grant) {
                 (Room::Document(replica), Receipt::Document(view)) => {
                     let writer = Writer::authorize(view, session.access.grant.ceiling(), comment)?;
-                    store::append(&app.pool, writer, replica, &updates, &app.lexical).await?;
+                    store::append(&app.pool, writer, replica, &updates, &app.lexical, None).await?;
                 }
                 (Room::Form(_), Receipt::Form(edit)) => {
                     ensure!(!comment, "form drafts do not support comments");
