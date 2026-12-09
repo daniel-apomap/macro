@@ -115,10 +115,14 @@ relay address changes, update `media-address` and restart LiveKit. Run the
 [meeting checks](../../self-host/meetings/README.md#checks) over UDP and with
 UDP blocked before relying on calls.
 
+LiveKit runs alone on the tainted 4 vCPU `macro-pilot-recording` worker with
+one core reserved ([`direct-media/`](direct-media/kustomization.yaml)); the
+relay still forwards to the app workers' NodePorts, which route to it. The
+group keeps its recording name because renaming replaces the node.
+
 Video recording is off. The record button starts transcription only: audio
 goes to Mistral for the transcript and summary, and no audio or video is
-stored. To turn MP4 recording back on, set `enable_call_recording_worker=true`
-for the tainted 4 vCPU `macro-pilot-recording` group, add the
+stored. To turn MP4 recording back on, give Egress its own node group, add the
 `upcloud-workspace/pilot/recording` component back to `pilot-release-overlay`,
 and run the [recording checks](../../self-host/meetings/recording/README.md).
 `enable_call_recording_storage=true` keeps the private recording bucket and its

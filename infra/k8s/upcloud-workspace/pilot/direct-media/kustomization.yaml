@@ -13,6 +13,20 @@ patches:
           - {name: signal, containerPort: 7880}
           - {name: ice-tcp, containerPort: 443}
           - {name: ice-udp, containerPort: 3478, protocol: UDP}
+  # LiveKit runs alone on the dedicated four-vCPU worker, which the relay
+  # reaches through either app worker's NodePort. The request keeps a core
+  # reserved; without a limit it may use the whole node.
+  - target: {kind: Deployment, name: workspace-livekit}
+    patch: |
+      - op: add
+        path: /spec/template/spec/nodeSelector
+        value: {role: call-recording}
+      - op: add
+        path: /spec/template/spec/tolerations
+        value: [{key: dedicated, operator: Equal, value: call-recording, effect: NoSchedule}]
+      - op: add
+        path: /spec/template/spec/containers/0/resources
+        value: {requests: {cpu: "1", memory: 1Gi}}
   - target: {kind: Service, name: workspace-turn}
     patch: |
       - op: replace
