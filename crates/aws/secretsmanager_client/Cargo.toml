@@ -9,7 +9,7 @@ local = []
 
 [dependencies]
 aws-sdk-secretsmanager = { workspace = true }
-macro_env_var = { path = "../macro_env_var" }
+macro_env_var = { workspace = true }
 mockall = { workspace = true }
 remote_env_var = { workspace = true }
 thiserror = { workspace = true }
