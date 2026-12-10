@@ -80,6 +80,14 @@ async fn private_text_routes_live_markdown_and_ready_binary_formats_without_host
         .mount(&lexical)
         .await;
     state.lexical_client = Arc::new(LexicalClient::new("fixture-key".to_owned(), lexical.uri()));
+    // Live Markdown is read through the router's adapters.
+    state.adapters = documents_outbound::adapters::ClientDocumentAdapters::new(
+        LexicalClient::new("fixture-key".to_owned(), lexical.uri()),
+        sync_service_client::SyncServiceClient::new(
+            "unused-internal-key".to_owned(),
+            "http://localhost/sync".to_owned(),
+        ),
+    );
 
     let mut repo = MockDocumentRepo::new();
     let formats = Arc::clone(&documents);

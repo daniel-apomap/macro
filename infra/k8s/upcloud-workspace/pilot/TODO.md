@@ -167,10 +167,6 @@ Calendar, per provider (`zoho-eu`, `mailbox-org`) with two test employees:
 - `workspace-documents` tests `browser_editors_converge_across_replicas…` and
   `project_description_uses_live_access…` fail (fixture 404 and a database
   grant) on the code before the AI editing change too.
-- The `call` crate's tests do not compile (`cargo test -p call --lib`): the
-  recording mocks in `domain/ports.rs` and `domain/service/test/recording.rs`
-  lag the recording ports (`content_range`, `EgressS3Config::endpoint`,
-  `open_recording`'s third parameter).
 
 ## Accepted operating limits
 

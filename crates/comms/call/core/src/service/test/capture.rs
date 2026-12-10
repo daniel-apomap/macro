@@ -48,6 +48,10 @@ async fn duplicate_start_reports_existing_opt_in_without_dispatching_again() {
             assert!(!selection.recording);
             Box::pin(async { Ok(false) })
         });
+    // The capture is still running, so nothing restarts.
+    repo.expect_restart_capture()
+        .times(1)
+        .returning(|_| Box::pin(async { Ok(None) }));
     repo.expect_get_capture_attempt().times(1).returning(|_| {
         Box::pin(async {
             Ok(Some(CaptureAttempt {
