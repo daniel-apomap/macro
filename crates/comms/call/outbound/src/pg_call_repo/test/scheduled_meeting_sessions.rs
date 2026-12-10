@@ -189,15 +189,24 @@ impl call_core::ports::RecordingStorage for StubRecordingStorage {
     async fn open_recording(
         &self,
         _recording_key: &str,
-    ) -> anyhow::Result<Option<call_core::ports::RecordingDownload>> {
+        _byte_range: Option<&str>,
+    ) -> Result<Option<call_core::ports::RecordingDownload>, call_core::models::CallError> {
         Ok(None)
     }
 
-    async fn presign_recording_url(&self, _recording_key: &str) -> anyhow::Result<String> {
+    async fn recording_url(
+        &self,
+        _call_id: &Uuid,
+        _recording_key: &str,
+        _part: Option<i16>,
+    ) -> anyhow::Result<String> {
         unreachable!("recording reads are not exercised here")
     }
 
-    async fn presign_recording_preview_url(&self, _preview_key: &str) -> anyhow::Result<String> {
+    async fn presign_recording_preview_url(
+        &self,
+        _preview_key: &str,
+    ) -> anyhow::Result<Option<String>> {
         unreachable!("recording reads are not exercised here")
     }
 

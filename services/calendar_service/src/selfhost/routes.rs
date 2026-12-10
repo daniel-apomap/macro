@@ -15,9 +15,9 @@ use calendar_events_core::caldav::{
     CalDavAccountStatus, CalDavCredentialRepository, CalDavItipOutbox, DeliveryFailure,
 };
 use calendar_events_outbound::pg::PgCalendarRepository;
-use macro_authorization::{
-    InternalOnly, MacroAuthorizationExtractor, MacroAuthorizationService, MacroAuthorizationState,
-    UserOrInternal,
+use macro_authorization_core::ports::MacroAuthorizationService;
+use macro_authorization_inbound::{
+    InternalOnly, MacroAuthorizationExtractor, MacroAuthorizationState, UserOrInternal,
 };
 use uuid::Uuid;
 

@@ -232,7 +232,10 @@ impl FeedViewerResolver for RevocableTeam {
         let receipt = self.0.load(Ordering::SeqCst).then(|| {
             EntityAccessReceipt::try_new_authenticated_user(
                 user,
-                ModelEntityType::Team.with_entity_string(Uuid::from_u128(7).to_string()),
+                entity_access_core::models::Entity {
+                    entity_id: Uuid::from_u128(7).to_string(),
+                    entity_type: ModelEntityType::Team,
+                },
                 EntityPermission::TeamRole {
                     role: TeamRole::Member,
                 },

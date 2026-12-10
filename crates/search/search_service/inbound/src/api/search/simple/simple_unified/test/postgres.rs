@@ -3,7 +3,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use axum::response::Response;
 use macro_db_migrator::MACRO_DB_MIGRATIONS;
-use models_search::unified::{UnifiedSearchResponse, UnifiedSearchResponseItem};
+use search_types::unified::{UnifiedSearchResponse, UnifiedSearchResponseItem};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt as _;
@@ -12,8 +12,8 @@ const VIEWER: &str = "macro|viewer@example.com";
 const OWNER: &str = "macro|owner@example.com";
 const OUTSIDER: &str = "macro|outsider@example.com";
 
-async fn post(
-    ctx: &SearchHandlerState,
+async fn post<Adapters: SearchAdapters>(
+    ctx: &SearchHandlerState<Adapters>,
     uri: &str,
     request: &Value,
     user: Option<&str>,
@@ -33,8 +33,8 @@ async fn post(
         .await?)
 }
 
-async fn page(
-    ctx: &SearchHandlerState,
+async fn page<Adapters: SearchAdapters>(
+    ctx: &SearchHandlerState<Adapters>,
     uri: &str,
     request: &Value,
     viewer: &str,
@@ -568,7 +568,7 @@ async fn native_search_requires_a_current_room_revision_and_view_grant(
 )]
 async fn my_tasks_search_reads_current_assignments_and_dates(pool: PgPool) -> anyhow::Result<()> {
     use properties_types::service::property_value::PropertyValue;
-    use system_properties::SystemPropertyKey;
+    use system_properties_core::model::SystemPropertyKey;
 
     let mut ctx = unreachable_state(one_at_a_time());
     ctx.primary_db = pool.clone();

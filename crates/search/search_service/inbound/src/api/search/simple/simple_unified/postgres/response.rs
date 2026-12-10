@@ -1,7 +1,7 @@
 //! Project authorized PostgreSQL hits into the canonical search responses.
 
-use models_opensearch::SearchEntityType;
-use models_search::{
+use opensearch_types::SearchEntityType;
+use search_types::{
     Highlight, SearchGotoChannel, SearchGotoContent, SearchHighlight, SimpleSearchResponse,
     SimpleSearchResponseItem,
     agent_session::{AgentSessionSearchResponseItem, AgentSessionSearchResult},
@@ -20,7 +20,7 @@ use models_search::{
     },
     unified::{UnifiedSearchResponse, UnifiedSearchResponseItem},
 };
-use models_soup::properties::SoupProperty;
+use soup_types::SoupProperty;
 
 use super::{PostgresSearchPage, encode_cursor};
 use crate::domain::postgres::{Item, ItemDetails, Kind, SearchHit};

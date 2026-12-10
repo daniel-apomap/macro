@@ -2857,6 +2857,7 @@ async fn a_revocation_just_before_an_event_excludes_the_user_from_matching() {
         file_type: None,
         share_permission_updated: true,
         lost_access: Vec::new(),
+        is_task: None,
     }));
 
     service.ingest_document_event(event).await.unwrap();
@@ -2895,6 +2896,7 @@ async fn an_event_no_webhook_names_resolves_no_audience() {
         file_type: None,
         share_permission_updated: false,
         lost_access: Vec::new(),
+        is_task: None,
     }));
 
     service.ingest_document_event(event).await.unwrap();

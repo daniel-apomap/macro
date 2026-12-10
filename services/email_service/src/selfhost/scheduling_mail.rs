@@ -23,7 +23,7 @@ use email_core::{
     models::{ContactInfo, CreateDraftInput, EmailErr, SendingInboxRequest, SourcedAttachment},
     ports::{EmailFileSendService, SendingInboxResolver},
 };
-use macro_authorization::{InternalOnly, MacroAuthorizationExtractor};
+use macro_authorization_inbound::{InternalOnly, MacroAuthorizationExtractor};
 use macro_user_id::{email::EmailStr, user_id::MacroUserIdStr};
 use uuid::Uuid;
 

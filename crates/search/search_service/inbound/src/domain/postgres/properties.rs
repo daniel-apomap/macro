@@ -3,7 +3,7 @@ use properties_types::{
     service::{property_definition::PropertyDefinition, property_value::PropertyValue},
     shared::{DataType, EntityType},
 };
-use system_properties::SystemPropertyKey;
+use system_properties_core::model::SystemPropertyKey;
 use uuid::Uuid;
 
 use super::{Item, ItemDetails};

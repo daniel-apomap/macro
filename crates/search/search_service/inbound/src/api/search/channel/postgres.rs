@@ -1,18 +1,21 @@
 //! Adapt the browser's existing Find request and response to bounded PostgreSQL.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use macro_authorization::MacroUserAuthentication;
-use models_search::{
+use macro_authorization_core::models::MacroUserAuthentication;
+use search_types::{
     MatchType, SearchHighlight, SearchOn,
     channel::{
         ChannelMetadata, ChannelSearchRequest, ChannelSearchResponse, ChannelSearchResponseItem,
         ChannelSearchResponseItemWithMetadata, ChannelSearchResult, ChannelSortTimestamp,
     },
 };
+use search_service_core::adapters::SearchAdapters;
 use uuid::Uuid;
 
 use super::{SearchError, SearchHandlerState, SearchPaginationParams, trimmed_query};
-use crate::api::search::{caller::search_caller, simple::simple_unified::take_search_turn};
+use crate::api::search::{
+    caller::search_caller, simple::simple_unified::postgres::take_search_turn,
+};
 use crate::domain::channel_find::{
     ChannelFindError, ChannelFindMatches, ChannelFindPage, ChannelFindQuery, ThreadPosition,
 };
@@ -35,8 +38,8 @@ const MAX_QUERY_BYTES: usize = 512;
     ),
     err(level = "debug")
 )]
-pub(super) async fn find(
-    ctx: &SearchHandlerState,
+pub(super) async fn find<Adapters: SearchAdapters>(
+    ctx: &SearchHandlerState<Adapters>,
     user: &MacroUserAuthentication,
     pagination: SearchPaginationParams,
     req: ChannelSearchRequest,

@@ -193,7 +193,8 @@ impl PgCallRepo {
             capture_kept_until()
         )
         .execute(tx.as_mut())
-        .await?;
+        .await
+        .map_err(super::map_database_error)?;
 
         // Translate the live intent into canonical team sharing: View for the
         // creator's current team when the toggle was on, nothing otherwise.

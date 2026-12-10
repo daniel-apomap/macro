@@ -476,7 +476,7 @@ async fn compose_inner(
         .as_ref()
         .map(|cipher| tokens::CalDavCredentialTokens::new(api_repository.clone(), cipher.clone()));
     let email_service_url = if loops.itip {
-        macro_service_urls::EmailServiceUrl::new()?.to_string()
+        service_urls::EmailServiceUrl::new()?.to_string()
     } else {
         String::new()
     };
@@ -520,7 +520,7 @@ impl SelfHostCalDav {
     /// The account routes, when CalDAV is configured.
     pub fn routes<A>(
         &self,
-        authorization: macro_authorization::MacroAuthorizationState<A>,
+        authorization: macro_authorization_inbound::MacroAuthorizationState<A>,
     ) -> Option<routes::CalDavRouterState<A>> {
         self.accounts.clone().map(|accounts| {
             routes::CalDavRouterState::new(accounts, self.api_repository.clone(), authorization)

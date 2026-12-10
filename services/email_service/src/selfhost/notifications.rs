@@ -11,21 +11,19 @@ use std::{collections::HashSet, sync::Arc};
 
 use channel_labels_outbound::section_membership::PgChannelSectionMembership;
 use macro_user_id::user_id::MacroUserIdStr;
-use notification::{
-    domain::{
-        models::{Notification, NotificationResult, SendNotificationRequest},
-        service::{
-            ChannelNotificationAudience, InAppNotificationIngress, NotificationIngress,
-            SendNotificationError, SqsNotificationIngress,
-        },
+use notification_core::{
+    models::{Notification, NotificationResult, SendNotificationRequest},
+    service::{
+        ChannelNotificationAudience, InAppNotificationIngress, NotificationIngress,
+        SendNotificationError, SqsNotificationIngress,
     },
-    outbound::{
-        fanout_realtime::FanoutRealtimeSender,
-        kafka_realtime::KafkaRealtimeSender,
-        queue::SqsQueue,
-        repository::DbNotificationRepository,
-        websocket::{ConnectionGatewayClient, WebSocketGatewayAdapter},
-    },
+};
+use notification_outbound::{
+    fanout_realtime::FanoutRealtimeSender,
+    kafka_realtime::KafkaRealtimeSender,
+    queue::SqsQueue,
+    repository::DbNotificationRepository,
+    websocket::{ConnectionGatewayClient, WebSocketGatewayAdapter},
 };
 use rootcause::Report;
 use serde::Serialize;

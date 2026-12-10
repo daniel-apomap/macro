@@ -7,11 +7,9 @@ use call_core::{
 };
 use axum::{RequestPartsExt, extract::Path, http::HeaderMap};
 use ip_extractor::ClientIp;
-use macro_authorization::UserOnly;
-use rate_limit::{
-    RateLimitConfig, RateLimitKey, RateLimitService,
-    inbound::{RateLimitExtractable, RateLimitExtractor},
-};
+use macro_authorization_inbound::UserOnly;
+use rate_limit_core::{RateLimitConfig, RateLimitKey, ports::RateLimitService};
+use rate_limit_inbound::{RateLimitExtractable, RateLimitExtractor};
 use uuid::Uuid;
 
 pub(super) async fn status<

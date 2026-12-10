@@ -1,11 +1,11 @@
 //! Wire the company-only PostgreSQL request to the CRM search service.
 
-use macro_authorization::MacroUserAuthentication;
-use models_search::{
+use macro_authorization_core::models::MacroUserAuthentication;
+use search_types::{
     SearchOn,
     unified::{SearchEntityFilters, UnifiedSearchRequest, UnifiedSearchResponse},
 };
-use models_search_cursor::{SearchCursorOption, SearchMethodCursor};
+use search_cursor_types::{SearchCursorOption, SearchMethodCursor};
 
 use super::{
     QueryClock, SearchError, SearchHandlerState, SearchPaginationParams, check_filter_lengths,
@@ -39,8 +39,8 @@ pub(super) fn requested(req: &UnifiedSearchRequest) -> bool {
     ),
     err(level = "debug")
 )]
-pub(super) async fn search(
-    ctx: &SearchHandlerState,
+pub(super) async fn search<Adapters: SearchAdapters>(
+    ctx: &SearchHandlerState<Adapters>,
     user: &MacroUserAuthentication,
     paging: SearchPaginationParams,
     req: UnifiedSearchRequest,

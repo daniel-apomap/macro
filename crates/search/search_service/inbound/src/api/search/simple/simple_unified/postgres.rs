@@ -5,21 +5,44 @@ mod response;
 
 use super::{
     DEFAULT_PAGE_SIZE, QueryClock, SearchError, SearchHandlerState, SearchPaginationParams,
-    draw_search_allowance, draws_api_key_allowance, drop_wordless_terms, read_query, search_caller,
-    split_operator_terms, take_search_turn, time_zone, trimmed_query,
+    draws_api_key_allowance, drop_wordless_terms, read_query, search_caller, split_operator_terms,
+    time_zone, trimmed_query,
 };
+use macro_user_id::{lowercased::Lowercase, user_id::MacroUserId};
+use search_service_core::search_lanes::{LaneTurn, SearchCaller, SearchLanes};
 use crate::domain::postgres::{
     Kind, KindFilter, MessageStart, Position, PostgresSearchError, PropertyCondition,
     PropertyFilters, SearchPage, SearchQuery, SearchText, ThreadFilter,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use item_filters::{TagFilterMode, ast::document::resolve_file_types};
-use macro_authorization::MacroUserAuthentication;
+use macro_authorization_core::models::MacroUserAuthentication;
 use macro_user_id::user_id::MacroUserIdStr;
 use properties_types::shared::EntityType as PropertyEntityType;
-use models_search::unified::{SearchEntityFilters, UnifiedSearchRequest, UnifiedSearchResponse};
-use models_search::{MatchType, SearchOn};
+use search_types::unified::{SearchEntityFilters, UnifiedSearchRequest, UnifiedSearchResponse};
+use search_types::{MatchType, SearchOn};
+use search_service_core::adapters::SearchAdapters;
 use uuid::Uuid;
+
+/// Wait for the caller's turn in its search lane.
+pub(in crate::api::search) async fn take_search_turn(
+    lanes: &SearchLanes,
+    caller: SearchCaller,
+) -> Result<LaneTurn, SearchError> {
+    Ok(search_service_core::admission::take_search_turn(lanes, caller).await?)
+}
+
+/// Draw an API-key search from its account's shared allowance.
+async fn draw_search_allowance<Adapters: SearchAdapters>(
+    ctx: &SearchHandlerState<Adapters>,
+    account: &MacroUserId<Lowercase<'_>>,
+) -> Result<(), SearchError> {
+    Ok(search_service_core::admission::draw_search_allowance(
+        ctx.api_key_search_buckets.as_ref(),
+        account,
+    )
+    .await?)
+}
 
 const MAX_QUERY_BYTES: usize = 512;
 const MAX_FILTER_VALUES: usize = 100;
@@ -32,8 +55,8 @@ pub(in crate::api::search) struct PostgresSearchPage {
     terms: Vec<String>,
 }
 
-pub(in crate::api::search) async fn search_unified(
-    ctx: &SearchHandlerState,
+pub(in crate::api::search) async fn search_unified<Adapters: SearchAdapters>(
+    ctx: &SearchHandlerState<Adapters>,
     user: &MacroUserAuthentication,
     paging: SearchPaginationParams,
     req: UnifiedSearchRequest,
@@ -60,8 +83,8 @@ pub(in crate::api::search) async fn search_unified(
     ),
     err(level = "debug")
 )]
-pub(in crate::api::search) async fn search(
-    ctx: &SearchHandlerState,
+pub(in crate::api::search) async fn search<Adapters: SearchAdapters>(
+    ctx: &SearchHandlerState<Adapters>,
     user: &MacroUserAuthentication,
     paging: SearchPaginationParams,
     req: UnifiedSearchRequest,

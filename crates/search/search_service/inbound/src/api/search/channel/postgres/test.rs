@@ -13,8 +13,8 @@ use tower::ServiceExt as _;
 
 const VIEWER: &str = "macro|viewer@example.com";
 
-async fn post_without_session(
-    ctx: &SearchHandlerState,
+async fn post_without_session<Adapters: SearchAdapters>(
+    ctx: &SearchHandlerState<Adapters>,
     body: &Value,
     internal: bool,
 ) -> anyhow::Result<Response> {

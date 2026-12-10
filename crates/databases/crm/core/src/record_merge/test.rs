@@ -932,7 +932,7 @@ mod service {
             ..command()
         };
         assert!(matches!(
-            service.preview(&access, &contact.targets).await,
+            service.preview(&access, &contact.targets, &[]).await,
             Err(MergeError::Unavailable)
         ));
         assert!(matches!(

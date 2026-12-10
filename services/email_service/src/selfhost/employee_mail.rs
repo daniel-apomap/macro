@@ -34,8 +34,8 @@ use email_core::mailbox::imap_connection::{
     ImapConnectRequest, ImapConnectionEnrollment, ImapConnectionError, ImapConnectionService,
 };
 use imap_engine_core::models::{Endpoint, Login, Secret, TlsMode};
-use macro_authorization::{InternalOnly, MacroAuthorizationExtractor};
-use macro_user_id::user_id::MacroUserIdStr;
+use macro_authorization_inbound::{InternalOnly, MacroAuthorizationExtractor};
+use macro_user_id::{email::EmailStr, user_id::MacroUserIdStr};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -280,9 +280,13 @@ impl EmployeeMail {
                 ImapConnectRequest {
                     request_id: Uuid::new_v5(&REQUEST_NAMESPACE, &request_key.finalize()),
                     link_id: existing.map(|link| link.id),
+                    email_address: EmailStr::try_from(address.clone())
+                        .map_err(|_| EmployeeMailError::Invalid)?,
                     imap: login(imap_host, 993),
                     smtp: login(smtp_host, 465),
                     confirmed_hosts: vec![imap_host.to_owned(), smtp_host.to_owned()],
+                    // The mailbox keeps the name the employee's account shows.
+                    display_name: None,
                 },
             )
             .await?;
