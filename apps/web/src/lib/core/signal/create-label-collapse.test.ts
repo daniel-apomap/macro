@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   changesContent,
+  collapseFromCurrent,
   collapseUntilFits,
   restoreWhileFits,
 } from './create-label-collapse';

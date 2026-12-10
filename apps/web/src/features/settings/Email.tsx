@@ -2,7 +2,7 @@ import {
   TurnOffCalendarDialog,
   type TurnOffCalendarTarget,
 } from '@app/features/calendar/components/TurnOffCalendarDialog';
-import { formatLocale, t, t } from '@app/lib/i18n';
+import { formatLocale, t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import {
   ENABLE_INBOX_RESYNC,
@@ -392,7 +392,7 @@ async function outlookAvailable(): Promise<boolean> {
 
 // The Email settings card is not translated yet, so its text stays English.
 const PROVIDER_RETRY_FORMAT = () =>
-  new Intl.DateTimeFormat(formatLocale, t(), {
+  new Intl.DateTimeFormat(formatLocale(), {
     dateStyle: 'medium',
     timeStyle: 'short',
   });

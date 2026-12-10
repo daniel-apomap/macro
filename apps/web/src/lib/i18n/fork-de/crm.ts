@@ -80,7 +80,6 @@ export default {
   policyRules: 'Freigaberegeln',
   policyEdit: 'JSON bearbeiten',
   policySetup: 'Regeln einrichten',
-  policyChoose: 'E-Mails zur Freigabe auswählen',
   policyChoices:
     'Wählen Sie nach Threads, Personen, Adressen, Domains oder Unternehmen aus.',
   policySelected: 'Hauptpostfach · Nach Regeln ausgewählt',
@@ -261,7 +260,6 @@ export default {
     one: 'E-Mail: {{email}} und {{count}} weitere Adresse',
     other: 'E-Mail: {{email}} und {{count}} weitere Adressen',
   },
-  primaryEmail: 'Hauptadresse',
   makePrimaryContactEmail: 'Als Hauptadresse festlegen',
   makeContactEmailPrimaryNamed: '{{email}} als Hauptadresse festlegen',
   removeContactEmail: 'Entfernen',
@@ -296,7 +294,6 @@ export default {
   domains: 'Domains',
   addDomain: 'Domain hinzufügen',
   manageCompanyDomain: 'Optionen für die Domain {{domain}}',
-  primaryDomain: 'Hauptdomain',
   companyDomainLabel: 'Domain: {{domain}}',
   companyDomainSummary: {
     one: 'Domain: {{domain}} und {{count}} weitere Domain',
@@ -425,8 +422,6 @@ export default {
   privacyNoDomains: 'Keine Domains gesperrt.',
   privacyRemove: 'Entfernen',
   privacyRemoveDomain: '{{domain}} entfernen',
-  privacyArchivedCompanyDomain:
-    'Das Unternehmen dieser Domain ist archiviert. Stellen Sie das Unternehmen wieder her, bevor Sie die Domain entfernen.',
   privacyOpenArchivedCompany: 'Unternehmen öffnen',
   privacyOpenArchivedCompanyLabel:
     'Archiviertes Unternehmen für {{domain}} öffnen',

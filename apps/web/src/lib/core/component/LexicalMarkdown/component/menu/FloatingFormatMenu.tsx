@@ -6,7 +6,6 @@
  * opt in via MarkdownTextarea.
  */
 import { type PluralKey, type TranslationKey, t } from '@app/lib/i18n';
-import { t } from '@app/lib/i18n';
 import { type PortalScope, ScopedPortal } from '@core/component/ScopedPortal';
 import { isMobile } from '@core/mobile/isMobile';
 import { debouncedDependent } from '@core/util/debounce';

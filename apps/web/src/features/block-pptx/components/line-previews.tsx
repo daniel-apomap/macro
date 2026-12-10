@@ -3,7 +3,6 @@
  * Format pane's Dash type and arrow pickers in place of their names alone.
  */
 
-import { t } from '@app/lib/i18n';
 import { match } from 'ts-pattern';
 
 /** Dash and gap lengths, in multiples of the line width (as the engine's presets). */
@@ -23,13 +22,13 @@ const DASH_PATTERNS: Record<string, number[]> = {
 
 /** The outline dash presets, in PowerPoint's order. */
 export const DASH_OPTIONS = [
-  { value: 'solid', label: t('slidesEditor.solid') },
-  { value: 'sysDot', label: t('slidesEditor.roundDot') },
-  { value: 'sysDash', label: t('slidesEditor.squareDot') },
-  { value: 'dash', label: t('slidesEditor.dash') },
-  { value: 'dashDot', label: t('slidesEditor.dashDot') },
-  { value: 'lgDash', label: t('slidesEditor.longDash') },
-  { value: 'lgDashDot', label: t('slidesEditor.longDashDot') },
+  { value: 'solid', label: 'Solid' },
+  { value: 'sysDot', label: 'Round dot' },
+  { value: 'sysDash', label: 'Square dot' },
+  { value: 'dash', label: 'Dash' },
+  { value: 'dashDot', label: 'Dash dot' },
+  { value: 'lgDash', label: 'Long dash' },
+  { value: 'lgDashDot', label: 'Long dash dot' },
   { value: 'lgDashDotDot', label: 'Long dash dot dot' },
   // Presets PowerPoint reads but no longer offers.
   { value: 'dot', label: 'Dot' },
@@ -40,11 +39,11 @@ export const DASH_OPTIONS = [
 /** Arrowheads `setLine` takes. */
 export const ARROW_OPTIONS = [
   { value: 'none', label: 'None' },
-  { value: 'triangle', label: t('slidesEditor.arrow') },
-  { value: 'arrow', label: t('slidesEditor.openArrow') },
+  { value: 'triangle', label: 'Arrow' },
+  { value: 'arrow', label: 'Open arrow' },
   { value: 'stealth', label: 'Stealth arrow' },
-  { value: 'diamond', label: t('slidesEditor.diamond') },
-  { value: 'oval', label: t('slidesEditor.oval') },
+  { value: 'diamond', label: 'Diamond' },
+  { value: 'oval', label: 'Oval' },
 ];
 
 const STROKE = 2;

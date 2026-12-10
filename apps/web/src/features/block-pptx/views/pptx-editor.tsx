@@ -3578,7 +3578,7 @@ export function PptxEditor() {
             'pptx-editor'
           )
         }
-        saveLabel=<span class="sr-only sm:not-sr-only">{saveLabel()}</span>
+        saveLabel={saveLabel()}
         saveFailed={session.saveState() === 'error'}
         onSave={() => {
           session.save().catch(() => {});

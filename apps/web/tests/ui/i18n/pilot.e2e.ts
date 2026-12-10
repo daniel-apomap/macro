@@ -43,6 +43,7 @@ async function serve(page: Page, baseURL: string) {
       allow_non_admin_invites: false,
       crm_enabled: false,
       enterprise: false,
+      prevent_completing_blocked_tasks: false,
     },
     members: [
       { user_id: OWNER, team_id: TEAM, role: 'owner', plan: 'premium' },

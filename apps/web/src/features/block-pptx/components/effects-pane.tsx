@@ -535,16 +535,16 @@ export function PicturePaneSections(props: { env: RibbonEnv }) {
           <For
             each={
               [
-                ['slidesEditor.left', 'slidesEditor.cropLeft', 'left'],
-                ['slidesEditor.top', 'slidesEditor.cropTop', 'top'],
-                ['slidesEditor.right', 'slidesEditor.cropRight', 'right'],
-                ['slidesEditor.bottom', 'slidesEditor.cropBottom', 'bottom'],
+                ['slidesEditor.left', 'left'],
+                ['slidesEditor.top', 'top'],
+                ['slidesEditor.right', 'right'],
+                ['slidesEditor.bottom', 'bottom'],
               ] as const
             }
           >
             {([label, edge]) => (
               <PaneNumber
-                label={label}
+                label={t(label)}
                 unit="%"
                 value={pct(crop()[edge])}
                 min={-500}

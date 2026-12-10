@@ -45,7 +45,7 @@ export interface NewChartChoice extends ChartChoice {
 }
 
 export interface ChartChoiceGroup<Choice extends ChartChoice> {
-  group: string;
+  group: TranslationKey;
   choices: Choice[];
 }
 
@@ -120,46 +120,46 @@ export const CHART_CHOICES: ChartChoiceGroup<NewChartChoice>[] = [
 export const CHART_TYPE_CHOICES: ChartChoiceGroup<ChartChoice>[] = [
   ...CHART_CHOICES,
   {
-    group: 'X Y (scatter)',
+    group: 'slidePanels.xyScatterChart',
     choices: [
-      { kind: 'scatter', style: 'marker', label: 'Scatter' },
+      { kind: 'scatter', style: 'marker', label: 'slidePanels.scatter' },
       {
         kind: 'scatter',
         style: 'smoothMarker',
-        label: 'Scatter with smooth lines and markers',
+        label: 'slidePanels.scatterSmoothMarkers',
       },
-      { kind: 'scatter', style: 'smooth', label: 'Scatter with smooth lines' },
+      { kind: 'scatter', style: 'smooth', label: 'slidePanels.scatterSmooth' },
       {
         kind: 'scatter',
         style: 'lineMarker',
-        label: 'Scatter with straight lines and markers',
+        label: 'slidePanels.scatterLineMarkers',
       },
-      { kind: 'scatter', style: 'line', label: 'Scatter with straight lines' },
-      { kind: 'bubble', label: 'Bubble' },
+      { kind: 'scatter', style: 'line', label: 'slidePanels.scatterLine' },
+      { kind: 'bubble', label: 'slidePanels.bubble' },
     ],
   },
   {
-    group: 'Radar',
+    group: 'slidePanels.radarChart',
     choices: [
-      { kind: 'radar', style: 'standard', label: 'Radar' },
-      { kind: 'radar', style: 'marker', label: 'Radar with markers' },
-      { kind: 'radar', style: 'filled', label: 'Filled radar' },
+      { kind: 'radar', style: 'standard', label: 'slidePanels.radar' },
+      { kind: 'radar', style: 'marker', label: 'slidePanels.radarMarkers' },
+      { kind: 'radar', style: 'filled', label: 'slidePanels.radarFilled' },
     ],
   },
   {
-    group: 'Stock and surface',
+    group: 'slidePanels.stockAndSurfaceChart',
     choices: [
       {
         kind: 'stock',
-        label: 'Stock (high-low-close, or open-high-low-close)',
+        label: 'slidePanels.stock',
       },
-      { kind: 'surface', style: '3d', label: '3-D surface' },
-      { kind: 'surface', style: 'wireframe3d', label: 'Wireframe 3-D surface' },
-      { kind: 'surface', style: 'contour', label: 'Contour' },
+      { kind: 'surface', style: '3d', label: 'slidePanels.surface3d' },
+      { kind: 'surface', style: 'wireframe3d', label: 'slidePanels.surfaceWireframe3d' },
+      { kind: 'surface', style: 'contour', label: 'slidePanels.surfaceContour' },
       {
         kind: 'surface',
         style: 'wireframeContour',
-        label: 'Wireframe contour',
+        label: 'slidePanels.surfaceWireframeContour',
       },
     ],
   },
@@ -522,8 +522,8 @@ export function ChartGallery<Choice extends ChartChoice>(props: {
                   return (
                     <button
                       type="button"
-                      title={reason() ?? t(t(choice.label))}
-                      aria-label={t(t(choice.label))}
+                      title={reason() ?? t(choice.label)}
+                      aria-label={t(choice.label)}
                       disabled={reason() !== undefined}
                       data-testid={`pptx-chart-${choice.kind}-${choice.grouping ?? choice.style ?? 'default'}`}
                       class="flex size-10 items-center justify-center rounded-md border border-edge-muted hover:border-accent hover:bg-ink/5 disabled:opacity-40 disabled:hover:border-edge-muted disabled:hover:bg-transparent"
@@ -546,11 +546,11 @@ export function ChartGallery<Choice extends ChartChoice>(props: {
 }
 
 /** The types a series of a combination chart can take. */
-const COMBO_KINDS: { kind: CombinedChartKind; label: string }[] = [
-  { kind: 'column', label: 'Clustered column' },
-  { kind: 'bar', label: 'Clustered bar' },
-  { kind: 'line', label: t('slidesEditor.line') },
-  { kind: 'area', label: 'Area' },
+const COMBO_KINDS: { kind: CombinedChartKind; label: TranslationKey }[] = [
+  { kind: 'column', label: 'slidePanels.clusteredColumn' },
+  { kind: 'bar', label: 'slidePanels.clusteredBar' },
+  { kind: 'line', label: 'slidesEditor.line' },
+  { kind: 'area', label: 'slidePanels.areaChart' },
 ];
 
 /** Whether every plot of `chart` can take part in a combination. */
@@ -587,8 +587,8 @@ export function ComboPanel(props: {
                 {(option) => (
                   <button
                     type="button"
-                    title={option.label}
-                    aria-label={`${series.name}: ${option.label}`}
+                    title={t(option.label)}
+                    aria-label={`${series.name}: ${t(option.label)}`}
                     aria-pressed={plot()?.kind === option.kind}
                     data-testid={`pptx-chart-combo-${i()}-${option.kind}`}
                     class="flex size-7 items-center justify-center rounded-md border border-edge-muted hover:border-accent hover:bg-ink/5"

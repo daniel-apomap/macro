@@ -361,7 +361,6 @@ export function PrintDialog(props: {
               <Input
                 size="sm"
                 class="w-32"
-                aria-label="Slide numbers"
                 aria-label={t('slidesEditor.slideRange')}
                 placeholder={t('slidesEditor.slideRangePlaceholder')}
                 data-testid="pptx-print-range"

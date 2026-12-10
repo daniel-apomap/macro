@@ -210,7 +210,7 @@ function pictureRecolorLabel(value: PictureRecolor, fallback: string) {
     case 'grayscale':
     case 'sepia':
     case 'washout':
-      return t(RECOLOR_LABELS[value]);
+      return t(RECOLOR_LABELS[value as keyof typeof RECOLOR_LABELS]);
     case 'blackWhite25':
     case 'blackWhite':
     case 'blackWhite75':

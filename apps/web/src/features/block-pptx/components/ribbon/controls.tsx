@@ -501,6 +501,8 @@ export function RibbonGroup(props: {
   /** The corner button that opens every option (a format pane section). */
   launcher?: () => void;
   testId?: string;
+  /** Slide editing tools, hidden while the slide master is open. */
+  slideTools?: boolean;
   children: JSX.Element;
 }) {
   if (useContext(RibbonSheetContext))
@@ -508,7 +510,7 @@ export function RibbonGroup(props: {
       <section
         role="group"
         aria-label={props.label}
-      data-slide-tools={props.slideTools ? '' : undefined}
+        data-slide-tools={props.slideTools ? '' : undefined}
         data-testid={props.testId}
         class="flex flex-col gap-1"
       >
@@ -539,6 +541,7 @@ export function RibbonGroup(props: {
       role="group"
       data-level={level()}
       data-testid={props.testId}
+      data-slide-tools={props.slideTools ? '' : undefined}
       aria-label={props.label}
       class="flex shrink-0 flex-col border-edge-muted border-r px-1 last:border-r-0"
       // Outside the desktop ribbon (a test page, say) a group sizes itself.

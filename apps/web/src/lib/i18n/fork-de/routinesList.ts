@@ -4,7 +4,6 @@ export default {
   title: 'Routinen',
   showLabel: 'Routinen anzeigen',
   all: 'Alle',
-  on: 'Aktiv',
   create: 'Routine erstellen',
   search: 'Routinen suchen',
   loadFailed: 'Die Routinen konnten nicht geladen werden.',
@@ -16,13 +15,6 @@ export default {
   loading: 'Routinen werden geladen…',
   unavailable: 'Routinen sind nicht verfügbar',
   noMatches: 'Keine passenden Routinen',
-  noRoutines: 'Noch keine Routinen',
-  createHint:
-    'Erstellen Sie eine Routine, die auf neue E-Mails, Aufgaben und Nachrichten reagiert oder nach Zeitplan läuft.',
-  columnName: 'Name',
-  columnTrigger: 'Auslöser',
-  columnSteps: 'Schritte',
-  columnLastRun: 'Letzter Lauf',
   emptyTitle: 'Noch keine Routine aktiv',
   emptyBody:
     'Aktivierte Routinen erscheinen hier mit ihrem letzten Lauf. Aktivieren Sie eine der Routinen oben oder beschreiben Sie Ihre eigene.',

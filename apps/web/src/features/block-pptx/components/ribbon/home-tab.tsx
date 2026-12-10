@@ -85,9 +85,9 @@ const BULLETS: { char: string; label: string }[] = [
   { char: '○', label: 'Hollow round' },
   { char: '▪', label: 'Filled square' },
   { char: '□', label: 'Hollow square' },
-  { char: '➢', label: t('slidesEditor.arrow') },
+  { char: '➢', label: 'Arrow' },
   { char: '✓', label: 'Check mark' },
-  { char: '–', label: t('slidesEditor.dash') },
+  { char: '–', label: 'Dash' },
 ];
 
 const NUMBERING: { scheme: string; label: string; sample: string }[] = [

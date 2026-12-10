@@ -28,7 +28,8 @@ GRANT USAGE ON SCHEMA workspace_static_files TO :"profile_role", :"settings_role
 GRANT SELECT (file_id, owner_id, purpose, profile_subject, is_uploaded) ON workspace_static_files.files
   TO :"profile_role", :"settings_role";
 
-GRANT SELECT (id, name, slug, owner_id, enterprise, default_link_share, language)
+GRANT SELECT (id, name, slug, owner_id, enterprise, default_link_share, language,
+              prevent_completing_blocked_tasks)
   ON public.team TO :"profile_role", :"settings_role";
 GRANT SELECT (user_id, team_id, team_role) ON public.team_user
   TO :"profile_role", :"settings_role";

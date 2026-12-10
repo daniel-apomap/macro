@@ -52,11 +52,11 @@ export type { PaneSection };
 type ParagraphAlign = ParagraphFormatOutline['align'];
 
 const ALIGN_OPTIONS: { value: ParagraphAlign; label: string }[] = [
-  { value: 'left', label: t('slidesEditor.left') },
-  { value: 'center', label: t('slidesEditor.centered') },
-  { value: 'right', label: t('slidesEditor.right') },
-  { value: 'justify', label: t('slidesEditor.justified') },
-  { value: 'distributed', label: t('slidesEditor.distributed') },
+  { value: 'left', label: 'Left' },
+  { value: 'center', label: 'Centered' },
+  { value: 'right', label: 'Right' },
+  { value: 'justify', label: 'Justified' },
+  { value: 'distributed', label: 'Distributed' },
 ];
 
 /** The value every selected shape shares, else `undefined`. */

@@ -926,7 +926,7 @@ export function TransitionsTab() {
                 data-testid={`pptx-transition-${transition.kind}`}
                 disabled={ro()}
                 class="flex h-14 w-14 flex-col items-center justify-start gap-1 rounded-md pt-2 text-[10px] leading-tight hover:bg-ink/5 disabled:opacity-50"
-                classList={{ 'bg-accent-bg text-accent': kind() === t.kind }}
+                classList={{ 'bg-accent-bg text-accent': kind() === transition.kind }}
                 onClick={() =>
                   fireAndForget(
                     c.setTransition({ kind: transition.kind }),

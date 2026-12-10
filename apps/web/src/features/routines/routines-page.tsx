@@ -134,7 +134,7 @@ function RoutinesContent() {
             onOpen={(id) => open(id)}
             composer={
               <RoutinesDraftInput
-                defaultModel={defaultModelForPlan(hasPaidAccess())}
+                defaultModel={defaultModel()}
                 onProgress={() => {
                   if (panel.isPanelActive()) create();
                 }}

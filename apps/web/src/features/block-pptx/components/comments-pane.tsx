@@ -428,8 +428,8 @@ export function CommentsPane(props: {
               submitLabel={t('slidePanels.postReply')}
               testId="pptx-comment-reply"
               submitTestId="pptx-comment-reply-post"
-              initial={c.unposted(`reply:${t().id}`)}
-              onText={(text) => c.setUnposted(`reply:${t().id}`, text)}
+              initial={c.unposted(`reply:${thread().id}`)}
+              onText={(text) => c.setUnposted(`reply:${thread().id}`, text)}
               onSubmit={(text) => c.reply(thread().id, text)}
             />
           </Show>

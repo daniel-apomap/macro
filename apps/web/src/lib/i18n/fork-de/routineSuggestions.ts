@@ -64,7 +64,6 @@ export default {
     one: '{{count}} weitere Routine unter „Entdecken“',
     other: '{{count}} weitere Routinen unter „Entdecken“',
   },
-  discoverHint: 'Erst Vorschläge für Sie, dann Vorlagen von Macro',
   areaLabel: 'Bereich der Vorschläge',
   allAreas: 'Alle',
   noMatches: 'Keine Vorschläge entsprechen Ihrer Suche.',

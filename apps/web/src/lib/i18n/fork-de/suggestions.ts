@@ -66,7 +66,6 @@ export default {
   },
   replyDrafted: 'Ein Antwortentwurf liegt vor',
   draftedByMacro: 'Von Macro entworfen',
-  draftedFromThread: 'aus diesem Thread',
   rewriteDraft: 'Neu formulieren',
   rewriteDraftHint: 'Macro bitten, diesen Entwurf neu zu formulieren',
   runFailed:

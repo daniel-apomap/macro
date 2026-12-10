@@ -59,10 +59,6 @@ export default {
   continueWith: 'Weiter mit {{provider}}',
   noMailbox:
     '{{provider}} stellt kein Postfach bereit, mit dem sich Macro direkt verbinden kann.',
-  connectsToServer:
-    'Macro meldet sich bei {{server}} an, um E-Mails zu lesen und zu senden.',
-  connectsToServers:
-    'Macro meldet sich bei {{incoming}} an, um E-Mails zu lesen, und bei {{outgoing}}, um sie zu senden.',
   roleInbox: 'Posteingang',
   roleSent: 'Gesendet',
   roleDrafts: 'Entwürfe',

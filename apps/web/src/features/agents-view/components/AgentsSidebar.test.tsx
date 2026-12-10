@@ -112,7 +112,6 @@ afterEach(() => {
 
 vi.mock('@solid-primitives/resize-observer', () => ({
   createResizeObserver: () => {},
-  createElementSize: () => ({ width: null, height: null }),
   // The New button's label measure (ViewCreateButton): unmeasured, as before mount.
   createElementSize: () => ({ width: null, height: null }),
 }));

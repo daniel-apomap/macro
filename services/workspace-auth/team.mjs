@@ -20,7 +20,7 @@ export async function currentTeam(db, userId) {
        SELECT id FROM team WHERE owner_id = $1
      )
      SELECT t.id, t.name, t.slug, t.owner_id, t.enterprise,
-            t.default_link_share, t.language,
+            t.default_link_share, t.language, t.prevent_completing_blocked_tasks,
             TRUE AS crm_enabled, member.team_role AS viewer_role
      FROM teams
      JOIN team t ON t.id = teams.team_id
