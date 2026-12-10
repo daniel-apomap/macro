@@ -224,7 +224,11 @@ function ColumnTypePage(props: {
       <Show
         when={!choices.checking()}
         fallback={
-          <Skeleton.List label={t('databaseEditor.checkingValues')} count={4} class="px-2" />
+          <Skeleton.List
+            label={t('databaseEditor.checkingValues')}
+            count={4}
+            class="px-2"
+          />
         }
       >
         <MobileDrawer.Section

@@ -9,10 +9,10 @@ import {
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { type JSX, Show } from 'solid-js';
 import { useRoutineSuggestionsEnabled } from '../routine-suggestions/queries/routine-suggestions';
+import { useDefaultAgentModel } from '../workspace-ai-models/use-default-agent-model';
 import type { ScheduleDraft } from './core/draft';
 import { clampDescription } from './core/routine-draft';
 import { availableTemplates, newRoutineDraft } from './core/routine-templates';
-import { useDefaultAgentModel } from '../workspace-ai-models/use-default-agent-model';
 import { useRoutineCatalog } from './queries/catalog';
 import { RoutineAiComposer } from './routine-ai-composer';
 import { RoutineBackgroundDrafts } from './routine-background-drafts';

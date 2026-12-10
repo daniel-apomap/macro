@@ -129,7 +129,9 @@ function DatabaseFormsMenu(props: {
           fallback={
             <Show
               when={!forms.isPending}
-              fallback={<Skeleton.Row label={t('databaseEditor.loadingForms')} />}
+              fallback={
+                <Skeleton.Row label={t('databaseEditor.loadingForms')} />
+              }
             >
               <Dropdown.Item disabled>
                 {forms.isError

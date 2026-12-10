@@ -32,7 +32,10 @@ function BotSettingsRow(props: { bot: Bot; onOpen: (botId: string) => void }) {
     <Show
       when={!channelsQuery.isLoading}
       fallback={
-        <Skeleton.Root label={t('settingsBots.loadingChannels')} class="inline-flex">
+        <Skeleton.Root
+          label={t('settingsBots.loadingChannels')}
+          class="inline-flex"
+        >
           <Skeleton.Line size="xs" width={96} />
         </Skeleton.Root>
       }

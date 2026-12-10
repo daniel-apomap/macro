@@ -1,4 +1,3 @@
-import { canvasAssetSource, selfhostCanvasAssetSource, uploadCanvasImage } from './queries/assets';
 import { usePending } from '@app/observability/flow';
 import { useSplitLayout } from '@components/app/split-layout/layout';
 import { useMacroMentionLinkResolver } from '@components/app/split-layout/split-router/mention-links';
@@ -53,6 +52,11 @@ import { createCanvasState } from './primitives/create-canvas-state';
 import { createCanvasInsertState } from './primitives/create-insert-state';
 import { observeObjectSnapping } from './primitives/observe-object-snapping';
 import { importTextClipboard } from './primitives/text-lexical';
+import {
+  canvasAssetSource,
+  selfhostCanvasAssetSource,
+  uploadCanvasImage,
+} from './queries/assets';
 import type { CanvasSession } from './queries/canvas-session';
 import { CanvasReadOnlyView } from './views/canvas-read-only-view';
 import { CanvasView } from './views/canvas-view';

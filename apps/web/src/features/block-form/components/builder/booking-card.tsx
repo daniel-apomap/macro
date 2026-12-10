@@ -1,6 +1,5 @@
-import { DEFAULT_LANGUAGE } from '@app/lib/i18n';
+import { DEFAULT_LANGUAGE, t } from '@app/lib/i18n';
 import { formatDuration } from '@core/util/duration';
-import { t } from '@app/lib/i18n';
 import ArrowSquareOut from '@icon/system/regular/arrow-square-out.svg';
 import CalendarCheck from '@icon/system/regular/calendar-check.svg';
 import Check from '@icon/system/regular/check.svg';
@@ -83,7 +82,10 @@ function BookingLinkItems(props: {
           </p>
         </Match>
         <Match when={!props.links}>
-          <Skeleton.List label={t('formEditor.loadingBookingLinks')} count={3} />
+          <Skeleton.List
+            label={t('formEditor.loadingBookingLinks')}
+            count={3}
+          />
         </Match>
         <Match when={props.links?.length === 0}>
           <p class="px-2 py-1.5 text-xs text-ink-muted">

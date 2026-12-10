@@ -98,7 +98,10 @@ export function ConnectorAppPicker(props: {
             <Show
               when={catalog.query.isFetching && catalog.entries().length === 0}
             >
-              <Skeleton.List label={t('settingsIntegrations.loadingConnectors')} count={5} />
+              <Skeleton.List
+                label={t('settingsIntegrations.loadingConnectors')}
+                count={5}
+              />
             </Show>
             <Show
               when={

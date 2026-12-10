@@ -339,7 +339,11 @@ export function AnimationsTab() {
                     <For each={options()}>
                       {(o) => (
                         <PopoverItem
-                          label={optionLabel(current()?.effect, o.value, o.label)}
+                          label={optionLabel(
+                            current()?.effect,
+                            o.value,
+                            o.label
+                          )}
                           active={
                             (current()?.direction ?? options()[0].value) ===
                             o.value

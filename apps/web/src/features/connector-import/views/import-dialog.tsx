@@ -96,7 +96,7 @@ function ImportDialogBody(props: {
       toast.failure(
         connectFailureMessage(
           appConnectorKey(provider.appSlug),
-          t('settingsIntegrations.importConnectFailed', {app: provider.name})
+          t('settingsIntegrations.importConnectFailed', { app: provider.name })
         )
       );
     } finally {

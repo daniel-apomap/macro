@@ -243,7 +243,8 @@ export async function signOutDevice(): Promise<void> {
     // server is still signing out would land after it.
     if (import.meta.env.MODE === 'selfhost') {
       const revoked = await authServiceClient.logout();
-      if (revoked.isErr()) throw new Error('Workspace session could not be revoked');
+      if (revoked.isErr())
+        throw new Error('Workspace session could not be revoked');
       await clearLocalAuthSession();
       return;
     }

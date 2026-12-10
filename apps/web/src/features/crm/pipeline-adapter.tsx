@@ -106,7 +106,11 @@ export function PipelineDatabaseEditor(props: {
       class="@container/database flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas-base text-ink"
       style={{ '--database-title-column-width': '18rem' }}
     >
-      <Suspense fallback={<CrmListSkeleton label={t('workspaceProfiles.crmPipelineLoading')} />}>
+      <Suspense
+        fallback={
+          <CrmListSkeleton label={t('workspaceProfiles.crmPipelineLoading')} />
+        }
+      >
         <Show when={props.pipeline.id} keyed>
           {(_id) => (
             <PipelineRecords

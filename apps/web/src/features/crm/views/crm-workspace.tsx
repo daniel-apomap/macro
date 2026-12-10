@@ -604,7 +604,11 @@ export function CrmWorkspaceView(props: {
                 fallback={
                   <Show
                     when={!sharedPipelines.landing()}
-                    fallback={<CrmListSkeleton label={t('workspaceProfiles.crmPipelineLoading')} />}
+                    fallback={
+                      <CrmListSkeleton
+                        label={t('workspaceProfiles.crmPipelineLoading')}
+                      />
+                    }
                   >
                     <Show when={!isTouchDevice()}>
                       <ViewShell.Header>
@@ -645,7 +649,11 @@ export function CrmWorkspaceView(props: {
                 <Show when={pipelineId() && !activePipeline()}>
                   <Show
                     when={!pipelines.loading() && !sharedPipelines.lookingUp()}
-                    fallback={<CrmListSkeleton label={t('workspaceProfiles.crmPipelineLoading')} />}
+                    fallback={
+                      <CrmListSkeleton
+                        label={t('workspaceProfiles.crmPipelineLoading')}
+                      />
+                    }
                   >
                     <CrmListError
                       title={

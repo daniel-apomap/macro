@@ -88,7 +88,8 @@ export function useConnectors(options?: {
 }): ConnectorsSource {
   const query = useQuery(() => ({
     ...connectorsQueryOptions(options?.account?.()),
-    enabled: import.meta.env.MODE !== 'selfhost' && (options?.enabled?.() ?? true),
+    enabled:
+      import.meta.env.MODE !== 'selfhost' && (options?.enabled?.() ?? true),
     refetchOnMount: 'always' as const,
     refetchOnWindowFocus: 'always' as const,
     refetchInterval: options?.refetchInterval,

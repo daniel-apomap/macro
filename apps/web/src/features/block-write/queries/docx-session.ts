@@ -117,8 +117,7 @@ function isSelection(value: unknown): value is DocxSelection {
 }
 
 function openFailureReason(cause: unknown) {
-  if (thrownResultErrorHasCode(cause, 'CONFLICT'))
-    return 'stillProcessing';
+  if (thrownResultErrorHasCode(cause, 'CONFLICT')) return 'stillProcessing';
   if (thrownResultErrorHasCode(cause, 'NOT_FOUND'))
     return 'originalUnavailable';
   return 'couldNotOpen';

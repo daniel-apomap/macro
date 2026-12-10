@@ -35,7 +35,12 @@ export function createConnectAction(options: {
       });
       if (outcome === 'connected') options.onConnected?.();
     } catch {
-      toast.failure(connectFailureMessage(key, t('settingsIntegrations.connectFailed', { app: name })));
+      toast.failure(
+        connectFailureMessage(
+          key,
+          t('settingsIntegrations.connectFailed', { app: name })
+        )
+      );
     } finally {
       setBusy(false);
     }

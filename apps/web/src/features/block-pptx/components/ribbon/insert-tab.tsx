@@ -159,7 +159,10 @@ export function InsertTab(props: {
           }}
         />
       </RibbonGroup>
-      <RibbonGroup label={t('slidesEditor.illustrations')} icon={<ShapesIcon />}>
+      <RibbonGroup
+        label={t('slidesEditor.illustrations')}
+        icon={<ShapesIcon />}
+      >
         <RibbonPopover
           large
           label={t('slidesEditor.shapes')}

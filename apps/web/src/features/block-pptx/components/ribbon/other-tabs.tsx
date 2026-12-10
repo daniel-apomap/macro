@@ -318,7 +318,10 @@ export function ViewTab() {
   const percent = () => Math.round(env.zoomLevel() * 100) || undefined;
   return (
     <>
-      <RibbonGroup label={t('slidesEditor.presentationViews')} icon={<Rectangle />}>
+      <RibbonGroup
+        label={t('slidesEditor.presentationViews')}
+        icon={<Rectangle />}
+      >
         <RibbonTextButton
           large
           aria-label={t('slidesEditor.normal')}
@@ -355,7 +358,10 @@ export function ViewTab() {
           </RibbonGroup>
         )}
       </Show>
-      <RibbonGroup label={t('slidesEditor.zoom')} icon={<MagnifyingGlassPlus />}>
+      <RibbonGroup
+        label={t('slidesEditor.zoom')}
+        icon={<MagnifyingGlassPlus />}
+      >
         <RibbonStack>
           <RibbonRow>
             <RibbonButton
@@ -645,7 +651,10 @@ export function ShapeFormatTab() {
           </RibbonPopover>
         </RibbonStack>
       </RibbonGroup>
-      <RibbonGroup label={t('slidesEditor.size')} launcher={() => env.openFormatPane('size')}>
+      <RibbonGroup
+        label={t('slidesEditor.size')}
+        launcher={() => env.openFormatPane('size')}
+      >
         <SizeFields
           height={selectionSize(env)?.h}
           width={selectionSize(env)?.w}
@@ -926,7 +935,9 @@ export function TransitionsTab() {
                 data-testid={`pptx-transition-${transition.kind}`}
                 disabled={ro()}
                 class="flex h-14 w-14 flex-col items-center justify-start gap-1 rounded-md pt-2 text-[10px] leading-tight hover:bg-ink/5 disabled:opacity-50"
-                classList={{ 'bg-accent-bg text-accent': kind() === transition.kind }}
+                classList={{
+                  'bg-accent-bg text-accent': kind() === transition.kind,
+                }}
                 onClick={() =>
                   fireAndForget(
                     c.setTransition({ kind: transition.kind }),

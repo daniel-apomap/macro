@@ -274,7 +274,11 @@ export function MobileCanvasActionsSheet(props: {
           disabled={!props.hasSelection}
           onClick={copy(props.onCopy)}
         />
-        <SheetRow icon={Clipboard} label={t('workspaceEditors.canvasPaste')} onClick={run(props.onPaste)} />
+        <SheetRow
+          icon={Clipboard}
+          label={t('workspaceEditors.canvasPaste')}
+          onClick={run(props.onPaste)}
+        />
         <SheetRow
           icon={ClipboardText}
           label={t('workspaceEditors.canvasPasteInPlace')}

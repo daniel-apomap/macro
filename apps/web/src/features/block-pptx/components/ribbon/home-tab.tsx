@@ -114,10 +114,18 @@ export function ArrangeMenu(props: { close: () => void }) {
   const alignItems: { mode: AlignMode; label: string; icon: JSX.Element }[] = [
     { mode: 'left', label: t('slidesEditor.alignLeft'), icon: <AlignLeft /> },
     { mode: 'center', label: 'Align center', icon: <AlignCenterHorizontal /> },
-    { mode: 'right', label: t('slidesEditor.alignRight'), icon: <AlignRight /> },
+    {
+      mode: 'right',
+      label: t('slidesEditor.alignRight'),
+      icon: <AlignRight />,
+    },
     { mode: 'top', label: t('slidesEditor.alignTop'), icon: <AlignTop /> },
     { mode: 'middle', label: 'Align middle', icon: <AlignCenterVertical /> },
-    { mode: 'bottom', label: t('slidesEditor.alignBottom'), icon: <AlignBottom /> },
+    {
+      mode: 'bottom',
+      label: t('slidesEditor.alignBottom'),
+      icon: <AlignBottom />,
+    },
     {
       mode: 'distributeH',
       label: t('slidesEditor.distributeHorizontally'),
@@ -206,7 +214,11 @@ export function ArrangeMenu(props: { close: () => void }) {
         setOpen={setFlyout}
         disabled={count() === 0}
         content={() => (
-          <div class="flex min-w-48 flex-col" role="menu" aria-label={t('slidesEditor.align')}>
+          <div
+            class="flex min-w-48 flex-col"
+            role="menu"
+            aria-label={t('slidesEditor.align')}
+          >
             <For each={alignItems}>
               {(item) => (
                 <PopoverItem
@@ -233,7 +245,11 @@ export function ArrangeMenu(props: { close: () => void }) {
         setOpen={setFlyout}
         disabled={count() === 0}
         content={() => (
-          <div class="flex min-w-48 flex-col" role="menu" aria-label={t('slidesEditor.rotate')}>
+          <div
+            class="flex min-w-48 flex-col"
+            role="menu"
+            aria-label={t('slidesEditor.rotate')}
+          >
             <PopoverItem
               label={t('slidesEditor.rotateRight')}
               icon={<ArrowClockwise />}
@@ -899,7 +915,10 @@ export function HomeTab() {
               {([value, label, keys, Icon]) => (
                 <RibbonButton
                   aria-label={t(label)}
-                  tooltip={t('slidesEditor.shortcut', { label: t(label), keys })}
+                  tooltip={t('slidesEditor.shortcut', {
+                    label: t(label),
+                    keys,
+                  })}
                   disabled={!text()}
                   aria-pressed={text() && f().align === value}
                   onClick={() => fireAndForget(c.align(value), 'pptx-editor')}

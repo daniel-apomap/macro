@@ -2,7 +2,6 @@ import {
   createPriorityCollapseController,
   PriorityCollapseOverflowSensor,
 } from '@app/components/priority-collapse/PriorityCollapseOverflowSensor';
-import { t } from '@app/lib/i18n';
 import {
   type SplitFileMenuActionGroups,
   SplitPanelContext,

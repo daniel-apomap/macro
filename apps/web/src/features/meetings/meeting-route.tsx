@@ -232,7 +232,9 @@ export function MeetingRouteContent(props: {
             onLeave={onLeave}
             localName={name()}
             accessMode={authenticated() === true ? 'member' : 'guest'}
-            guestMeetingLink={authenticated() === false ? props.shareToken : undefined}
+            guestMeetingLink={
+              authenticated() === false ? props.shareToken : undefined
+            }
             footerLeading={copyButton}
             showChat={
               authenticated() === true ||

@@ -3671,7 +3671,9 @@ export function PptxEditor() {
                   onClick={() => present(true)}
                 >
                   <Play class="size-3" />
-                  <span class="hidden sm:inline">{t('slidesEditor.present')}</span>
+                  <span class="hidden sm:inline">
+                    {t('slidesEditor.present')}
+                  </span>
                 </Button>
               </div>
             }

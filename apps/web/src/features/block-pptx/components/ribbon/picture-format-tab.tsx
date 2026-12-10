@@ -702,7 +702,10 @@ export function PictureFormatTab(props: {
           </RibbonPopover>
         </RibbonStack>
       </RibbonGroup>
-      <RibbonGroup label={t('slidesEditor.size')} launcher={() => env.openFormatPane('size')}>
+      <RibbonGroup
+        label={t('slidesEditor.size')}
+        launcher={() => env.openFormatPane('size')}
+      >
         <CropButton crop={props.crop} />
         <SizeFields
           height={size()?.h}

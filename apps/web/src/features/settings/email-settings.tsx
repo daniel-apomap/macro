@@ -410,7 +410,10 @@ function ReadReceiptsRow(props: { link: EmailLink }) {
 /** A signature's account row over its editor block. */
 function SignatureSkeleton() {
   return (
-    <Skeleton.Root label={t('settingsEmail.loadingSignatures')} class="flex flex-col gap-2">
+    <Skeleton.Root
+      label={t('settingsEmail.loadingSignatures')}
+      class="flex flex-col gap-2"
+    >
       <SettingsRowsSkeleton count={1} leading="icon" control="none" />
       <Skeleton.Box radius="xl" class="h-44 w-full" />
     </Skeleton.Root>

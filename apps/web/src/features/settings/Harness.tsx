@@ -285,8 +285,8 @@ export function Harness(
                         </Show>
                       </div>
                       <p class="mt-1 text-sm text-ink-muted">
-                        Bring your own Cursor subscription to Macro. Manage Cursor
-                        Cloud sessions directly in the app.
+                        Bring your own Cursor subscription to Macro. Manage
+                        Cursor Cloud sessions directly in the app.
                       </p>
 
                       <Show

@@ -145,7 +145,10 @@ function ActivityList(props: {
               <CrmListEmpty
                 title={`No ${props.tab} match these filters`}
                 description="Clear your filters to see all CRM-linked items."
-                action={{ label: t('databaseEditor.clearFilters'), onClick: filters.clear }}
+                action={{
+                  label: t('databaseEditor.clearFilters'),
+                  onClick: filters.clear,
+                }}
               />
             }
           >

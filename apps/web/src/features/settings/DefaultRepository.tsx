@@ -62,7 +62,10 @@ export function DefaultRepository() {
           onChange={(id) => preferred.select(id === 'auto' ? undefined : id)}
         />
         <Show when={reachable.loading()}>
-          <Skeleton.Root label={t('settingsAgentManagement.repositoriesLoading')} class="mt-2">
+          <Skeleton.Root
+            label={t('settingsAgentManagement.repositoriesLoading')}
+            class="mt-2"
+          >
             <Skeleton.Line size="xs" width="1/3" />
           </Skeleton.Root>
         </Show>

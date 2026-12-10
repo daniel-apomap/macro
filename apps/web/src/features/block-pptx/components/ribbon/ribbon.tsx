@@ -4,7 +4,6 @@
  * ribbon. What each control does comes from `RibbonEnv`.
  */
 
-import { t } from '@app/lib/i18n';
 import {
   makePersistedState,
   type PersistenceStorage,

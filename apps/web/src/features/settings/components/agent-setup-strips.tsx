@@ -83,7 +83,9 @@ export function AgentSetupStrips(props: {
                 icon={<CursorIcon />}
                 title={t('settingsAgentManagement.connectCursor')}
                 actionLabel={t('settingsAgentManagement.connectCursor')}
-                description={t('settingsAgentManagement.cursorSetupDescription')}
+                description={t(
+                  'settingsAgentManagement.cursorSetupDescription'
+                )}
                 action={t('settingsAgentManagement.connect')}
                 onAction={props.onCursor}
               />

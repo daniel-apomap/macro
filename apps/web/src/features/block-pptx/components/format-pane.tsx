@@ -75,7 +75,11 @@ function FormatTabs(props: {
 }) {
   const options = createMemo(() => [
     { value: 'shape' as const, label: 'Fill & line', icon: PaintBucket },
-    { value: 'effects' as const, label: t('slideRibbon.effects'), icon: Sparkle },
+    {
+      value: 'effects' as const,
+      label: t('slideRibbon.effects'),
+      icon: Sparkle,
+    },
     { value: 'size' as const, label: 'Size & position', icon: FrameCorners },
     ...(props.pictures
       ? [{ value: 'picture' as const, label: 'Picture', icon: ImageIcon }]
@@ -469,7 +473,7 @@ export function FormatPane(props: {
                 ['slidesEditor.rightMargin', 2],
                 ['slidesEditor.topMargin', 1],
                 ['slidesEditor.bottomMargin', 3],
-                ] satisfies [TranslationKey, number][]
+              ] satisfies [TranslationKey, number][]
             }
           >
             {([label, index]) => (

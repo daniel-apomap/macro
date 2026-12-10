@@ -1,6 +1,6 @@
+import { t } from '@app/lib/i18n';
 import { Skeleton } from '@ui/components/Skeleton';
 import { For, type JSX, Show } from 'solid-js';
-import { t } from '@app/lib/i18n';
 
 // Matches SpreadsheetGrid at 100% zoom so the grid replaces this in place.
 // Kept free of engine and document imports so loading states elsewhere can

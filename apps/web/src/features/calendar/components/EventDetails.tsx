@@ -69,8 +69,8 @@ import {
   zoneReadsReaderClock,
 } from '../utils/recurrence';
 import { CALENDAR_TIME_FORMAT_OPTIONS } from '../utils/time-format';
-import { InvitationDeliveryWarning } from './invitation-delivery-warning';
 import { CalendarCallSummary, CallMark } from './call/CalendarCallPresentation';
+import { InvitationDeliveryWarning } from './invitation-delivery-warning';
 
 const ATTENDEE_RESPONSE = {
   accepted: {

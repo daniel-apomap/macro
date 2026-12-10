@@ -1,7 +1,6 @@
 import { PdfSkeleton } from './PdfSkeleton';
 import '../PdfViewer/pdf_viewer.css';
 
-import { t } from '@app/lib/i18n';
 import type { AnalyticsInterface } from '@app/lib/analytics/analytics';
 import { useAnalytics } from '@app/lib/analytics/analytics-context';
 import { recordDocumentPdfOpen } from '@app/observability/document-lifecycle';

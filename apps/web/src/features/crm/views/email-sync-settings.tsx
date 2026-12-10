@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { ToggleSwitch } from '@ui';
 import { Spinner } from '@ui/components/Spinner';
 import { Show } from 'solid-js';
@@ -7,7 +8,6 @@ import {
   SettingsSection,
 } from '../../settings/primitives';
 import { useIsTeamAdmin, useTeamCrmConfig } from './use-crm';
-import { t } from '@app/lib/i18n';
 
 function PersonalEmailsRow() {
   const isTeamAdmin = useIsTeamAdmin();
@@ -23,7 +23,11 @@ function PersonalEmailsRow() {
       }
     >
       <Show when={settings.update.isPending}>
-        <Spinner size="sm" label={t('formEditor.saving')} class="text-ink-muted" />
+        <Spinner
+          size="sm"
+          label={t('formEditor.saving')}
+          class="text-ink-muted"
+        />
       </Show>
       <ToggleSwitch
         size="md"

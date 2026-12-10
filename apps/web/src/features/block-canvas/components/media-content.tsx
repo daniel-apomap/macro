@@ -5,7 +5,10 @@ import { createEffect, createSignal, on, onCleanup, Show } from 'solid-js';
 
 export function CanvasMediaSkeleton() {
   return (
-    <Skeleton.Root label={t('workspaceEditors.canvasLoadingMedia')} class="size-full">
+    <Skeleton.Root
+      label={t('workspaceEditors.canvasLoadingMedia')}
+      class="size-full"
+    >
       <Skeleton.Box radius="sm" class="size-full" />
     </Skeleton.Root>
   );

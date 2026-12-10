@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { useChannelDirectory } from '@core/context/channels';
 import CaretLeftIcon from '@icon/system/regular/caret-left.svg';
@@ -30,7 +31,6 @@ import {
 } from './botForm';
 import { ChannelMultiSelect } from './ChannelMultiSelect';
 import { createBotAvatarUpload } from './createBotAvatarUpload';
-import { t } from '@app/lib/i18n';
 
 type Stage = 'form' | 'creating' | 'ready';
 

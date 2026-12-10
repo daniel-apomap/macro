@@ -3,8 +3,8 @@ import {
   ViewShell,
   ViewSidebar,
 } from '@app/components/view-shell';
-import { t } from '@app/lib/i18n';
 import { ConnectorsOutageBanner } from '@app/features/settings/connections/outage-banner';
+import { t } from '@app/lib/i18n';
 import { DragDropWrapper } from '@core/component/AI/component/DragDrop';
 import { ChatInputProvider } from '@core/component/AI/context';
 import { Skeleton } from '@ui';

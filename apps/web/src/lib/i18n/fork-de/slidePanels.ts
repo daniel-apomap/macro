@@ -195,7 +195,8 @@ export default {
   radarMarkers: 'Netz mit Datenpunkten',
   radarFilled: 'Gefülltes Netz',
   stockAndSurfaceChart: 'Kurs und Oberfläche',
-  stock: 'Kurs (Höchst-Tiefst-Geschlossen oder Eröffnung-Höchst-Tiefst-Geschlossen)',
+  stock:
+    'Kurs (Höchst-Tiefst-Geschlossen oder Eröffnung-Höchst-Tiefst-Geschlossen)',
   surface3d: '3D-Oberfläche',
   surfaceWireframe3d: '3D-Drahtmodell-Oberfläche',
   surfaceContour: 'Kontur',

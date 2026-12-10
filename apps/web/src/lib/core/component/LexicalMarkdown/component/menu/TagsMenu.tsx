@@ -439,7 +439,7 @@ export function TagsMenu(props: {
                         }
                       >
                         <div class="px-3 py-1 text-ink-extra-muted">
-                           {t('markdownControls.noTags')} 
+                          {t('markdownControls.noTags')}
                         </div>
                       </Show>
                     }

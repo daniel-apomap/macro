@@ -3,7 +3,6 @@ import {
   type TemplateContents,
 } from '@app/features/templates/core/contents';
 import type { TemplateDateSnapshot } from '@app/features/templates/core/dates';
-import { t } from '@app/lib/i18n';
 import type { TaskComposerDraft } from '@block-md/util/taskComposerStorage';
 import { thrownResultErrorHasCode } from '@core/util/result';
 import type { PropertyDefinitionDomain } from '@property/types';

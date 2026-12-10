@@ -1,5 +1,5 @@
-import { t } from '@app/lib/i18n';
 import type { TemplateContents } from '@app/features/templates/core/contents';
+import { t } from '@app/lib/i18n';
 import {
   createTaskComposerProperties,
   createTaskWithProperties,

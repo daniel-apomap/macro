@@ -15,8 +15,8 @@ import TreeStructure from '@icon/system/regular/tree-structure.svg';
 import { For } from 'solid-js';
 import { colorGroups, shortId } from '../../core/smartart';
 import type { SmartArtState } from '../../primitives/create-smart-art';
-import { ADD_SHAPE_CHOICES, colorGroupLabel } from './smartart-labels';
 import { MenuSub } from '../menu';
+import { ADD_SHAPE_CHOICES, colorGroupLabel } from './smartart-labels';
 
 export function SmartArtMenuItems(props: {
   smartArt: SmartArtState;

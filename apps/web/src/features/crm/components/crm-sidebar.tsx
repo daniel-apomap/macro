@@ -152,7 +152,11 @@ export function CrmSidebar(props: {
                   )}
                 </For>
                 <Show when={!props.lists.length && props.listsLoading}>
-                  <CrmListSkeleton label={t('workspaceProfiles.crmListsLoading')} count={2} panel />
+                  <CrmListSkeleton
+                    label={t('workspaceProfiles.crmListsLoading')}
+                    count={2}
+                    panel
+                  />
                 </Show>
                 <Show when={!props.lists.length && !props.listsLoading}>
                   <p class="px-3 pb-2 text-xs leading-5 text-ink-extra-muted">

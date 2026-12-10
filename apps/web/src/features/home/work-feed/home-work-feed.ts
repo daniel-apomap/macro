@@ -5,6 +5,7 @@ import {
   createSoupRowStore,
 } from '@app/features/soup';
 import { withEntityNotifications } from '@app/features/soup/entity-notifications';
+import { t } from '@app/lib/i18n';
 import { useGlobalNotificationSource } from '@components/app/GlobalAppState';
 import type { EntityData, WithNotification } from '@entity';
 import { revalidateNotificationReaders } from '@queries/notification/revalidation';
@@ -36,7 +37,6 @@ import type { HomeViewState } from '../types';
 import { type WorkFeedScope, workFeedEntityKey } from './core/work-feed';
 import { homeWorkFeedPageState, homeWorkFeedScope } from './home-scope';
 import { createWorkFeed } from './primitives/work-feed';
-import { t } from '@app/lib/i18n';
 
 /** Scope sent when the type filters leave nothing to show; never fetched. */
 const EMPTY_SCOPE: WorkFeedScope = {

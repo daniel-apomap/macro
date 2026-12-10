@@ -26,8 +26,8 @@ import {
   selectionLayoutCommand,
   selectionLayoutInfo,
 } from '../../core/selection-layout';
-import { CANVAS_TOOLS } from './canvas-tools';
 import { richTextAlign } from '../../core/text-codec';
+import { CANVAS_TOOLS } from './canvas-tools';
 import { useCanvasView } from './canvas-view-parts';
 
 const ITEM_LABELS = {

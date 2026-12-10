@@ -1,5 +1,4 @@
 import type { DownloadSource } from '@core/util/createFileDownload';
-import { getWebOrigin } from '@core/util/webOrigin';
 import type { CallRecord } from '@service-call/client';
 import { fetchPresignedBlobWithProgress } from '@service-storage/util/fetchPresigned';
 import { fileExtension } from '@service-storage/util/filename';

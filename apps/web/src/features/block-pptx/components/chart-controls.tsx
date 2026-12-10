@@ -154,8 +154,16 @@ export const CHART_TYPE_CHOICES: ChartChoiceGroup<ChartChoice>[] = [
         label: 'slidePanels.stock',
       },
       { kind: 'surface', style: '3d', label: 'slidePanels.surface3d' },
-      { kind: 'surface', style: 'wireframe3d', label: 'slidePanels.surfaceWireframe3d' },
-      { kind: 'surface', style: 'contour', label: 'slidePanels.surfaceContour' },
+      {
+        kind: 'surface',
+        style: 'wireframe3d',
+        label: 'slidePanels.surfaceWireframe3d',
+      },
+      {
+        kind: 'surface',
+        style: 'contour',
+        label: 'slidePanels.surfaceContour',
+      },
       {
         kind: 'surface',
         style: 'wireframeContour',

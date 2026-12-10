@@ -22,7 +22,8 @@ export function CanvasArtifactView(
     onEdit?: () => void;
   }
 ) {
-  const title = () => props.item.geometry.title || t('workspaceEditors.canvasArtifact');
+  const title = () =>
+    props.item.geometry.title || t('workspaceEditors.canvasArtifact');
   const live = () =>
     props.active ||
     props.alwaysLive ||

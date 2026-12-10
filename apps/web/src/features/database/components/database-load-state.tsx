@@ -41,7 +41,9 @@ export function TableSkeleton(props: { toolbar?: boolean }) {
 
 /** A board view's lanes before its cards arrive. */
 export function BoardSkeleton() {
-  return <Skeleton.Board label={t('databaseEditor.loadingBoard')} class="flex-1" />;
+  return (
+    <Skeleton.Board label={t('databaseEditor.loadingBoard')} class="flex-1" />
+  );
 }
 
 /** The records area in the shape of the view that will draw it. */

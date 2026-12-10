@@ -1,10 +1,10 @@
-import { t } from '@app/lib/i18n';
 import {
   ListFilterDropdown,
   ListGroupDropdown,
   ListSortDropdown,
 } from '@app/components/view-shell/ListDropdowns';
 import { MobileFilterDrawer } from '@app/components/view-shell/MobileFilterDrawer';
+import { t } from '@app/lib/i18n';
 import { HeaderActionGroup } from '@components/app/HeaderActionGroup';
 import { MobileDrawer } from '@components/app/mobile/MobileDrawer';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
@@ -49,7 +49,10 @@ export function ActivityControls(props: {
           onClear={props.filters.clear}
         >
           <MobileDrawer.Label class="pt-4">Sort</MobileDrawer.Label>
-          <MobileDrawer.Section role="radiogroup" aria-label={t('viewMenus.sort')}>
+          <MobileDrawer.Section
+            role="radiogroup"
+            aria-label={t('viewMenus.sort')}
+          >
             <For each={SORT_OPTIONS}>
               {(option) => (
                 <MobileFilterDrawer.Option

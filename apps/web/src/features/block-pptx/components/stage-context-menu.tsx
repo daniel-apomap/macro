@@ -146,7 +146,10 @@ function GridAndGuides(props: {
   readonly: boolean;
 }) {
   return (
-    <MenuSub text={t('slidesEditor.gridAndGuides')} icon={<GridFour class="size-4" />} >
+    <MenuSub
+      text={t('slidesEditor.gridAndGuides')}
+      icon={<GridFour class="size-4" />}
+    >
       <MenuItem
         text={t('slidesEditor.guides')}
         icon={props.actions.shown ? CheckIcon : NoIcon}
@@ -629,7 +632,11 @@ export function StageMenuItems(props: {
         <Match when={props.target.kind === 'table'}>
           <ClipboardItems a={a()} />
           <MenuSeparator />
-          <MenuSub text={t('slidesEditor.insert')} icon={<Plus class="size-4" />} disabled={ro()} >
+          <MenuSub
+            text={t('slidesEditor.insert')}
+            icon={<Plus class="size-4" />}
+            disabled={ro()}
+          >
             <MenuItem
               text={t('slidesEditor.insertRowsAbove')}
               icon={Rows}
@@ -677,8 +684,14 @@ export function StageMenuItems(props: {
               onClick={() => fireAndForget(c().deleteTable(), 'pptx-editor')}
             />
           </MenuSub>
-          <MenuSub text={t('slideRibbon.select')} icon={<TableIcon class="size-4" />}>
-            <MenuItem text={t('slidesEditor.selectRow')} onClick={() => a().selectRows?.()} />
+          <MenuSub
+            text={t('slideRibbon.select')}
+            icon={<TableIcon class="size-4" />}
+          >
+            <MenuItem
+              text={t('slidesEditor.selectRow')}
+              onClick={() => a().selectRows?.()}
+            />
             <MenuItem
               text={t('slidesEditor.selectRow')}
               onClick={() => a().selectRows?.()}
