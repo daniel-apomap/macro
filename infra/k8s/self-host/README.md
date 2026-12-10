@@ -19,7 +19,7 @@ overlay pins private registry digests and replica counts.
    needs explicit allows, including DNS.
 2. **Databases.** One managed PostgreSQL instance with two databases:
    MacroDB and a separate Better Auth database. As the MacroDB owner run
-   `sqlx migrate run --source crates/macro_db_client/migrations` (sqlx-cli
+   `sqlx migrate run --source crates/macro_db/macro_db_client/migrations` (sqlx-cli
    0.8.6). Run `node main.mjs migrate` from the `workspace-auth` image once
    against the Better Auth database. Use `sslmode=verify-full` with the CA
    mounted from the `workspace-ca` ConfigMap (`ca.crt`) everywhere.

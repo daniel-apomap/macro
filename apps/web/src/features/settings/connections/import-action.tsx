@@ -96,7 +96,7 @@ function OfferedImport(props: {
         }}
       />
       <Show when={opened()}>
-        <Suspense>
+        <Suspense fallback={null}>
           <ConnectorImportDialogHost
             config={{
               ...props.source.config,

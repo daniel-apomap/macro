@@ -5,7 +5,7 @@
  */
 
 import { type TranslationKey, t } from '@app/lib/i18n';
-import type { TextDirection } from '@core/pptx-engine/types';
+import type { TextDirection, TextDirectionName } from '@core/pptx-engine/types';
 import { For, Match, Switch } from 'solid-js';
 import { TEXT_DIRECTIONS } from '../../core/text-direction';
 import { PopoverItem, RibbonPopover } from './controls';
@@ -104,7 +104,7 @@ export function TextDirectionIcon(props: {
 
 /** The Text Direction dropdown. */
 export function TextDirectionMenu(props: {
-  current: TextDirection;
+  current: TextDirectionName;
   disabled?: boolean;
   testId: string;
   onPick: (direction: TextDirection) => void;
@@ -119,7 +119,7 @@ export function TextDirectionMenu(props: {
       testId={props.testId}
     >
       {(close) => (
-        <div class="flex min-w-52 max-w-[22rem] flex-col">
+        <div class="flex min-min-w-52 max-w-[22rem] flex-col">
           <For each={TEXT_DIRECTIONS}>
             {(d) => (
               <PopoverItem

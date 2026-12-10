@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import EmptyStateEmailGraphic from '@design/empty-state-email.svg';
 import type { CrmCompanyEntity } from '@entity';
 import { Tabs } from '@ui';
@@ -44,7 +45,7 @@ export function CompanyEmailsSection(props: { company?: CrmCompanyEntity }) {
       search={search()}
       onSearchChange={setSearch}
       createAction={{
-        label: 'New email',
+        label: t('mobile.newEmail'),
         disabled: props.company?.emailSync === false,
         onClick: () => crm.openEmailComposer(),
       }}
@@ -101,7 +102,7 @@ export function CompanyEmailsSection(props: { company?: CrmCompanyEntity }) {
               props.company?.emailSync === false
                 ? undefined
                 : {
-                    label: 'New email',
+                    label: t('mobile.newEmail'),
                     onClick: () => crm.openEmailComposer(),
                   }
             }

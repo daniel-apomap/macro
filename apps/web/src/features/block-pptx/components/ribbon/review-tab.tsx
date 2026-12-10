@@ -9,7 +9,6 @@ import ArrowLeft from '@icon/system/regular/arrow-left.svg';
 import ArrowRight from '@icon/system/regular/arrow-right.svg';
 import ChatText from '@icon/system/regular/chat-text.svg';
 import Chats from '@icon/system/regular/chats.svg';
-import CheckIcon from '@icon/system/regular/check.svg';
 import TextAUnderline from '@icon/system/regular/text-a-underline.svg';
 import Trash from '@icon/system/regular/trash.svg';
 import { Show } from 'solid-js';
@@ -18,6 +17,7 @@ import {
   PopoverItem,
   RibbonGroup,
   RibbonPopover,
+  RibbonSplitButton,
   RibbonTextButton,
 } from './controls';
 import { useRibbon } from './ribbon';
@@ -41,28 +41,31 @@ export function ReviewTab() {
           <>
             <RibbonGroup label={t('slideRibbon.proofing')}>
               <RibbonTextButton
+                large
                 aria-label={t('slideRibbon.spelling')}
                 tooltip={t('slideRibbon.spellingShortcut')}
                 disabled={ro()}
                 data-testid="pptx-review-spelling"
                 onClick={() => review().spelling()}
               >
-                <TextAUnderline />
+                <TextAUnderline class="size-4" />
                 {t('slideRibbon.spelling')}
               </RibbonTextButton>
             </RibbonGroup>
             <RibbonGroup label={t('slidesEditor.comments')}>
               <RibbonTextButton
+                large
                 aria-label={t('slidesEditor.newComment')}
                 tooltip={t('slidesEditor.newCommentShortcut')}
                 disabled={ro()}
                 data-testid="pptx-review-new-comment"
                 onClick={() => c().newComment()}
               >
-                <ChatText />
+                <ChatText class="size-4" />
                 {t('slidesEditor.newComment')}
               </RibbonTextButton>
               <RibbonPopover
+                large
                 label={t('slideRibbon.delete')}
                 text={t('slideRibbon.delete')}
                 icon={<Trash class="size-4" />}
@@ -70,7 +73,7 @@ export function ReviewTab() {
                 testId="pptx-review-delete"
               >
                 {(close) => (
-                  <div class="flex min-w-72 max-w-[22rem] flex-col">
+                  <div class="flex min-min-w-72 max-w-[22rem] flex-col">
                     <PopoverItem
                       label={t('slideRibbon.delete')}
                       testId="pptx-review-delete-comment"
@@ -104,52 +107,42 @@ export function ReviewTab() {
                 )}
               </RibbonPopover>
               <RibbonTextButton
+                large
                 aria-label={t('slideRibbon.previous')}
                 tooltip={t('slideRibbon.previousComment')}
                 disabled={c().count() === 0}
                 data-testid="pptx-review-previous"
                 onClick={() => c().previous()}
               >
-                <ArrowLeft />
+                <ArrowLeft class="size-4" />
                 {t('slideRibbon.previous')}
               </RibbonTextButton>
               <RibbonTextButton
+                large
                 aria-label={t('slidesEditor.next')}
                 tooltip={t('slideRibbon.nextComment')}
                 disabled={c().count() === 0}
                 data-testid="pptx-review-next"
                 onClick={() => c().next()}
               >
-                <ArrowRight />
+                <ArrowRight class="size-4" />
                 {t('slidesEditor.next')}
               </RibbonTextButton>
-              <RibbonTextButton
-                aria-label={t('slideRibbon.showComments')}
+              <RibbonSplitButton
+                label={t('slideRibbon.showComments')}
+                icon={<Chats />}
                 tooltip={t('slideRibbon.showCommentsPane')}
-                aria-pressed={c().paneOpen()}
-                data-testid="pptx-review-show-comments"
+                pressed={c().paneOpen()}
+                testId="pptx-review-show-comments"
                 onClick={() => c().togglePane()}
-              >
-                <Chats />
-                {t('slideRibbon.showComments')}
-              </RibbonTextButton>
-              <RibbonPopover
-                label={t('slideRibbon.commentDisplay')}
-                icon={
-                  <span class="sr-only">{t('slideRibbon.commentDisplay')}</span>
-                }
-                testId="pptx-review-show-menu"
-                placement="bottom-end"
+                menuLabel="Show Comments options"
+                menuTestId="pptx-review-show-menu"
               >
                 {(close) => (
-                  <div class="flex w-48 flex-col">
+                  <div class="flex min-w-48 flex-col">
                     <PopoverItem
                       label={t('slideRibbon.commentsPane')}
-                      icon={
-                        c().paneOpen() ? (
-                          <CheckIcon class="size-3.5" />
-                        ) : undefined
-                      }
+                      checkbox
                       active={c().paneOpen()}
                       onClick={() => {
                         close();
@@ -159,11 +152,7 @@ export function ReviewTab() {
                     <PopoverItem
                       label={t('slideRibbon.showMarkup')}
                       testId="pptx-review-show-markup"
-                      icon={
-                        c().markup() ? (
-                          <CheckIcon class="size-3.5" />
-                        ) : undefined
-                      }
+                      checkbox
                       active={c().markup()}
                       onClick={() => {
                         close();
@@ -172,7 +161,7 @@ export function ReviewTab() {
                     />
                   </div>
                 )}
-              </RibbonPopover>
+              </RibbonSplitButton>
             </RibbonGroup>
           </>
         );

@@ -264,9 +264,9 @@ export type CalendarEventSearchScope = 'own' | 'shared_with_you';
 /**
  * Timed or all-day span of a calendar event.
  *
- * Deliberately a local mirror of `models_soup::calendar_event::SoupCalendarEventTime`
+ * Deliberately a local mirror of `soup_types::calendar_event::SoupCalendarEventTime`
  * rather than a reuse of it: this module needs both `ToSchema` (OpenAPI) and
- * `JsonSchema` (AI tool schemas), and `models_soup` carries no schemars
+ * `JsonSchema` (AI tool schemas), and `soup_types` carries no schemars
  * dependency. The wire shape is identical and must stay that way, so a
  * client can decode a search row and a soup row with one mapping.
  *
@@ -873,6 +873,10 @@ export type CrmCompanySearchResponseItem = {
      */
     createdAt: string;
     /**
+     * Custom static image id, absent for an automatic logo.
+     */
+    customLogoFileId?: string | null;
+    /**
      * Display description from the primary domain's directory entry.
      */
     description?: string | null;
@@ -884,6 +888,10 @@ export type CrmCompanySearchResponseItem = {
      * Whether the company is hidden from CRM listings.
      */
     hidden: boolean;
+    /**
+     * Effective logo URL: custom static image, otherwise the primary domain logo.
+     */
+    iconUrl?: string | null;
     /**
      * The id of the company.
      */

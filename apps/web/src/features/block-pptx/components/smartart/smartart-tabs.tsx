@@ -136,6 +136,7 @@ export function SmartArtDesignTab(props: { smartArt: SmartArtState }) {
     <>
       <RibbonGroup label={t('slidePanels.createGraphic')}>
         <RibbonPopover
+          large
           label={t('slidePanels.addShape')}
           text={t('slidePanels.addShape')}
           icon={<PlusSquare class="size-3.5" />}
@@ -143,12 +144,13 @@ export function SmartArtDesignTab(props: { smartArt: SmartArtState }) {
           testId="pptx-smartart-add-shape"
         >
           {(close) => (
-            <div class="flex min-w-44 max-w-64 flex-col">
+            <div class="flex min-min-min-w-44 max-w-64 max-w-64 flex-col">
               <AddShapeItems smartArt={s()} close={close} />
             </div>
           )}
         </RibbonPopover>
         <RibbonTextButton
+          large
           aria-label={t('slidePanels.textPane')}
           tooltip={t('slidePanels.toggleTextPane')}
           aria-pressed={s().pane.open()}
@@ -156,7 +158,7 @@ export function SmartArtDesignTab(props: { smartArt: SmartArtState }) {
           data-testid="pptx-smartart-text-pane"
           onClick={() => s().pane.toggle()}
         >
-          <SidebarSimple />
+          <SidebarSimple class="size-4" />
           {t('slidePanels.textPane')}
         </RibbonTextButton>
         <RibbonButton
@@ -198,6 +200,7 @@ export function SmartArtDesignTab(props: { smartArt: SmartArtState }) {
       </RibbonGroup>
       <RibbonGroup label={t('slidesEditor.layouts')}>
         <RibbonPopover
+          large
           label={t('slidesEditor.layouts')}
           text={outline()?.layout.name ?? t('slidesEditor.layouts')}
           icon={<TreeStructure class="size-3.5" />}
@@ -237,6 +240,7 @@ export function SmartArtDesignTab(props: { smartArt: SmartArtState }) {
       </RibbonGroup>
       <RibbonGroup label={t('slidePanels.smartArtStyles')}>
         <RibbonPopover
+          large
           label={t('slidePanels.changeColors')}
           text={t('slidePanels.changeColors')}
           icon={<Palette class="size-3.5" />}
@@ -262,6 +266,7 @@ export function SmartArtDesignTab(props: { smartArt: SmartArtState }) {
           )}
         </RibbonPopover>
         <RibbonPopover
+          large
           label={t('slidePanels.smartArtStyles')}
           text={outline()?.styleName ?? t('slidePanels.styles')}
           icon={<Shapes class="size-3.5" />}
@@ -306,23 +311,25 @@ export function SmartArtDesignTab(props: { smartArt: SmartArtState }) {
       </RibbonGroup>
       <RibbonGroup label={t('slidesEditor.reset')}>
         <RibbonTextButton
+          large
           aria-label={t('slidePanels.resetGraphic')}
           tooltip={t('slidePanels.resetGraphicHelp')}
           data-testid="pptx-smartart-reset"
           disabled={!supported()}
           onClick={() => fireAndForget(s().reset(), 'pptx-editor')}
         >
-          <ArrowCounterClockwise />
+          <ArrowCounterClockwise class="size-4" />
           {t('slidePanels.resetGraphic')}
         </RibbonTextButton>
         <RibbonPopover
+          large
           label={t('slidePanels.convert')}
           text={t('slidePanels.convert')}
           icon={<Swap class="size-3.5" />}
           testId="pptx-smartart-convert"
         >
           {(close) => (
-            <div class="flex min-w-44 max-w-64 flex-col">
+            <div class="flex min-min-min-w-44 max-w-64 max-w-64 flex-col">
               <PopoverItem
                 label={t('slidePanels.convertToText')}
                 testId="pptx-smartart-convert-text"

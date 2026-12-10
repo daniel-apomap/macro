@@ -22,10 +22,11 @@ import { For, type JSX, Show } from 'solid-js';
 import { EFFECTS, effectInfo, effectLabel } from '../../core/animation-catalog';
 import {
   NumberField,
+  PopoverItem,
   PopoverLabel,
-  RibbonButton,
   RibbonGroup,
   RibbonPopover,
+  RibbonStack,
   RibbonTextButton,
 } from './controls';
 import { useRibbon } from './ribbon';
@@ -192,7 +193,7 @@ function Gallery(props: {
   const groups = ['entrance', 'emphasis', 'exit', 'path'] as const;
   return (
     <div
-      class="flex max-h-[70vh] w-[34rem] flex-col gap-2 overflow-y-auto"
+      class="flex max-h-[70vh] w-[34rem] max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-auto"
       data-testid={props.testId}
     >
       <Show when={props.showNone}>
@@ -280,18 +281,20 @@ export function AnimationsTab() {
     <>
       <RibbonGroup label={t('slidesEditor.preview')}>
         <RibbonTextButton
+          large
           aria-label={t('slidesEditor.preview')}
           tooltip={t('slideRibbon.previewAnimations')}
           data-testid="pptx-animation-preview"
           disabled={!env.slide()?.animations?.length}
           onClick={anim.preview}
         >
-          <Play />
+          <Play class="size-4" />
           {t('slidesEditor.preview')}
         </RibbonTextButton>
       </RibbonGroup>
       <RibbonGroup label={t('slideRibbon.animation')}>
         <RibbonPopover
+          large
           label={t('slideRibbon.animationStyles')}
           text={
             current()
@@ -301,6 +304,8 @@ export function AnimationsTab() {
           icon={<AnimationIcon class={current()?.class ?? 'entrance'} />}
           disabled={ro() || !hasTarget()}
           testId="pptx-animation-gallery"
+          // The gallery keeps its columns; the row menus' width cap is not for it.
+          class="max-w-[calc(100vw-1rem)]"
         >
           {(close) => (
             <Gallery
@@ -318,29 +323,28 @@ export function AnimationsTab() {
           )}
         </RibbonPopover>
         <RibbonPopover
+          large
           label={t('slidesEditor.effectOptions')}
           text={t('slideRibbon.effectOptions')}
-          icon={<Sliders />}
+          icon={<Sliders class="size-4" />}
           disabled={ro() || !current() || (!info()?.options && !textShape())}
           testId="pptx-animation-options"
         >
           {(close) => (
-            <div class="flex w-56 flex-col">
+            <div class="flex min-w-56 flex-col">
               <Show when={info()?.options}>
                 {(options) => (
                   <>
                     <PopoverLabel>{t('slideRibbon.direction')}</PopoverLabel>
                     <For each={options()}>
                       {(o) => (
-                        <button
-                          type="button"
-                          class="rounded-md px-2 py-1.5 text-left text-ink text-xs hover:bg-ink/5"
-                          classList={{
-                            'bg-accent-bg text-accent':
-                              (current()?.direction ?? options()[0].value) ===
-                              o.value,
-                          }}
-                          data-testid={`pptx-animation-option-${o.value}`}
+                        <PopoverItem
+                          label={optionLabel(current()?.effect, o.value, o.label)}
+                          active={
+                            (current()?.direction ?? options()[0].value) ===
+                            o.value
+                          }
+                          testId={`pptx-animation-option-${o.value}`}
                           onClick={() => {
                             close();
                             fireAndForget(
@@ -350,9 +354,7 @@ export function AnimationsTab() {
                               'pptx-editor'
                             );
                           }}
-                        >
-                          {optionLabel(current()?.effect, o.value, o.label)}
-                        </button>
+                        />
                       )}
                     </For>
                   </>
@@ -362,10 +364,9 @@ export function AnimationsTab() {
                 {(shape) => (
                   <>
                     <PopoverLabel>{t('slideRibbon.sequence')}</PopoverLabel>
-                    <button
-                      type="button"
-                      class="rounded-md px-2 py-1.5 text-left text-ink text-xs hover:bg-ink/5"
-                      data-testid="pptx-animation-sequence-object"
+                    <PopoverItem
+                      label={t('slideRibbon.asOneObject')}
+                      testId="pptx-animation-sequence-object"
                       onClick={() => {
                         close();
                         fireAndForget(
@@ -373,13 +374,10 @@ export function AnimationsTab() {
                           'pptx-editor'
                         );
                       }}
-                    >
-                      {t('slideRibbon.asOneObject')}
-                    </button>
-                    <button
-                      type="button"
-                      class="rounded-md px-2 py-1.5 text-left text-ink text-xs hover:bg-ink/5"
-                      data-testid="pptx-animation-sequence-paragraph"
+                    />
+                    <PopoverItem
+                      label={t('slideRibbon.byParagraph')}
+                      testId="pptx-animation-sequence-paragraph"
                       onClick={() => {
                         close();
                         fireAndForget(
@@ -387,9 +385,7 @@ export function AnimationsTab() {
                           'pptx-editor'
                         );
                       }}
-                    >
-                      {t('slideRibbon.byParagraph')}
-                    </button>
+                    />
                   </>
                 )}
               </Show>
@@ -399,11 +395,14 @@ export function AnimationsTab() {
       </RibbonGroup>
       <RibbonGroup label={t('slideRibbon.advancedAnimation')}>
         <RibbonPopover
+          large
           label={t('slideRibbon.addAnimation')}
           text={t('slideRibbon.addAnimation')}
-          icon={<Plus />}
+          icon={<Plus class="size-4" />}
           disabled={ro() || !hasTarget()}
           testId="pptx-animation-add"
+          // The gallery keeps its columns; the row menus' width cap is not for it.
+          class="max-w-[calc(100vw-1rem)]"
         >
           {(close) => (
             <Gallery
@@ -416,117 +415,133 @@ export function AnimationsTab() {
             />
           )}
         </RibbonPopover>
-        <RibbonTextButton
-          aria-label={t('slideRibbon.animationPane')}
-          variant={anim.pane() ? 'primary' : 'ghost'}
-          aria-pressed={anim.pane()}
-          data-testid="pptx-animation-pane-toggle"
-          onClick={anim.togglePane}
-        >
-          <ListNumbers />
-          {t('slideRibbon.animationPane')}
-        </RibbonTextButton>
+        <RibbonStack>
+          <RibbonTextButton
+            aria-label={t('slideRibbon.animationPane')}
+            aria-pressed={anim.pane()}
+            data-testid="pptx-animation-pane-toggle"
+            onClick={anim.togglePane}
+          >
+            <ListNumbers class="size-4" />
+            {t('slideRibbon.animationPane')}
+          </RibbonTextButton>
+        </RibbonStack>
       </RibbonGroup>
       <RibbonGroup label={t('slidesEditor.timing')}>
-        <label class="flex items-center gap-1 text-ink-muted text-xs">
-          {t('slideRibbon.animationStart')}
-          <select
-            class="h-7 rounded-md border border-edge-muted bg-input px-1 text-ink text-xs"
-            data-testid="pptx-animation-start"
-            disabled={ro() || !current()}
-            value={current()?.start ?? 'onClick'}
-            onChange={(e) =>
+        <RibbonStack>
+          <label class="flex items-center gap-1 text-ink-muted text-xs">
+            <span class="w-14">Start</span>
+            <select
+              class="h-7 rounded-md border border-edge-muted bg-input px-1 text-ink text-xs"
+              data-testid="pptx-animation-start"
+              disabled={ro() || !current()}
+              value={current()?.start ?? 'onClick'}
+              onChange={(e) =>
+                fireAndForget(
+                  c.updateAnimations(indexes(), {
+                    start: e.currentTarget.value as AnimationStart,
+                  }),
+                  'pptx-editor'
+                )
+              }
+            >
+              <For each={Object.entries(START_LABELS)}>
+                {([value, key]) => <option value={value}>{t(key)}</option>}
+              </For>
+            </select>
+          </label>
+          <div class="flex items-center gap-1 text-ink-muted text-xs">
+            <span class="w-14" aria-hidden="true">
+              {t('slidesEditor.duration')}
+            </span>
+            <NumberField
+              label={t('slidesEditor.duration')}
+              unit="s"
+              value={current() ? current()!.durationMs / 1000 : undefined}
+              min={0.01}
+              max={59}
+              step={0.25}
+              precision={2}
+              width="4.5rem"
+              disabled={ro() || !current() || current()!.durationMs === 0}
+              testId="pptx-animation-duration"
+              onCommit={(v) =>
+                fireAndForget(
+                  c.updateAnimations(indexes(), {
+                    durationMs: Math.round(v * 1000),
+                  }),
+                  'pptx-editor'
+                )
+              }
+            />
+          </div>
+          <div class="flex items-center gap-1 text-ink-muted text-xs">
+            <span class="w-14" aria-hidden="true">
+              {t('slideRibbon.delay')}
+            </span>
+            <NumberField
+              label={t('slideRibbon.delay')}
+              unit="s"
+              value={current() ? current()!.delayMs / 1000 : undefined}
+              min={0}
+              max={59}
+              step={0.25}
+              precision={2}
+              width="4.5rem"
+              disabled={ro() || !current()}
+              testId="pptx-animation-delay"
+              onCommit={(v) =>
+                fireAndForget(
+                  c.updateAnimations(indexes(), {
+                    delayMs: Math.round(v * 1000),
+                  }),
+                  'pptx-editor'
+                )
+              }
+            />
+          </div>
+        </RibbonStack>
+        <RibbonStack>
+          <span class="px-1.5 text-ink-muted text-xs">Reorder Animation</span>
+          <RibbonTextButton
+            aria-label={t('slideRibbon.moveEarlier')}
+            tooltip={t('slideRibbon.moveEarlier')}
+            data-testid="pptx-animation-earlier"
+            disabled={ro() || (anim.current() ?? 0) === 0}
+            onClick={() => {
+              const i = anim.current();
+              if (i === undefined) return;
               fireAndForget(
-                c.updateAnimations(indexes(), {
-                  start: e.currentTarget.value as AnimationStart,
-                }),
+                c.moveAnimation(i, -1).then(() => anim.pick(i - 1)),
                 'pptx-editor'
-              )
-            }
+              );
+            }}
           >
-            <For each={Object.entries(START_LABELS)}>
-              {([value, key]) => <option value={value}>{t(key)}</option>}
-            </For>
-          </select>
-        </label>
-        <span class="text-ink-muted text-xs">{t('slidesEditor.duration')}</span>
-        <NumberField
-          label={t('slidesEditor.duration')}
-          unit="s"
-          value={current() ? current()!.durationMs / 1000 : undefined}
-          min={0.01}
-          max={59}
-          step={0.25}
-          precision={2}
-          width="4.5rem"
-          disabled={ro() || !current() || current()!.durationMs === 0}
-          testId="pptx-animation-duration"
-          onCommit={(v) =>
-            fireAndForget(
-              c.updateAnimations(indexes(), {
-                durationMs: Math.round(v * 1000),
-              }),
-              'pptx-editor'
-            )
-          }
-        />
-        <span class="text-ink-muted text-xs">{t('slideRibbon.delay')}</span>
-        <NumberField
-          label={t('slideRibbon.delay')}
-          unit="s"
-          value={current() ? current()!.delayMs / 1000 : undefined}
-          min={0}
-          max={59}
-          step={0.25}
-          precision={2}
-          width="4.5rem"
-          disabled={ro() || !current()}
-          testId="pptx-animation-delay"
-          onCommit={(v) =>
-            fireAndForget(
-              c.updateAnimations(indexes(), {
-                delayMs: Math.round(v * 1000),
-              }),
-              'pptx-editor'
-            )
-          }
-        />
-        <RibbonButton
-          aria-label={t('slideRibbon.moveEarlier')}
-          tooltip={t('slideRibbon.moveEarlier')}
-          data-testid="pptx-animation-earlier"
-          disabled={ro() || (anim.current() ?? 0) === 0}
-          onClick={() => {
-            const i = anim.current();
-            if (i === undefined) return;
-            fireAndForget(
-              c.moveAnimation(i, -1).then(() => anim.pick(i - 1)),
-              'pptx-editor'
-            );
-          }}
-        >
-          <ArrowUp />
-        </RibbonButton>
-        <RibbonButton
-          aria-label={t('slideRibbon.moveLater')}
-          tooltip={t('slideRibbon.moveLater')}
-          data-testid="pptx-animation-later"
-          disabled={
-            ro() ||
-            anim.current() === undefined ||
-            anim.current()! >= (env.slide()?.animations?.length ?? 0) - 1
-          }
-          onClick={() => {
-            const i = anim.current();
-            if (i === undefined) return;
-            fireAndForget(
-              c.moveAnimation(i, 1).then(() => anim.pick(i + 1)),
-              'pptx-editor'
-            );
-          }}
-        >
-          <ArrowDown />
-        </RibbonButton>
+            <ArrowUp />
+            {t('slideRibbon.moveEarlier')}
+          </RibbonTextButton>
+          <RibbonTextButton
+            aria-label={t('slideRibbon.moveLater')}
+            tooltip={t('slideRibbon.moveLater')}
+            data-testid="pptx-animation-later"
+            disabled={
+              ro() ||
+              anim.current() === undefined ||
+              anim.current()! >= (env.slide()?.animations?.length ?? 0) - 1
+            }
+            onClick={() => {
+              const i = anim.current();
+              if (i === undefined) return;
+              fireAndForget(
+                c.moveAnimation(i, 1).then(() => anim.pick(i + 1)),
+                'pptx-editor'
+              );
+            }}
+          >
+            <ArrowDown />
+            {t('slideRibbon.moveLater')}
+          </RibbonTextButton>
+        </RibbonStack>
       </RibbonGroup>
     </>
   );

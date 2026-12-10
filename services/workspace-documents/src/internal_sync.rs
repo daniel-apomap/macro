@@ -11,8 +11,8 @@ use axum::{
     routing::{delete, get, post},
 };
 use bebop::{Record, SubRecord};
-use entity_access::domain::models::ViewAccessLevel;
-use model::sync_service::{DocumentMetadata, PeerWithUserId, SyncServiceVersionID};
+use entity_access_core::models::ViewAccessLevel;
+use shared_types::sync_service::{DocumentMetadata, PeerWithUserId, SyncServiceVersionID};
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 use sync_service_bebop_schema::InitializeFromSnapshotRequest;

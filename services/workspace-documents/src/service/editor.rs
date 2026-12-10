@@ -2,13 +2,13 @@
 //! grants use a different issuer and claims, and never enter this path.
 
 use anyhow::ensure;
-use entity_access::domain::models::{
+use entity_access_core::models::{
     AccessError, EntityAccessReceipt, EntityPermission, EntityType, RequiredPermission,
     ViewAccessLevel,
 };
 use macro_auth::middleware::decode_jwt::MacroAccessToken;
 use macro_sync_service_jwt::session::SessionKind;
-use models_permissions::share_permission::access_level::AccessLevel;
+use permissions_types::share_permission::access_level::AccessLevel;
 use reqwest::header::HeaderValue;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

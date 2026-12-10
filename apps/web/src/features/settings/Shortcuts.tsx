@@ -1,7 +1,7 @@
 import { inEnglish, t } from '@app/lib/i18n';
 import type shortcutMessages from '@app/lib/i18n/locales/en/settings-shortcuts';
 import { IS_MAC } from '@core/constant/isMac';
-import { isDesktopPlatform } from '@core/util/platform';
+import { desktopTabsSupported, isDesktopPlatform } from '@core/util/platform';
 import { cn, Hotkey } from '@ui';
 import { createMemo, createSignal, For, Index, type JSX, Show } from 'solid-js';
 import { SettingsPage, SettingsSection, SettingsSurface } from './primitives';
@@ -1016,26 +1016,36 @@ const shortcutSections: ShortcutSection[] = [
         codes: ['Digit1'],
         descriptionKey: 'settingsShortcuts.goToTab',
       },
-      ...(IS_MAC
+      ...(IS_MAC || desktopTabsSupported()
         ? [
             {
-              keys: ['ctrl+tab'],
+              keys: [`${cmdOrCtrl}+t`],
+              codes: [CmdOrCtrl, 'KeyT'],
+              descriptionKey: 'settingsShortcuts.newWindowTab' as const,
+            },
+            {
+              keys: [`${cmdOrCtrl}+w`],
+              codes: [CmdOrCtrl, 'KeyW'],
+              descriptionKey: 'settingsShortcuts.closeWindowTab' as const,
+            },
+            {
+              keys: [IS_MAC ? 'ctrl+tab' : 'cmd+tab'],
               codes: ['ControlLeft', 'Tab'],
               descriptionKey: 'settingsShortcuts.nextWindowTab' as const,
             },
             {
               keys: ['opt+cmd+arrowright'],
-              codes: ['AltLeft', 'MetaLeft', 'ArrowRight'],
+              codes: ['AltLeft', CmdOrCtrl, 'ArrowRight'],
               descriptionKey: 'settingsShortcuts.nextWindowTab' as const,
             },
             {
               keys: ['opt+cmd+arrowleft'],
-              codes: ['AltLeft', 'MetaLeft', 'ArrowLeft'],
+              codes: ['AltLeft', CmdOrCtrl, 'ArrowLeft'],
               descriptionKey: 'settingsShortcuts.previousWindowTab' as const,
             },
             {
-              keys: ['cmd+1'],
-              codes: ['MetaLeft', 'Digit1'],
+              keys: [`${cmdOrCtrl}+1`],
+              codes: [CmdOrCtrl, 'Digit1'],
               descriptionKey: 'settingsShortcuts.goToWindowTab' as const,
             },
           ]

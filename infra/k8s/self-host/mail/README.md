@@ -49,7 +49,7 @@ apply. There is no mobile push or email digest.
 ## Enable
 
 1. Migrations: `create_workspace_queue`, `workspace_managed_employees` and
-   upstream's IMAP migrations (all in `crates/macro_db_client/migrations`).
+   upstream's IMAP migrations (all in `crates/macro_db/macro_db_client/migrations`).
 2. Login: a dedicated non-owner login (for example `pilot_email`) with
    `CONNECTION LIMIT 16` (the budget below plus room for a rollout). Run the
    [compatibility bootstrap](../upgrade/README.md#public-runtime-grants) for

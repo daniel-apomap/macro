@@ -12,7 +12,7 @@ import UploadSimple from '@icon/system/bold/upload-simple-bold.svg?component-sol
 import CaretDown from '@icon/system/regular/caret-down.svg';
 import ImageIcon from '@icon/system/regular/image.svg';
 import { useHistoryQuery } from '@queries/history/history';
-import { Dropdown } from '@ui';
+import { Dropdown, Skeleton } from '@ui';
 import type { LexicalEditor } from 'lexical';
 import type { Accessor } from 'solid-js';
 import { createMemo, createSignal, For, Show } from 'solid-js';
@@ -166,7 +166,18 @@ export function MediaSelector(props: MediaSelectorProps) {
                 <For
                   each={userMediaFiles()}
                   fallback={
-                    <div class="m-2">{t('markdownControls.noMediaYet')}</div>
+                    <Show
+                      when={!historyQuery.isPending}
+                      fallback={
+                        <Skeleton.List
+                          label={t('documentLoading.media')}
+                          variant="nav"
+                          count={4}
+                        />
+                      }
+                    >
+                      <div class="m-2">{t('markdownControls.noMediaYet')}</div>
+                    </Show>
                   }
                 >
                   {(media) => <ItemOption media={media} editor={editor()} />}

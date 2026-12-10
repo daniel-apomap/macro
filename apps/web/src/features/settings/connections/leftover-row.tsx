@@ -212,6 +212,15 @@ export function LeftoverRow(props: { leftover: Leftover }) {
       ))
       .with('connected', () => (
         <ConnectionRowActions
+          primary={
+            props.leftover.kind === 'app' && props.leftover.needsMoreAccess ? (
+              <ConnectAction
+                label="Grant access"
+                onClick={startConnect}
+                disabled={busy()}
+              />
+            ) : undefined
+          }
           items={[
             {
               label: t('settingsIntegrations.disable'),
@@ -256,6 +265,11 @@ export function LeftoverRow(props: { leftover: Leftover }) {
         props.leftover.kind === 'server'
           ? t('settingsIntegrations.signInRequired')
           : t('settingsIntegrations.reconnectRequired')
+      )
+      .with('connected', () =>
+        props.leftover.kind === 'app' && props.leftover.needsMoreAccess
+          ? 'More access needed'
+          : undefined
       )
       .otherwise(() => undefined);
 

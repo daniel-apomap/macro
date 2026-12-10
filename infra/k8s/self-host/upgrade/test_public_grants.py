@@ -9,7 +9,7 @@ from pathlib import Path
 
 UPGRADE = Path(__file__).resolve().parent
 SELF_HOST = UPGRADE.parent
-MIGRATIONS = SELF_HOST.parents[2] / "crates/macro_db_client/migrations"
+MIGRATIONS = SELF_HOST.parents[2] / "crates/macro_db/macro_db_client/migrations"
 TOOLS = ("initdb", "pg_ctl", "createdb", "psql")
 ROLE_SCRIPTS = {
     "dss": ("storage_role", SELF_HOST / "storage-api/route-all/grants.sql"),

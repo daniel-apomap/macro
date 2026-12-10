@@ -136,20 +136,16 @@ export function EquationEditorPanel(props: {
         </div>
       </Show>
       <div class="flex items-center gap-1">
-        <button
-          type="button"
-          class="h-6 rounded-md px-1.5 text-xs"
-          classList={{
-            'bg-accent-bg text-accent': eq.display(),
-            'text-ink-muted hover:bg-ink/5': !eq.display(),
-          }}
+        <Button
+          size="xs"
+          variant="ghost"
           aria-pressed={eq.display()}
           data-testid="pptx-equation-display"
           disabled={props.readonly}
           onClick={() => eq.setDisplay(!eq.display())}
         >
           {t('slidePanels.displayEquation')}
-        </button>
+        </Button>
         <span class="text-ink-muted text-xs">
           {t(
             eq.display()

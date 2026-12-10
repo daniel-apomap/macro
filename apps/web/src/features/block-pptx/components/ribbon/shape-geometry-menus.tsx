@@ -10,6 +10,7 @@ import { fireAndForget } from '@core/util/fireAndForget';
 import PencilSimple from '@icon/system/regular/pencil-simple.svg';
 import ShapesIcon from '@icon/system/regular/shapes.svg';
 import { createSignal, For, type JSX, Show } from 'solid-js';
+import { canEditPoints as pointsOf } from '../../primitives/create-edit-points';
 import { PopoverItem, PopoverLabel, RibbonPopover } from './controls';
 import { useRibbon } from './ribbon';
 import { CLOSED_SHAPE_CATEGORIES, ShapeGallery } from './shape-gallery';
@@ -109,7 +110,7 @@ export function EditShapeMenu() {
     !env.readonly() && env.selection().some((s) => pointsEditable(s));
   const canEditPoints = () => {
     const s = one();
-    return !env.readonly() && !!geometry() && !!s && pointsEditable(s);
+    return !env.readonly() && !!geometry() && pointsOf(s);
   };
   return (
     <RibbonPopover
@@ -126,7 +127,7 @@ export function EditShapeMenu() {
           <Show
             when={gallery()}
             fallback={
-              <div class="flex w-48 flex-col">
+              <div class="flex min-w-48 flex-col">
                 <PopoverItem
                   label={t('slideRibbon.changeShape')}
                   icon={<ShapesIcon />}
@@ -137,7 +138,8 @@ export function EditShapeMenu() {
                 <PopoverItem
                   label={t('slideRibbon.editPoints')}
                   icon={<PencilSimple />}
-                  active={geometry()?.editingPoints()}
+                  checkbox
+                  active={!!geometry()?.editingPoints()}
                   disabled={!canEditPoints()}
                   testId="pptx-edit-points"
                   onClick={() => {
@@ -184,7 +186,7 @@ export function MergeShapesMenu() {
       testId="pptx-merge-shapes"
     >
       {(close) => (
-        <div class="flex w-44 flex-col">
+        <div class="flex min-w-44 flex-col">
           <PopoverLabel>{t('slideRibbon.mergeShapes')}</PopoverLabel>
           <For each={MERGES}>
             {(m) => (

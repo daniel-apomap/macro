@@ -10,7 +10,7 @@ covered; the script prints how many cached queries it checked.
     PGUSER=postgres python3 test_grants.py postgresql://127.0.0.1:5432/calendar_test
 
 The database must be a migrated, disposable loopback copy (sqlx migrate run
---source crates/macro_db_client/migrations) and PGUSER a superuser, which
+--source crates/macro_db/macro_db_client/migrations) and PGUSER a superuser, which
 the script uses to create the login and SET ROLE to it.
 """
 
@@ -27,15 +27,15 @@ REPO = ROOT.parents[3]
 # Whole crates whose SQL the service runs (DSS shares calendar_events; its
 # extra reads only touch tables granted here).
 SOURCES = [
-    "crates/calendar_events/src",
-    "crates/calendar_scheduling/src",
-    "crates/agent_correlation/src",
-    "crates/macro_authorization/src/outbound/pg_user_api_key_authorization.rs",
+    "crates/calendar/calendar_events",
+    "crates/calendar/calendar_scheduling",
+    "crates/platform/telemetry/agent_correlation",
+    "crates/platform/auth/macro_authorization/outbound/src/pg_user_api_key_authorization.rs",
     "services/calendar_service/src",
 ]
 # Only the team repository methods the scheduling directory and team sharing
 # call; the crate's invitation, CRM and GitHub queries are not calendar SQL.
-TEAM_REPO = "crates/teams/src/outbound/team_repo.rs"
+TEAM_REPO = "crates/accounts/teams/outbound/src/team_repo.rs"
 TEAM_METHODS = ("get_user_teams", "get_all_team_members", "get_user_display_name", "get_team_name")
 TEST_PATH = re.compile(r"(^|/)(tests?|test_[a-z_]*|[a-z_]*_test|testing|fixtures?)(/|\.rs$)")
 # Tables the calendar must be able to fully manage; new upstream tables with
@@ -68,7 +68,7 @@ def calendar_source(repo):
 
 def cached_queries(repo, source):
     found = {}
-    for cache in [repo / ".sqlx", *sorted(repo.glob("crates/*/.sqlx")), *sorted(repo.glob("services/*/.sqlx"))]:
+    for cache in [repo / ".sqlx", *sorted(repo.glob("crates/**/.sqlx")), *sorted(repo.glob("services/*/.sqlx"))]:
         for f in cache.glob("query-*.json"):
             query = json.loads(f.read_text(encoding="utf-8"))["query"]
             if query in source:

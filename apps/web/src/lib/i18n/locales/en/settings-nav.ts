@@ -15,6 +15,7 @@ export default {
   tabEmail: 'Email',
   tabCalendar: 'Calendar',
   tabCalls: 'Calls',
+  tabTasks: 'Tasks',
   tabAgents: 'Agents',
   tabRoutines: 'Routines',
   tabCrm: 'CRM',
@@ -99,4 +100,6 @@ export default {
   findGetMobile: 'Get the mobile app',
   findVersion: 'Version and build',
   findUpdates: 'App updates',
+  teamMembers: 'Team members',
+  teamUnavailable: 'This team is no longer available to your account.',
 };

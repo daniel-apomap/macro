@@ -1,7 +1,7 @@
 //! Room operations for DSS. None of these operations creates a Document row.
-use documents::domain::content::{DocumentContent, DocumentContentLocation, DocumentContentState};
+use documents_core::content::{DocumentContent, DocumentContentLocation, DocumentContentState};
 use loro::{ExportMode, Frontiers, ID, LoroDoc, ToJson};
-use model::sync_service::{DocumentMetadata, PeerWithUserId, SyncServiceVersionID};
+use shared_types::sync_service::{DocumentMetadata, PeerWithUserId, SyncServiceVersionID};
 use sqlx::{PgPool, Postgres, Transaction};
 
 use super::{MAX_SNAPSHOT, Replica, RoomKind, catch_up, insert_seed, notify};

@@ -10,7 +10,7 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parents[3]
-NOTIFICATION_REPO = REPO / "crates/notification/src/outbound/repository.rs"
+NOTIFICATION_REPO = REPO / "crates/notifications/notification/outbound/src/repository.rs"
 VIEWER = "macro|reader@example.com"
 OTHER = "macro|other@example.com"
 NONRECIPIENT = "macro|nonrecipient@example.test"

@@ -3,7 +3,7 @@
 //! the surface's access; `form` and `description` hold each parent's rows.
 use std::collections::BTreeMap;
 
-use forms::domain::collaboration::{MAXIMUM_DOCUMENT_BYTES, MAXIMUM_REVISION_BYTES};
+use forms_core::collaboration::{MAXIMUM_DOCUMENT_BYTES, MAXIMUM_REVISION_BYTES};
 use loro::{LoroDoc, VersionVector};
 use sqlx::PgPool;
 use uuid::Uuid;

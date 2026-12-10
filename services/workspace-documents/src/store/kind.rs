@@ -1,6 +1,6 @@
 //! Native room formats selected by DSS's Document metadata, never by the client.
 use loro::{Container, LoroDoc, LoroValue, ValueOrContainer};
-use model::document::FileType;
+use shared_types::document::FileType;
 
 #[cfg(test)]
 pub(crate) mod test;

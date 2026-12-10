@@ -13,9 +13,9 @@ use axum::{
     response::IntoResponse,
     routing::get,
 };
-use entity_access::domain::models::{EntityAccessReceipt, ViewAccessLevel};
+use entity_access_core::models::{EntityAccessReceipt, ViewAccessLevel};
 use loro::ExportMode;
-use model::sync_service::DocumentMetadata;
+use shared_types::sync_service::DocumentMetadata;
 use std::sync::Arc;
 use uuid::Uuid;
 

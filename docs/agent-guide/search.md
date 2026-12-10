@@ -14,7 +14,7 @@ jump-to-entity; `/` opens workspace search when no editor is focused.
 
 Search reads ahead when a page has no visible rows. Use **Search further**
 if the read stops while more pages remain. In self-hosted workspaces, see the
-[PostgreSQL search contract](../../crates/search_service/SELF_HOST_SEARCH.md)
+[PostgreSQL search contract](../../crates/search/search_service/SELF_HOST_SEARCH.md)
 for the supported search sources and filters. If private Drive attachment
 search is enabled, new PDFs and converted DOCX can match by extracted text
 after processing. They can match by title before the text is ready. Scanned
@@ -22,7 +22,7 @@ pages have no OCR, and earlier uploads are not backfilled.
 
 Chat's **Find** bar is a separate search of the open channel. It counts
 matching messages and moves through roots and replies together. In a
-self-hosted workspace with [channel Find enabled](../../crates/search_service/SELF_HOST_SEARCH.md#in-channel-find),
+self-hosted workspace with [channel Find enabled](../../crates/search/search_service/SELF_HOST_SEARCH.md#in-channel-find),
 **Unavailable** means the service could not complete the search, not that it
 found zero matches.
 
@@ -36,11 +36,7 @@ pickers with their search field focused. Focus comes back to the chip
 when it closes, and after a keyboard clear empties it. Its buttons carry
 `data-owns-enter`, so `Enter` there never opens the highlighted result, and
 take their hover tint on keyboard focus (as Button's row variant does), since
-`ButtonGroup.Button` hides its outline. `chip-focus.browser.e2e.ts` in
-`filters-bar/search/browser-test` Tabs through the chips and compares their
-computed backgrounds in both themes (`bunx playwright test --config
-src/features/next-soup/soup-view/filters-bar/search/browser-test/playwright.config.ts`
-from `apps/web`). `ArrowDown` on a chip
+`ButtonGroup.Button` hides its outline. `ArrowDown` on a chip
 moves the list, as from anywhere in the pane. On touch the header holds
 an **Open search filters** button whose drawer has the same facets. The app
 doesn't read operators in the field then: it draws, suggests and tips none and

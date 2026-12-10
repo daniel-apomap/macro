@@ -19,20 +19,23 @@ use axum::{
     response::IntoResponse,
     routing::get,
 };
+use entity_kind::EntityType;
 use futures::{
     FutureExt,
     sink::SinkExt,
     stream::{SplitSink, StreamExt},
 };
-use macro_authorization::{MacroAuthorizationExtractor, UserOrInternal};
 use macro_user_id::user_id::MacroUserIdStr;
 use messages::handle_websocket_stream;
-use model::user::UserContext;
-use model_entity::EntityType;
+use shared_types::user::UserContext;
 use std::sync::Arc;
 use tokio::sync::mpsc::Receiver;
 use tracing::Instrument as _;
 use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+use {
+    macro_authorization_inbound::MacroAuthorizationExtractor,
+    macro_authorization_inbound::UserOrInternal,
+};
 
 mod messages;
 
@@ -69,7 +72,8 @@ pub async fn ws_handler(
         None => None,
     };
 
-    ws.on_upgrade(move |socket| {
+    let guard = ctx.connection_manager.socket_guard();
+    ws.on_upgrade(move |socket| async move {
         handle_websocket_connection(
             socket,
             ctx,
@@ -79,6 +83,8 @@ pub async fn ws_handler(
             seen,
             session,
         )
+        .await;
+        drop(guard);
     })
     .into_response()
 }
@@ -173,6 +179,11 @@ async fn handle_websocket_connection(
                 }).ok();
         }
         () = mark_seen => {}
+        // The instance is stopping: clean up below as on a client close, so
+        // the deploy leaves no entries behind.
+        () = ctx.connection_manager.draining() => {
+            tracing::debug!("closing the socket: instance is stopping");
+        }
     }
 
     let tracked_channels: Vec<_> = if session.is_some() {

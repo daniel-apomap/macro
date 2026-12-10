@@ -15,9 +15,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 tracing = { workspace = true }
-workspace-hack = { version = "0.1", path = "../workspace-hack" }
+workspace-hack = { version = "0.1", path = "../workspace_hack" }
 
 [dev-dependencies]
-macro_db_migrator = { path = "../macro_db_migrator" }
-sqs_worker = { path = "../sqs_worker" }
+macro_db_migrator = { workspace = true }
+sqs_worker = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

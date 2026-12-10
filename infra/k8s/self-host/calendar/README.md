@@ -32,7 +32,7 @@ sent through the mail service.
 
 1. **Migrations:** `create_workspace_queue`, `workspace_managed_employees`,
    the mail migrations, and every `*caldav*` migration in
-   `crates/macro_db_client/migrations` (`caldav_calendar_provider`,
+   `crates/macro_db/macro_db_client/migrations` (`caldav_calendar_provider`,
    `validate_caldav_calendar_provider`, `caldav_calendar_sync`,
    `caldav_projection_relay`).
 2. **Login and grants:** a dedicated non-owner login (for example

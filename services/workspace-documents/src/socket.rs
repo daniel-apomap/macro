@@ -13,7 +13,7 @@ use axum::{
     response::Response,
 };
 use bebop::{Record, SliceWrapper};
-use entity_access::domain::models::{
+use entity_access_core::models::{
     AccessLevel, EditAccessLevel, EntityAccessReceipt, EntityPermission, ViewAccessLevel,
 };
 use loro::{ExportMode, LoroDoc, VersionVector, awareness::EphemeralStore};

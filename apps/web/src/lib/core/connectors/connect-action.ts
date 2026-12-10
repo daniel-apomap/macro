@@ -2,6 +2,7 @@ import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { connectConnector } from '@queries/connectors';
 import { type Accessor, createSignal } from 'solid-js';
+import { connectFailureMessage } from './connect-failure';
 
 /**
  * Connecting one app or server, with the busy state and failure toast every
@@ -24,16 +25,17 @@ export function createConnectAction(options: {
   const connect = async () => {
     if (busy()) return;
     const name = options.name();
+    const key = options.key();
     setBusy(true);
     try {
       const outcome = await connectConnector({
-        key: options.key(),
+        key,
         account: options.account?.(),
         container: options.container?.(),
       });
       if (outcome === 'connected') options.onConnected?.();
     } catch {
-      toast.failure(t('settingsIntegrations.connectFailed', { app: name }));
+      toast.failure(connectFailureMessage(key, t('settingsIntegrations.connectFailed', { app: name })));
     } finally {
       setBusy(false);
     }

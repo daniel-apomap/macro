@@ -14,14 +14,7 @@ import X from '@icon/system/regular/x.svg';
 import { Button } from '@ui/components/Button';
 import { Dialog } from '@ui/components/Dialog';
 import { Input } from '@ui/components/Input';
-import {
-  createResource,
-  createSignal,
-  For,
-  type JSX,
-  onMount,
-  Show,
-} from 'solid-js';
+import { createSignal, For, type JSX, onMount, Show } from 'solid-js';
 import type { PresentationEngine } from '../context/pptx-editor-context';
 import {
   emailLink,
@@ -34,6 +27,7 @@ import {
   slideTitle,
 } from '../core/links';
 import type { LinkTarget } from '../primitives/create-editor-commands';
+import { createSettledResource } from '../primitives/create-settled-resource';
 import { BitmapCanvas } from './bitmap-canvas';
 
 const PREVIEW_WIDTH = 176;
@@ -77,19 +71,20 @@ function SlidePreview(props: {
   index: number;
 }) {
   const height = () => (PREVIEW_WIDTH * props.deck.height) / props.deck.width;
-  const [bitmap] = createResource(
+  const [bitmap] = createSettledResource(
     () => props.index,
     (index) =>
       props.engine.render(
         index,
         Math.round(PREVIEW_WIDTH * (window.devicePixelRatio || 1))
-      )
+      ),
+    'pptx-link-dialog'
   );
   return (
     <BitmapCanvas
       class="rounded-sm border border-edge-muted bg-page"
       style={{ width: `${PREVIEW_WIDTH}px`, height: `${height()}px` }}
-      bitmap={bitmap.latest}
+      bitmap={bitmap()}
       width={PREVIEW_WIDTH * (window.devicePixelRatio || 1)}
       height={height() * (window.devicePixelRatio || 1)}
       data-testid="pptx-link-preview"

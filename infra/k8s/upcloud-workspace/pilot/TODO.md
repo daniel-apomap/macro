@@ -107,7 +107,7 @@ Calendar, per provider (`zoho-eu`, `mailbox-org`) with two test employees:
   Folder copying and permanent deletion are not available.
 - **Document portability:** no importer for hosted editor rooms; Markdown
   export leaves out attachments, comments and edit history.
-- **Search:** [PostgreSQL search](../../../../crates/search_service/SELF_HOST_SEARCH.md)
+- **Search:** [PostgreSQL search](../../../../crates/search/search_service/SELF_HOST_SEARCH.md)
   does not cover call transcripts, chat message bodies, CRM contacts or
   pipelines, recursive folders, or unified results for initiatives, forms and
   databases. Older binary uploads without version receipts are name-only.

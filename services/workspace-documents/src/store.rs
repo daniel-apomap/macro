@@ -2,12 +2,12 @@
 use std::borrow::Cow;
 
 use anyhow::{Context, ensure};
-use entity_access::domain::models::{
+use entity_access_core::models::{
     CommentAccessLevel, EditAccessLevel, EntityAccessReceipt, ViewAccessLevel,
 };
 use kind::RoomKind;
 use loro::{ExportMode, LoroDoc, ToJson, VersionVector};
-use model::sync_service::DocumentMetadata;
+use shared_types::sync_service::DocumentMetadata;
 use sqlx::{PgPool, Postgres, Transaction};
 
 pub(crate) mod description;
@@ -37,10 +37,10 @@ impl Writer {
     /// never widen it. Comment frames always require the content validator.
     pub fn authorize(
         view: EntityAccessReceipt<ViewAccessLevel>,
-        ceiling: entity_access::domain::models::AccessLevel,
+        ceiling: entity_access_core::models::AccessLevel,
         comment_frame: bool,
     ) -> anyhow::Result<Self> {
-        use entity_access::domain::models::{AccessLevel, EntityPermission};
+        use entity_access_core::models::{AccessLevel, EntityPermission};
         let EntityPermission::AccessLevel { access_level } = view.entity_permission() else {
             anyhow::bail!("not a document grant")
         };

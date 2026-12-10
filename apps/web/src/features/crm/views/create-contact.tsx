@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { ThrownResultError } from '@core/util/result';
@@ -162,7 +163,8 @@ export function CreateContactModal(props: {
               }
             }}
           >
-            <EntityComposer.Root>
+            {/* In the dialog's depth-0 Panel: nested layers measure from a split's depth. */}
+            <EntityComposer.Root depth={1}>
               <EntityComposer.Header>
                 <Dialog.Title class="sr-only">New contact</Dialog.Title>
                 <EntityComposer.Title class="mb-0 min-w-0 flex-1 self-center">
@@ -204,7 +206,7 @@ export function CreateContactModal(props: {
                   />
                   <span class="flex min-w-0 items-center">
                     <input
-                      aria-label="Email"
+                      aria-label={t('settingsNav.tabEmail')}
                       type="email"
                       placeholder="Email (optional), like jane@example.com"
                       autocomplete="off"

@@ -160,10 +160,10 @@ async fn logout_revokes_only_one_login_on_document_and_form_sockets(
     let public_b = Server::start(crate::api::router(b)).await?;
     let client = internal.client()?;
     client.initialize_from_snapshot(SOURCE, store::SEED).await?;
-    let form = ::forms::domain::models::FormLayout {
+    let form = ::forms_core::models::FormLayout {
         sections: Vec::new(),
     };
-    let seed = ::forms::domain::collaboration::seed_layout(&form)?;
+    let seed = ::forms_core::collaboration::seed_layout(&form)?;
     client.initialize_from_snapshot(FORM, &seed).await?;
     sqlx::query!(
         "UPDATE collab_surfaces SET state = 'ready' WHERE id = $1",

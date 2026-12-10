@@ -12,6 +12,7 @@ import { fireAndForget } from '@core/util/fireAndForget';
 import ClipboardText from '@icon/system/regular/clipboard-text.svg';
 import { createForm, useFormsForDatabaseQuery } from '@queries/storage/forms';
 import { Dropdown } from '@ui';
+import { Skeleton } from '@ui/components/Skeleton';
 import { createSignal, For, Show } from 'solid-js';
 
 /** Make a form over an existing table and open it; resolves why it was refused, if it was. */
@@ -126,13 +127,16 @@ function DatabaseFormsMenu(props: {
         <Show
           when={props.canCreate && forms.isSuccess}
           fallback={
-            <Dropdown.Item disabled>
-              {forms.isError
-                ? t('databaseEditor.formsLoadFailed')
-                : forms.isSuccess
-                  ? t('databaseEditor.noFormsForTable')
-                  : t('databaseEditor.loadingForms')}
-            </Dropdown.Item>
+            <Show
+              when={!forms.isPending}
+              fallback={<Skeleton.Row label={t('databaseEditor.loadingForms')} />}
+            >
+              <Dropdown.Item disabled>
+                {forms.isError
+                  ? t('databaseEditor.formsLoadFailed')
+                  : 'No forms for this table'}
+              </Dropdown.Item>
+            </Show>
           }
         >
           <Dropdown.Item

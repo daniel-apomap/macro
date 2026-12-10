@@ -169,7 +169,35 @@ export function layoutsIn(
     : layouts.filter((l) => l.categories.includes(category));
 }
 
-/** A group of color variations from the same catalog category. */
+/** What PowerPoint's dialog says about each layout. */
+export const LAYOUT_DESCRIPTIONS: Record<string, string> = {
+  default:
+    'Use to show non-sequential or grouped blocks of information. Maximizes both horizontal and vertical display space for shapes.',
+  vList2:
+    'Use to show non-sequential or grouped blocks of text. Works well for lists with long headings or top-level information.',
+  hList1:
+    'Use to show non-sequential or grouped lists of information. Works well for large amounts of text. All text has the same level of emphasis.',
+  process1:
+    'Use to show a progression or sequential steps in a task, process, or workflow.',
+  chevron1:
+    'Use to show a progression; a timeline; sequential steps in a task, process, or workflow; or to emphasize movement or direction.',
+  cycle2:
+    'Use to represent a continuing sequence of stages, tasks, or events in a circular flow. Emphasizes the stages or steps rather than the connecting arrows or flow.',
+  radial1:
+    'Use to show the relationship to a central idea in a cycle. The first line of Level 1 text corresponds to the central shape, and its Level 2 text corresponds to the surrounding shapes.',
+  hierarchy1:
+    'Use to show hierarchical relationships progressing from top to bottom.',
+  orgChart1:
+    'Use to show hierarchical information or reporting relationships in an organization. The assistant shape and the Org Chart hanging layouts are available with this layout.',
+  hierarchy4:
+    'Use to show groups of information built from top to bottom, and the hierarchies within each group. This layout does not contain connecting lines.',
+  venn1:
+    'Use to show overlapping or interconnected relationships. The first seven lines of Level 1 text correspond with a circle.',
+  pyramid1:
+    'Use to show containment, proportional, or interconnected relationships. The first line of Level 1 text appears in the top segment of the pyramid.',
+};
+
+/** A titled group of color variations. */
 export interface ColorGroup {
   category: string;
   items: SmartArtCatalogItem[];

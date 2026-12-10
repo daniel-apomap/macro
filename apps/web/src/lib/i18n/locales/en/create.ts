@@ -177,6 +177,17 @@ export default {
   illustratorLabel: 'Illustrator file',
   illustratorDescription: 'Create Illustrator file',
   illustratorHint: 'Vector artwork on artboards, saved as .ai',
+  presentationLabel: 'PowerPoint',
+  presentationDescription: 'Create PowerPoint presentation',
+  presentationHint: 'Slides you edit here, saved as .pptx',
+  presentationDefaultName: 'Untitled presentation',
+  couldNotCreatePresentation: 'Could not create the presentation',
+  presentationTagline: 'PowerPoint slides',
+  presentationDetails:
+    'Build slides with text, pictures, charts and tables.\nWork with a real PowerPoint file you can download.',
+  presentationExample1: 'Pitch deck',
+  presentationExample2: 'Quarterly review',
+  presentationExample3: 'Lesson',
   spreadsheetLabel: 'Spreadsheet',
   spreadsheetDescription: 'Create spreadsheet',
   spreadsheetHint: 'Tables, formulas, and shared calculations',
@@ -447,6 +458,7 @@ export default {
   eventLabel: 'Event',
   bookingLinkLabel: 'Booking link',
   subtaskLabel: 'Subtask',
+  addSubtask: 'Add subtask',
   tagLabel: 'Tag',
   conversationLabel: 'Conversation',
   workAgentLabel: 'Work agent',
@@ -459,11 +471,6 @@ export default {
   guideSubtask: 'Choose a parent task and break its work into a smaller step.',
   guideProject: 'Group related tasks around a shared goal.',
   guideTag: 'Label work so you can organize and filter it across projects.',
-  guideConversation: 'Start a conversation with an existing agent.',
-  guideWorkAgent:
-    'Create an assistant with instructions and access to your Macro workspace.',
-  guideCodingAgent: 'Create an agent that works in a connected coding harness.',
-  guideRoutine: 'Set up an agent to run on a recurring schedule.',
   guideCompany:
     'Track an organization, its people, and your relationship with it.',
   guideContact:

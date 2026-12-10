@@ -134,9 +134,6 @@ export function FindReplace(props: {
     }
   };
 
-  const toggleClass = (on: boolean) =>
-    `h-6 rounded-md px-1.5 text-xs ${on ? 'bg-accent-bg text-accent' : 'text-ink-muted hover:bg-ink/5'}`;
-
   return (
     <div
       class="menu-surface absolute top-2 right-3 z-20 flex w-80 max-w-[calc(100%-1.5rem)] flex-col gap-1.5 p-2"
@@ -229,31 +226,31 @@ export function FindReplace(props: {
         </div>
       </Show>
       <div class="flex items-center gap-1">
-        <button
-          type="button"
-          class={toggleClass(matchCase())}
+        <Button
+          size="xs"
+          variant="ghost"
           aria-pressed={matchCase()}
           onClick={() => setMatchCase((v) => !v)}
         >
           {t('editorControls.matchCase')}
-        </button>
-        <button
-          type="button"
-          class={toggleClass(wholeWord())}
+        </Button>
+        <Button
+          size="xs"
+          variant="ghost"
           aria-pressed={wholeWord()}
           onClick={() => setWholeWord((v) => !v)}
         >
           {t('slidesEditor.wholeWords')}
-        </button>
+        </Button>
         <span class="flex-1" />
         <Show when={!props.replace && !props.readonly}>
-          <button
-            type="button"
-            class={toggleClass(false)}
+          <Button
+            size="xs"
+            variant="ghost"
             onClick={() => props.onReplaceMode(true)}
           >
             {t('slidesEditor.replaceMenu')}
-          </button>
+          </Button>
         </Show>
       </div>
     </div>

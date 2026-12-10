@@ -33,12 +33,14 @@ export function VerifyForm(props: {
           t('workspaceAccount.codeInstructions', { email: props.email })
         ) : (
           <>
-            Enter the 6-digit code we sent to{' '}
+            Enter the verification code we sent to{' '}
             <span class="text-ink font-medium break-all">{props.email}</span>.
           </>
         )}
       </p>
       <OtpInput
+        // The self-hosted sign-in service issues six-digit codes.
+        length={selfhost ? 6 : undefined}
         value={props.code}
         disabled={props.verifying}
         onInput={props.onCodeInput}

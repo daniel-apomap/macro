@@ -11,7 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, put},
 };
-use entity_access::domain::models::{EditAccessLevel, EntityAccessReceipt, ViewAccessLevel};
+use entity_access_core::models::{EditAccessLevel, EntityAccessReceipt, ViewAccessLevel};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::sync::Arc;

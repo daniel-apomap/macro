@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { ViewSidebar } from '@app/components/view-shell';
 import { HeaderActionGroup } from '@components/app/HeaderActionGroup';
 import { InlineTitleEditor } from '@core/component/InlineTitleEditor';
@@ -36,7 +37,10 @@ export function PipelineView(props: {
   onCopyLink(): Promise<boolean>;
   /** After the pipeline moves to trash, leave its page. */
   onTrashed(): void;
-  onOpenRecord?(record: { type: 'company' | 'contact'; id: string }): void;
+  onOpenRecord?(
+    record: { type: 'company' | 'contact'; id: string },
+    event?: MouseEvent | KeyboardEvent
+  ): void;
   /** CSV export and import of the pipeline's entries, when the host offers them. */
   transfer?: {
     source: PipelineTransfer;
@@ -168,7 +172,7 @@ export function PipelineView(props: {
                     <Show when={canEdit() && tracked()}>
                       <Dropdown.Item onSelect={() => setImporting(true)}>
                         <UploadIcon class="size-4" />
-                        Import CSV
+                        {t('databaseEditor.importCsv')}
                       </Dropdown.Item>
                     </Show>
                   </Show>
@@ -245,7 +249,7 @@ export function PipelineView(props: {
                   onSubmit={(event) => fireAndForget(rename(event), 'crm')}
                 >
                   <label class="flex flex-col gap-1.5 text-sm">
-                    Pipeline name
+                    {t('workspaceProfiles.crmPipelineName')}
                     <Input
                       ref={mobileNameInput}
                       value={name()}
@@ -264,7 +268,7 @@ export function PipelineView(props: {
                       name().trim() === props.pipeline.name
                     }
                   >
-                    Save name
+                    {t('spreadsheetEditor.saveName')}
                   </Button>
                 </form>
               </Show>
@@ -289,7 +293,7 @@ export function PipelineView(props: {
                   }}
                 >
                   <UploadIcon class="size-4" />
-                  Import CSV
+                  {t('databaseEditor.importCsv')}
                 </Button>
               </Show>
             </Show>

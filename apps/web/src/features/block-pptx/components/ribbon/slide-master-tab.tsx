@@ -115,26 +115,29 @@ export function SlideMasterTab(props: { master: MasterView }) {
     <>
       <RibbonGroup label={t('slideRibbon.editMaster')}>
         <RibbonTextButton
+          large
           aria-label={t('slidesEditor.insertLayout')}
           tooltip={t('slideRibbon.insertLayoutHelp')}
           disabled={ro() || !m.page()}
           data-testid="pptx-master-insert-layout"
           onClick={() => fireAndForget(m.insertLayout(), 'pptx-editor')}
         >
-          <Layout />
+          <Layout class="size-4" />
           {t('slidesEditor.insertLayout')}
         </RibbonTextButton>
         <RibbonTextButton
+          large
           aria-label={t('slideRibbon.delete')}
           tooltip={deleteTooltip()}
           disabled={ro() || !m.page() || !!m.deleteBlocker()}
           data-testid="pptx-master-delete"
           onClick={() => fireAndForget(m.deletePage(), 'pptx-editor')}
         >
-          <Trash />
+          <Trash class="size-4" />
           {t('slideRibbon.delete')}
         </RibbonTextButton>
         <RibbonTextButton
+          large
           aria-label={t('slideRibbon.rename')}
           tooltip={t(
             layout() ? 'slidesEditor.renameLayout' : 'slidesEditor.renameMaster'
@@ -143,12 +146,13 @@ export function SlideMasterTab(props: { master: MasterView }) {
           data-testid="pptx-master-rename"
           onClick={() => m.startRename()}
         >
-          <PencilSimpleLine />
+          <PencilSimpleLine class="size-4" />
           {t('slideRibbon.rename')}
         </RibbonTextButton>
       </RibbonGroup>
       <RibbonGroup label={t('slideRibbon.masterLayout')}>
         <RibbonPopover
+          large
           label={t('slideRibbon.insertPlaceholder')}
           text={t('slideRibbon.insertPlaceholder')}
           icon={<RectangleDashed class="size-3.5" />}
@@ -157,7 +161,7 @@ export function SlideMasterTab(props: { master: MasterView }) {
         >
           {(close) => (
             <div
-              class="flex w-48 flex-col"
+              class="flex min-w-48 flex-col"
               data-testid="pptx-master-placeholder-menu"
             >
               <For each={PLACEHOLDER_CHOICES}>
@@ -215,13 +219,14 @@ export function SlideMasterTab(props: { master: MasterView }) {
         <ThemeFontsMenu />
         <BackgroundStylesMenu master={m} />
         <RibbonTextButton
+          large
           aria-label={t('slidesEditor.formatBackground')}
           tooltip={t('slideRibbon.formatMasterBackgroundHelp')}
           disabled={ro()}
           data-testid="pptx-master-format-background"
           onClick={() => env.openFormatPane('background')}
         >
-          <PaintBucket />
+          <PaintBucket class="size-4" />
           {t('slidesEditor.formatBackground')}
         </RibbonTextButton>
         <RibbonCheckbox
@@ -241,13 +246,14 @@ export function SlideMasterTab(props: { master: MasterView }) {
       <SlideSizeGroup />
       <RibbonGroup label={t('slideRibbon.close')}>
         <RibbonTextButton
+          large
           aria-label={t('slideRibbon.closeMasterView')}
           tooltip={t('slideRibbon.closeMasterViewHelp')}
           variant="primary"
           data-testid="pptx-master-close"
           onClick={() => fireAndForget(m.close(), 'pptx-editor')}
         >
-          <XCircle />
+          <XCircle class="size-4" />
           {t('slideRibbon.closeMasterView')}
         </RibbonTextButton>
       </RibbonGroup>
@@ -264,6 +270,7 @@ function ThemeColorsMenu() {
       .map(([, css]) => css.replace('#', '').toUpperCase());
   return (
     <RibbonPopover
+      large
       label={t('slidesEditor.themeColors')}
       text={t('slideRibbon.colors')}
       icon={
@@ -282,7 +289,7 @@ function ThemeColorsMenu() {
       testId="pptx-master-theme-colors"
     >
       {(close) => (
-        <div class="flex max-h-[60vh] w-64 flex-col overflow-y-auto">
+        <div class="flex max-h-[60vh] min-w-64 flex-col overflow-y-auto">
           <For each={COLOR_SETS}>
             {(set) => (
               <PopoverItem
@@ -317,6 +324,7 @@ function ThemeFontsMenu() {
   const env = useRibbon();
   return (
     <RibbonPopover
+      large
       label={t('slidesEditor.themeFonts')}
       text={t('slideRibbon.fonts')}
       icon={<span class="font-serif text-sm leading-none">Aa</span>}
@@ -324,7 +332,7 @@ function ThemeFontsMenu() {
       testId="pptx-master-theme-fonts"
     >
       {(close) => (
-        <div class="flex max-h-[60vh] w-64 flex-col overflow-y-auto">
+        <div class="flex max-h-[60vh] min-w-64 flex-col overflow-y-auto">
           <For each={FONT_PAIRS}>
             {(pair) => (
               <PopoverItem
@@ -362,6 +370,7 @@ function BackgroundStylesMenu(props: { master: MasterView }) {
   const colors = () => env.deck()?.themeColors ?? [];
   return (
     <RibbonPopover
+      large
       label={t('slideRibbon.backgroundStyles')}
       text={t('slideRibbon.backgroundStyles')}
       icon={
@@ -374,7 +383,7 @@ function BackgroundStylesMenu(props: { master: MasterView }) {
       testId="pptx-master-background-styles"
     >
       {(close) => (
-        <div class="flex w-64 flex-col gap-2">
+        <div class="flex min-w-64 flex-col gap-2">
           <div class="grid grid-cols-4 gap-1.5 p-1">
             <For each={Array.from({ length: 12 }, (_, i) => i + 1)}>
               {(style) => (
@@ -411,7 +420,7 @@ function BackgroundStylesMenu(props: { master: MasterView }) {
             testId="pptx-master-background-reset"
             onClick={() => {
               close();
-              env.commands.setBackground(null);
+              fireAndForget(env.commands.setBackground(null), 'pptx-editor');
             }}
           />
         </div>

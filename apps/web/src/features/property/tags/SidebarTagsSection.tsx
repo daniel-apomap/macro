@@ -3,11 +3,12 @@ import { t } from '@app/lib/i18n';
 import PlusIcon from '@icon/system/regular/plus.svg';
 import { useCurrentTeamQuery } from '@queries/team/teams';
 import type { TagScope } from '@service-properties/generated/schemas/tagScope';
+import { Skeleton } from '@ui/components/Skeleton';
 import { createSignal, Show } from 'solid-js';
 import { TagTree } from './components/tag-tree';
 import type { TagTreeNode, TreeTag } from './core/tag-tree';
 import { TagEditorDialog } from './TagEditorDialog';
-import { useTagTree } from './tag-sets-context';
+import { useTagSetsReady, useTagTree } from './tag-sets-context';
 
 export type SidebarTagsSectionProps = {
   /** Tag option ids the view is currently showing. */
@@ -51,6 +52,7 @@ export function selectSidebarTag(
  */
 export function SidebarTagsSection(props: SidebarTagsSectionProps) {
   const fullTree = useTagTree();
+  const tagsReady = useTagSetsReady();
   const tree = () => {
     const scopes = props.scopes;
     if (!scopes) return fullTree();
@@ -101,9 +103,16 @@ export function SidebarTagsSection(props: SidebarTagsSectionProps) {
         <Show
           when={tree().length > 0}
           fallback={
-            <p class="px-3 py-2 text-sm text-ink-extra-muted">
-              {t('viewMenus.noTagsYet')}
-            </p>
+            <Show
+              when={tagsReady()}
+              fallback={
+                <Skeleton.List label="Loading tags" variant="nav" count={3} />
+              }
+            >
+              <p class="px-3 py-2 text-sm text-ink-extra-muted">
+                {t('viewMenus.noTagsYet')}
+              </p>
+            </Show>
           }
         >
           <ViewSidebar.Nav aria-label={t('viewMenus.tags')}>

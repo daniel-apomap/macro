@@ -1,9 +1,12 @@
+import { DEFAULT_LANGUAGE } from '@app/lib/i18n';
+import { formatDuration } from '@core/util/duration';
 import { t } from '@app/lib/i18n';
 import ArrowSquareOut from '@icon/system/regular/arrow-square-out.svg';
 import CalendarCheck from '@icon/system/regular/calendar-check.svg';
 import Check from '@icon/system/regular/check.svg';
 import Warning from '@icon/system/regular/warning.svg';
 import { cn, Dropdown } from '@ui';
+import { Skeleton } from '@ui/components/Skeleton';
 import { For, type JSX, Match, Show, Switch } from 'solid-js';
 import type { FormBookingLink } from '../../context/form-context';
 import type { FormBookingTarget } from '../../core/form-model';
@@ -80,9 +83,7 @@ function BookingLinkItems(props: {
           </p>
         </Match>
         <Match when={!props.links}>
-          <p role="status" class="px-2 py-1.5 text-xs text-ink-muted">
-            {t('formEditor.loadingBookingLinks')}
-          </p>
+          <Skeleton.List label={t('formEditor.loadingBookingLinks')} count={3} />
         </Match>
         <Match when={props.links?.length === 0}>
           <p class="px-2 py-1.5 text-xs text-ink-muted">
@@ -105,9 +106,10 @@ function BookingLinkItems(props: {
                             {link.title}
                           </Dropdown.ItemLabel>
                           <Dropdown.ItemDescription class="text-xs text-ink-muted">
-                            {t('formEditor.bookingDuration', {
-                              minutes: link.durationMinutes,
-                            })}
+                            {formatDuration(
+                              link.durationMinutes,
+                              DEFAULT_LANGUAGE
+                            )}
                           </Dropdown.ItemDescription>
                         </span>
                         <Show when={sameTarget(props.selected, link.target)}>
@@ -211,9 +213,9 @@ export function BookingCard(props: {
                 </p>
               </Match>
               <Match when={props.link.kind === 'loading'}>
-                <p role="status" class="text-sm text-ink-muted">
-                  {t('formEditor.loadingBookingLink')}
-                </p>
+                <Skeleton.Root label={t('formEditor.loadingBookingLink')}>
+                  <Skeleton.Text lines={2} size="sm" widths={['1/2', '1/3']} />
+                </Skeleton.Root>
               </Match>
               <Match
                 when={props.link.kind === 'ready' ? props.link : undefined}
@@ -229,10 +231,11 @@ export function BookingCard(props: {
                         {ready().title}
                       </span>
                       <span class="truncate text-xs text-ink-muted">
-                        {t('formEditor.bookingDurationAndHost', {
-                          minutes: ready().durationMinutes,
-                          host: ready().host,
-                        })}
+                        {formatDuration(
+                          ready().durationMinutes,
+                          DEFAULT_LANGUAGE
+                        )}{' '}
+                        · {ready().host}
                       </span>
                     </span>
                   </>

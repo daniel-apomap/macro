@@ -408,8 +408,9 @@ export function PresenterView(props: {
               <CaretRight class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
             </Button>
             <Button
-              variant={grid() ? 'primary' : 'ghost'}
+              variant="ghost"
               size="sm"
+              aria-pressed={grid()}
               tooltip={t('slidesEditor.allSlidesShortcut')}
               data-testid="pptx-presenter-grid-toggle"
               onClick={() => setGrid((v) => !v)}
@@ -418,8 +419,10 @@ export function PresenterView(props: {
               {t('slidesEditor.allSlides')}
             </Button>
             <Button
-              variant={show.screen() === 'black' ? 'primary' : 'ghost'}
+              variant="ghost"
               size="sm"
+              aria-pressed={show.screen() === 'black'}
+              data-testid="pptx-presenter-black-toggle"
               tooltip={t('slidesEditor.blackScreenShortcut')}
               onClick={() => show.toggleScreen('black')}
             >

@@ -1,5 +1,6 @@
 import { t } from '@app/lib/i18n';
 import { Avatar, Tooltip } from '@ui';
+import { Skeleton } from '@ui/components/Skeleton';
 import { For, Match, Switch } from 'solid-js';
 
 export type MeetingParticipantsState =
@@ -31,9 +32,11 @@ export function MeetingParticipants(props: {
     >
       <Switch>
         <Match when={props.state.kind === 'loading'}>
-          <p class="text-sm text-ink-muted">
-            {t('workspaceComms.checkingParticipants')}
-          </p>
+          <Skeleton.Root label="Checking who’s here" class="flex gap-1">
+            <Skeleton.Circle size={8} />
+            <Skeleton.Circle size={8} />
+            <Skeleton.Circle size={8} />
+          </Skeleton.Root>
         </Match>
         <Match when={props.state.kind === 'unavailable'}>
           <p class="text-sm text-ink-muted">

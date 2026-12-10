@@ -2,8 +2,8 @@
 //! initiative's ID, stored apart from document rooms. DSS's initiative
 //! domain creates and retires the surface; access always comes from the
 //! initiative.
-use entity_access::domain::models::{EditAccessLevel, EntityAccessReceipt, EntityType};
-use forms::domain::collaboration::MAXIMUM_DOCUMENT_BYTES;
+use entity_access_core::models::{EditAccessLevel, EntityAccessReceipt, EntityType};
+use forms_core::collaboration::MAXIMUM_DOCUMENT_BYTES;
 use loro::{EncodedBlobMode, ExportMode, LoroDoc};
 use sqlx::{PgPool, types::Json};
 use uuid::Uuid;

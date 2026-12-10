@@ -1,7 +1,10 @@
+import { DEFAULT_LANGUAGE } from '@app/lib/i18n';
+import { formatDuration } from '@core/util/duration';
 import { t } from '@app/lib/i18n';
 import ArrowSquareOut from '@icon/system/regular/arrow-square-out.svg';
 import CalendarCheck from '@icon/system/regular/calendar-check.svg';
 import { Button, Dialog, Panel } from '@ui';
+import { Skeleton } from '@ui/components/Skeleton';
 import { For, Match, Switch } from 'solid-js';
 import type { FormBookingLink } from '../../context/form-context';
 import type { FormBookingTarget } from '../../core/form-model';
@@ -41,9 +44,7 @@ export function BookingLinkDialog(props: {
                   </p>
                 </Match>
                 <Match when={!props.links}>
-                  <p role="status" class="text-sm text-ink-muted">
-                    {t('formEditor.loadingBookingLinks')}
-                  </p>
+                  <Skeleton.List label={t('formEditor.loadingBookingLinks')} count={3} />
                 </Match>
                 <Match when={props.links?.length === 0}>
                   <p class="text-sm text-ink-muted">
@@ -63,10 +64,11 @@ export function BookingLinkDialog(props: {
                           <span class="flex min-w-0 flex-col">
                             <span class="truncate">{link.title}</span>
                             <span class="truncate text-xs font-normal text-ink-muted">
-                              {t('formEditor.bookingDurationAndHost', {
-                                minutes: link.durationMinutes,
-                                host: link.owner,
-                              })}
+                              {formatDuration(
+                                link.durationMinutes,
+                                DEFAULT_LANGUAGE
+                              )}{' '}
+                              · {link.owner}
                             </span>
                           </span>
                         </Button>

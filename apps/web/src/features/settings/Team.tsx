@@ -1,12 +1,11 @@
-import { ListSkeleton } from '@app/components/view-shell/ListSkeleton';
 import { confirmJoiningTeam } from '@app/features/team-invitations/confirm-join-team';
 import { t } from '@app/lib/i18n';
+import { usePending } from '@app/observability/flow';
 import { useUserId } from '@core/context/user';
 import { getDisplayName, tryMacroId } from '@core/user';
 import { fireAndForget } from '@core/util/fireAndForget';
 import EnvelopeIcon from '@icon/system/regular/envelope.svg';
 import PlusIcon from '@icon/system/regular/plus.svg';
-import SpinnerIcon from '@icon/system/regular/spinner.svg';
 import UsersIcon from '@icon/system/regular/users.svg';
 import XIcon from '@icon/system/regular/x.svg';
 import {
@@ -17,12 +16,14 @@ import {
 import { useInviteToTeamMutation } from '@queries/team/invites';
 import {
   useCreateTeamWithInvitesMutation,
+  useCurrentTeamQuery,
   useTeamQuery,
   useUserTeamsQuery,
 } from '@queries/team/teams';
 import type { Team as TeamSummary } from '@service-auth/generated/schemas/team';
 import type { TeamInviteDetails } from '@service-auth/generated/schemas/teamInviteDetails';
 import { Button, Checkbox, cn, Dialog, Panel, Tooltip } from '@ui';
+import { Spinner } from '@ui/components/Spinner';
 import {
   type Accessor,
   createMemo,
@@ -36,6 +37,7 @@ import {
   Switch,
 } from 'solid-js';
 import { z } from 'zod';
+import { SettingsPageSkeleton } from './components/settings-skeletons';
 import { SettingsCard, SettingsPage, SettingsSection } from './primitives';
 import {
   CopyTeamInviteLinkButton,
@@ -271,7 +273,7 @@ function UserInviteRow(props: {
           onClick={props.onDecline}
         >
           <Show when={props.isDeclining} fallback={t('teamMembers.decline')}>
-            <SpinnerIcon class="size-4 animate-spin" />
+            <Spinner size="sm" decorative />
           </Show>
         </Button>
         <Button
@@ -281,7 +283,7 @@ function UserInviteRow(props: {
           onClick={props.onAccept}
         >
           <Show when={props.isAccepting} fallback={t('teamMembers.join')}>
-            <SpinnerIcon class="size-4 animate-spin" />
+            <Spinner size="sm" decorative />
           </Show>
         </Button>
       </div>
@@ -499,7 +501,7 @@ export function CreateTeamDialog(props: {
                 when={createTeamMutation.isPending}
                 fallback={t('teamSettings.createTeam')}
               >
-                <SpinnerIcon class="size-4 animate-spin" />
+                <Spinner size="sm" decorative />
               </Show>
             </Button>
           </div>
@@ -680,7 +682,7 @@ export function InviteToTeamDialog(props: {
                     : t('teamMembers.sendInvites', { count: invites().length })
                 }
               >
-                <SpinnerIcon class="size-4 animate-spin" />
+                <Spinner size="sm" decorative />
               </Show>
             </Button>
           </Panel.Footer>
@@ -798,14 +800,25 @@ export function useTeamViewer(team: Accessor<TeamSummary>) {
   };
 }
 
-function TeamContent(props: { children: (team: TeamSummary) => JSX.Element }) {
+function TeamContent(props: {
+  teamId?: string;
+  children: (team: TeamSummary) => JSX.Element;
+}) {
   const userTeamsQuery = useUserTeamsQuery();
   const userInvitesQuery = useUserInvitesQuery();
 
+  const linkedTeamQuery = useCurrentTeamQuery(() => props.teamId !== undefined);
+  usePending(
+    'settings.linked_team',
+    () => props.teamId !== undefined && linkedTeamQuery.isPending
+  );
+
   const team = createMemo(() => {
-    const teams = userTeamsQuery.data;
-    if (!teams || teams.length === 0) return null;
-    return teams[0];
+    if (props.teamId === undefined) return userTeamsQuery.data?.[0];
+    // The team endpoint reads the signed-in user's current team. Recheck the
+    // returned ID before opening the roster in case membership has changed.
+    const linkedTeam = linkedTeamQuery.data?.team;
+    return linkedTeam?.id === props.teamId ? linkedTeam : undefined;
   });
 
   const hasInvites = () => (userInvitesQuery.data?.invites?.length ?? 0) > 0;
@@ -814,6 +827,13 @@ function TeamContent(props: { children: (team: TeamSummary) => JSX.Element }) {
     <Switch>
       <Match when={team()} keyed>
         {(t) => props.children(t)}
+      </Match>
+      <Match when={props.teamId !== undefined}>
+        <SettingsPage title={t('settingsNav.teamMembers')}>
+          <p class="text-sm text-ink-muted">
+            {t('settingsNav.teamUnavailable')}
+          </p>
+        </SettingsPage>
       </Match>
       <Match when={hasInvites()}>
         <TeamInvites />
@@ -831,13 +851,14 @@ function TeamContent(props: { children: (team: TeamSummary) => JSX.Element }) {
  * they don't have one.
  */
 export function TeamPage(props: {
+  teamId?: string;
   children: (team: TeamSummary) => JSX.Element;
 }) {
   return (
     // Each state renders its own SettingsPage (scrolling, centered column) so
     // Team matches the Account/Appearance layout.
-    <Suspense fallback={<ListSkeleton.Bar class="m-6 h-4 w-32" />}>
-      <TeamContent>{props.children}</TeamContent>
+    <Suspense fallback={<SettingsPageSkeleton label="Loading team" />}>
+      <TeamContent teamId={props.teamId}>{props.children}</TeamContent>
     </Suspense>
   );
 }

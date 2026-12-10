@@ -1,4 +1,4 @@
-use ::forms::domain::{
+use ::forms_core::{
     collaboration::{read_layout, replace_layout, seed_layout},
     models::FormLayout,
 };

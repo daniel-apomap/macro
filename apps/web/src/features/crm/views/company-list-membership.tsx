@@ -1,7 +1,9 @@
+import { t } from '@app/lib/i18n';
 import { SidePanel } from '@components/app/side-panel';
 import { fireAndForget } from '@core/util/fireAndForget';
 import ListIcon from '@icon/system/regular/list-bullets.svg';
 import { Button } from '@ui';
+import { Skeleton } from '@ui/components/Skeleton';
 import { createSignal, For, Show } from 'solid-js';
 import { RECORD_PANEL_ORDER } from '../core/record';
 import { useCrmLists, useCurrentTeamQuery } from './use-crm';
@@ -39,7 +41,7 @@ export function CompanyListsSection(props: { companyId: string }) {
   return (
     <SidePanel.Section
       id="company-lists"
-      title="Lists"
+      title={t('markdownControls.lists')}
       order={RECORD_PANEL_ORDER.lists}
       defaultOpen
     >
@@ -63,7 +65,10 @@ export function CompanyListsSection(props: { companyId: string }) {
           </div>
         </Show>
         <Show when={team.isLoading || (!!teamId() && lists.query.isLoading)}>
-          <p class="text-xs text-ink-muted">Loading lists…</p>
+          <Skeleton.Root label="Loading lists" class="flex gap-1.5">
+            <Skeleton.Box radius="full" class="h-6 w-20" />
+            <Skeleton.Box radius="full" class="h-6 w-16" />
+          </Skeleton.Root>
         </Show>
         <Show when={lists.query.isSuccess && teamId()}>
           <Show
@@ -157,7 +162,7 @@ export function CompanyListsSection(props: { companyId: string }) {
         </Show>
         <Show when={lists.setMembership.isPending}>
           <p role="status" class="text-xs text-ink-muted">
-            Saving…
+            {t('databaseEditor.saving')}
           </p>
         </Show>
         <Show when={error()}>

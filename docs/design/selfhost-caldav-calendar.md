@@ -238,7 +238,7 @@ calendar ships dark (`CALDAV_ALLOWED_ORIGINS` empty).
 
 ## 4. Data model and migrations
 
-Create every file with `sqlx migrate add --source crates/macro_db_client/migrations <name>`
+Create every file with `sqlx migrate add --source crates/macro_db/macro_db_client/migrations <name>`
 (never invent timestamps). Follow `.agents/rules/rust/db.md`:
 
 - UUIDv7 from application code (CS-01; do not copy Outlook's `gen_random_uuid()`);

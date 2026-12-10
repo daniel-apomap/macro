@@ -8,14 +8,15 @@
 
 use std::collections::{HashMap, HashSet};
 
-use entity_access::domain::{
-    models::{AccessError, AnyEntityPermission},
-    ports::{AccessRepository, EntityAccessService, EntityAudienceLookup},
-    service::EntityAccessServiceImpl,
-};
+use entity_access_core::ports::EntityAudienceLookup;
+use entity_kind::{Entity, EntityType};
 use macro_user_id::user_id::MacroUserIdStr;
-use model_entity::{Entity, EntityType};
 use tokio::task::AbortHandle;
+use {
+    entity_access_core::models::AccessError, entity_access_core::models::AnyEntityPermission,
+    entity_access_core::ports::AccessRepository, entity_access_core::ports::EntityAccessService,
+    entity_access_core::service::EntityAccessServiceImpl,
+};
 
 use crate::{
     context::{ApiContext, EntityAccess},

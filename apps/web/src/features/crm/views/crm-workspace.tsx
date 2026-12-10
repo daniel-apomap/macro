@@ -13,6 +13,7 @@ import {
 } from '@app/components/view-shell/ListHeader';
 import { MobileListLayout } from '@app/components/view-shell/MobileListLayout';
 import { useInlinePreviewLayout } from '@app/components/view-shell/use-inline-preview-layout';
+import { ViewSkeleton } from '@app/components/view-shell/ViewSkeleton';
 import { ConnectorImportSidebar } from '@app/features/connector-import/connector-import';
 import { NIL_UUID } from '@app/features/next-soup/filters/filter-store';
 import { getViewPreset } from '@app/features/next-soup/sidebar/soup-filter-presets';
@@ -27,15 +28,11 @@ import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { createLabelCollapse } from '@core/signal/create-label-collapse';
 import { debounce } from '@core/util/debounce';
 import { fireAndForget } from '@core/util/fireAndForget';
-import {
-  type EntityData,
-  isCrmCompanyEntity,
-  isCrmContactEntity,
-} from '@entity';
+import { type EntityData, isCrmCompanyEntity } from '@entity';
 import ArrowLeftIcon from '@icon/system/regular/arrow-left.svg';
 import FileCsvIcon from '@icon/system/regular/file-csv.svg';
-import PlusIcon from '@icon/system/regular/plus.svg';
 import { Button, ButtonGroup, cn } from '@ui';
+import { Skeleton } from '@ui/components/Skeleton';
 import { Result } from 'neverthrow';
 import {
   createEffect,
@@ -49,6 +46,12 @@ import {
 import { CrmAccessFallback } from '../components/access-denied';
 import { CrmListDialog } from '../components/company-list-dialog';
 import { CrmCreateMenu } from '../components/crm-create-menu';
+import {
+  CRM_DETAIL_FALLBACK_FLOAT_PRIORITY,
+  CRM_SETTINGS_FLOAT_PRIORITY,
+  CrmMobileCreatePill,
+  CrmWorkspaceMobileCreatePill,
+} from '../components/crm-mobile-create-pill';
 import { CrmMobileTabs } from '../components/crm-mobile-tabs';
 import { CrmSidebar } from '../components/crm-sidebar';
 import { CrmListError, CrmListSkeleton } from '../components/list-state';
@@ -57,9 +60,11 @@ import { PipelineDialog } from '../components/pipeline-dialog';
 import { PipelineSidebar } from '../components/pipeline-sidebar';
 import { useCrmContext } from '../context/crm-context';
 import { useCrmWorkspace } from '../context/workspace-context';
+import { crmWorkspaceMobileCreate } from '../core/mobile-create';
 import {
   CRM_ACTIVITY_TABS,
   CRM_RECORDS,
+  createCrmRecordOpeners,
   isCrmActivityTab,
   pipelineIdOfTab,
   pipelineTab,
@@ -201,7 +206,10 @@ function CrmFilterChips(props: { onReset: () => void }) {
 
 export function CrmWorkspaceView(props: {
   children: (options: {
-    onOpenEntity?: (entity: EntityData) => boolean;
+    onOpenEntity?: (
+      entity: EntityData,
+      event?: MouseEvent | KeyboardEvent
+    ) => boolean;
     clearPeopleSearch: () => void;
     editList?: () => void;
   }) => JSX.Element;
@@ -264,27 +272,18 @@ export function CrmWorkspaceView(props: {
     view.host.record.open([record]);
   };
   const inlinePreviewLayout = useInlinePreviewLayout();
-  const openRecord = (entity: EntityData) => {
-    if (accessState() === 'denied') return false;
-    const type = isCrmCompanyEntity(entity)
-      ? 'company'
-      : isCrmContactEntity(entity)
-        ? 'contact'
-        : undefined;
-    if (!type) return false;
-    view.soup.focus.set(entity.id);
-    showRecord({ type, id: entity.id, name: entity.name });
-    return true;
-  };
-  // Touch shows records in their own split, as the lists do.
+  // Touch shows records in their own split, as the lists do; modified desktop
+  // clicks/Enter (such as Shift-click) hand off to split navigation so an
+  // already-open split comes forward or a new split opens beside the list.
   // A member denied CRM access gets the record's access-denied state.
-  const openPipelineRecord = (record: {
-    type: 'company' | 'contact';
-    id: string;
-  }) => {
-    if (inlinePreviewLayout()) showRecord({ ...record, name: '' });
-    else openWithSplit(record, { activate: true });
-  };
+  const { openListRecord: openRecord, openPipelineRecord } =
+    createCrmRecordOpeners({
+      isAccessDenied: () => accessState() === 'denied',
+      isInlinePreview: inlinePreviewLayout,
+      focusRow: (id) => view.soup.focus.set(id),
+      showRecord,
+      openWithSplit,
+    });
   const apply = useApplyCrmView();
   const teamQuery = useCurrentTeamQuery();
   const teamId = () =>
@@ -471,7 +470,16 @@ export function CrmWorkspaceView(props: {
           leading={<ViewSidebar.Toggle action="expand" presentation="pill" />}
         />
         <Show when={canAccess() && !pipelineId() && !activityTab()}>
-          <Suspense>
+          <Suspense
+            fallback={
+              <Skeleton.Root label="Loading filters">
+                <Skeleton.Box
+                  radius="full"
+                  class="size-(--mobile-chrome-button-size)"
+                />
+              </Skeleton.Root>
+            }
+          >
             <MobileFilterDrawer />
           </Suspense>
         </Show>
@@ -480,7 +488,14 @@ export function CrmWorkspaceView(props: {
       <Show
         when={canAccess() && !peopleActive() && !pipelineId() && !activityTab()}
       >
-        <Suspense>
+        <Suspense
+          fallback={
+            <Skeleton.Root label="Loading filters" class="flex gap-2">
+              <Skeleton.Box radius="full" class="h-8 w-20" />
+              <Skeleton.Box radius="full" class="h-8 w-24" />
+            </Skeleton.Root>
+          }
+        >
           <SoupFiltersBar />
         </Suspense>
       </Show>
@@ -493,16 +508,6 @@ export function CrmWorkspaceView(props: {
             />
           </Show>
           <PeopleDisplayMenu visibility={view.peopleVisibility} />
-          <Show when={peopleActive()}>
-            <Button
-              variant="secondary"
-              class="ml-auto shrink-0"
-              onClick={() => openCreateContactModal()}
-            >
-              <PlusIcon class="size-4" />
-              New contact
-            </Button>
-          </Show>
         </div>
       </Show>
     </div>
@@ -589,7 +594,7 @@ export function CrmWorkspaceView(props: {
         list={
           <>
             <Show when={canAccess()}>
-              <Suspense>
+              <Suspense fallback={null}>
                 <CrmEmailOptInBanner />
               </Suspense>
             </Show>
@@ -599,7 +604,7 @@ export function CrmWorkspaceView(props: {
                 fallback={
                   <Show
                     when={!sharedPipelines.landing()}
-                    fallback={<CrmListSkeleton label="Loading pipeline" />}
+                    fallback={<CrmListSkeleton label={t('workspaceProfiles.crmPipelineLoading')} />}
                   >
                     <Show when={!isTouchDevice()}>
                       <ViewShell.Header>
@@ -711,7 +716,9 @@ export function CrmWorkspaceView(props: {
                             size="md"
                           >
                             <SoupViewContextSort grouped />
-                            <Suspense>
+                            <Suspense
+                              fallback={<ViewSkeleton.Control control={1} />}
+                            >
                               <CompanyViewsMenu grouped hideLabel />
                             </Suspense>
                             <Show when={listsEnabled() && activeList()}>
@@ -752,7 +759,7 @@ export function CrmWorkspaceView(props: {
                       />
                     </ListHeader>
                     <Show when={!peopleActive()}>
-                      <Suspense>
+                      <Suspense fallback={null}>
                         <CrmFilterChips onReset={() => navigate(active())} />
                       </Suspense>
                     </Show>
@@ -769,13 +776,27 @@ export function CrmWorkspaceView(props: {
                 </Show>
               </Show>
             </MobileListLayout>
+            <CrmWorkspaceMobileCreatePill
+              mode={crmWorkspaceMobileCreate({
+                accessState: accessState(),
+                peopleActive: peopleActive(),
+                activityTab: activityTab(),
+                pipelineId: pipelineId(),
+                pipelineRecordType: activePipeline()?.recordType,
+              })}
+              onCreateCompany={openCreateCompanyModal}
+              onCreateContact={() => openCreateContactModal()}
+            />
           </>
         }
       >
+        <Show when={accessState() !== 'denied'}>
+          <CrmMobileCreatePill priority={CRM_DETAIL_FALLBACK_FLOAT_PRIORITY} />
+        </Show>
         <Show
           when={canAccess() && (!isTouchDevice() || !inlinePreviewLayout())}
         >
-          <Suspense>
+          <Suspense fallback={null}>
             <CrmEmailOptInBanner />
           </Suspense>
         </Show>
@@ -802,6 +823,9 @@ export function CrmWorkspaceView(props: {
               <div class="min-h-0 min-w-0 flex-1 [--mobile-content-inset-top:0px]">
                 <CrmSettings />
               </div>
+              <Show when={accessState() !== 'denied'}>
+                <CrmMobileCreatePill priority={CRM_SETTINGS_FLOAT_PRIORITY} />
+              </Show>
             </>
           }
         >

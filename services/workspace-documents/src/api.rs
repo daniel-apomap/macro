@@ -10,7 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, head, patch, post},
 };
-use entity_access::domain::models::{AccessError, ViewAccessLevel};
+use entity_access_core::models::{AccessError, ViewAccessLevel};
 use macro_auth::credential::{CredentialKind, TokenSource, request_credential};
 use serde::Deserialize;
 use std::sync::Arc;

@@ -4,6 +4,7 @@ import MagnifyingGlassIcon from '@icon/system/regular/magnifying-glass.svg';
 import XIcon from '@icon/system/regular/x.svg';
 import { ButtonGroup } from '@ui';
 import { InputGroup } from '@ui/components/InputGroup';
+import { Skeleton } from '@ui/components/Skeleton';
 import {
   createMemo,
   createSignal,
@@ -176,9 +177,11 @@ export function DatabaseSearch(props: {
               <Match
                 when={props.results.status === 'searching' && !choices().length}
               >
-                <p class="px-2 py-1.5 text-ink-muted">
-                  {t('databaseEditor.searching')}
-                </p>
+                <Skeleton.List
+                  label="Searching records"
+                  count={3}
+                  variant="thread"
+                />
               </Match>
               <Match
                 when={props.results.status === 'ready' && !choices().length}

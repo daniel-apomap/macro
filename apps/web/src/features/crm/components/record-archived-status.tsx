@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { Popover } from '@kobalte/core/popover';
 import { Badge, badgeTriggerClasses, Tooltip } from '@ui';
@@ -29,7 +30,7 @@ export function RecordArchivedStatus(props: {
               class={badgeTriggerClasses({ variant: 'outline', size: 'xs' })}
               aria-label="Archived — details"
             >
-              Archived
+              {t('settingsIntegrations.slackArchived')}
             </Tooltip.Trigger>
             <Tooltip.Portal>
               <Tooltip.Content>
@@ -49,7 +50,7 @@ export function RecordArchivedStatus(props: {
             })}
             aria-label="Archived — details"
           >
-            Archived
+            {t('settingsIntegrations.slackArchived')}
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Content class="menu-surface z-modal w-72 max-w-[calc(100vw-2rem)] p-3">
@@ -69,7 +70,7 @@ export function RecordArchivedStatus(props: {
 export function ArchivedRecordBadge() {
   return (
     <Badge variant="outline" size="xs">
-      Archived
+      {t('settingsIntegrations.slackArchived')}
     </Badge>
   );
 }

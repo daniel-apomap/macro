@@ -24,6 +24,7 @@ export type NotificationEventGroupId =
   | 'projects'
   | 'documents'
   | 'sharing'
+  | 'team'
   | 'crm'
   | 'tasks'
   | 'calendar'
@@ -78,6 +79,17 @@ export const NOTIFICATION_EVENT_GROUPS: readonly NotificationEventGroup[] = [
     events: [
       event('entity_access_requested', 'accessRequested'),
       event('entity_access_granted', 'accessGranted'),
+    ],
+  },
+  {
+    id: 'team',
+    label: 'Team',
+    events: [
+      {
+        type: 'team_member_joined',
+        label: 'Member joins',
+        description: 'When a new member joins a team you own or administer',
+      },
     ],
   },
   {

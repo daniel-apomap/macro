@@ -185,7 +185,7 @@ type ToolParserMap = {
   };
   EditPresentation: {
     call: types.EditPresentation;
-    response: types.PresentationEditOutcome;
+    response: types.EditPresentationResponse;
   };
   EditSpreadsheet: {
     call: types.EditSpreadsheet;
@@ -505,6 +505,10 @@ type ToolParserMap = {
   };
   RenameItem: { call: types.RenameItem; response: types.RenameItemResponse };
   RenderCanvas: { call: types.RenderCanvas; response: types.CanvasRender };
+  RenderPresentation: {
+    call: types.RenderPresentation;
+    response: types.RenderPresentationResponse;
+  };
   ResolveComment: {
     call: types.ResolveComment;
     response: types.ResolveCommentResponse;
@@ -538,6 +542,10 @@ type ToolParserMap = {
   SendEmail: {
     call: types.SendEmail;
     response: types.UserToolResponseForSendEmailResponse;
+  };
+  SetCompanyLogo: {
+    call: types.SetCompanyLogo;
+    response: types.SetCompanyLogoResponse;
   };
   SetEntityProperty: {
     call: types.SetEntityProperty;
@@ -787,7 +795,7 @@ const toolParserMap = {
   },
   EditPresentation: {
     call: schemas.EditPresentation,
-    response: schemas.PresentationEditOutcome,
+    response: schemas.EditPresentationResponse,
   },
   EditSpreadsheet: {
     call: schemas.EditSpreadsheet,
@@ -1149,6 +1157,10 @@ const toolParserMap = {
     response: schemas.RenameItemResponse,
   },
   RenderCanvas: { call: schemas.RenderCanvas, response: schemas.CanvasRender },
+  RenderPresentation: {
+    call: schemas.RenderPresentation,
+    response: schemas.RenderPresentationResponse,
+  },
   ResolveComment: {
     call: schemas.ResolveComment,
     response: schemas.ResolveCommentResponse,
@@ -1185,6 +1197,10 @@ const toolParserMap = {
   SendEmail: {
     call: schemas.SendEmail,
     response: schemas.UserToolResponseForSendEmailResponse,
+  },
+  SetCompanyLogo: {
+    call: schemas.SetCompanyLogo,
+    response: schemas.SetCompanyLogoResponse,
   },
   SetEntityProperty: {
     call: schemas.SetEntityProperty,
@@ -1445,7 +1461,7 @@ type ToolDataMap = {
   };
   EditPresentation: {
     call: types.EditPresentation;
-    response: types.PresentationEditOutcome;
+    response: types.EditPresentationResponse;
   };
   EditSpreadsheet: {
     call: types.EditSpreadsheet;
@@ -1765,6 +1781,10 @@ type ToolDataMap = {
   };
   RenameItem: { call: types.RenameItem; response: types.RenameItemResponse };
   RenderCanvas: { call: types.RenderCanvas; response: types.CanvasRender };
+  RenderPresentation: {
+    call: types.RenderPresentation;
+    response: types.RenderPresentationResponse;
+  };
   ResolveComment: {
     call: types.ResolveComment;
     response: types.ResolveCommentResponse;
@@ -1798,6 +1818,10 @@ type ToolDataMap = {
   SendEmail: {
     call: types.SendEmail;
     response: types.UserToolResponseForSendEmailResponse;
+  };
+  SetCompanyLogo: {
+    call: types.SetCompanyLogo;
+    response: types.SetCompanyLogoResponse;
   };
   SetEntityProperty: {
     call: types.SetEntityProperty;

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   ListFilterDropdown,
   ListGroupDropdown,
@@ -48,7 +49,7 @@ export function ActivityControls(props: {
           onClear={props.filters.clear}
         >
           <MobileDrawer.Label class="pt-4">Sort</MobileDrawer.Label>
-          <MobileDrawer.Section role="radiogroup" aria-label="Sort">
+          <MobileDrawer.Section role="radiogroup" aria-label={t('viewMenus.sort')}>
             <For each={SORT_OPTIONS}>
               {(option) => (
                 <MobileFilterDrawer.Option
@@ -173,7 +174,7 @@ export function ActivityControls(props: {
           onChange={props.setSort}
         />
         <ListSortDropdown
-          label="Sort direction"
+          label={t('databaseEditor.sortDirection')}
           value={props.state.direction}
           options={DIRECTION_OPTIONS}
           onChange={props.setDirection}

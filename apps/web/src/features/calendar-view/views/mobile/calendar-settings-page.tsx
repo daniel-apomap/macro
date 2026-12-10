@@ -23,6 +23,7 @@ import { Button, Layer } from '@ui';
 import { createSignal, For, Show } from 'solid-js';
 import { MobileBusyCalendars } from './busy-calendars';
 import {
+  CalendarSettingsButtonRow,
   CalendarSettingsGroup,
   CalendarSettingsRow,
   CalendarSettingsScroll,
@@ -174,18 +175,14 @@ export function MobileCalendarSettingsPage(props: { onBack: () => void }) {
                       )}
                     </For>
                     <Show when={!workspaceManagedConnections}>
-                      <CalendarSettingsRow>
-                        <Button
-                          variant="ghost"
-                          fullWidth
-                          size="md"
-                          class="justify-start"
-                          onClick={controls.connectAnotherAccount}
-                        >
-                          <Plus class="size-5" />
-                          {t('viewMenus.connectAnotherAccount')}
-                        </Button>
-                      </CalendarSettingsRow>
+                      <CalendarSettingsButtonRow
+                        variant="ghost"
+                        class="min-h-14! justify-start"
+                        onClick={controls.connectAnotherAccount}
+                      >
+                        <Plus class="size-5" />
+                        {t('viewMenus.connectAnotherAccount')}
+                      </CalendarSettingsButtonRow>
                     </Show>
                   </CalendarSettingsGroup>
                 </Show>
@@ -217,28 +214,23 @@ export function MobileCalendarSettingsPage(props: { onBack: () => void }) {
                     checked={availability.settings().excludeWeekends}
                     onChange={availability.setExcludeWeekends}
                   />
-                  <CalendarSettingsRow>
-                    <Button
-                      variant="ghost"
-                      size="md"
-                      fullWidth
-                      class="justify-between"
-                      onClick={() => {
-                        setActiveField(undefined);
-                        setBusyPage(true);
-                      }}
-                    >
-                      <span>{t('calendar.busyCalendars')}</span>
-                      <span class="flex items-center gap-2 text-ink-muted">
-                        {busy.isSuccess
-                          ? busyCalendars().filter(
-                              (calendar) => calendar.contributesToAvailability
-                            ).length
-                          : '…'}
-                        <CaretRight class="size-5" />
-                      </span>
-                    </Button>
-                  </CalendarSettingsRow>
+                  <CalendarSettingsButtonRow
+                    class="min-h-14! justify-between"
+                    onClick={() => {
+                      setActiveField(undefined);
+                      setBusyPage(true);
+                    }}
+                  >
+                    <span>{t('calendar.busyCalendars')}</span>
+                    <span class="flex items-center gap-2 text-ink-muted">
+                      {busy.isSuccess
+                        ? busyCalendars().filter(
+                            (calendar) => calendar.contributesToAvailability
+                          ).length
+                        : '…'}
+                      <CaretRight class="size-5" />
+                    </span>
+                  </CalendarSettingsButtonRow>
                 </CalendarSettingsGroup>
                 <CalendarSettingsGroup title={t('calendar.preferences')}>
                   <CalendarSettingsSwitch

@@ -29,7 +29,9 @@ import {
   useUnmuteItemMutation,
 } from '@queries/notification/unsubscribes';
 import { ToggleSwitch } from '@ui';
+import { Skeleton } from '@ui/components/Skeleton';
 import { createSignal, For, getOwner, Show } from 'solid-js';
+import { SettingsRowsSkeleton } from './components/settings-skeletons';
 import { ExternalNotificationSettings } from './ExternalNotificationSettings';
 import { MutedItemRow } from './MutedItemRow';
 import {
@@ -165,14 +167,15 @@ export function Notifications() {
             target="Email digest"
             description={t('settingsNotifications.digestDescription')}
           >
-            <ToggleSwitch
-              size="md"
-              checked={isTypeEnabled(EMAIL_DIGEST_NOTIFICATION_TYPE)}
-              disabled={!prefsReady()}
-              onChange={(enabled) =>
-                toggleType(EMAIL_DIGEST_NOTIFICATION_TYPE, enabled)
-              }
-            />
+            <Show when={prefsReady()} fallback={<ToggleSkeleton />}>
+              <ToggleSwitch
+                size="md"
+                checked={isTypeEnabled(EMAIL_DIGEST_NOTIFICATION_TYPE)}
+                onChange={(enabled) =>
+                  toggleType(EMAIL_DIGEST_NOTIFICATION_TYPE, enabled)
+                }
+              />
+            </Show>
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>
@@ -197,12 +200,15 @@ export function Notifications() {
                     label={event.label}
                     description={event.description}
                   >
-                    <ToggleSwitch
-                      size="md"
-                      checked={isTypeEnabled(event.type)}
-                      disabled={!prefsReady()}
-                      onChange={(enabled) => toggleType(event.type, enabled)}
-                    />
+                    <Show when={prefsReady()} fallback={<ToggleSkeleton />}>
+                      <ToggleSwitch
+                        size="md"
+                        label={event.label}
+                        labelClass="sr-only"
+                        checked={isTypeEnabled(event.type)}
+                        onChange={(enabled) => toggleType(event.type, enabled)}
+                      />
+                    </Show>
                   </SettingsRow>
                 )}
               </For>
@@ -248,8 +254,10 @@ export function Notifications() {
             }
             fallback={
               !mutedEntitiesQuery.isError && (
-                <SettingsRow
+                <SettingsRowsSkeleton
                   label={t('settingsNotifications.loadingSnoozed')}
+                  count={2}
+                  leading="icon"
                 />
               )
             }
@@ -314,10 +322,24 @@ export function Notifications() {
           <Show
             when={permanentlyMutedEntities().length > 0}
             fallback={
-              <SettingsRow
-                label={t('settingsNotifications.emptyMuted')}
-                description={t('settingsNotifications.emptyMutedDescription')}
-              />
+              <Show
+                when={
+                  mutedEntitiesQuery.isError ||
+                  queryReadyGate(mutedEntitiesQuery)
+                }
+                fallback={
+                  <SettingsRowsSkeleton
+                    label="Loading muted items"
+                    count={2}
+                    leading="icon"
+                  />
+                }
+              >
+                <SettingsRow
+                  label={t('settingsNotifications.emptyMuted')}
+                  description={t('settingsNotifications.emptyMutedDescription')}
+                />
+              </Show>
             }
           >
             <For each={permanentlyMutedEntities()}>
@@ -338,5 +360,14 @@ export function Notifications() {
         </SettingsCard>
       </SettingsSection>
     </SettingsPage>
+  );
+}
+
+/** A switch's place while its saved value loads, so it never shows a wrong state. */
+function ToggleSkeleton() {
+  return (
+    <Skeleton.Root label="Loading setting">
+      <Skeleton.Box radius="full" class="h-5 w-9" />
+    </Skeleton.Root>
   );
 }

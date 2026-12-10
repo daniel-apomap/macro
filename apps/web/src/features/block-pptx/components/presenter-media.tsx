@@ -12,7 +12,6 @@ import Play from '@icon/system/fill/play-fill.svg';
 import Stop from '@icon/system/fill/stop-fill.svg';
 import {
   createEffect,
-  createResource,
   createSignal,
   type JSX,
   onCleanup,
@@ -20,6 +19,7 @@ import {
 } from 'solid-js';
 import { formatTime } from '../core/media';
 import type { MediaUrls } from '../primitives/create-media-urls';
+import { createSettledResource } from '../primitives/create-settled-resource';
 import type { MediaBox } from './media-player';
 
 const boxStyle = (box: MediaBox): JSX.CSSProperties => ({
@@ -45,9 +45,10 @@ export function AudienceClip(props: {
   onMuted: () => void;
   onEnded: () => void;
 }) {
-  const [src] = createResource(
+  const [src] = createSettledResource(
     () => props.media,
-    (media) => props.urls.urlOf(media)
+    (media) => props.urls.urlOf(media),
+    'pptx-presenter'
   );
   const start = (el: HTMLMediaElement) => {
     props.onElement(el);
@@ -109,9 +110,10 @@ export function ConsoleClip(props: {
   onPlay: () => void;
   onStop: () => void;
 }) {
-  const [src] = createResource(
+  const [src] = createSettledResource(
     () => (props.playing ? props.media : undefined),
-    (media) => props.urls.urlOf(media)
+    (media) => props.urls.urlOf(media),
+    'pptx-presenter'
   );
   const [local, setLocal] = createSignal<HTMLMediaElement>();
   const [paused, setPaused] = createSignal(false);

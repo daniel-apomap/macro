@@ -67,8 +67,7 @@ import {
   CollapsibleSection,
   CreateRailAction,
   RailListError,
-  RailListLoading,
-  RailListLoadingMore,
+  RailListSkeleton,
 } from './ChannelsRailSection';
 import {
   CHANNEL_LIST_GROUPS,
@@ -286,7 +285,11 @@ function ExpandedSearchResults(props: { search: ChannelRailSearch }) {
       <Match
         when={props.search.isLoading() && props.search.results().length === 0}
       >
-        <RailListLoading />
+        <RailListSkeleton
+          variant={rail.tab() === 'recents' ? 'recent' : 'channel'}
+          label="Loading conversations"
+          count={6}
+        />
       </Match>
       <Match when={props.search.error() && props.search.results().length === 0}>
         <RailListError retry={props.search.retry} />
@@ -320,12 +323,12 @@ function ExpandedSearchResults(props: { search: ChannelRailSearch }) {
             )}
           </Virtualizer>
           <Show when={rail.sources.search.isLoadingMore()}>
-            <RailListLoadingMore
+            <RailListSkeleton
               variant={rail.tab() === 'recents' ? 'recent' : 'channel'}
             />
           </Show>
           <Show when={props.search.isLoading()}>
-            <RailListLoadingMore
+            <RailListSkeleton
               variant={rail.tab() === 'recents' ? 'recent' : 'channel'}
             />
           </Show>
@@ -658,7 +661,11 @@ function ExpandedGroupSection(props: {
               (section().rows?.length ?? 0) === 0
             }
           >
-            <RailListLoading />
+            <RailListSkeleton
+              variant={rail.tab() === 'recents' ? 'recent' : 'channel'}
+              label="Loading conversations"
+              count={6}
+            />
           </Match>
           <Match
             when={
@@ -680,7 +687,7 @@ function ExpandedGroupSection(props: {
                 emptyLabel={props.config.emptyLabel}
               >
                 <Show when={section().source.isLoadingMore()}>
-                  <RailListLoadingMore variant="channel" />
+                  <RailListSkeleton variant="channel" />
                 </Show>
                 <Show
                   when={
@@ -714,7 +721,7 @@ function ExpandedGroupSection(props: {
               )}
             </Virtualizer>
             <Show when={section().source.isLoadingMore()}>
-              <RailListLoadingMore variant="channel" />
+              <RailListSkeleton variant="channel" />
             </Show>
             <Show
               when={

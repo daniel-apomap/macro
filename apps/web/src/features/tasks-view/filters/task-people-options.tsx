@@ -7,17 +7,23 @@ import { Tooltip } from '@ui';
 import { createMemo } from 'solid-js';
 import { TASK_VIEWER } from './task-facets';
 
-export function taskViewerOption(viewer: string | undefined) {
+export function taskViewerOption(
+  viewer: string | undefined,
+  showRelativeHint = true
+) {
   return {
     id: TASK_VIEWER,
     get label() {
       return t('viewMenus.me');
     },
-    content: () => (
-      <Tooltip label={t('workspaceTasks.viewerFilterHint')} as="span">
-        {t('viewMenus.me')}
-      </Tooltip>
-    ),
+    content: () =>
+      showRelativeHint ? (
+        <Tooltip label={t('workspaceTasks.viewerFilterHint')} as="span">
+          {t('viewMenus.me')}
+        </Tooltip>
+      ) : (
+        'Me'
+      ),
     icon: () => (
       <UserIcon
         id={viewer ?? ''}

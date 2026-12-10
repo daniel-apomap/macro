@@ -2,27 +2,25 @@
 //! session alone is never sufficient to read or change a document.
 use crate::store;
 use crate::workspace_session::WorkspaceSessionVerifier;
-use bots::outbound::pg_bots_repo::PgBotsRepo;
-use documents::outbound::pg_document_repo::PgDocumentRepo;
-use entity_access::{
-    domain::{
-        models::{
-            AccessError, EditAccessLevel, EntityAccessReceipt, EntityPermission, EntityType,
-            RequiredPermission, ViewAccessLevel,
-        },
-        ports::EntityAccessService,
-        service::EntityAccessServiceImpl,
+use bots_outbound::pg_bots_repo::PgBotsRepo;
+use documents_outbound::pg_document_repo::PgDocumentRepo;
+use entity_access_core::{
+    models::{
+        AccessError, EditAccessLevel, EntityAccessReceipt, EntityPermission, EntityType,
+        RequiredPermission, ViewAccessLevel,
     },
-    outbound::PgAccessRepository,
+    ports::EntityAccessService,
+    service::EntityAccessServiceImpl,
 };
-use entity_registry::OwnerGrantPolicy;
+use entity_access_outbound::PgAccessRepository;
+use entity_registry_core::OwnerGrantPolicy;
 use entity_registry_db_utils::OwnedEntityRegistrar;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use macro_auth::middleware::decode_jwt::MacroAccessToken;
 use macro_sync_service_jwt::{ISSUER, session::SessionKind};
 use macro_user_id::user_id::MacroUserIdStr;
-use model::document::DocumentPermissionsToken;
-use models_permissions::share_permission::access_level::AccessLevel;
+use shared_types::document::DocumentPermissionsToken;
+use permissions_types::share_permission::access_level::AccessLevel;
 use sqlx::{PgPool, postgres::PgListener};
 use std::{
     sync::Arc,
@@ -100,7 +98,7 @@ pub struct Workspace {
     pub discussion_events: broadcast::Sender<Option<Uuid>>,
     pub folders: crate::folders::Folders,
     pub media: Option<crate::media::Objects>,
-    pub seeds: Option<documents::outbound::s3_upload_url::SnapshotCache>,
+    pub seeds: Option<documents_outbound::s3_upload_url::SnapshotCache>,
     pub pool: PgPool,
     pub origin: String,
     pub(crate) form_rooms_enabled: bool,
@@ -251,7 +249,7 @@ impl Workspace {
             folders: crate::folders::configured(&pool, registrar.clone()),
             media: crate::media::Objects::configured().await?,
             seeds: macro_env_var::maybe_read_env("SNAPSHOT_CACHE_URL")
-                .map(|url| documents::outbound::s3_upload_url::SnapshotCache::new(&url))
+                .map(|url| documents_outbound::s3_upload_url::SnapshotCache::new(&url))
                 .transpose()?,
             repo: PgDocumentRepo::new(pool.clone(), registrar.clone()),
             pool,

@@ -53,12 +53,12 @@ Attach `pilot-managed-registry-pull` to both Deployments.
 
 Kafka auto-creates topics, but services fetch topic metadata at startup and
 consumers log errors while a topic is missing. Create every topic declared in
-`crates/macro_event_topics/src/lib.rs` on a fresh broker and after an upstream
+`crates/platform/events/macro_event_topics/src/lib.rs` on a fresh broker and after an upstream
 sync adds one. Creating a missing topic is safe; never recreate topics to fix
 a durable broker after a restart or migration.
 
 ```sh
-topics=$(grep -oE 'Topic => "macro\.[a-z_]+"' crates/macro_event_topics/src/lib.rs |
+topics=$(grep -oE 'Topic => "macro\.[a-z_]+"' crates/platform/events/macro_event_topics/src/lib.rs |
   grep -oE 'macro\.[a-z_]+' | grep -vx macro.example | tr '\n' ' ')
 # The broker image has no env binary; set the heap through sh.
 kubectl -n macro-pilot exec deploy/workspace-kafka -- sh -c "for t in $topics; do

@@ -1,4 +1,5 @@
 import accountManager from './en/account-manager';
+import agentAssignee from './en/agent-assignee';
 import agentAutoArchive from './en/agent-auto-archive';
 import agentCards from './en/agent-cards';
 import agentControls from './en/agent-controls';
@@ -9,6 +10,7 @@ import agentRequests from './en/agent-requests';
 import agentScreen from './en/agent-screen';
 import agentSetup from './en/agent-setup';
 import agentWork from './en/agent-work';
+import aiToolRows from './en/ai-tool-rows';
 import aiUsage from './en/ai-usage';
 import appearance from './en/appearance';
 import bookingPage from './en/booking-page';
@@ -23,6 +25,8 @@ import commandMenu from './en/command-menu';
 import commands from './en/commands';
 import common from './en/common';
 import computers from './en/computers';
+import connectorCallback from './en/connector-callback';
+import connectorRemoval from './en/connector-removal';
 import create from './en/create';
 import crm from './en/crm';
 import crmRecord from './en/crm-record';
@@ -30,7 +34,9 @@ import databaseAnswers from './en/database-answers';
 import databaseEditor from './en/database-editor';
 import dictation from './en/dictation';
 import docxEditor from './en/docx-editor';
+import documentLoading from './en/document-loading';
 import drive from './en/drive';
+import emailAccounts from './en/email-accounts';
 import editorControls from './en/editor-controls';
 import emailConnect from './en/email-connect';
 import emailEmpty from './en/email-empty';
@@ -52,6 +58,7 @@ import notificationsInbox from './en/notifications-inbox';
 import passwords from './en/passwords';
 import pdfEditor from './en/pdf-editor';
 import planRaise from './en/plan-raise';
+import prPage from './en/pr-page';
 import promptBlock from './en/prompt-block';
 import routineDrafts from './en/routine-drafts';
 import routineFilters from './en/routine-filters';
@@ -75,6 +82,7 @@ import settingsIntegrations from './en/settings-integrations';
 import settingsLanguage from './en/settings-language';
 import settingsNativeApp from './en/settings-native-app';
 import settingsNav from './en/settings-nav';
+import settingsTasks from './en/settings-tasks';
 import settingsNotifications from './en/settings-notifications';
 import settingsShortcuts from './en/settings-shortcuts';
 import settingsTags from './en/settings-tags';
@@ -112,12 +120,14 @@ import workspaceTasks from './en/workspace-tasks';
  */
 export default {
   agentCreator,
+  agentAssignee,
   agentAutoArchive,
   agentNotificationSettings,
   agentCards,
   appearance,
   bookingPage,
   agentControls,
+  aiToolRows,
   aiUsage,
   agentNavigation,
   agentRequests,
@@ -125,6 +135,8 @@ export default {
   accountManager,
   agentSetup,
   githubConnect,
+  connectorCallback,
+  connectorRemoval,
   agentWork,
   calendar,
   calendarPrompt,
@@ -145,7 +157,9 @@ export default {
   dictation,
   docxEditor,
   editorControls,
+  documentLoading,
   drive,
+  emailAccounts,
   emailConnect,
   emailEmpty,
   emailThread,
@@ -165,6 +179,7 @@ export default {
   notificationsInbox,
   passwords,
   pdfEditor,
+  prPage,
   promptBlock,
   routineDrafts,
   routineFilters,
@@ -190,6 +205,7 @@ export default {
   slidePanels,
   slideRibbon,
   slidesEditor,
+  settingsTasks,
   splitMenu,
   spreadsheetEditor,
   subRoutines,

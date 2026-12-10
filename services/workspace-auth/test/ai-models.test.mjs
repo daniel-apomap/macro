@@ -5,7 +5,7 @@ import { workspaceTeam } from './provisioned-workspace.mjs';
 
 const path = '/auth/workspace/ai-models';
 const migrations = new URL(
-  '../../../crates/macro_db_client/migrations/',
+  '../../../crates/macro_db/macro_db_client/migrations/',
   import.meta.url,
 );
 const large = 'mistral/mistral-large-4-0';

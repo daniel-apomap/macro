@@ -5,7 +5,6 @@
  */
 
 import { t } from '@app/lib/i18n';
-import { ContextMenuContent } from '@core/component/ContextMenu';
 import type { DeckOutline, SlideOutline } from '@core/pptx-engine/types';
 import { ContextMenu } from '@kobalte/core/context-menu';
 import { createEffect, createSignal, For, type JSX, on, Show } from 'solid-js';
@@ -15,6 +14,7 @@ import {
   pageTooltip,
 } from '../core/master-view';
 import { BitmapCanvas } from './bitmap-canvas';
+import { MenuContent } from './menu';
 
 export interface MasterRailProps {
   /** The deck (slides, masters, and layouts). */
@@ -157,9 +157,7 @@ export function MasterRail(props: MasterRailProps) {
           </For>
         </ContextMenu.Trigger>
         <ContextMenu.Portal>
-          <ContextMenuContent class="w-60" data-testid="pptx-master-menu">
-            {props.menu(menuPage())}
-          </ContextMenuContent>
+          <MenuContent>{props.menu(menuPage())}</MenuContent>
         </ContextMenu.Portal>
       </ContextMenu>
     </nav>

@@ -2,12 +2,12 @@
 //! semantics as DSS. Trash and permanent deletion go to DSS.
 use super::*;
 use axum::response::{IntoResponse, Response};
-use entity_access::domain::models::OwnerAccessLevel;
-use model::{
+use entity_access_core::models::OwnerAccessLevel;
+use shared_types::{
     project::{BasicProject, request::PatchProjectRequestV2},
     response::{GenericSuccessResponse, SuccessResponse},
 };
-use projects::domain::models::ProjectError;
+use folder_core::models::ProjectError;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

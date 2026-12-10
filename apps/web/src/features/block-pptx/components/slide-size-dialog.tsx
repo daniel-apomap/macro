@@ -12,8 +12,7 @@ import CaretUp from '@icon/system/regular/caret-up.svg';
 import X from '@icon/system/regular/x.svg';
 import { Button } from '@ui/components/Button';
 import { Dialog } from '@ui/components/Dialog';
-import { inputClasses } from '@ui/components/Input';
-import { createSignal, For, type JSX } from 'solid-js';
+import { createSignal, For } from 'solid-js';
 import {
   clampSide,
   formatLength,
@@ -25,6 +24,7 @@ import {
   SLIDE_SIZE_PRESETS,
   unitForLocale,
 } from '../core/slide-size';
+import { DialogRadio, DialogRadioGroup, DialogSelect } from './dialog-controls';
 
 function OrientationIcon(props: { orientation: Orientation }) {
   const portrait = () => props.orientation === 'portrait';
@@ -169,21 +169,6 @@ export function SlideSizeDialog(props: {
     props.onClose();
   };
 
-  const radio = (to: Orientation, label: string): JSX.Element => (
-    <label class="flex items-center gap-2 text-ink text-sm">
-      <input
-        type="radio"
-        name="pptx-slide-size-orientation"
-        class="size-3.5 accent-accent"
-        checked={orientation() === to}
-        data-testid={`pptx-slide-size-${to}`}
-        onChange={() => orient(to)}
-      />
-      <OrientationIcon orientation={to} />
-      {label}
-    </label>
-  );
-
   return (
     <Dialog
       open
@@ -201,20 +186,22 @@ export function SlideSizeDialog(props: {
         </h2>
         <div class="flex gap-6">
           <div class="flex min-w-0 flex-1 flex-col gap-3">
-            <label class="flex flex-col gap-1 text-ink text-sm">
+            <div class="flex flex-col gap-1 text-ink text-sm">
               {t('slidesEditor.slidesSizedFor')}
-              <select
-                class={inputClasses({ size: 'sm', class: 'text-sm' })}
-                data-testid="pptx-slide-size-preset"
+              <DialogSelect
+                label="Slides sized for"
+                testId="pptx-slide-size-preset"
+                options={[
+                  ...SLIDE_SIZE_PRESETS.map((p) => ({
+                    value: p.id,
+                    label: p.label,
+                  })),
+                  { value: 'custom', label: t('slidesEditor.custom') },
+                ]}
                 value={preset()}
-                onChange={(e) => pickPreset(e.currentTarget.value)}
-              >
-                <For each={SLIDE_SIZE_PRESETS}>
-                  {(p) => <option value={p.id}>{p.label}</option>}
-                </For>
-                <option value="custom">{t('slidesEditor.custom')}</option>
-              </select>
-            </label>
+                onChange={pickPreset}
+              />
+            </div>
             <LengthField
               label={t('slidesEditor.width')}
               value={size().width}
@@ -236,11 +223,27 @@ export function SlideSizeDialog(props: {
             <legend class="mb-1 font-medium text-ink-muted text-xs">
               {t('slidesEditor.orientation')}
             </legend>
-            <span class="text-ink-muted text-xs">
-              {t('slidesEditor.slides')}
-            </span>
-            {radio('portrait', t('slidesEditor.portrait'))}
-            {radio('landscape', t('slidesEditor.landscape'))}
+            <span class="text-ink-muted text-xs">Slides</span>
+            <DialogRadioGroup
+              label={t('slidesEditor.orientation')}
+              value={orientation()}
+              onChange={(v) => orient(v as Orientation)}
+            >
+              <For each={['portrait', 'landscape'] as const}>
+                {(to) => (
+                  <DialogRadio
+                    value={to}
+                    testId={`pptx-slide-size-${to}`}
+                    label={
+                      <span class="flex items-center gap-2">
+                        <OrientationIcon orientation={to} />
+                        {to === 'portrait' ? 'Portrait' : 'Landscape'}
+                      </span>
+                    }
+                  />
+                )}
+              </For>
+            </DialogRadioGroup>
           </fieldset>
         </div>
         <div class="flex justify-end gap-2">

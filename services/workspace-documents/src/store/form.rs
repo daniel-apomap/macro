@@ -1,6 +1,6 @@
 //! The durable draft of a form-owned collab surface, separate from document rooms.
-use entity_access::domain::models::{EditAccessLevel, EntityAccessReceipt, EntityType};
-use forms::domain::collaboration::{MAXIMUM_DOCUMENT_BYTES, read_layout};
+use entity_access_core::models::{EditAccessLevel, EntityAccessReceipt, EntityType};
+use forms_core::collaboration::{MAXIMUM_DOCUMENT_BYTES, read_layout};
 use loro::{EncodedBlobMode, ExportMode, LoroDoc, VersionVector};
 use sqlx::{PgPool, Postgres, Transaction, types::Json};
 use uuid::Uuid;

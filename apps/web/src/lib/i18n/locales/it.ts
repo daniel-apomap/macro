@@ -421,13 +421,6 @@ export default {
     guideProject: 'Raggruppa attività correlate attorno a un obiettivo comune.',
     guideTag:
       'Aggiungi tag al lavoro per organizzarlo e filtrarlo tra i progetti.',
-    guideConversation: 'Avvia una conversazione con un agente esistente.',
-    guideWorkAgent:
-      'Crea un assistente con istruzioni e accesso al tuo spazio di lavoro Macro.',
-    guideCodingAgent:
-      'Crea un agente che lavora in un ambiente di programmazione collegato.',
-    guideRoutine:
-      'Imposta un agente da eseguire secondo una pianificazione ricorrente.',
     guideCompany:
       'Segui un’organizzazione, le sue persone e il tuo rapporto con essa.',
     guideContact:
@@ -951,11 +944,6 @@ export default {
     findATime: 'Trova un momento per sentirci',
     chooseMeeting: 'Scegli una riunione',
     noEvents: 'Al momento non ci sono eventi prenotabili.',
-    minutes: {
-      one: '{{count}} minuto',
-      many: '{{count}} di minuti',
-      other: '{{count}} minuti',
-    },
     macroCall: 'Chiamata Macro',
     videoMeeting: 'Videochiamata',
     meeting: 'Riunione',
@@ -1390,6 +1378,27 @@ export default {
       many: '{{count}} di settimane prima',
       other: '{{count}} settimane prima',
     },
+    reminderMinutesShort: {
+      one: '{{count}} min',
+      many: '{{count}} min',
+      other: '{{count}} min',
+    },
+    reminderHoursShort: {
+      one: '{{count}} ora',
+      many: '{{count}} di ore',
+      other: '{{count}} ore',
+    },
+    reminderDaysShort: {
+      one: '{{count}} giorno',
+      many: '{{count}} di giorni',
+      other: '{{count}} giorni',
+    },
+    reminderWeeksShort: {
+      one: '{{count}} settimana',
+      many: '{{count}} di settimane',
+      other: '{{count}} settimane',
+    },
+    remindersBefore: '{{offsets}} prima',
     canInviteOthers: 'Può invitare altre persone',
     pinHere: 'Fissa qui',
     chooseMonth: 'Scegli mese',
@@ -1410,8 +1419,6 @@ export default {
     previousMonth: 'Mese precedente',
     nextMonth: 'Mese successivo',
     createMenu: 'Nuovo evento, chiamata o link di prenotazione',
-    removeDescription: 'Rimuovi descrizione',
-    removeLocation: 'Rimuovi luogo',
     agendaEvents: 'Eventi dell’agenda',
     agendaStarting: 'Agenda dal {{date}}',
     agendaSignIn: 'Accedi per vedere gli eventi.',
@@ -1509,12 +1516,21 @@ export default {
     guestsCan: 'Gli invitati possono',
     addReminder: 'Aggiungi promemoria',
     reminder: 'Promemoria',
+    reminderCount: {
+      one: '{{count}} promemoria',
+      many: '{{count}} di promemoria',
+      other: '{{count}} promemoria',
+    },
+    noReminders: 'Nessun promemoria',
     inviteGuest: 'Invita {{email}}',
     modifyEvent: 'Modificare l’evento',
     inviteOthers: 'Invitare altre persone',
     seeGuestList: 'Vedere l’elenco invitati',
     conferencing: 'Videoconferenza',
     addMeetingLink: 'Aggiungi link della riunione',
+    addCall: 'Aggiungi {{name}}',
+    addTitle: 'Aggiungi titolo',
+    descriptionPlaceholder: 'Aggiungi descrizione, @menziona qualsiasi cosa',
     repeatEvery: 'Ripeti ogni',
     repeatInterval: 'Intervallo di ripetizione',
     repeatUnit: 'Unità di ripetizione',
@@ -1549,7 +1565,6 @@ export default {
     guestListHidden: 'Elenco invitati nascosto',
     newGuests: 'Nuovi invitati',
     invitedGuests: 'Invitati attuali',
-    removeGuest: 'Rimuovi {{name}}',
     add: 'Aggiungi',
     removeNotification: 'Rimuovi notifica {{offset}}',
     otherNotificationsPreserved: {

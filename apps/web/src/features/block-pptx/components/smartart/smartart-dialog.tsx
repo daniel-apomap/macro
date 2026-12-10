@@ -71,6 +71,7 @@ export function SmartArtDialog(props: {
   return (
     <Dialog
       open
+      aria-label={t('slidePanels.chooseSmartArt')}
       onOpenChange={(open) => !open && props.onClose()}
       class="w-[min(760px,96vw)]"
     >

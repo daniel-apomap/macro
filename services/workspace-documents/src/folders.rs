@@ -11,27 +11,24 @@ use axum::{
     http::StatusCode,
     routing::{patch, put},
 };
-use bots::outbound::pg_bots_repo::PgBotsRepo;
-use entity_access::domain::{
+use bots_outbound::pg_bots_repo::PgBotsRepo;
+use entity_access_core::{
     models::{AccessError, EditAccessLevel, EntityAccessReceipt, EntityType, RequiredPermission},
     ports::EntityAccessService,
 };
-use entity_access_management::{
-    domain::service::EntityAccessManagementServiceImpl, outbound::PgRepository,
-};
+use entity_access_management_core::service::EntityAccessManagementServiceImpl;
+use entity_access_management_outbound::PgRepository;
 use entity_registry_db_utils::OwnedEntityRegistrar;
-use macro_event_broker::NoopMacroEventBroker;
-use projects::{
-    domain::{
-        ports::{
-            ProjectRepo, ProjectService, UnavailableBulkUploadRequestPort,
-            UnavailableFiledItemsUnfiler, UnavailableProjectSearchIndexer,
-            UnavailableProjectUploadUrlPort, UnavailableShaCounterPort,
-        },
-        service::ProjectServiceImpl,
+use macro_event_broker_core::NoopMacroEventBroker;
+use folder_core::{
+    ports::{
+        ProjectRepo, ProjectService, UnavailableBulkUploadRequestPort,
+        UnavailableFiledItemsUnfiler, UnavailableProjectSearchIndexer,
+        UnavailableProjectUploadUrlPort, UnavailableShaCounterPort,
     },
-    outbound::PgProjectRepo,
+    service::ProjectServiceImpl,
 };
+use folder_outbound::PgProjectRepo;
 use serde::Deserialize;
 use sqlx::PgPool;
 use std::sync::Arc;

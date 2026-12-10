@@ -10,7 +10,7 @@ into the fork is in the [upgrade runbook](../../infra/k8s/self-host/upgrade/READ
 2. Prefer a new component under `infra/k8s/self-host/` or a new crate; keep
    upstream edits minimal. Give a component a `README.md` (enable, grants,
    rollback).
-3. New tables: `sqlx migrate add` in `crates/macro_db_client/migrations`.
+3. New tables: `sqlx migrate add` in `crates/macro_db/macro_db_client/migrations`.
    DSS uses route-all's broad `public` grants; grant a new `public` table to
    its login by name in `storage-api/route-all/release-grants.sql`. A component `grants.sql` is only for
    private schemas, functions, the room service login and dedicated logins

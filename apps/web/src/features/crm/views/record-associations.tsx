@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import EmptyStateCallsGraphic from '@design/empty-state-calls.svg';
 import EmptyStateDocGraphic from '@design/empty-state-doc.svg';
 import { createSignal } from 'solid-js';
@@ -60,7 +61,7 @@ export function RecordCallsSection(props: { scope?: CrmRecordScope }) {
       search={search()}
       onSearchChange={setSearch}
       createAction={{
-        label: 'New call',
+        label: t('calls.newCall'),
         onClick: () => crm.openCreateItem('calls'),
       }}
     >
@@ -75,7 +76,7 @@ export function RecordCallsSection(props: { scope?: CrmRecordScope }) {
             title="No calls linked yet"
             description={`Calls with a Companies or Contacts link to this ${props.scope?.type ?? 'record'} will appear here.`}
             action={{
-              label: 'New call',
+              label: t('calls.newCall'),
               onClick: () => crm.openCreateItem('calls'),
             }}
           />

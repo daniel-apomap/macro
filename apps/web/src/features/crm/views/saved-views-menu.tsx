@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { fireAndForget } from '@core/util/fireAndForget';
 import FloppyDiskIcon from '@icon/system/regular/floppy-disk.svg';
@@ -8,6 +9,7 @@ import TrashIcon from '@icon/system/regular/trash.svg';
 import { Button, ButtonGroup, cn, copyFromMenu, Dropdown, Tabs } from '@ui';
 import { createSignal, For, type JSX, Show } from 'solid-js';
 import { unwrap } from 'solid-js/store';
+import { CrmListSkeleton } from '../components/list-state';
 import { useCrmContext } from '../context/crm-context';
 import { useCrmWorkspace } from '../context/workspace-context';
 import type { CrmViewConfig } from '../core/saved-view';
@@ -74,8 +76,8 @@ const SavedViewRow = (props: {
     <Show when={props.onDelete}>
       {(onDelete) => (
         <Button
-          aria-label="Delete view"
-          tooltip="Delete view"
+          aria-label={t('databaseEditor.deleteView')}
+          tooltip={t('databaseEditor.deleteView')}
           variant="ghost"
           size="icon-sm"
           class="size-6 shrink-0 p-1 text-ink-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
@@ -195,7 +197,16 @@ export function CompanyViewsMenu(
           <Dropdown.GroupLabel>My views</Dropdown.GroupLabel>
           <For
             each={personal.views()}
-            fallback={<EmptyViewsHint>No saved views</EmptyViewsHint>}
+            fallback={
+              <Show
+                when={!personal.isLoading()}
+                fallback={
+                  <CrmListSkeleton label="Loading views" count={2} panel />
+                }
+              >
+                <EmptyViewsHint>No saved views</EmptyViewsHint>
+              </Show>
+            }
           >
             {(view) => (
               <SavedViewRow
@@ -218,7 +229,16 @@ export function CompanyViewsMenu(
           <Dropdown.GroupLabel>Team views</Dropdown.GroupLabel>
           <For
             each={team.views()}
-            fallback={<EmptyViewsHint>No team views</EmptyViewsHint>}
+            fallback={
+              <Show
+                when={!team.isLoading()}
+                fallback={
+                  <CrmListSkeleton label="Loading views" count={2} panel />
+                }
+              >
+                <EmptyViewsHint>No team views</EmptyViewsHint>
+              </Show>
+            }
           >
             {(view) => (
               <SavedViewRow
@@ -283,7 +303,7 @@ export function CompanyViewsMenu(
                   value={saveScope()}
                   onChange={(value) => setSaveScope(value)}
                   options={[
-                    { value: 'personal', label: 'Personal' },
+                    { value: 'personal', label: t('settingsTags.personal') },
                     { value: 'team', label: 'Team' },
                   ]}
                 />

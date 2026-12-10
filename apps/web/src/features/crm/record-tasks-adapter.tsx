@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { TasksControls } from '@app/features/tasks-view/components/TasksControls';
 import { TaskList } from '@app/features/tasks-view/components/task-list/TaskList';
 import { useTasksDataSource } from '@app/features/tasks-view/queries/use-tasks-query';
@@ -93,12 +94,12 @@ function RecordTasksBody(props: { scope: CrmRecordScope }) {
 
   return (
     <RecordSection
-      title="Tasks"
+      title={t('settingsIntegrations.importTasks')}
       search={state.search}
       onSearchChange={(search) => setState('search', search)}
       onSearchEscape={() => listElement?.focus()}
       actions={<TasksControls />}
-      createAction={{ label: 'New task', onClick: composeTask }}
+      createAction={{ label: t('mobile.newTask'), onClick: composeTask }}
       toolbarCreate
     >
       <TaskList
@@ -122,7 +123,7 @@ function RecordTasksBody(props: { scope: CrmRecordScope }) {
               title="No tasks yet"
               graphic={EmptyStateTasksGraphic}
               description="Tasks associated with this record will appear here."
-              action={{ label: 'New task', onClick: composeTask }}
+              action={{ label: t('mobile.newTask'), onClick: composeTask }}
             />
           )
         }

@@ -100,7 +100,8 @@ export function PipelineDialog(props: {
               }
             }}
           >
-            <EntityComposer.Root>
+            {/* In the dialog's depth-0 Panel: nested layers measure from a split's depth. */}
+            <EntityComposer.Root depth={1}>
               <EntityComposer.Header>
                 <Dialog.Title class="sr-only">
                   {t('crm.newPipeline')}

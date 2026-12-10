@@ -5,8 +5,9 @@ import CursorIcon from '@icon/wide-cursor-ide.svg';
 import { useCursorApiKeyStatusQuery } from '@queries/auth/cursor-api-key';
 import { useRunnableHarnessesQuery } from '@queries/harnesses/harnesses';
 import { Button } from '@ui';
+import { Skeleton } from '@ui/components/Skeleton';
 import { tourTarget } from '@ui/components/Tour';
-import { type JSX, Show } from 'solid-js';
+import { For, type JSX, Show } from 'solid-js';
 import { HarnessIcon } from '../integration-ui';
 import { SettingsSurface } from '../primitives';
 
@@ -69,57 +70,82 @@ export function AgentSetupStrips(props: {
       aria-label={t('settingsAgentManagement.agentSetup')}
       class="flex flex-col gap-3"
     >
-      {/* A self-hosted workspace has no Cursor integration. */}
-      <Show when={import.meta.env.MODE !== 'selfhost'}>
-        <Show
-          when={cursorConnected()}
-          fallback={
+      <Show
+        when={!cursorStatus.isPending && !harnesses.isPending}
+        fallback={<SetupStripsSkeleton />}
+      >
+        {/* A self-hosted workspace has no Cursor integration. */}
+        <Show when={import.meta.env.MODE !== 'selfhost'}>
+          <Show
+            when={cursorConnected()}
+            fallback={
+              <SetupStrip
+                icon={<CursorIcon />}
+                title={t('settingsAgentManagement.connectCursor')}
+                actionLabel={t('settingsAgentManagement.connectCursor')}
+                description={t('settingsAgentManagement.cursorSetupDescription')}
+                action={t('settingsAgentManagement.connect')}
+                onAction={props.onCursor}
+              />
+            }
+          >
             <SetupStrip
               icon={<CursorIcon />}
-              title={t('settingsAgentManagement.connectCursor')}
-              actionLabel={t('settingsAgentManagement.connectCursor')}
-              description={t('settingsAgentManagement.cursorSetupDescription')}
-              action={t('settingsAgentManagement.connect')}
+              title="Cursor"
+              actionLabel={t('settingsAgentManagement.manageCursor')}
+              description={t('settingsAgentManagement.cursorPlan')}
+              status={t('settingsAgentManagement.connected')}
+              action={t('settingsAgentManagement.manage')}
               onAction={props.onCursor}
+            />
+          </Show>
+        </Show>
+        <Show
+          when={paired().length > 0}
+          fallback={
+            <SetupStrip
+              icon={<TerminalIcon />}
+              title={t('settingsAgentManagement.bringYourAgent')}
+              actionLabel={t('settingsAgentManagement.setUpAgent')}
+              description={t('settingsAgentManagement.pairDescription')}
+              action={t('settingsAgentManagement.setUp')}
+              onAction={props.onSetUpRuntime}
             />
           }
         >
           <SetupStrip
-            icon={<CursorIcon />}
-            title="Cursor"
-            actionLabel={t('settingsAgentManagement.manageCursor')}
-            description={t('settingsAgentManagement.cursorPlan')}
-            status={t('settingsAgentManagement.connected')}
+            icon={<TerminalIcon />}
+            title={t('settingsAgentManagement.bringYourAgent')}
+            actionLabel={t('settingsAgentManagement.managePaired')}
+            description={paired()
+              .map((harness) => harness.name)
+              .join(', ')}
+            status={t('settingsAgentManagement.paired')}
             action={t('settingsAgentManagement.manage')}
-            onAction={props.onCursor}
+            onAction={props.onManageRuntimes}
           />
         </Show>
       </Show>
-      <Show
-        when={paired().length > 0}
-        fallback={
-          <SetupStrip
-            icon={<TerminalIcon />}
-            title={t('settingsAgentManagement.bringYourAgent')}
-            actionLabel={t('settingsAgentManagement.setUpAgent')}
-            description={t('settingsAgentManagement.pairDescription')}
-            action={t('settingsAgentManagement.setUp')}
-            onAction={props.onSetUpRuntime}
-          />
-        }
-      >
-        <SetupStrip
-          icon={<TerminalIcon />}
-          title={t('settingsAgentManagement.bringYourAgent')}
-          actionLabel={t('settingsAgentManagement.managePaired')}
-          description={paired()
-            .map((harness) => harness.name)
-            .join(', ')}
-          status={t('settingsAgentManagement.paired')}
-          action={t('settingsAgentManagement.manage')}
-          onAction={props.onManageRuntimes}
-        />
-      </Show>
     </section>
+  );
+}
+
+/** The two setup strips while their connection state loads. */
+function SetupStripsSkeleton() {
+  return (
+    <Skeleton.Root label="Loading agent setup" class="flex flex-col gap-3">
+      <For each={[0, 1]}>
+        {() => (
+          <SettingsSurface class="flex items-center gap-3.5 py-3 pr-4 pl-3.5">
+            <Skeleton.Box radius="md" class="size-8" />
+            <span class="flex min-w-0 flex-1 flex-col">
+              <Skeleton.Line size="sm" width="1/3" />
+              <Skeleton.Line size="xs" width="1/2" />
+            </span>
+            <Skeleton.Box radius="full" class="h-8 w-20" />
+          </SettingsSurface>
+        )}
+      </For>
+    </Skeleton.Root>
   );
 }

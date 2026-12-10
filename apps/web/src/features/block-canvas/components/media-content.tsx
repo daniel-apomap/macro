@@ -1,14 +1,13 @@
 import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
+import { Skeleton } from '@ui';
 import { createEffect, createSignal, on, onCleanup, Show } from 'solid-js';
 
 export function CanvasMediaSkeleton() {
   return (
-    <div
-      role="status"
-      aria-label={t('workspaceEditors.canvasLoadingMedia')}
-      class="skeleton-shimmer size-full bg-skeleton"
-    />
+    <Skeleton.Root label={t('workspaceEditors.canvasLoadingMedia')} class="size-full">
+      <Skeleton.Box radius="sm" class="size-full" />
+    </Skeleton.Root>
   );
 }
 

@@ -8,6 +8,7 @@ import { type TranslationKey, t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import MathOperations from '@icon/system/regular/math-operations.svg';
 import TextAa from '@icon/system/regular/text-aa.svg';
+import TextAlignCenter from '@icon/system/regular/text-align-center.svg';
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import {
   BUILT_IN_EQUATIONS,
@@ -23,7 +24,12 @@ import type {
   EquationPicture,
 } from '../../primitives/create-equation-editor';
 import { matchInk } from '../equation-editor';
-import { RibbonGroup, RibbonPopover, RibbonTextButton } from './controls';
+import {
+  RibbonGroup,
+  RibbonPopover,
+  RibbonStack,
+  RibbonTextButton,
+} from './controls';
 
 /** A rendered picture of linear text (the editor caches them). */
 export function EquationThumb(props: {
@@ -72,7 +78,7 @@ export function BuiltInEquations(props: {
 }) {
   return (
     <div
-      class="flex max-h-[60vh] w-80 flex-col gap-0.5 overflow-y-auto"
+      class="flex max-h-[60vh] min-w-80 flex-col gap-0.5 overflow-y-auto"
       data-testid="pptx-equation-builtins"
     >
       <div class="px-1 pt-1 pb-1 font-medium text-ink-muted text-xs">
@@ -132,6 +138,7 @@ function StructureMenu(props: {
 }) {
   return (
     <RibbonPopover
+      large
       label={galleryLabel(props.gallery)}
       text={galleryLabel(props.gallery)}
       icon={<span class="sr-only">{galleryLabel(props.gallery)}</span>}
@@ -176,6 +183,7 @@ export function EquationTab(props: {
     <>
       <RibbonGroup label={t('slideRibbon.tools')}>
         <RibbonPopover
+          large
           label={t('slidesEditor.equation')}
           text={t('slidesEditor.equation')}
           icon={<MathOperations class="size-3.5" />}
@@ -193,33 +201,36 @@ export function EquationTab(props: {
             />
           )}
         </RibbonPopover>
-        <RibbonTextButton
-          aria-label={t('slideRibbon.linearFormat')}
-          tooltip={t('slideRibbon.linearFormatHelp')}
-          data-testid="pptx-equation-linear"
-          disabled={props.readonly}
-          onClick={() => eq.reveal(true)}
-        >
-          <TextAa />
-          {t('slideRibbon.linear')}
-        </RibbonTextButton>
-        <RibbonTextButton
-          aria-label={t('slideRibbon.display')}
-          tooltip={t('slideRibbon.displayHelp')}
-          aria-pressed={eq.display()}
-          class={eq.display() ? 'bg-accent-bg text-accent' : undefined}
-          data-testid="pptx-equation-display-toggle"
-          disabled={props.readonly}
-          onClick={() => {
-            eq.reveal();
-            eq.setDisplay(!eq.display());
-          }}
-        >
-          {t('slideRibbon.display')}
-        </RibbonTextButton>
+        <RibbonStack>
+          <RibbonTextButton
+            aria-label={t('slideRibbon.linearFormat')}
+            tooltip={t('slideRibbon.linearFormatHelp')}
+            data-testid="pptx-equation-linear"
+            disabled={props.readonly}
+            onClick={() => eq.reveal(true)}
+          >
+            <TextAa class="size-4" />
+            {t('slideRibbon.linear')}
+          </RibbonTextButton>
+          <RibbonTextButton
+            aria-label={t('slideRibbon.display')}
+            tooltip={t('slideRibbon.displayHelp')}
+            aria-pressed={eq.display()}
+            data-testid="pptx-equation-display-toggle"
+            disabled={props.readonly}
+            onClick={() => {
+              eq.reveal();
+              eq.setDisplay(!eq.display());
+            }}
+          >
+            <TextAlignCenter />
+            {t('slideRibbon.display')}
+          </RibbonTextButton>
+        </RibbonStack>
       </RibbonGroup>
       <RibbonGroup label={t('slideRibbon.symbols')}>
         <RibbonPopover
+          large
           label={t('slideRibbon.symbols')}
           text={t('slideRibbon.symbols')}
           icon={<span class="text-sm leading-none">±∞</span>}

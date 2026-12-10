@@ -28,6 +28,7 @@ import {
   MeetingParticipants,
   type MeetingParticipantsState,
 } from '../components/meeting-participants';
+import { MeetingSkeleton } from '../components/meeting-skeleton';
 import { NativeMediaNote } from '../components/native-media-note';
 import type {
   MeetingCredentials,
@@ -315,12 +316,7 @@ export function MeetingPage(props: {
           </div>
         </Match>
         <Match when={props.source().kind === 'loading'}>
-          <div
-            class="flex flex-1 items-center justify-center text-ink-muted"
-            role="status"
-          >
-            {t('workspaceComms.loadingCall')}
-          </div>
+          <MeetingSkeleton class="flex-1" />
         </Match>
         <Match when={props.source().kind === 'unavailable'}>
           <div class="m-auto max-w-md text-center">

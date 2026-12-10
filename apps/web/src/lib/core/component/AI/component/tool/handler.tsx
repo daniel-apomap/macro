@@ -7,6 +7,7 @@ import {
   mergeRecordsHandler,
   previewMergeHandler,
   removeCompanyDomainHandler,
+  setCompanyLogoHandler,
 } from '@app/features/crm/crm-tool-renderers';
 import { pipelineToolHandlers } from '@app/features/crm/pipeline-tool-renderers';
 import {
@@ -158,6 +159,7 @@ import {
 import {
   editPresentationHandler,
   readPresentationHandler,
+  renderPresentationHandler,
 } from './Presentation';
 import {
   bulkSetEntityPropertyOptionsHandler,
@@ -236,6 +238,7 @@ const toolHandlers: ToolHandlerMap<RenderContext> = {
   EditSpreadsheet: editSpreadsheetHandler,
   ReadPresentation: readPresentationHandler,
   EditPresentation: editPresentationHandler,
+  RenderPresentation: renderPresentationHandler,
   ReadDesign: readDesignHandler,
   ReadPhotoshopDocument: readPhotoshopDocumentHandler,
   ReadIllustratorDocument: readIllustratorDocumentHandler,
@@ -287,6 +290,7 @@ const toolHandlers: ToolHandlerMap<RenderContext> = {
   ImportNotionPage: importNotionPageHandler,
   ConnectMcpServer: connectMcpServerHandler,
   GetCompany: getCompanyHandler,
+  SetCompanyLogo: setCompanyLogoHandler,
   CreateCompany: createCompanyHandler,
   CreateContact: createContactHandler,
   AddCompanyDomain: addCompanyDomainHandler,

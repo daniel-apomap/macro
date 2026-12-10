@@ -37,8 +37,10 @@ import type {
   Link as EmailLink,
 } from '@service-email/generated/schemas';
 import { Button, Tabs, ToggleSwitch } from '@ui';
+import { Skeleton } from '@ui/components/Skeleton';
 import { createMemo, For, Show, Suspense } from 'solid-js';
 import { SettingsSelect } from './components/settings-select';
+import { SettingsRowsSkeleton } from './components/settings-skeletons';
 import { EmailCard } from './Email';
 import {
   SettingsCard,
@@ -67,9 +69,11 @@ export function EmailSettings(props: { displayOptions: boolean }) {
       >
         <Suspense
           fallback={
-            <p role="status" class="text-sm text-ink-muted">
-              {t('settingsEmail.loadingAccounts')}
-            </p>
+            <SettingsRowsSkeleton
+              label={t('settingsEmail.loadingAccounts')}
+              count={2}
+              leading="icon"
+            />
           }
         >
           <EmailCard />
@@ -92,13 +96,7 @@ export function EmailSettings(props: { displayOptions: boolean }) {
         target="Signatures"
         description={t('settingsEmail.signaturesDescription')}
       >
-        <Suspense
-          fallback={
-            <p role="status" class="text-sm text-ink-muted">
-              {t('settingsEmail.loadingSignatures')}
-            </p>
-          }
-        >
+        <Suspense fallback={<SignatureSkeleton />}>
           <EmailSignatures />
         </Suspense>
       </SettingsSection>
@@ -108,9 +106,11 @@ export function EmailSettings(props: { displayOptions: boolean }) {
       >
         <Suspense
           fallback={
-            <p role="status" class="text-sm text-ink-muted">
-              {t('settingsEmail.loadingAccounts')}
-            </p>
+            <SettingsRowsSkeleton
+              label={t('settingsEmail.loadingAccounts')}
+              count={2}
+              leading="icon"
+            />
           }
         >
           <EmailReadReceipts />
@@ -309,14 +309,7 @@ function EmailSignatures() {
         </SettingsCard>
       }
     >
-      <Show
-        when={!query.isPending}
-        fallback={
-          <p role="status" class="text-sm text-ink-muted">
-            {t('settingsEmail.loadingSignatures')}
-          </p>
-        }
-      >
+      <Show when={!query.isPending} fallback={<SignatureSkeleton />}>
         <For
           each={links()}
           fallback={
@@ -326,13 +319,7 @@ function EmailSignatures() {
           }
         >
           {(link) => (
-            <Suspense
-              fallback={
-                <p role="status" class="text-sm text-ink-muted">
-                  {t('settingsEmail.loadingSignature')}
-                </p>
-              }
-            >
+            <Suspense fallback={<SignatureSkeleton />}>
               <SignatureSection
                 link={link}
                 shared={link.macro_id !== userId()}
@@ -354,9 +341,11 @@ function EmailReadReceipts() {
     <Show
       when={!query.isPending}
       fallback={
-        <p role="status" class="text-sm text-ink-muted">
-          {t('settingsEmail.loadingAccounts')}
-        </p>
+        <SettingsRowsSkeleton
+          label={t('settingsEmail.loadingAccounts')}
+          count={2}
+          control="toggle"
+        />
       }
     >
       <Show
@@ -415,5 +404,15 @@ function ReadReceiptsRow(props: { link: EmailLink }) {
         }
       />
     </SettingsRow>
+  );
+}
+
+/** A signature's account row over its editor block. */
+function SignatureSkeleton() {
+  return (
+    <Skeleton.Root label={t('settingsEmail.loadingSignatures')} class="flex flex-col gap-2">
+      <SettingsRowsSkeleton count={1} leading="icon" control="none" />
+      <Skeleton.Box radius="xl" class="h-44 w-full" />
+    </Skeleton.Root>
   );
 }

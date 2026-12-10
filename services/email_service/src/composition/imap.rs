@@ -1,18 +1,16 @@
 //! The in-process IMAP engine: one per email process, on its own small pool.
 use crate::config::Config;
-use imap_engine::{
-    domain::{
-        ports::Notifier,
-        service::{Engine, RuntimePorts, VerificationScopeKey},
-    },
-    outbound::{
-        crypto::{KmsCipher, SealedCredentialCipher},
-        discovery::MailDiscovery,
-        network::{Connector, LocalEndpoints},
-        postgres::{PgConfigurationFeed, PgRepository},
-        protocol::ProtocolTransport,
-    },
-};
+use imap_engine_core::ports::Notifier;
+use imap_engine_core::service::Engine;
+use imap_engine_core::service::RuntimePorts;
+use imap_engine_core::service::VerificationScopeKey;
+use imap_engine_outbound::crypto::{KmsCipher, SealedCredentialCipher};
+use imap_engine_outbound::discovery::MailDiscovery;
+use imap_engine_outbound::network::Connector;
+use imap_engine_outbound::network::LocalEndpoints;
+use imap_engine_outbound::postgres::PgConfigurationFeed;
+use imap_engine_outbound::postgres::PgRepository;
+use imap_engine_outbound::protocol::ProtocolTransport;
 use macro_env::Environment;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::{sync::Arc, time::Duration};
@@ -73,14 +71,14 @@ async fn build(
         .1,
     )?;
     let repository = Arc::new(PgRepository::new(pool.clone()));
-    let cipher: Arc<dyn imap_engine::domain::ports::CredentialCipher> =
+    let cipher: Arc<dyn imap_engine_core::ports::CredentialCipher> =
         match config.imap_credential_cipher {
             crate::selfhost::CredentialCipherBackend::Kms => {
                 let aws = macro_aws_config::get_macro_aws_config().await;
                 Arc::new(KmsCipher::new(
-                    aws_sdk_kms::Client::new(&aws),
-                    config.imap_credential_kms_key_id.to_string(),
-                ))
+                    macro_kms::AwsKms::new(&aws),
+                    config.imap_credential_kms_key_id.to_string().parse()?,
+                )?)
             }
             crate::selfhost::CredentialCipherBackend::Sealed => {
                 let keys = config.imap_credential_keys.as_str().ok_or_else(|| {
@@ -103,7 +101,7 @@ async fn build(
                 settings: repository,
                 notifier,
                 discovery: Arc::new(MailDiscovery::new(
-                    macro_service_urls::ThunderbirdAutoconfigUrl::new_for_environment(
+                    service_urls::ThunderbirdAutoconfigUrl::new_for_environment(
                         config.environment,
                     )?,
                 )),
@@ -150,6 +148,6 @@ fn engine_pool_sized(url: &str, max_connections: u32) -> Result<sqlx::PgPool, sq
 mod test;
 
 /// The passive provider classification enrollment shows before verification.
-pub fn imap_provider_hints() -> Arc<dyn imap_engine::domain::inbound::ImapProviderHints> {
-    Arc::new(imap_engine::outbound::provider_hint::ProviderHints::default())
+pub fn imap_provider_hints() -> Arc<dyn imap_engine_core::inbound_ports::ImapProviderHints> {
+    Arc::new(imap_engine_outbound::provider_hint::ProviderHints::default())
 }

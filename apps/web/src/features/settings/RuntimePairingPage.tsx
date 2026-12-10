@@ -9,6 +9,7 @@ import {
 } from '@queries/harnesses/harnesses';
 import { useCurrentTeamQuery } from '@queries/team/teams';
 import { Button, Checkbox } from '@ui';
+import { Skeleton } from '@ui/components/Skeleton';
 import { createEffect, createSignal, Match, Show, Switch } from 'solid-js';
 import { RuntimeSetupSteps } from './components/runtime-setup-steps';
 import { ChoiceRow, SettingsPage, SettingsSurface } from './primitives';
@@ -257,9 +258,9 @@ export function RuntimePairingPage(props: {
             </Match>
 
             <Match when={committedCode()}>
-              <p class="text-sm text-ink-muted">
-                {t('settingsAgentManagement.pairingLookingUp')}
-              </p>
+              <Skeleton.Root label="Looking up pairing code">
+                <Skeleton.Text lines={2} size="sm" widths={['1/2', '1/3']} />
+              </Skeleton.Root>
             </Match>
 
             <Match when>

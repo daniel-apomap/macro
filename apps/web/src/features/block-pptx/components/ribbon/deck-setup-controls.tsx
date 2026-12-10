@@ -8,12 +8,13 @@ import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import CalendarBlank from '@icon/system/regular/calendar-blank.svg';
 import Hash from '@icon/system/regular/hash.svg';
-import { Show } from 'solid-js';
+import { type JSX, Show } from 'solid-js';
 import { presetOf } from '../../core/slide-size';
 import {
   PopoverItem,
   RibbonGroup,
   RibbonPopover,
+  RibbonStack,
   RibbonTextButton,
 } from './controls';
 import { useRibbon } from './ribbon';
@@ -21,7 +22,7 @@ import { useRibbon } from './ribbon';
 /** A page with a header and a footer line. */
 function HeaderFooterIcon() {
   return (
-    <svg viewBox="0 0 16 16" class="size-3.5" aria-hidden="true">
+    <svg viewBox="0 0 16 16" class="size-4" aria-hidden="true">
       <rect
         x="2.5"
         y="1.5"
@@ -62,6 +63,7 @@ export function HeaderFooterButtons() {
   return (
     <Show when={env.deckSetup}>
       <RibbonTextButton
+        large
         aria-label={t('slidesEditor.headerFooter')}
         disabled={env.readonly()}
         data-testid="pptx-insert-header-footer"
@@ -70,30 +72,32 @@ export function HeaderFooterButtons() {
         <HeaderFooterIcon />
         {t('slidesEditor.headerFooter')}
       </RibbonTextButton>
-      <RibbonTextButton
-        aria-label={t('slidesEditor.dateAndTime')}
-        disabled={env.readonly()}
-        data-testid="pptx-insert-date-time"
-        onClick={open}
-      >
-        <CalendarBlank />
-        {t('slidesEditor.dateAndTime')}
-      </RibbonTextButton>
-      <RibbonTextButton
-        aria-label={t('slidesEditor.slideNumber')}
-        disabled={env.readonly()}
-        data-testid="pptx-insert-slide-number"
-        onClick={open}
-      >
-        <Hash />
-        {t('slidesEditor.slideNumber')}
-      </RibbonTextButton>
+      <RibbonStack>
+        <RibbonTextButton
+          aria-label={t('slidesEditor.dateAndTime')}
+          disabled={env.readonly()}
+          data-testid="pptx-insert-date-time"
+          onClick={open}
+        >
+          <CalendarBlank class="size-4" />
+          {t('slidesEditor.dateAndTime')}
+        </RibbonTextButton>
+        <RibbonTextButton
+          aria-label={t('slidesEditor.slideNumber')}
+          disabled={env.readonly()}
+          data-testid="pptx-insert-slide-number"
+          onClick={open}
+        >
+          <Hash class="size-4" />
+          {t('slidesEditor.slideNumber')}
+        </RibbonTextButton>
+      </RibbonStack>
     </Show>
   );
 }
 
 /** Design ▸ Customize ▸ Slide Size. */
-export function SlideSizeGroup() {
+export function SlideSizeGroup(props: { children?: JSX.Element }) {
   const env = useRibbon();
   const preset = () => {
     const deck = env.deck();
@@ -108,6 +112,7 @@ export function SlideSizeGroup() {
       {(setup) => (
         <RibbonGroup label={t('slidesEditor.customize')}>
           <RibbonPopover
+            large
             label={t('slidesEditor.slideSize')}
             text={t('slidesEditor.slideSize')}
             icon={<AspectIcon ratio={ratio()} />}
@@ -116,7 +121,7 @@ export function SlideSizeGroup() {
             placement="bottom-end"
           >
             {(close) => (
-              <div class="flex w-56 flex-col">
+              <div class="flex min-w-56 flex-col">
                 <PopoverItem
                   label={t('slidesEditor.standardSize')}
                   icon={<AspectIcon ratio={4 / 3} />}
@@ -149,6 +154,7 @@ export function SlideSizeGroup() {
               </div>
             )}
           </RibbonPopover>
+          {props.children}
         </RibbonGroup>
       )}
     </Show>
@@ -167,7 +173,7 @@ export function SectionMenu() {
           <RibbonPopover
             label={t('slidesEditor.section')}
             icon={
-              <svg viewBox="0 0 16 16" class="size-3.5" aria-hidden="true">
+              <svg viewBox="0 0 16 16" class="size-4" aria-hidden="true">
                 <path
                   d="M2 3h12M2 8h12M2 13h12"
                   class="stroke-current"
@@ -181,7 +187,7 @@ export function SectionMenu() {
             testId="pptx-section-menu"
           >
             {(close) => (
-              <div class="flex w-52 flex-col">
+              <div class="flex min-w-52 flex-col">
                 <PopoverItem
                   label={t('slidesEditor.addSection')}
                   testId="pptx-section-add"

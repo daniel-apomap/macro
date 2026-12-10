@@ -3,6 +3,7 @@ import { ContextMenuContent, MenuItem } from '@core/component/ContextMenu';
 import { ContextMenu } from '@kobalte/core/context-menu';
 import type { JSX } from 'solid-js';
 import { Show } from 'solid-js';
+import { menuOffers } from '../core/menu-actions';
 
 export type HeaderAction =
   | 'cut'
@@ -24,6 +25,8 @@ export function SpreadsheetHeaderMenu(props: {
   count: number;
   readonly: boolean;
   canChangeStructure?: boolean;
+  /** Actions this host doesn't support; the menu leaves them out. */
+  hiddenActions?: readonly HeaderAction[];
   children: JSX.Element;
   onOpen: () => void;
   onAction: (action: HeaderAction) => void;
@@ -33,18 +36,20 @@ export function SpreadsheetHeaderMenu(props: {
   const row = () => props.axis === 'row';
   const count = () => ({ count: props.count });
   const item = (text: string, action: HeaderAction, writable = true) => (
-    <MenuItem
-      text={text}
-      disabled={
-        (writable && props.readonly) ||
-        ((action.startsWith('insert-') || action === 'delete') &&
-          !props.canChangeStructure)
-      }
-      closeOnSelect
-      onClick={() => {
-        pending = action;
-      }}
-    />
+    <Show when={menuOffers(action, props.hiddenActions)}>
+      <MenuItem
+        text={text}
+        disabled={
+          (writable && props.readonly) ||
+          ((action.startsWith('insert-') || action === 'delete') &&
+            !props.canChangeStructure)
+        }
+        closeOnSelect
+        onClick={() => {
+          pending = action;
+        }}
+      />
+    </Show>
   );
   return (
     <ContextMenu
@@ -151,7 +156,12 @@ export function SpreadsheetHeaderMenu(props: {
             'resize'
           )}
           {item(t('spreadsheetEditor.fitToData'), 'autofit')}
-          <Show when={props.axis === 'column'}>
+          <Show
+            when={
+              props.axis === 'column' &&
+              menuOffers('sort-asc', props.hiddenActions)
+            }
+          >
             <ContextMenu.Separator class="my-1 border-t border-edge-muted" />
             {item(t('spreadsheetEditor.sortSheetAsc'), 'sort-asc')}
             {item(t('spreadsheetEditor.sortSheetDesc'), 'sort-desc')}

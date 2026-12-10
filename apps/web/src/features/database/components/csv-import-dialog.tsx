@@ -30,7 +30,8 @@ export function CsvImportDialog(props: {
     const attempt = request() ?? {
       requestId: uuidv7(),
       name: name().trim(),
-      ...props.data,
+      columns: props.data.columns,
+      rows: props.data.rows,
     };
     setRequest(attempt);
     setPending(true);

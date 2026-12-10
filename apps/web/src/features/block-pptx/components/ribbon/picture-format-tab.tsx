@@ -20,6 +20,7 @@ import Palette from '@icon/system/regular/palette.svg';
 import PenNib from '@icon/system/regular/pen-nib.svg';
 import Stack from '@icon/system/regular/stack.svg';
 import Sun from '@icon/system/regular/sun.svg';
+import TextAlignLeft from '@icon/system/regular/text-align-left.svg';
 import { Popover } from '@kobalte/core/popover';
 import { cn } from '@ui';
 import { Button } from '@ui/components/Button';
@@ -42,12 +43,13 @@ import type { PictureImages } from '../../primitives/create-picture-images';
 import { CHECKERBOARD, PicturePreview } from '../picture-preview';
 import {
   ColorPicker,
-  NumberField,
   PopoverItem,
-  RibbonButton,
+  RibbonCaption,
   RibbonGroup,
   RibbonPopover,
+  RibbonStack,
   RibbonTextButton,
+  SizeFields,
 } from './controls';
 import {
   FlyoutMenu,
@@ -281,7 +283,6 @@ function ColorGallery(props: {
         <PopoverItem
           label={t('slideRibbon.moreVariations')}
           hint="›"
-          active={more()}
           icon={
             <span class="block size-3.5 rounded-full bg-[conic-gradient(red,yellow,lime,cyan,blue,magenta,red)]" />
           }
@@ -372,6 +373,7 @@ function PictureGalleryMenu(props: {
   const picture = usePicture();
   return (
     <RibbonPopover
+      large
       label={props.label}
       text={props.text}
       icon={props.icon}
@@ -413,9 +415,9 @@ function CropButton(props: { crop: CropMode }) {
       <Button
         aria-label={t('slidesEditor.crop')}
         variant="ghost"
-        size="icon-sm"
+        size="sm"
         class={cn(
-          'h-7 gap-1 rounded-r-none rounded-l-md px-1.5 text-xs',
+          'h-7 min-h-0 gap-1 rounded-r-none rounded-l-md px-1.5 text-xs',
           props.crop.active() && 'text-accent'
         )}
         tooltip={t('slideRibbon.cropHelp')}
@@ -425,7 +427,7 @@ function CropButton(props: { crop: CropMode }) {
         onClick={() => fireAndForget(props.crop.toggle(), 'pptx-editor')}
       >
         <CropIcon class="size-3.5" />
-        <span>{t('slidesEditor.crop')}</span>
+        <RibbonCaption>Crop</RibbonCaption>
       </Button>
       <Popover
         open={open()}
@@ -437,8 +439,8 @@ function CropButton(props: { crop: CropMode }) {
           aria-label={t('slideRibbon.cropOptions')}
           as={Button}
           variant="ghost"
-          size="icon-sm"
-          class="h-7 rounded-r-md rounded-l-none px-0.5"
+          size="sm"
+          class="h-7 min-h-0 rounded-r-md rounded-l-none px-0.5"
           tooltip={t('slideRibbon.cropOptionsHelp')}
           disabled={disabled()}
           data-testid="pptx-picture-crop-menu"
@@ -447,10 +449,12 @@ function CropButton(props: { crop: CropMode }) {
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content
+            aria-label={t('slideRibbon.cropOptions')}
+            data-ribbon-menu
             class="menu-surface z-action-menu p-2 text-xs outline-none"
             onCloseAutoFocus={(e) => e.preventDefault()}
           >
-            <div class="flex w-44 flex-col">
+            <div class="flex min-w-44 flex-col">
               <PopoverItem
                 label={t('slidesEditor.crop')}
                 icon={<CropIcon />}
@@ -481,7 +485,7 @@ function CropButton(props: { crop: CropMode }) {
                     label: t('slideRibbon.aspectRatio'),
                     testId: 'pptx-crop-aspect',
                     content: () => (
-                      <div class="flex w-32 flex-col">
+                      <div class="flex min-w-32 flex-col">
                         <For each={ASPECT_RATIOS}>
                           {(group) => (
                             <>
@@ -586,124 +590,134 @@ export function PictureFormatTab(props: {
             />
           )}
         </PictureGalleryMenu>
-        <RibbonButton
-          aria-label={t('slideRibbon.changePicture')}
-          tooltip={t('slideRibbon.changePictureHelp')}
-          disabled={ro() || one()?.kind !== 'picture'}
-          data-testid="pptx-picture-change"
-          onClick={props.onChangePicture}
-        >
-          <ImagesIcon />
-        </RibbonButton>
-        <RibbonPopover
-          label={t('slideRibbon.resetPicture')}
-          icon={<ArrowCounterClockwise class="size-3.5" />}
-          disabled={ro()}
-          testId="pptx-picture-reset"
-        >
-          {(close) => (
-            <div class="flex w-52 flex-col">
-              <PopoverItem
-                label={t('slideRibbon.resetPicture')}
-                hint={t('slideRibbon.keepCrop')}
-                testId="pptx-picture-reset-picture"
-                onClick={() => {
-                  close();
-                  fireAndForget(c.resetPictures(false), 'pptx-editor');
-                }}
-              />
-              <PopoverItem
-                label={t('slidesEditor.resetPictureSize')}
-                testId="pptx-picture-reset-size"
-                onClick={() => {
-                  close();
-                  fireAndForget(c.resetPictures(true), 'pptx-editor');
-                }}
-              />
-            </div>
-          )}
-        </RibbonPopover>
+        <RibbonStack>
+          <RibbonTextButton
+            aria-label={t('slideRibbon.changePicture')}
+            tooltip={t('slideRibbon.changePictureHelp')}
+            disabled={ro() || one()?.kind !== 'picture'}
+            data-testid="pptx-picture-change"
+            onClick={props.onChangePicture}
+          >
+            <ImagesIcon />
+            Change Picture
+          </RibbonTextButton>
+          <RibbonPopover
+            label={t('slideRibbon.resetPicture')}
+            text={t('slideRibbon.resetPicture')}
+            icon={<ArrowCounterClockwise />}
+            disabled={ro()}
+            testId="pptx-picture-reset"
+          >
+            {(close) => (
+              <div class="flex min-w-52 flex-col">
+                <PopoverItem
+                  label={t('slideRibbon.resetPicture')}
+                  hint={t('slideRibbon.keepCrop')}
+                  testId="pptx-picture-reset-picture"
+                  onClick={() => {
+                    close();
+                    fireAndForget(c.resetPictures(false), 'pptx-editor');
+                  }}
+                />
+                <PopoverItem
+                  label={t('slidesEditor.resetPictureSize')}
+                  testId="pptx-picture-reset-size"
+                  onClick={() => {
+                    close();
+                    fireAndForget(c.resetPictures(true), 'pptx-editor');
+                  }}
+                />
+              </div>
+            )}
+          </RibbonPopover>
+        </RibbonStack>
       </RibbonGroup>
-      <RibbonGroup label={t('slideRibbon.pictureStyles')}>
-        <RibbonPopover
-          label={t('slideRibbon.pictureBorder')}
-          icon={<PenNib class="size-3.5" />}
-          disabled={ro()}
-          testId="pptx-picture-border"
-        >
-          {(close) => <OutlineMenu close={close} />}
-        </RibbonPopover>
-        <ShapeEffectsMenu
-          label={t('slideRibbon.pictureEffects')}
-          text={t('slideRibbon.effects')}
-          testId="pptx-picture-effects"
-        />
+      <RibbonGroup
+        label={t('slideRibbon.pictureStyles')}
+        launcher={() => env.openFormatPane('picture')}
+      >
+        <RibbonStack>
+          <RibbonPopover
+            label={t('slideRibbon.pictureBorder')}
+            text="Picture Border"
+            icon={<PenNib />}
+            disabled={ro()}
+            testId="pptx-picture-border"
+          >
+            {(close) => <OutlineMenu close={close} />}
+          </RibbonPopover>
+          <ShapeEffectsMenu
+            label={t('slideRibbon.pictureEffects')}
+            text={t('slideRibbon.pictureEffects')}
+            testId="pptx-picture-effects"
+          />
+        </RibbonStack>
       </RibbonGroup>
       <RibbonGroup label={t('slideRibbon.accessibility')}>
         <RibbonTextButton
+          large
           aria-label={t('slidesEditor.altText')}
           disabled={ro()}
           onClick={() => env.openFormatPane('size')}
         >
+          <TextAlignLeft />
           {t('slidesEditor.altText')}
         </RibbonTextButton>
       </RibbonGroup>
-      <RibbonGroup label={t('slidesEditor.arrange')}>
-        <RibbonButton
-          aria-label={t('slidesEditor.bringForward')}
-          tooltip={t('slidesEditor.shortcut', {
-            label: t('slidesEditor.bringForward'),
-            keys: '⌘]',
-          })}
-          disabled={ro()}
-          onClick={() => c.arrange('forward')}
-        >
-          <ArrowUp />
-        </RibbonButton>
-        <RibbonButton
-          aria-label={t('slidesEditor.sendBackward')}
-          tooltip={t('slidesEditor.shortcut', {
-            label: t('slidesEditor.sendBackward'),
-            keys: '⌘[',
-          })}
-          disabled={ro()}
-          onClick={() => c.arrange('backward')}
-        >
-          <ArrowDown />
-        </RibbonButton>
-        <RibbonPopover
-          label={t('slidesEditor.arrange')}
-          icon={<Stack class="size-3.5" />}
-          disabled={ro()}
-        >
-          {(close) => <ArrangeMenu close={close} />}
-        </RibbonPopover>
+      <RibbonGroup label={t('slidesEditor.arrange')} icon={<Stack />}>
+        <RibbonStack>
+          <RibbonTextButton
+            aria-label={t('slidesEditor.bringForward')}
+            tooltip={t('slidesEditor.shortcut', {
+              label: t('slidesEditor.bringForward'),
+              keys: '⌘]',
+            })}
+            disabled={ro()}
+            onClick={() => c.arrange('forward')}
+          >
+            <ArrowUp />
+            {t('slidesEditor.bringForward')}
+          </RibbonTextButton>
+          <RibbonTextButton
+            aria-label={t('slidesEditor.sendBackward')}
+            tooltip={t('slidesEditor.shortcut', {
+              label: t('slidesEditor.sendBackward'),
+              keys: '⌘[',
+            })}
+            disabled={ro()}
+            onClick={() => c.arrange('backward')}
+          >
+            <ArrowDown />
+            {t('slidesEditor.sendBackward')}
+          </RibbonTextButton>
+          <RibbonPopover
+            label={t('slidesEditor.arrange')}
+            // Align and Rotate open beside the menu.
+            class="overflow-visible"
+            text={t('slidesEditor.arrange')}
+            icon={<Stack />}
+            disabled={ro()}
+          >
+            {(close) => <ArrangeMenu close={close} />}
+          </RibbonPopover>
+        </RibbonStack>
       </RibbonGroup>
-      <RibbonGroup label={t('slidesEditor.size')}>
+      <RibbonGroup label={t('slidesEditor.size')} launcher={() => env.openFormatPane('size')}>
         <CropButton crop={props.crop} />
-        <NumberField
-          label={t('slideRibbon.pictureHeight')}
-          unit="pt"
-          value={size()?.h}
-          min={1}
-          max={10000}
+        <SizeFields
+          height={size()?.h}
+          width={size()?.w}
           disabled={ro() || !one()}
-          testId="pptx-picture-height"
-          onCommit={(h) => {
+          heightLabel={t('slideRibbon.pictureHeight')}
+          widthLabel={t('slideRibbon.pictureWidth')}
+          heightTestId="pptx-picture-height"
+          widthTestId="pptx-picture-width"
+          onHeight={(h) => {
             const s = size();
             // Pictures keep their aspect ratio, as in PowerPoint.
             c.resize(s && s.h > 0 ? { h, w: (s.w * h) / s.h } : { h });
           }}
-        />
-        <NumberField
-          label={t('slideRibbon.pictureWidth')}
-          unit="pt"
-          value={size()?.w}
-          min={1}
-          max={10000}
-          disabled={ro() || !one()}
-          testId="pptx-picture-width"
-          onCommit={(w) => {
+          onWidth={(w) => {
             const s = size();
             c.resize(s && s.w > 0 ? { w, h: (s.h * w) / s.w } : { w });
           }}

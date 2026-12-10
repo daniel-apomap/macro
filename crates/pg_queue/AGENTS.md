@@ -11,7 +11,7 @@ without SQS. No database extension is needed.
 
 - `src/lib.rs`: `PgQueue` and the claim query. The crate docs state the
   delivery semantics.
-- `crates/macro_db_client/migrations/*_create_workspace_queue.sql`: the
+- `crates/macro_db/macro_db_client/migrations/*_create_workspace_queue.sql`: the
   `workspace_queue` schema.
 
 ## Scope

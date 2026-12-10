@@ -27,7 +27,7 @@ class UpgradeCheck(unittest.TestCase):
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.test")
-        self.migrations = self.repo / "crates/macro_db_client/migrations"
+        self.migrations = self.repo / "crates/macro_db/macro_db_client/migrations"
         self.migrations.mkdir(parents=True)
         self.base = self.commit("0001_base.sql", "SELECT 1;")
         self.git("switch", "-qc", "fork")

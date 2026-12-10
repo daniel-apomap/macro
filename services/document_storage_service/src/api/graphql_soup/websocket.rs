@@ -115,7 +115,7 @@ impl GraphqlWebSocketUpgrade {
             Span::none()
         };
         tokio::spawn(
-            agent_correlation::context::capture(async move {
+            agent_attribution::context::capture(async move {
                 let upgraded = match self.on_upgrade.await {
                     Ok(upgraded) => upgraded,
                     Err(error) => {

@@ -16,23 +16,22 @@ use axum::{
     },
     routing::get,
 };
-use entity_access::domain::{
+use entity_access_core::{
     models::{EntityType, MemberParticipantRole, ViewAccessLevel},
     ports::EntityAccessService,
 };
 use futures::stream::{self, Stream, StreamExt};
-use macro_authorization::{
-    InternalIdentityClaims, MacroAuthorizationError, MacroAuthorizationService,
-    MacroAuthorizationState, ValidatedCredential,
+use macro_authorization_core::models::{
+    InternalIdentityClaims, MacroAuthorizationError, ValidatedCredential,
 };
-use messages::{
-    domain::{
-        ports::{MessageChange, MessageEvent, MessageEventPublisher},
-        service::MessageService,
-    },
-    inbound::axum_router::{self, MessagesRouterState, ParentPath},
-    outbound::pg_message_repo::PgMessageRepository,
+use macro_authorization_core::ports::MacroAuthorizationService;
+use macro_authorization_inbound::MacroAuthorizationState;
+use messages_core::{
+    ports::{MessageChange, MessageEvent, MessageEventPublisher},
+    service::MessageService,
 };
+use messages_inbound::axum_router::{self, MessagesRouterState, ParentPath};
+use messages_outbound::pg_message_repo::PgMessageRepository;
 use model_user::UserContext;
 use rootcause::Report;
 use sqlx::PgPool;
@@ -100,7 +99,7 @@ pub fn routes(app: Arc<Workspace>) -> Router<Arc<Workspace>> {
                 PgMessageRepository::new(app.pool.clone()),
                 Invalidate(app.pool.clone()),
             )
-            .with_activity(activity::outbound::pg_activity_repo::PgActivityRepo::new(
+            .with_activity(activity_outbound::pg_activity_repo::PgActivityRepo::new(
                 app.pool.clone(),
             )),
         ),

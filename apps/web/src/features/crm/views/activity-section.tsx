@@ -7,9 +7,11 @@ import { MobileListLayout } from '@app/components/view-shell/MobileListLayout';
 import { ViewCreateButton } from '@app/components/view-shell/ViewCreateButton';
 import { CustomScrollbar } from '@core/component/CustomScrollbar';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
-import PlusIcon from '@icon/system/regular/plus.svg';
-import { Button } from '@ui';
 import { createSignal, type JSX, type ParentProps, Show } from 'solid-js';
+import {
+  CRM_SUBVIEW_FLOAT_PRIORITY,
+  CrmMobileCreatePill,
+} from '../components/crm-mobile-create-pill';
 import { useCrmWorkspace } from '../context/workspace-context';
 
 /** Workspace lists share the app header; record tabs keep their own toolbar. */
@@ -21,6 +23,8 @@ export function ActivitySection(
     search: string;
     onSearchChange: (value: string) => void;
     createLabel: string;
+    mobileCreateLabel?: string;
+    mobileCreateAriaLabel?: string;
     onCreate: () => void;
     controls?: JSX.Element;
   }>
@@ -64,10 +68,6 @@ export function ActivitySection(
                 onEscape={view.host.focus}
                 class="min-w-0 flex-1"
               />
-              <Button variant="secondary" onClick={props.onCreate}>
-                <PlusIcon class="size-4" />
-                {props.createLabel}
-              </Button>
             </div>
           ) : undefined
         }
@@ -100,6 +100,14 @@ export function ActivitySection(
           </div>
           <CustomScrollbar scrollContainer={scroller} watchContent />
         </div>
+        <CrmMobileCreatePill
+          priority={CRM_SUBVIEW_FLOAT_PRIORITY}
+          action={{
+            label: props.mobileCreateLabel ?? props.createLabel,
+            ariaLabel: props.mobileCreateAriaLabel ?? props.createLabel,
+            onClick: () => props.onCreate(),
+          }}
+        />
       </MobileListLayout>
     </section>
   );

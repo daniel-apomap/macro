@@ -322,7 +322,7 @@ test('every provider is in the allowlist, calendar profiles, egress policy and w
   };
   const expected = Object.keys(providers).sort();
 
-  const profiles = read('crates/calendar_events/src/outbound/caldav/profiles.rs');
+  const profiles = read('crates/calendar/calendar_events/outbound/src/caldav/profiles.rs');
   assert.deepEqual(
     [...profiles.matchAll(/\bid:\s*"([^"]+)"/g)].map(([, id]) => id).sort(),
     expected,

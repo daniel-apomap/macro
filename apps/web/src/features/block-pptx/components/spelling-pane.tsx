@@ -6,10 +6,10 @@
 
 import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
-import X from '@icon/system/regular/x.svg';
 import { Button } from '@ui/components/Button';
 import { For, Show } from 'solid-js';
 import type { SpellingPaneState } from '../primitives/create-spelling-pane';
+import { PaneShell } from './pane-controls';
 
 export function SpellingPane(props: {
   pane: SpellingPaneState;
@@ -19,25 +19,11 @@ export function SpellingPane(props: {
   const p = props.pane;
   const noAction = () => props.readonly || p.busy() || !p.current();
   return (
-    <aside
-      class="flex w-64 shrink-0 flex-col border-edge-muted border-l bg-panel"
-      data-testid="pptx-spelling-pane"
-      aria-label={t('slideRibbon.spelling')}
+    <PaneShell
+      title={t('slideRibbon.spelling')}
+      testId="pptx-spelling-pane"
+      onClose={props.onClose}
     >
-      <div class="flex h-9 items-center justify-between border-edge-muted border-b px-3">
-        <span class="font-semibold text-ink text-sm">
-          {t('slideRibbon.spelling')}
-        </span>
-        <Button
-          aria-label={t('common.close')}
-          tooltip={t('common.close')}
-          size="icon-sm"
-          variant="ghost"
-          onClick={props.onClose}
-        >
-          <X class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
-        </Button>
-      </div>
       <Show
         when={!p.complete()}
         fallback={
@@ -161,6 +147,6 @@ export function SpellingPane(props: {
           </div>
         </div>
       </Show>
-    </aside>
+    </PaneShell>
   );
 }

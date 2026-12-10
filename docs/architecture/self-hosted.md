@@ -80,7 +80,7 @@ flowchart LR
   separate admission rules. Unclaimed `/dss` routes go to DSS
   ([route-all](../../infra/k8s/self-host/storage-api/route-all/README.md)).
 - **Auth**: `workspace-auth` issues the HS256 `macro-access-token` cookie that
-  upstream's validator reads (`crates/macro_auth/src/middleware/decode_jwt.rs`).
+  upstream's validator reads (`crates/platform/auth/macro_auth/src/middleware/decode_jwt.rs`).
   Set the Rust `JWT_SECRET_KEY` to `WORKSPACE_JWT_SECRET`, `AUDIENCE` to
   `WORKSPACE_JWT_AUDIENCE` and `ISSUER` to the workspace origin.
 - **Storage**: upstream `document_storage_service` with PostgreSQL search
@@ -101,7 +101,7 @@ flowchart LR
   `STATIC_FILE_METADATA_BACKEND=postgres`; `unfurl_service` and
   `image_proxy_service` fetch public addresses only.
 - **Database**: MacroDB is upstream's schema
-  (`crates/macro_db_client/migrations`). Each service has its own non-owner
+  (`crates/macro_db/macro_db_client/migrations`). Each service has its own non-owner
   login; grants live next to each component as `grants.sql`.
 
 ## Upstream service startup needs
@@ -135,7 +135,7 @@ Facts from the code that shape every new component:
 | --- | --- | --- |
 | Identity and admission | Entity access, membership and per-entity permissions | The gateway and `workspace-auth` verify sessions. Do not copy entity rules into the gateway or rely on a UI flag to grant access. |
 | Documents and files | Document IDs, Loro and Bebop, editor and download contracts | `workspace-documents` owns rooms; DSS owns publishing, file access and task metadata. A stored S3 version must never fall back to the latest bytes. |
-| Search, CRM and tasks | Request and response types, domain writes | PostgreSQL replaces OpenSearch only for the [documented sources](../../crates/search_service/SELF_HOST_SEARCH.md). |
+| Search, CRM and tasks | Request and response types, domain writes | PostgreSQL replaces OpenSearch only for the [documented sources](../../crates/search/search_service/SELF_HOST_SEARCH.md). |
 | Chat and delivery | Channel membership, event payloads, recipient policy | Redis registration, private Kafka and the PostgreSQL queue are selected at startup; hosted behavior stays the default. |
 | Calls and AI | Call admission, call records, in-process agent sessions | Provider credentials and model policy live in the installation. Capture consent, retention and outbound speech are separate settings. |
 | Web settings | Shared views and gates | Pin unsupported hosted options in `.env.selfhost`. Enable workspace flags only when a matched backend and gateway route are installed. |

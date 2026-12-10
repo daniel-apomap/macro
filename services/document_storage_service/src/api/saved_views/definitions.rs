@@ -14,16 +14,23 @@ use axum::extract::{FromRef, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
-use macro_authorization::{MacroAuthorizationExtractor, MacroAuthorizationState, UserOrInternal};
-use model::response::ErrorResponse;
-use saved_views::domain::{Error, SavedViewApi, ShareChange, Update};
-pub use saved_views::rest::{
+pub use saved_views_core::rest::{
     CreateSavedViewDefinitionRequest, ReorderSavedViewDefinitionsRequest, SavedViewDefinition,
     SavedViewDefinitionPage, SavedViewSharingRequest, UpdateSavedViewDefinitionRequest,
 };
-use saved_views::rest::{DeleteSavedViewDefinitionParams, ListSavedViewDefinitionsParams};
+use saved_views_core::rest::{DeleteSavedViewDefinitionParams, ListSavedViewDefinitionsParams};
 use serde::Deserialize;
+use shared_types::response::ErrorResponse;
 use uuid::Uuid;
+use {
+    macro_authorization_inbound::MacroAuthorizationExtractor,
+    macro_authorization_inbound::MacroAuthorizationState,
+    macro_authorization_inbound::UserOrInternal,
+};
+use {
+    saved_views_core::Cursor, saved_views_core::Error, saved_views_core::SavedViewApi,
+    saved_views_core::ShareChange, saved_views_core::Update,
+};
 
 use crate::api::context::AuthorizationService;
 
@@ -65,7 +72,7 @@ pub enum SavedViewDefinitionErr {
     Domain(#[from] Error),
     /// A share from a session whose scope shares nothing.
     #[error(transparent)]
-    SharingRefused(#[from] agent_correlation::context::SharingRefused),
+    SharingRefused(#[from] agent_attribution::context::SharingRefused),
 }
 
 impl IntoResponse for SavedViewDefinitionErr {
@@ -176,7 +183,7 @@ pub async fn create_handler(
 ) -> Result<(StatusCode, Json<SavedViewDefinition>), SavedViewDefinitionErr> {
     // A saved view's team share is its own column, which the grant
     // writers never see.
-    agent_correlation::context::refuse_sharing(request.shared_team_id.is_some())?;
+    agent_attribution::context::refuse_sharing(request.shared_team_id.is_some())?;
     let view = service
         .create(
             user.authorization.user.macro_user_id.as_ref(),
@@ -216,7 +223,7 @@ pub async fn update_handler(
 ) -> Result<Json<SavedViewDefinition>, SavedViewDefinitionErr> {
     // A scoped session shares nothing; this route's path can't say whether
     // its body does.
-    agent_correlation::context::refuse_sharing(request.sharing.is_some())?;
+    agent_attribution::context::refuse_sharing(request.sharing.is_some())?;
     let share = match request.sharing {
         None => ShareChange::Unchanged,
         Some(SavedViewSharingRequest { team_id: None }) => ShareChange::Private,
@@ -245,7 +252,7 @@ pub async fn update_handler(
     path = "/saved_views/definitions/{saved_view_id}/appearance",
     operation_id = "set_saved_view_appearance",
     params(("saved_view_id" = Uuid, Path, description = "The saved view to edit")),
-    request_body = model_entity::EntityAppearance,
+    request_body = entity_kind::EntityAppearance,
     responses(
         (status = 200, body = SavedViewDefinition),
         (status = 400, body = ErrorResponse),
@@ -259,7 +266,7 @@ pub async fn appearance_handler(
     State(SavedViewDefinitionsState(service)): State<SavedViewDefinitionsState>,
     user: Viewer,
     Path(path): Path<SavedViewDefinitionPath>,
-    Json(appearance): Json<model_entity::EntityAppearance>,
+    Json(appearance): Json<entity_kind::EntityAppearance>,
 ) -> Result<Json<SavedViewDefinition>, SavedViewDefinitionErr> {
     let view = service
         .set_appearance(

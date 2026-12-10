@@ -9,8 +9,8 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use entity_access::domain::models::{EditAccessLevel, EntityAccessReceipt, OwnerAccessLevel};
-use model::response::{GenericSuccessResponse, SuccessResponse};
+use entity_access_core::models::{EditAccessLevel, EntityAccessReceipt, OwnerAccessLevel};
+use shared_types::response::{GenericSuccessResponse, SuccessResponse};
 use serde::Deserialize;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -79,7 +79,7 @@ impl Workspace {
             .move_owned_note(id, actor, parent)
             .await
             .map_err(|e| {
-                use documents::domain::models::DocumentError;
+                use documents_core::models::DocumentError;
                 match e {
                     DocumentError::Unauthorized => StatusCode::FORBIDDEN,
                     DocumentError::NotFound(_) => StatusCode::NOT_FOUND,

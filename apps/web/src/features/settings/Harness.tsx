@@ -32,6 +32,7 @@ import {
 import { CursorDefaultModel } from './components/cursor-default-model';
 import { PendingRequestsSection } from './components/pending-requests-section';
 import { SettingsSearchTarget } from './components/settings-search-target';
+import { SettingsActionSkeleton } from './components/settings-skeletons';
 import { TeammateRuntimesSection } from './components/teammate-runtimes-section';
 import {
   COMPUTER_SETUP_PARAM,
@@ -284,8 +285,8 @@ export function Harness(
                         </Show>
                       </div>
                       <p class="mt-1 text-sm text-ink-muted">
-                        Bring your own Cursor subscription to Macro. Manage
-                        Cursor Cloud sessions directly in the app.
+                        Bring your own Cursor subscription to Macro. Manage Cursor
+                        Cloud sessions directly in the app.
                       </p>
 
                       <Show
@@ -294,11 +295,17 @@ export function Harness(
                           !cursorStatus.isPlaceholderData
                         }
                         fallback={
-                          <p class="mt-4 text-xs text-ink-muted">
-                            {cursorStatus.isError
-                              ? 'Could not load your Cursor connection. Try refreshing this page.'
-                              : 'Loading…'}
-                          </p>
+                          <Show
+                            when={cursorStatus.isError}
+                            fallback={
+                              <SettingsActionSkeleton label="Loading Cursor connection" />
+                            }
+                          >
+                            <p class="mt-4 text-xs text-ink-muted">
+                              Could not load your Cursor connection. Try
+                              refreshing this page.
+                            </p>
+                          </Show>
                         }
                       >
                         <Show

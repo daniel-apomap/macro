@@ -5,7 +5,8 @@
 
 import { t } from '@app/lib/i18n';
 import type { PresetPath } from '@core/pptx-engine/types';
-import { createResource, For, Show } from 'solid-js';
+import { For, Show } from 'solid-js';
+import { createSettledResource } from '../../primitives/create-settled-resource';
 
 const SHAPE_CATEGORIES = [
   { id: 'lines', key: 'slideRibbon.lines', presets: ['line', 'arrow'] },
@@ -244,14 +245,15 @@ export function ShapeGallery(props: {
   /** Categories to show (all by default). */
   categories?: readonly ShapeCategory[];
 }) {
-  const [paths] = createResource(
+  const [paths] = createSettledResource(
     () => props.load,
     (load) =>
       load(
         SHAPE_CATEGORIES.flatMap<ShapePreset>((c) => c.presets),
         W,
         H
-      ).catch(() => ({}) as Record<string, PresetPath[]>)
+      ),
+    'pptx-shape-gallery'
   );
   const categories = () =>
     props.categories

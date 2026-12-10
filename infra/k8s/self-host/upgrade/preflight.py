@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import PurePosixPath
 
-MIGRATIONS = "crates/macro_db_client/migrations"
+MIGRATIONS = "crates/macro_db/macro_db_client/migrations"
 
 
 def git(*args):

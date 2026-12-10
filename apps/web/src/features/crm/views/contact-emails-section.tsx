@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import EmptyStateEmailGraphic from '@design/empty-state-email.svg';
 import { Tabs } from '@ui';
 import { createSignal, Match, Switch } from 'solid-js';
@@ -35,7 +36,7 @@ export function ContactEmailsSection(props: { contact?: CrmContactResponse }) {
       search={search()}
       onSearchChange={setSearch}
       createAction={{
-        label: 'New email',
+        label: t('mobile.newEmail'),
         onClick: () => crm.openEmailComposer(email()),
       }}
       actions={
@@ -86,7 +87,7 @@ export function ContactEmailsSection(props: { contact?: CrmContactResponse }) {
                 title={`No ${signalView() === 'signal' ? 'signal emails' : 'emails'} with this contact ${view() === 'me' ? 'in your inbox' : 'yet'}.`}
                 description="Email this contact to start a conversation."
                 action={{
-                  label: 'New email',
+                  label: t('mobile.newEmail'),
                   onClick: () => crm.openEmailComposer(email()),
                 }}
               />

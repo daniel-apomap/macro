@@ -54,7 +54,7 @@ Members sign in with [email codes](login.md); there is no external sign-in.
 [Calls and meeting links](calls.md) run in DSS; guests can join standalone
 links without an account. [Calendar](calendar.md) is upstream's view; its
 integration is deferred. Search covers the sources in the
-[PostgreSQL search contract](../../crates/search_service/SELF_HOST_SEARCH.md).
+[PostgreSQL search contract](../../crates/search/search_service/SELF_HOST_SEARCH.md).
 Home, Drive and AI chat live updates use the same-origin GraphQL socket
 ([websocket component](../../infra/k8s/self-host/storage-api/browser-graphql/websocket/README.md)).
 To check discussion delivery, open the same project in two accounts. A post

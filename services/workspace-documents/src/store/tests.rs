@@ -1,6 +1,6 @@
 use super::*;
 use crate::service::{Lexical, User};
-use entity_access::domain::models::{AccessLevel, EntityPermission, EntityType};
+use entity_access_core::models::{AccessLevel, EntityPermission, EntityType};
 use macro_db_migrator::MACRO_DB_MIGRATIONS;
 
 #[sqlx::test(
@@ -24,7 +24,7 @@ async fn retry_and_cold_replica_cross_checkpoint_without_another_edit(
     let owner = User::try_from("macro|user@example.com".to_owned())?;
     let receipt = EntityAccessReceipt::<ViewAccessLevel>::try_new_authenticated_user(
         owner,
-        entity_access::domain::models::Entity {
+        entity_access_core::models::Entity {
             entity_type: EntityType::Document,
             entity_id: id.into(),
         },

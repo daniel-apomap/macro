@@ -423,14 +423,6 @@ export const upstreamGerman = {
     guideProject: 'Zusammengehörige Aufgaben um ein gemeinsames Ziel bündeln.',
     guideTag:
       'Arbeit taggen, um sie projektübergreifend zu organisieren und zu filtern.',
-    guideConversation:
-      'Eine Unterhaltung mit einem vorhandenen Agenten beginnen.',
-    guideWorkAgent:
-      'Einen Assistenten mit Anweisungen und Zugriff auf Ihren Macro-Workspace erstellen.',
-    guideCodingAgent:
-      'Einen Agenten erstellen, der in einer verbundenen Coding-Umgebung arbeitet.',
-    guideRoutine:
-      'Einen Agenten nach wiederkehrendem Zeitplan ausführen lassen.',
     guideCompany:
       'Eine Organisation, ihre Personen und Ihre Beziehung zu ihr verfolgen.',
     guideContact:
@@ -941,7 +933,6 @@ export const upstreamGerman = {
     findATime: 'Termin finden',
     chooseMeeting: 'Meeting auswählen',
     noEvents: 'Derzeit sind keine Termine buchbar.',
-    minutes: { one: '{{count}} Minute', other: '{{count}} Minuten' },
     macroCall: 'Macro-Anruf',
     videoMeeting: 'Videomeeting',
     meeting: 'Meeting',
@@ -1376,6 +1367,11 @@ export const upstreamGerman = {
       one: '{{count}} Woche vorher',
       other: '{{count}} Wochen vorher',
     },
+    reminderMinutesShort: { one: '{{count}} Min.', other: '{{count}} Min.' },
+    reminderHoursShort: { one: '{{count}} Stunde', other: '{{count}} Stunden' },
+    reminderDaysShort: { one: '{{count}} Tag', other: '{{count}} Tage' },
+    reminderWeeksShort: { one: '{{count}} Woche', other: '{{count}} Wochen' },
+    remindersBefore: '{{offsets}} vorher',
     canInviteOthers: 'Kann andere einladen',
     pinHere: 'Hier anheften',
     chooseMonth: 'Monat auswählen',
@@ -1396,8 +1392,6 @@ export const upstreamGerman = {
     previousMonth: 'Vorheriger Monat',
     nextMonth: 'Nächster Monat',
     createMenu: 'Neuer Termin, Anruf oder Buchungslink',
-    removeDescription: 'Beschreibung entfernen',
-    removeLocation: 'Ort entfernen',
     agendaEvents: 'Termine in der Agenda',
     agendaStarting: 'Agenda ab {{date}}',
     agendaSignIn: 'Melden Sie sich an, um Termine zu sehen.',
@@ -1491,12 +1485,20 @@ export const upstreamGerman = {
     guestsCan: 'Gäste dürfen',
     addReminder: 'Erinnerung hinzufügen',
     reminder: 'Erinnerung',
+    reminderCount: {
+      one: '{{count}} Erinnerung',
+      other: '{{count}} Erinnerungen',
+    },
+    noReminders: 'Keine Erinnerungen',
     inviteGuest: '{{email}} einladen',
     modifyEvent: 'Termin ändern',
     inviteOthers: 'Andere einladen',
     seeGuestList: 'Gästeliste sehen',
     conferencing: 'Videokonferenz',
     addMeetingLink: 'Meeting-Link hinzufügen',
+    addCall: '{{name}} hinzufügen',
+    addTitle: 'Titel hinzufügen',
+    descriptionPlaceholder: 'Beschreibung hinzufügen, alles @erwähnen',
     repeatEvery: 'Wiederholen alle',
     repeatInterval: 'Wiederholungsintervall',
     repeatUnit: 'Wiederholungseinheit',
@@ -1519,7 +1521,6 @@ export const upstreamGerman = {
     guestListHidden: 'Gästeliste ausgeblendet',
     newGuests: 'Neue Gäste',
     invitedGuests: 'Eingeladene Gäste',
-    removeGuest: '{{name}} entfernen',
     add: 'Hinzufügen',
     removeNotification: 'Benachrichtigung {{offset}} entfernen',
     otherNotificationsPreserved: {

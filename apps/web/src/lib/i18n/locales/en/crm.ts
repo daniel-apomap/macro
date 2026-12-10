@@ -73,13 +73,12 @@ export default {
   policyRules: 'Sharing rules',
   policyEdit: 'Edit JSON',
   policySetup: 'Set up rules',
-  policyChoose: 'Choose which email to share',
   policyChoices: 'Use threads, people, addresses, domains or companies.',
   policySelected: 'Primary mailbox · Selected by rules',
   policyAll: 'Primary mailbox · All eligible mail',
   policyOff: 'Primary mailbox · Sharing off',
   policyRuleDescription:
-    'A thread is included if any rule matches. Private threads and blacklists take priority.',
+    'A thread is included if any rule matches. Private threads and blocked domains take priority.',
   policyDomain: 'Domain',
   policyAddress: 'Address',
   policyContact: 'Person',
@@ -205,13 +204,14 @@ export default {
     'Use schema_version: 1 and an include array. An empty array selects nothing. Rules use any-match logic; exclusions always win.',
   policyModeTitle: 'Change email sharing',
   policyModeDescription: 'Choose what your primary mailbox contributes.',
+  policyModeCurrent: 'Current',
   policyModeSelected: 'Selected by rules',
   policyModeAll: 'All eligible email',
   policyModeAllDescription:
     'Share all past and future mail, subject to your exclusions.',
   policyReviewAll: 'Share all eligible email',
   policyReviewAllDescription:
-    'All eligible past and future email from {{mailbox}} will be shared with your team. Blacklists, personal-email settings and excluded threads still apply.',
+    'All eligible past and future email from {{mailbox}} will be shared with your team. Blocked domains, personal-email settings and excluded threads still apply.',
   policySharingOptions: 'Sharing options',
   policyStoppedTitle: 'Email sharing stopped',
   policyStoppedDescription:
@@ -250,7 +250,6 @@ export default {
     one: 'Email: {{email}} and {{count}} more',
     other: 'Email: {{email}} and {{count}} more',
   },
-  primaryEmail: 'Primary',
   makePrimaryContactEmail: 'Make primary',
   makeContactEmailPrimaryNamed: 'Make {{email}} primary',
   removeContactEmail: 'Remove',
@@ -259,7 +258,7 @@ export default {
   savingContact: 'Saving…',
   cancel: 'Cancel',
   company: 'Company',
-  loadingCompanies: 'Loading companies…',
+  loadingCompanies: 'Loading companies',
   retryContact: 'Retry',
   addCompany: 'Add company',
   editContactCompany: 'Change contact company',
@@ -280,6 +279,19 @@ export default {
     'This contact or company is no longer available to edit.',
   contactEditInvalid:
     'This change is unavailable. Check the value and try again.',
+  phone: 'Phone',
+  addPhone: 'Add phone',
+  editPhone: 'Edit phone',
+  removePhone: 'Remove phone',
+  savePhone: 'Save',
+  callPhone: 'Call {{number}}',
+  phonePlaceholder: 'Phone number',
+  phoneInvalid: 'Enter a valid phone number.',
+  phoneChanged: 'This number changed. Close this editor and try again.',
+  phoneCountry: 'Country code',
+  phoneCountryValue: 'Country code: {{country}} ({{code}})',
+  searchCountries: 'Search countries or codes',
+  noMatchingCountries: 'No countries matching "{{query}}"',
   linkedin: 'LinkedIn',
   addLinkedin: 'Add LinkedIn',
   editLinkedin: 'Edit LinkedIn',
@@ -293,7 +305,6 @@ export default {
   domains: 'Domains',
   addDomain: 'Add domain',
   manageCompanyDomain: 'Domain options for {{domain}}',
-  primaryDomain: 'Primary',
   companyDomainLabel: 'Domain: {{domain}}',
   companyDomainSummary: {
     one: 'Domain: {{domain}} and {{count}} more',
@@ -352,7 +363,7 @@ export default {
   newPipeline: 'New pipeline',
   pipelineTeam: 'Team',
   pipelinePrivate: 'Private',
-  loadingPipelines: 'Loading pipelines…',
+  loadingPipelines: 'Loading pipelines',
   pipelinesLoadFailed: 'Could not load pipelines. Retry',
   addToPipeline: 'Add to pipeline',
   addToPipelineNoCompanyPipelines: 'No company pipelines yet',
@@ -362,7 +373,7 @@ export default {
   addToPipelineContactAlreadyIn: 'This contact is already in this pipeline',
   addToPipelineInStages: 'In {{stages}}',
   addToPipelineIn: 'Already in this pipeline',
-  addToPipelineLoadingStages: 'Loading stages…',
+  addToPipelineLoadingStages: 'Loading stages',
   addToPipelineStagesFailed: 'Could not load stages',
   addToPipelineFormFailed: 'Could not open {{pipeline}}. Try again.',
   addToPipelineNoStages: 'Add to {{pipeline}}',
@@ -407,17 +418,17 @@ export default {
     'Could not save requirements. Your selections are kept; try again.',
   savingRequirements: 'Saving…',
   saveRequirements: 'Save requirements',
-  privacyTeamTitle: 'Team blacklist',
-  privacyPersonalTitle: 'My blacklist',
+  privacyTeamTitle: 'Blocked domains',
+  privacyPersonalTitle: 'My blocked domains',
   privacyTeamDescription:
     'Hides every thread with someone at these domains or their subdomains from everyone’s shared email, past and future. Only admins can remove a domain.',
   privacyPersonalDescription:
-    'Works like the team blacklist, for your email only. A teammate’s copy can still be shared.',
+    'Works like the team’s blocked domains, for your email only. A teammate’s copy can still be shared.',
   privacyNoDomains: 'No domains blocked.',
   privacyRemove: 'Remove',
   privacyRemoveDomain: 'Remove {{domain}}',
-  privacyArchivedCompanyDomain:
-    'Its company is archived. Restore the company first to remove this domain.',
+  privacyArchivedCompanyDomainsNote:
+    'Archived companies — restore a company to remove its domain.',
   privacyOpenArchivedCompany: 'Open company',
   privacyOpenArchivedCompanyLabel: 'Open the archived company for {{domain}}',
   privacyArchivedCompanyConflict:
@@ -439,7 +450,7 @@ export default {
   privacyOn: 'Sharing on',
   privacyOff: 'Sharing off',
   privacyConsentDescription:
-    'Shares the full content of this mailbox’s past and future email with your team, except blocked threads. If you stop later, you can remove the companies and people only this mailbox added. Review both blacklists below first.',
+    'Shares the full content of this mailbox’s past and future email with your team, except blocked threads. If you stop later, you can remove the companies and people only this mailbox added. Review both blocked-domain lists below first.',
   privacyStopDescription:
     'Stopping withdraws your email from CRM. You can then remove the companies and people only your mailbox added.',
   removalCompanies: {
@@ -509,7 +520,8 @@ export default {
   trashSkipped:
     '{{records}} stayed out because CRM has their domain or address again.',
   trashRestoreFailed: 'Couldn’t restore. Try again.',
-  privacyReviewBlacklists: 'Review both blacklists below before you share.',
+  privacyReviewBlacklists:
+    'Review both blocked-domain lists below before you share.',
   privacyStop: 'Stop sharing my emails',
   privacyShare: 'Share my emails with CRM',
   privacyBanner: 'Your emails aren’t contributing to CRM.',
@@ -702,4 +714,9 @@ export default {
   mentionContactCardHint: 'Click to view contact details',
   mentionCompanyCardHint: 'Click to view company details',
   stagesResetConfirm: 'Reset',
+  // Uncopied legacy Stage, Owner, or Revenue rows still shown on a company.
+  legacyCompanyDealFieldsNote: {
+    one: 'Deals now live on pipeline entries. This value is read-only.',
+    other: 'Deals now live on pipeline entries. These values are read-only.',
+  },
 };

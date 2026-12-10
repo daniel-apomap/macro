@@ -13,7 +13,7 @@ import { enroll } from '../profile.mjs';
 
 export const origin = 'https://workspace.example.test';
 const migrations = new URL(
-  '../../../crates/macro_db_client/migrations/',
+  '../../../crates/macro_db/macro_db_client/migrations/',
   import.meta.url
 );
 const migrationFiles = readdirSync(migrations);
