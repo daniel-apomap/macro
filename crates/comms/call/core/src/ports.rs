@@ -1438,12 +1438,12 @@ pub trait CallService: Send + Sync + 'static {
 
     /// Stream a recording after checking the same access as the call record:
     /// one part of a recording that was stopped and resumed, or its first.
-    fn get_call_recording<'a>(
-        &'a self,
+    fn get_call_recording(
+        &self,
         receipt: EntityAccessReceipt<ViewAccessLevel>,
         part: Option<i16>,
-        byte_range: Option<&'a str>,
-    ) -> impl Future<Output = Result<RecordingDownload, CallError>> + Send + 'a;
+        byte_range: Option<String>,
+    ) -> impl Future<Output = Result<RecordingDownload, CallError>> + Send;
 
     /// Delete a [`CallRecord`] the caller has channel-member access to.
     ///

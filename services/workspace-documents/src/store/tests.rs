@@ -6,7 +6,7 @@ use macro_db_migrator::MACRO_DB_MIGRATIONS;
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
-        path = "../../../../crates/documents/fixtures",
+        path = "../../../../crates/documents/documents/fixtures",
         scripts("documents_test_data")
     )
 )]

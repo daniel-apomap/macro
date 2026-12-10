@@ -2324,7 +2324,7 @@ impl<
         &self,
         receipt: EntityAccessReceipt<ViewAccessLevel>,
         part: Option<i16>,
-        byte_range: Option<&str>,
+        byte_range: Option<String>,
     ) -> Result<RecordingDownload, CallError> {
         let record = authorized_call_record(&self.repo, &receipt).await?;
         let key = match part {
@@ -2344,7 +2344,7 @@ impl<
         .ok_or_else(|| CallError::NotFound(record.call_id.to_string()))?;
 
         self.recording_storage
-            .open_recording(&key, byte_range)
+            .open_recording(&key, byte_range.as_deref())
             .await?
             .ok_or_else(|| CallError::NotFound(record.call_id.to_string()))
     }

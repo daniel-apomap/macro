@@ -960,7 +960,11 @@ pub async fn get_call_recording_handler<
     };
     let recording = state
         .service
-        .get_call_recording(access.entity_access_receipt, query.part, byte_range)
+        .get_call_recording(
+            access.entity_access_receipt,
+            query.part,
+            byte_range.map(str::to_owned),
+        )
         .await?;
     let mut response = axum::response::Response::builder()
         .header(header::CONTENT_TYPE, recording.content_type)
