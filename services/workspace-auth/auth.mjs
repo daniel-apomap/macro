@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { betterAuth } from 'better-auth';
 import { emailOTP } from 'better-auth/plugins/email-otp';
 import { constants, createTranslator } from 'short-uuid';
@@ -18,6 +19,20 @@ const shortId = createTranslator(constants.flickrBase58, {
   consistentLength: false,
 });
 const sessionSeconds = 8 * 60 * 60;
+
+// Upstream's login code: eight case-sensitive letters and digits.
+const loginCodeAlphabet =
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+export const loginCodeLength = 8;
+export const loginCodePattern = /^[A-Za-z0-9]{8}$/;
+
+/** A login code from the operating system's CSPRNG, without modulo bias. */
+export function loginCode() {
+  let code = '';
+  for (let i = 0; i < loginCodeLength; i++)
+    code += loginCodeAlphabet[randomInt(loginCodeAlphabet.length)];
+  return code;
+}
 
 export function authOptions({ origin, sessionSecret, authDb, deliver }) {
   return {
@@ -46,6 +61,8 @@ export function authOptions({ origin, sessionSecret, authDb, deliver }) {
       emailOTP({
         disableSignUp: true,
         storeOTP: 'hashed',
+        otpLength: loginCodeLength,
+        generateOTP: () => loginCode(),
         allowedAttempts: 3,
         expiresIn: 300,
         async sendVerificationOTP({ email, otp, type }) {
@@ -163,7 +180,7 @@ export function workspaceAuth(config) {
           res.ok ? { sent: true } : { error: 'Could not send code' },
         );
       }
-      if (typeof body.code !== 'string' || !/^\d{6}$/.test(body.code))
+      if (typeof body.code !== 'string' || !loginCodePattern.test(body.code))
         return reply(400, { error: 'Invalid code' });
       const res = await postToProvider('sign-in/email-otp', req, peer, {
         email,

@@ -11,7 +11,7 @@ export default {
   continue: 'Weiter',
   backToSignIn: 'Zurück zur Anmeldung',
   codeInstructions:
-    'Geben Sie den sechsstelligen Code ein, den wir an {{email}} gesendet haben.',
+    'Geben Sie den achtstelligen Code ein, den wir an {{email}} gesendet haben. Achten Sie auf Groß- und Kleinschreibung.',
   oneTimeCode: 'Einmalcode',
   noCodeReceived: 'Keinen Code erhalten?',
   resend: 'Erneut senden',

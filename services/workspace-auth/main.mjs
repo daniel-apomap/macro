@@ -134,7 +134,7 @@ try {
             from,
             to,
             subject: 'Workspace sign-in code',
-            text: `Your sign-in code is ${otp}. It expires in five minutes.`,
+            text: `Your sign-in code is ${otp}. It is case-sensitive and expires in five minutes.`,
           }),
         deliverInvite: (to, link) =>
           deliverWorkspaceInvite(relay, from, to, link),

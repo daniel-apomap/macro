@@ -39,8 +39,6 @@ export function VerifyForm(props: {
         )}
       </p>
       <OtpInput
-        // The self-hosted sign-in service issues six-digit codes.
-        length={selfhost ? 6 : undefined}
         value={props.code}
         disabled={props.verifying}
         onInput={props.onCodeInput}

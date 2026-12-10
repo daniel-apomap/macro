@@ -2,7 +2,7 @@
 
 In the Kubernetes `selfhost` web build, **Continue with email** uses Better
 Auth and the company's SMTP relay. Only an enrolled human primary profile
-can sign in. Enter the six-digit code from that mailbox. It is never returned
+can sign in. Enter the eight-character, case-sensitive code from that mailbox. It is never returned
 by the login API. Sign-out revokes the Better Auth session. Hosted signup,
 social sign-in and first-run mail linking below do not apply to this build.
 The sign-in screens use the interface language remembered on the device, or
