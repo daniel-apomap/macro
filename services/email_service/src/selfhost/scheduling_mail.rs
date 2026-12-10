@@ -257,6 +257,7 @@ pub(crate) async fn send(
         body_html: Some(URL_SAFE_NO_PAD.encode(text_html(&input.text_body))),
         body_text: Some(input.text_body),
         body_macro: None,
+        body_markdown: None,
         headers_json: None,
         send_time: None,
         // A scheduling message is the calendar's, not a personal email.

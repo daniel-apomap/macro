@@ -435,6 +435,7 @@ impl Harness {
             "wss://livekit.example.com",
         )
         .with_egress(EgressS3Config {
+            endpoint: None,
             bucket: "recordings".into(),
             region: "test".into(),
             access_key: "test".into(),

@@ -12,6 +12,7 @@ use super::{
     draw_search_allowance, draws_api_key_allowance, drop_wordless_terms, page_size, read_query,
     search_caller, split_operator_terms, take_search_turn, time_zone, validated_query,
 };
+use search_service_core::adapters::SearchAdapters;
 use crate::api::search::{
     crm_company::{enrich_crm_companies, resolve_crm_team_receipt, search_company_names},
     search_operators::reaches_beyond_email,

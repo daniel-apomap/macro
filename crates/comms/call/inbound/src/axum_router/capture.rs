@@ -21,7 +21,7 @@ pub(super) async fn status<
     Path(id): Path<Uuid>,
     caller: MacroAuthorizationExtractor<Auth, UserOnly>,
     headers: HeaderMap,
-) -> Result<Json<CaptureStatus>, CallError> {
+) -> Result<Json<CaptureStatus>, CallHttpError> {
     let human_session = caller.authorization.is_human_session()
         && !is_program_run(caller.authorization.attribution(), &headers);
     Ok(Json(
@@ -42,7 +42,7 @@ pub(super) async fn start<
     caller: MacroAuthorizationExtractor<Auth, UserOnly>,
     headers: HeaderMap,
     Json(selection): Json<CaptureSelection>,
-) -> Result<Json<CaptureStatus>, CallError> {
+) -> Result<Json<CaptureStatus>, CallHttpError> {
     let human_session = caller.authorization.is_human_session()
         && !is_program_run(caller.authorization.attribution(), &headers);
     Ok(Json(
@@ -67,7 +67,7 @@ pub(super) async fn stop<
     Path(id): Path<Uuid>,
     caller: MacroAuthorizationExtractor<Auth, UserOnly>,
     headers: HeaderMap,
-) -> Result<Json<CaptureStatus>, CallError> {
+) -> Result<Json<CaptureStatus>, CallHttpError> {
     let human_session = caller.authorization.is_human_session()
         && !is_program_run(caller.authorization.attribution(), &headers);
     Ok(Json(
@@ -86,7 +86,7 @@ pub(super) async fn member_preview<
     State(state): State<CallRouterState<S, Svc, Auth>>,
     Path(token): Path<String>,
     caller: MacroAuthorizationExtractor<Auth, UserOnly>,
-) -> Result<Json<CaptureStatus>, CallError> {
+) -> Result<Json<CaptureStatus>, CallHttpError> {
     Ok(Json(
         state
             .service
@@ -101,7 +101,7 @@ pub(super) async fn member_preview<
 pub(super) async fn guest_preview<S: CallService>(
     State(state): State<WebhookRouterState<S>>,
     Path(token): Path<String>,
-) -> Result<Json<CaptureStatus>, CallError> {
+) -> Result<Json<CaptureStatus>, CallHttpError> {
     Ok(Json(
         state
             .service
@@ -115,7 +115,7 @@ pub(super) async fn worker_status<S: CallService>(
     _access: InternalCallAccessExtractor,
     Path(room): Path<Uuid>,
     Json(status): Json<TranscriberStatus>,
-) -> Result<StatusCode, CallError> {
+) -> Result<StatusCode, CallHttpError> {
     state.service.acknowledge_transcriber(room, status).await?;
     Ok(StatusCode::NO_CONTENT)
 }

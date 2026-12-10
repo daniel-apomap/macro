@@ -982,7 +982,7 @@ pub async fn get_call_recording_handler<
 
     response
         .body(axum::body::Body::from_stream(recording.chunks))
-        .map_err(|error| CallError::Internal(error.into()))
+        .map_err(|error| CallError::Internal(error.into()).into())
 }
 
 /// Handler for `DELETE /call/record/{call_id}`.

@@ -2,33 +2,37 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use ::notification::{
-    domain::{
-        models::queue_message::{QueueMessage, RawQueueMessage},
-        ports::{NotificationQueue, SnsEndpointManager},
-        service::{NotificationReaderService, PlatformArnConfig},
-    },
-    inbound::{
-        http::NotificationRouterState, notification_events_listener::NotificationEventsListener,
-    },
-    outbound::{
-        fanout_notification_realtime::FanoutNotificationRealtimePublisher,
-        kafka_notification_realtime::KafkaNotificationRealtimePublisher,
-        notification_events::PgNotificationEventsReceiver,
-        repository::DbNotificationRepository,
-        websocket::{ConnectionGatewayClient, WebSocketGatewayAdapter},
-    },
+use ::notification_core::{
+    models::queue_message::{QueueMessage, RawQueueMessage},
+    ports::{NotificationQueue, SnsEndpointManager},
+    service::{NotificationReaderService, PlatformArnConfig},
 };
+use ::notification_inbound::{
+    http::NotificationRouterState, notification_events_listener::NotificationEventsListener,
+};
+use ::notification_outbound::{
+    fanout_notification_realtime::FanoutNotificationRealtimePublisher,
+    kafka_notification_realtime::KafkaNotificationRealtimePublisher,
+    notification_events::PgNotificationEventsReceiver,
+    repository::DbNotificationRepository,
+    websocket::WebSocketGatewayAdapter,
+};
+use connection_gateway_client::ConnectionGatewayClient;
 use anyhow::Context;
 use hmac::{Hmac, Mac};
 use macro_auth::middleware::decode_jwt::JwtValidationArgs;
-use macro_authorization::{
-    InternalAuthConfig, MacroAuthJwtValidator, MacroAuthorizationState, NoBotAuthorizer,
-    NoUserApiKeyAuthorizer,
+use macro_authorization_core::{
+    models::InternalAuthConfig,
+    ports::{NoBotAuthorizer, NoUserApiKeyAuthorizer},
 };
+use macro_authorization_inbound::MacroAuthorizationState;
+use macro_authorization_outbound::MacroAuthJwtValidator;
 use macro_env::Environment;
-use macro_event_broker_core::{GlobalSpawner, KafkaEventPublisher, MacroEventBrokerService};
-use macro_service_urls::ConnectionGatewayUrl;
+use macro_event_broker_core::service::MacroEventBrokerService;
+use macro_event_broker_outbound::{
+    kafka_event_publisher::KafkaEventPublisher, spawner::GlobalSpawner,
+};
+use service_urls::ConnectionGatewayUrl;
 use rootcause::Report;
 use secretsmanager_client::SecretManager;
 use serde::Serialize;

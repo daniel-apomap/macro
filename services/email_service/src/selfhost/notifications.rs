@@ -23,8 +23,9 @@ use notification_outbound::{
     kafka_realtime::KafkaRealtimeSender,
     queue::SqsQueue,
     repository::DbNotificationRepository,
-    websocket::{ConnectionGatewayClient, WebSocketGatewayAdapter},
+    websocket::WebSocketGatewayAdapter,
 };
+use connection_gateway_client::ConnectionGatewayClient;
 use rootcause::Report;
 use serde::Serialize;
 use sqlx::PgPool;
