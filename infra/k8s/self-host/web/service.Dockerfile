@@ -7,6 +7,8 @@
 #     -t workspace-static-files:<sha> -
 FROM rust:1.94.0-trixie AS builder
 ARG SERVICE
+# The Cargo package, when it is not named like the binary (connection_gateway).
+ARG PACKAGE
 ARG CARGO_BUILD_JOBS
 ENV SQLX_OFFLINE=true
 WORKDIR /app
@@ -20,7 +22,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=shared \
   --mount=type=cache,target=/usr/local/cargo/git/db,sharing=shared \
   --mount=type=cache,target=/app/target,id=rust-target-release,sharing=locked \
   test -n "$SERVICE" \
-  && cargo +"$RUST_VERSION" build --locked --release -p "$SERVICE" --bin "$SERVICE" \
+  && cargo +"$RUST_VERSION" build --locked --release -p "${PACKAGE:-$SERVICE}" --bin "$SERVICE" \
   && strip "target/release/$SERVICE" \
   && cp "target/release/$SERVICE" /service
 
