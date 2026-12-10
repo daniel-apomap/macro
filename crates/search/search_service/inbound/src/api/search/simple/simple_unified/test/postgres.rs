@@ -12,8 +12,8 @@ const VIEWER: &str = "macro|viewer@example.com";
 const OWNER: &str = "macro|owner@example.com";
 const OUTSIDER: &str = "macro|outsider@example.com";
 
-async fn post<Adapters: SearchAdapters>(
-    ctx: &SearchHandlerState<Adapters>,
+async fn post(
+    ctx: &SearchHandlerState<TestSearchAdapters>,
     uri: &str,
     request: &Value,
     user: Option<&str>,
@@ -22,10 +22,10 @@ async fn post<Adapters: SearchAdapters>(
     if let Some(user) = user {
         http = http
             .header(
-                macro_authorization::INTERNAL_API_KEY_HEADER,
+                macro_auth::constant::INTERNAL_API_KEY_HEADER,
                 "test-internal-key",
             )
-            .header(macro_authorization::INTERNAL_MACRO_USER_ID_HEADER, user);
+            .header(macro_auth::constant::INTERNAL_MACRO_USER_ID_HEADER, user);
     }
     Ok(crate::api::router()
         .with_state(ctx.clone())
@@ -33,8 +33,8 @@ async fn post<Adapters: SearchAdapters>(
         .await?)
 }
 
-async fn page<Adapters: SearchAdapters>(
-    ctx: &SearchHandlerState<Adapters>,
+async fn page(
+    ctx: &SearchHandlerState<TestSearchAdapters>,
     uri: &str,
     request: &Value,
     viewer: &str,

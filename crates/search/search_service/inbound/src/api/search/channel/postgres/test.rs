@@ -1,5 +1,5 @@
 use super::*;
-use crate::api::search::simple::simple_unified::test::unreachable_state;
+use crate::api::search::simple::simple_unified::test::{TestSearchAdapters, unreachable_state};
 use crate::domain::channel_find::{ChannelFindMatch, FoundChannel};
 use axum::{
     body::{Body, to_bytes},
@@ -13,8 +13,8 @@ use tower::ServiceExt as _;
 
 const VIEWER: &str = "macro|viewer@example.com";
 
-async fn post_without_session<Adapters: SearchAdapters>(
-    ctx: &SearchHandlerState<Adapters>,
+async fn post_without_session(
+    ctx: &SearchHandlerState<TestSearchAdapters>,
     body: &Value,
     internal: bool,
 ) -> anyhow::Result<Response> {
@@ -22,10 +22,10 @@ async fn post_without_session<Adapters: SearchAdapters>(
     let request = if internal {
         request
             .header(
-                macro_authorization::INTERNAL_API_KEY_HEADER,
+                macro_auth::constant::INTERNAL_API_KEY_HEADER,
                 "test-internal-key",
             )
-            .header(macro_authorization::INTERNAL_MACRO_USER_ID_HEADER, VIEWER)
+            .header(macro_auth::constant::INTERNAL_MACRO_USER_ID_HEADER, VIEWER)
     } else {
         request
     };
@@ -45,14 +45,16 @@ async fn post_without_session<Adapters: SearchAdapters>(
 async fn channel_find_is_separate_and_rechecks_browser_session_access(
     pool: PgPool,
 ) -> anyhow::Result<()> {
-    let mut ctx = unreachable_state(crate::SearchLanes::new(crate::LanePolicy::DEFAULT));
+    let mut ctx = unreachable_state(search_service_core::search_lanes::SearchLanes::new(
+        search_service_core::search_lanes::LanePolicy::DEFAULT,
+    ));
     ctx.primary_db = pool.clone();
     ctx.opensearch_client = None;
     let request: Value = serde_json::from_str(include_str!(
         "../../../../../fixtures/channel_find_request.json"
     ))?;
     let session = MacroUserAuthentication {
-        origin: macro_authorization::CredentialOrigin::Session,
+        origin: macro_authorization_core::models::CredentialOrigin::Session,
         agent_id: None,
         agent_via: None,
         routine_id: None,

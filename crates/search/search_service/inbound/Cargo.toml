@@ -49,6 +49,7 @@ system_properties_core = {workspace = true, default-features = false}
 agent_session_core = {workspace = true, default-features = false}
 
 [dev-dependencies]
+macro_auth = { workspace = true }
 macro_db_migrator = { workspace = true }
 tower = { workspace = true, features = ["util"] }
 search_service_core = { workspace = true, default-features = false, features = ["test-utils"] }

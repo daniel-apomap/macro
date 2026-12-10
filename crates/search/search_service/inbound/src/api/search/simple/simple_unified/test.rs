@@ -433,7 +433,7 @@ impl calendar_events_core::ports::CalendarEventLabelReader for NoLabels {
 /// Retains search's unreachable I/O adapters for the timing assertions,
 /// with a no-op team-access service for requests that never search CRM.
 #[derive(Clone)]
-struct TestSearchAdapters(TestPgSearchAdapters);
+pub(in crate::api::search) struct TestSearchAdapters(TestPgSearchAdapters);
 
 impl SearchAdapters for TestSearchAdapters {
     type Authorization = InternalSearchAuthorization;
