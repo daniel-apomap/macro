@@ -95,6 +95,7 @@ test('concurrent creation and replay keep one unbilled owner and the first team 
     allow_non_admin_invites: false,
     default_link_share: 'TEAM',
     language: null,
+    prevent_completing_blocked_tasks: false,
   });
   assert.deepEqual(replay, created);
   const roster = await (await operator.request(path)).json();
