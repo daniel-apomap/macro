@@ -47,5 +47,18 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     public.email_focus_inboxes,
     public.email_thread_focus_checks
 TO :"email_role";
+-- Creating a task binds its completion catalog (trigger on document_sub_type)
+-- and completing one checks its blockers and the owner's or team's policy;
+-- those triggers run as the writing login.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.crm_company_deal_copy_pipelines,
+    public.entity_access_inheritance_override,
+    public.task_catalog_bindings,
+    public.task_dependency_edges
+TO :"email_role";
+GRANT SELECT ON TABLE
+    public.crm_retired_company_deal_definitions,
+    public.task_catalog_binding_backfill
+TO :"email_role";
 
 COMMIT;

@@ -52,6 +52,12 @@ GRANT INSERT ON comms_activity TO :"documents_role";
 GRANT SELECT (id,entity_type,entity_id,actor_id,occurred_at,action,action_payload) ON activity_events TO :"documents_role";
 GRANT SELECT (channel_id,kind,user_id,bot_id) ON comms_channel_agents TO :"documents_role";
 GRANT INSERT ON document_sub_type TO :"documents_role";
+-- Creating a task binds its completion catalog (trigger on document_sub_type)
+-- and completing one checks its blockers and the owner's or team's policy;
+-- those triggers run as the writing login.
+GRANT SELECT, INSERT ON task_catalog_bindings TO :"documents_role";
+GRANT SELECT ON task_catalog_binding_backfill, task_dependency_edges TO :"documents_role";
+GRANT SELECT (prevent_completing_blocked_tasks) ON team TO :"documents_role";
 -- Team numbering and the canonical managed team share use the same transaction.
 GRANT SELECT, INSERT ON team_task,team_task_counter TO :"documents_role";
 GRANT UPDATE (last_task_num,updated_at) ON team_task_counter TO :"documents_role";

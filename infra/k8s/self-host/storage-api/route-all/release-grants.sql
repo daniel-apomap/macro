@@ -77,6 +77,16 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     public.team_join_notification_outbox,
     public.user_agent_defaults
 TO :"storage_role";
+-- Creating a task binds its completion catalog (trigger on document_sub_type)
+-- and completing one checks its blockers and the owner's or team's policy;
+-- those triggers run as the writing login.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.crm_company_deal_copy_pipelines,
+    public.task_catalog_bindings
+TO :"storage_role";
+GRANT SELECT ON TABLE
+    public.task_catalog_binding_backfill
+TO :"storage_role";
 GRANT SELECT ON TABLE
     public.connector_connections,
     public.connector_grants,
