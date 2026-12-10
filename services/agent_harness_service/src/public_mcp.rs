@@ -136,10 +136,10 @@ pub fn api_key_router(
     jwt_args: JwtValidationArgs,
     code_mode: Option<PublicCodeMode>,
 ) -> anyhow::Result<axum::Router> {
-    let public_url = macro_service_urls::McpPublicUrl::new()?;
+    let public_url = service_urls::McpPublicUrl::new()?;
     let auth = mcp_auth_proxy::inbound::middleware::ApiKeyAuth {
-        user_api_keys: Arc::new(macro_authorization::PgUserApiKeyAuthorizer::new(
-            macro_authorization::PgUserApiKeyAuthorizationRepo::new(db.clone()),
+        user_api_keys: Arc::new(macro_authorization_outbound::PgUserApiKeyAuthorizer::new(
+            macro_authorization_outbound::PgUserApiKeyAuthorizationRepo::new(db.clone()),
         )),
         jwt_args,
     };
@@ -158,7 +158,7 @@ pub fn api_key_router(
 /// OAuth and the API-key-only routers.
 fn mcp_service(
     config: &Config,
-    public_url: &macro_service_urls::McpPublicUrl,
+    public_url: &service_urls::McpPublicUrl,
     tool_context: agent_tools::ToolServiceContext,
     db: sqlx::PgPool,
     code_mode: Option<PublicCodeMode>,

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use agent::ReasoningEffort;
+use agent_loop::ReasoningEffort;
 use agent_inmem_core::model_access::{
     InMemModelAccess, ModelAccess, ModelAccessError, WorkspaceModels,
 };
@@ -70,7 +70,7 @@ impl PgWorkspaceModels {
             return Ok(Err(ModelAccessError::NotConfigured));
         };
 
-        let allowed: Vec<String> = agent::self_hosted::catalog()
+        let allowed: Vec<String> = agent_loop::self_hosted::catalog()
             .iter()
             .filter(|model| row.allowed_models.contains(&model.id))
             .map(|model| model.id.clone())

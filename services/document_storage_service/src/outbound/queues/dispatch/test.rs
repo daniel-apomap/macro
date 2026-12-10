@@ -24,7 +24,7 @@ fn ticks_fall_on_the_next_minute_boundary() {
     );
 }
 
-#[sqlx::test(migrations = "../../crates/macro_db_client/migrations")]
+#[sqlx::test(migrations = "../../crates/macro_db/macro_db_client/migrations")]
 async fn fanned_out_firings_come_back_to_the_worker(pool: PgPool) {
     let queue = ReminderQueue::Postgres(PgQueue::new(
         pool,

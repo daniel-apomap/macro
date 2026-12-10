@@ -734,7 +734,7 @@ async fn a_workspace_default_effort_applies_until_the_chat_chooses_one() {
     let workspace =
         crate::model_access::WorkspaceModels::new(vec![model.to_owned()], model.to_owned())
             .unwrap()
-            .with_default_efforts([(model.to_owned(), agent::ReasoningEffort::Medium)]);
+            .with_default_efforts([(model.to_owned(), agent_loop::ReasoningEffort::Medium)]);
     let access = crate::testing::TestModelAccess::new(ModelAccess::Workspace(Arc::new(workspace)));
     let engine = Arc::new(ScriptedEngine::new(vec![]));
     with_model_access(
@@ -772,7 +772,7 @@ async fn a_workspace_default_effort_applies_until_the_chat_chooses_one() {
         .collect();
     assert_eq!(
         efforts,
-        [agent::ReasoningEffort::Medium, agent::ReasoningEffort::High]
+        [agent_loop::ReasoningEffort::Medium, agent_loop::ReasoningEffort::High]
     );
 }
 

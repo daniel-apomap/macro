@@ -7,13 +7,8 @@ use std::{sync::Arc, time::Duration};
 use anyhow::Context;
 use pg_queue::{OutgoingMessage, PgQueue, QueueSettings, ReceivedMessage};
 use sqlx::PgPool;
-use webhook::{
-    domain::{
-        models::{RawWebhookEventQueueMessage, WebhookEventQueueMessage},
-        ports::{WebhookEventEnqueuer, WebhookEventQueue},
-    },
-    outbound::SqsWebhookQueue,
-};
+use webhook_core::{models::{RawWebhookEventQueueMessage, WebhookEventQueueMessage}, ports::{WebhookEventEnqueuer, WebhookEventQueue},};
+use webhook_outbound::SqsWebhookQueue;
 
 use crate::config::QueueBackend;
 

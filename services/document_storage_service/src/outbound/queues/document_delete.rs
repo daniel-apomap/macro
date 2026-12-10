@@ -15,7 +15,8 @@ use documents_core::{models::DocumentError, purge::DocumentPurgeQueue};
 use macro_event_broker_core::MacroEventBroker;
 use model_owner::Owner;
 use pg_queue::{OutgoingMessage, PgQueue, QueueSettings, ReceivedMessage};
-use projects_hex::{domain::ports::ProjectSearchIndexer, outbound::SqsProjectSearchIndexer};
+use folder_core::ports::ProjectSearchIndexer;
+use folder_outbound::SqsProjectSearchIndexer;
 use sqlx::PgPool;
 
 use crate::config::QueueBackend;
@@ -38,7 +39,7 @@ const DOCUMENT_DELETE_SETTINGS: QueueSettings = QueueSettings {
 #[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct DocumentDeleteMessage {
     document_id: String,
-    user_id: Option<String>,
+    use r_id: Option<String>,
 }
 
 fn queue(db: PgPool) -> PgQueue {
@@ -86,7 +87,7 @@ impl DocumentDeleteQueue {
                     .map(|(document_id, user_id)| {
                         serde_json::to_string(&DocumentDeleteMessage {
                             document_id,
-                            user_id: Some(user_id),
+                            use r_id: Some(user_id),
                         })
                         .map(OutgoingMessage::new)
                     })

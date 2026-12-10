@@ -56,6 +56,7 @@ async fn channel_find_is_separate_and_rechecks_browser_session_access(
     let session = MacroUserAuthentication {
         origin: macro_authorization_core::models::CredentialOrigin::Session,
         agent_id: None,
+        artifact_id: None,
         agent_via: None,
         routine_id: None,
         macro_user_id: macro_user_id::user_id::MacroUserIdStr::try_from(VIEWER.to_string())?,

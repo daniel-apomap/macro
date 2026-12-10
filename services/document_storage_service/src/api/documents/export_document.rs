@@ -84,7 +84,7 @@ pub async fn handler(
         let location = reader
             .locate(&access.entity_access_receipt, &document_context, None)
             .await
-            .map_err(IntoResponse::into_response)?;
+            .map_err(|error| documents_inbound::axum_router::DocumentRejection(error).into_response())?;
         let path = match document_context.try_file_type() {
             Some(FileType::Docx | FileType::Pptx) => "private-source",
             _ if location.original_image.is_some() => "private-source",

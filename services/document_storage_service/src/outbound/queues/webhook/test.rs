@@ -20,7 +20,7 @@ fn event(event_id: &str) -> WebhookEventQueueMessage {
     .unwrap()
 }
 
-#[sqlx::test(migrations = "../../crates/macro_db_client/migrations")]
+#[sqlx::test(migrations = "../../crates/macro_db/macro_db_client/migrations")]
 async fn a_webhook_receives_its_events_one_at_a_time_without_duplicates(pool: PgPool) {
     let queue = WebhookQueue::Postgres {
         queue: PgQueue::new(pool, WEBHOOK_EVENT_QUEUE, WEBHOOK_SETTINGS),

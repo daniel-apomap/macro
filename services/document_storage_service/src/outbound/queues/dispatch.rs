@@ -2,23 +2,12 @@
 //! tick that an EventBridge rule puts on their SQS queues.
 
 use std::time::Duration;
-
-use calendar_events::{
-    domain::{
-        models::CalendarReminderDispatchMessage,
-        ports::{CalendarReminderDispatchQueue, RawCalendarDispatchMessage},
-    },
-    outbound::sqs_dispatch_queue::SqsCalendarDispatchQueue,
-};
+ use calendar_events_core::{models::CalendarReminderDispatchMessage, ports::{CalendarReminderDispatchQueue, RawCalendarDispatchMessage},};
+ use calendar_events_outbound::sqs_dispatch_queue::SqsCalendarDispatchQueue;
 use chrono::{DateTime, DurationRound, TimeDelta, Utc};
 use pg_queue::{OutgoingMessage, PgQueue, QueueError, QueueSettings, ReceivedMessage};
-use reminders::{
-    domain::{
-        models::ReminderDispatchMessage,
-        ports::{RawDispatchMessage, ReminderDispatchQueue},
-    },
-    outbound::sqs_dispatch_queue::{DispatchQueueErr, SqsDispatchQueue},
-};
+use reminders_core::{models::ReminderDispatchMessage, ports::{RawDispatchMessage, ReminderDispatchQueue},};
+use reminders_outbound::sqs_dispatch_queue::{DispatchQueueErr, SqsDispatchQueue};
 use rootcause::Report;
 use sqlx::PgPool;
 use tokio_util::sync::CancellationToken;

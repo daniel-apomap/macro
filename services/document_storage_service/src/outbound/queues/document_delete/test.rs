@@ -4,7 +4,7 @@ fn attribute<'a>(message: &'a Message, name: &str) -> Option<&'a str> {
     message.message_attributes()?.get(name)?.string_value()
 }
 
-#[sqlx::test(migrations = "../../crates/macro_db_client/migrations")]
+#[sqlx::test(migrations = "../../crates/macro_db/macro_db_client/migrations")]
 async fn the_worker_receives_a_delete_in_its_sqs_attribute_shape(pool: PgPool) {
     let deletes = DocumentDeleteQueue::Postgres(queue(pool.clone()));
     let consumer = DocumentDeleteConsumer::Postgres {
@@ -33,7 +33,7 @@ async fn the_worker_receives_a_delete_in_its_sqs_attribute_shape(pool: PgPool) {
     assert_eq!(pending, Some(0));
 }
 
-#[sqlx::test(migrations = "../../crates/macro_db_client/migrations")]
+#[sqlx::test(migrations = "../../crates/macro_db/macro_db_client/migrations")]
 async fn a_delete_without_an_owner_leaves_the_owner_to_the_worker(pool: PgPool) {
     let consumer = DocumentDeleteConsumer::Postgres {
         queue: queue(pool.clone()),

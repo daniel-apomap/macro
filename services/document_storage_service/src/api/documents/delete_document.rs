@@ -52,7 +52,7 @@ pub async fn permanently_delete_document_handler(
         .await
         .map_err(|e| {
             if matches!(&e, DocumentError::PermanentDeletionUnavailable(_)) {
-                return e.into_response();
+                return documents_inbound::axum_router::DocumentRejection(e).into_response();
             }
             tracing::error!(error=?e, "unable to permanently delete document");
             (

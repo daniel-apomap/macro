@@ -12,7 +12,7 @@ use crate::{
     outbound::queues::DocumentDeleteQueue,
     service::{
         document_event_publisher::publish_document_purged_event,
-        entity_mutation_core::{EntityLifecycleService, LifecycleError, ThreadChannelShare},
+        entity_mutation::{EntityLifecycleService, LifecycleError, ThreadChannelShare},
     },
 };
 use channels_core::models::ChannelType;

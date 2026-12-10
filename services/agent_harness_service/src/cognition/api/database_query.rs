@@ -53,8 +53,8 @@ pub async fn generate_database_query(
     // A self-hosted workspace (strict model routing) runs database answers on
     // its fast internal model, as the web always asks for one fixed model, so
     // a request cannot name a catalog model the workspace's admins disabled.
-    if agent::self_hosted::strict_routing() {
-        request.model = agent::PredefinedModel::Fast.to_string();
+    if agent_loop::self_hosted::strict_routing() {
+        request.model = agent_loop::PredefinedModel::Fast.to_string();
     }
     let user_id = user.authorization.user.macro_user_id.clone();
     state

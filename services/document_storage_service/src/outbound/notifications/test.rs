@@ -1,5 +1,6 @@
 use super::*;
-use entity_access::{domain::service::EntityAccessServiceImpl, outbound::PgAccessRepository};
+use entity_access_core::service::EntityAccessServiceImpl;
+use entity_access_outbound::PgAccessRepository;
 use macro_event_broker_core::NoopMacroEventBroker;
 use entity_kind::EntityType;
 use notification_core::{
@@ -29,7 +30,7 @@ impl Notification for ChannelMessage {
     const TYPE_NAME: &'static str = "channel_message_send";
 }
 
-#[sqlx::test(migrations = "../../crates/macro_db_client/migrations")]
+#[sqlx::test(migrations = "../../crates/macro_db/macro_db_client/migrations")]
 async fn configured_in_app_ingress_uses_active_members_and_persists_before_delivery(db: PgPool) {
     sqlx::query!(
         "INSERT INTO comms_channels (id, name, channel_type, owner_id)

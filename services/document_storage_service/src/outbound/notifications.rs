@@ -5,22 +5,9 @@ use channel_labels_outbound::section_membership::PgChannelSectionMembership;
 use entity_access_core::ports::EntityAudienceLookup;
 use macro_event_broker_core::MacroEventBroker;
 use macro_user_id::user_id::MacroUserIdStr;
-use notification::{
-    domain::{
-        models::{Notification, NotificationResult, SendNotificationRequest},
-        service::{
-            ChannelNotificationAudience, InAppNotificationIngress, NotificationIngress,
-            SendNotificationError, SqsNotificationIngress,
-        },
-    },
-    outbound::{
-        fanout_realtime::FanoutRealtimeSender,
-        kafka_realtime::KafkaRealtimeSender,
-        queue::SqsQueue,
-        repository::DbNotificationRepository,
-        websocket::{ConnectionGatewayClient, WebSocketGatewayAdapter},
-    },
-};
+use notification_core::{models::{Notification, NotificationResult, SendNotificationRequest}, service::{ChannelNotificationAudience, InAppNotificationIngress, NotificationIngress, SendNotificationError, SqsNotificationIngress,},};
+use notification_outbound::{fanout_realtime::FanoutRealtimeSender, kafka_realtime::KafkaRealtimeSender, queue::SqsQueue, repository::DbNotificationRepository, websocket::WebSocketGatewayAdapter,};
+use connection_gateway_client::ConnectionGatewayClient;
 use rootcause::Report;
 use serde::Serialize;
 use sqlx::PgPool;

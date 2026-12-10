@@ -355,8 +355,8 @@ pub async fn run() -> anyhow::Result<()> {
         .resolve_remote_secrets(Environment::new_or_prod(), &secrets)
         .await
         .context("failed to resolve agent harness service secrets")?;
-    agent::self_hosted::check_model_routing().context("model routing is misconfigured")?;
-    let hosted_brain_keys = if agent::self_hosted::strict_routing() {
+    agent_loop::self_hosted::check_model_routing().context("model routing is misconfigured")?;
+    let hosted_brain_keys = if agent_loop::self_hosted::strict_routing() {
         None
     } else {
         let keys = macro_config::ConfigLoader::load::<config::HostedBrainKeys>()?;
@@ -1224,7 +1224,7 @@ pub async fn run() -> anyhow::Result<()> {
     // A self-hosted workspace offers the models its owners and admins
     // enabled, whatever anyone's plan; elsewhere the plan decides.
     let inmem_model_access: Arc<dyn agent_inmem_core::model_access::InMemModelAccess> =
-        if agent::self_hosted::strict_routing() {
+        if agent_loop::self_hosted::strict_routing() {
             Arc::new(workspace_models::PgWorkspaceModels::new(pool.clone()))
         } else {
             Arc::new(
@@ -1819,11 +1819,9 @@ pub async fn run() -> anyhow::Result<()> {
         harness_of: computer_operator
             .is_some()
             .then(|| computers::harness_of(&pool)),
-        browser_network: Some(
-            Arc::new(computers::guest::PoolBrowserNetwork::new(Arc::clone(
-                &browser_proxies,
-            ))) as Arc<dyn computers::guest::GuestBrowserNetwork>,
-        ),
+        // The residential proxy pool exists only with hosted brain keys and is
+        // built after these routes; a self-hosted guest keeps its own network.
+        browser_network: None,
         browser_rhythm: computers::guest::browser::BrowserRhythm::default(),
     });
     let teammate_teams = teammates::HarnessTeams::new(pool.clone(), Arc::clone(&entity_access));

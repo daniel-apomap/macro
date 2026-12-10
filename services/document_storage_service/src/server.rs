@@ -82,6 +82,12 @@ use task_dedup_outbound::{
     postgres::{PgTaskMatchRepo, PgTaskVectorDb},
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
+use documents_core::pdf_read::{PrivatePdfReads, PrivatePdfService};
+use documents_core::private_file::PrivateFileUploadService;
+use documents_outbound::markdown_init::LexicalSyncMarkdownInitializer;
+use documents_outbound::private_file::{HttpPrivateOfficeConverter, S3PrivateUploadObjects};
+use documents_outbound::private_text::HttpPrivateTextExtractor;
+use entity_mutation_core::PermanentDeletionAvailability;
 use {
     account_manager_core::service::AccountManagerServiceImpl,
     account_manager_inbound::axum_router::AccountManagerRouterState,
@@ -91,11 +97,6 @@ use {
 use {
     agent_session_realtime_core::service::AgentSessionLogConsumerService,
     agent_session_realtime_outbound::redis_stream::consumer::RedisLogStreamConsumer,
-use documents_core::pdf_read::{PrivatePdfReads, PrivatePdfService};
-use documents_core::private_file::PrivateFileUploadService;
-use documents_outbound::markdown_init::LexicalSyncMarkdownInitializer;
-use documents_outbound::private_file::{HttpPrivateOfficeConverter, S3PrivateUploadObjects};
-use documents_outbound::private_text::HttpPrivateTextExtractor;
 };
 use {bots_core::service::BotServiceImpl, bots_outbound::pg_bots_repo::PgBotsRepo};
 use {
@@ -103,7 +104,6 @@ use {
     calcom_webhooks_core::service::CalWebhookServiceImpl,
     calcom_webhooks_inbound::cal_webhook_router::CalWebhookRouterState,
     calcom_webhooks_outbound::analytics_client::AnalyticsClientSink,
-use entity_mutation_core::PermanentDeletionAvailability;
 };
 use {
     call_core::service::CallServiceImpl, call_inbound::axum_router::CallRouterState,
@@ -795,7 +795,7 @@ async fn run_server() -> anyhow::Result<()> {
     let private_file_uploads = if config.private_drive_uploads_enabled() {
         use documents_inbound::axum_router::private_file::PrivateFileRoutes;
 
-        let app_url = macro_service_urls::AppServiceUrl::new()?;
+        let app_url = service_urls::AppServiceUrl::new()?;
         let origin =
             reqwest::Url::parse(app_url.as_ref()).context("invalid private Drive app origin")?;
         anyhow::ensure!(
@@ -3189,7 +3189,7 @@ async fn run_server() -> anyhow::Result<()> {
     );
 
     let graphql_entity_mutation_service =
-        Arc::new(service::entity_mutation_core::DssEntityMutationService::new(
+        Arc::new(service::entity_mutation::DssEntityMutationService::new(
             document_service.clone(),
             chat_mutation_service,
             channels_service.clone(),
@@ -3199,7 +3199,7 @@ async fn run_server() -> anyhow::Result<()> {
             databases_service.clone(),
             forms_service.clone(),
             entity_access_service.clone(),
-            Arc::new(outbound::entity_mutation_core::DssEntityLifecycleAdapter::new(
+            Arc::new(outbound::entity_mutation::DssEntityLifecycleAdapter::new(
                 db.clone(),
                 redis_sha_client.clone(),
                 document_deletes.clone(),

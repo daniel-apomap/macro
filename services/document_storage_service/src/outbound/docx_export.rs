@@ -201,7 +201,13 @@ impl DocxLiveCopy for ApiContext {
         if !self.s3_client.exists(&key).await? {
             return Ok(None);
         }
-        Ok(Some(sign_document_key(self, &key)?))
+        Ok(Some(
+            self.documents_state
+                .service
+                .document_download_url(&key)
+                .await
+                .map_err(anyhow::Error::from)?,
+        ))
     }
 
     #[tracing::instrument(
@@ -259,7 +265,13 @@ impl DocxLiveCopy for ApiContext {
             .upload_document(&key, built.docx)
             .instrument(tracing::info_span!("export.store"))
             .await?;
-        Ok(LiveBuild::Ready(sign_document_key(self, &key)?))
+        Ok(LiveBuild::Ready(
+            self.documents_state
+                .service
+                .document_download_url(&key)
+                .await
+                .map_err(anyhow::Error::from)?,
+        ))
     }
 }
 
