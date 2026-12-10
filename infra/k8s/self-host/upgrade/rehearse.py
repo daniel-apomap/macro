@@ -9,13 +9,13 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlencode
 
-from preflight import MIGRATIONS, catalog, git, revision, unchanged
+from preflight import catalog, git, migrations_dir, revision, unchanged
 
 
 def export_migrations(commit, directory):
     directory.mkdir()
     with tempfile.TemporaryFile() as archive:
-        subprocess.run(["git", "archive", f"{commit}:{MIGRATIONS}"], stdout=archive, check=True)
+        subprocess.run(["git", "archive", f"{commit}:{migrations_dir(commit)}"], stdout=archive, check=True)
         archive.seek(0)
         with tarfile.open(fileobj=archive) as tar:
             for entry in tar:

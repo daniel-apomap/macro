@@ -7,6 +7,8 @@ import sys
 from pathlib import PurePosixPath
 
 MIGRATIONS = "crates/macro_db/macro_db_client/migrations"
+# Where releases before upstream's crate regrouping kept them.
+LEGACY_MIGRATIONS = "crates/macro_db_client/migrations"
 
 
 def git(*args):
@@ -21,10 +23,19 @@ def paths(start, end):
     return set(filter(None, git("diff", "--no-renames", "--name-only", "-z", start, end).split("\0")))
 
 
+def migrations_dir(tree):
+    """The migrations directory at `tree`, which may predate the regrouping."""
+    for directory in (MIGRATIONS, LEGACY_MIGRATIONS):
+        found = subprocess.run(["git", "cat-file", "-e", f"{tree}:{directory}"], capture_output=True)
+        if found.returncode == 0:
+            return directory
+    return MIGRATIONS
+
+
 def catalog(tree):
     entries = {}
     versions = {}
-    for line in git("ls-tree", "-z", tree + ":" + MIGRATIONS).split("\0"):
+    for line in git("ls-tree", "-z", tree + ":" + migrations_dir(tree)).split("\0"):
         if not line:
             continue
         info, name = line.split("\t", 1)
@@ -99,7 +110,7 @@ def preflight(release, upstream, candidate=None):
         print("Rehearse both orders: incoming versions below the deployed high-water mark:",
               ", ".join(map(str, interleaved)))
     for name in sorted(incoming):
-        if not name.startswith(MIGRATIONS + "/") and (
+        if not name.startswith((MIGRATIONS + "/", LEGACY_MIGRATIONS + "/")) and (
             PurePosixPath(name).name in {"Dockerfile", "Cargo.lock", "bun.lock", "package-lock.json"}
             or name.startswith(("infra/", "services/workspace-auth/", "crates/entity_access/",
                                 "crates/macro_auth/", "crates/projects/", "crates/documents/", "crates/call/"))
