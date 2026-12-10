@@ -18,6 +18,8 @@ schema = ["macro_user_id/schema", "pptx_engine?/openapi", "documents_core/schema
 service = ["documents_core/service"]
 
 [dependencies]
+bytes = { workspace = true }
+cloudfront_sign = { workspace = true }
 feature_flags_core = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace_hack" }
 anyhow = { workspace = true }
@@ -68,6 +70,7 @@ agent_attribution = {workspace = true}
 entity_registry_core = {workspace = true, default-features = false}
 
 [dev-dependencies]
+properties_types = { workspace = true }
 axum = { workspace = true }
 bot_id = { workspace = true, features = ["test-utils"] }
 macro_db_migrator = { workspace = true }

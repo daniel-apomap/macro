@@ -4,12 +4,7 @@ use entity_registry_core::NonUserOwners;
 use macro_auth::InternalApiKey;
 pub use macro_env::Environment;
 use macro_env_var::{env_vars, maybe_env_vars};
-use passwords::{
-    domain::ports::SecretProvider,
-    outbound::openbao::{OpenBaoProvider, UnavailableProvider},
-};
 use secretsmanager_client::LocalOrRemoteSecret;
-use std::sync::Arc;
 
 #[cfg(test)]
 mod test;
@@ -424,7 +419,9 @@ impl Config {
         matches!(self.environment, Environment::Production) && !cfg!(feature = "local_auth")
     }
 
-    pub(crate) fn passwords_provider(&self) -> anyhow::Result<Arc<dyn SecretProvider>> {
+    /// Check the Passwords transport profile: self-hosted vaults are reached
+    /// only over the private CA, with production authentication.
+    pub(crate) fn validate_passwords_runtime(&self) -> anyhow::Result<()> {
         let selfhost = matches!(self.dss_passwords_runtime, PasswordsRuntime::Selfhost);
         let ca_file = self.openbao_ca_cert_file.value();
         if selfhost {
@@ -433,7 +430,7 @@ impl Config {
                 "DSS_PASSWORDS_RUNTIME=selfhost requires production authentication without local_auth"
             );
             anyhow::ensure!(
-                ca_file.is_some(),
+                ca_file.is_some() || self.openbao_address.value().is_none(),
                 "self-hosted Passwords requires OPENBAO_CA_CERT_FILE"
             );
         } else {
@@ -442,29 +439,7 @@ impl Config {
                 "OPENBAO_CA_CERT_FILE requires DSS_PASSWORDS_RUNTIME=selfhost"
             );
         }
-
-        match (
-            self.openbao_address.value(),
-            self.passwords_jwt_issuer.value(),
-            self.passwords_jwt_signing_key.value(),
-        ) {
-            (None, None, None) if !selfhost => Ok(Arc::new(UnavailableProvider)),
-            (Some(address), Some(issuer), Some(signing_key)) => {
-                let provider = if let Some(file) = ca_file {
-                    anyhow::ensure!(!issuer.trim().is_empty(), "PASSWORDS_JWT_ISSUER is empty");
-                    let ca = std::fs::read(file)
-                        .map_err(|_| anyhow::anyhow!("could not read OPENBAO_CA_CERT_FILE"))?;
-                    OpenBaoProvider::with_private_ca(address, issuer.to_owned(), signing_key, &ca)
-                } else {
-                    OpenBaoProvider::new(address.to_owned(), issuer.to_owned(), signing_key)
-                }
-                .map_err(|_| anyhow::anyhow!("invalid Passwords OpenBao configuration"))?;
-                Ok(Arc::new(provider))
-            }
-            _ => anyhow::bail!(
-                "Passwords requires OPENBAO_ADDRESS, PASSWORDS_JWT_ISSUER and PASSWORDS_JWT_SIGNING_KEY together"
-            ),
-        }
+        Ok(())
     }
 
     /// A configured converter also enables uploads for existing full-profile deployments.

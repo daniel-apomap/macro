@@ -14,6 +14,8 @@ schema = ["macro_user_id/schema", "pptx_engine?/openapi", "documents_core/schema
 service = ["documents_core/service"]
 
 [dependencies]
+jsonwebtoken = { workspace = true }
+chrono = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace_hack" }
 ai_toolset = { workspace = true, optional = true }
 anyhow = { workspace = true }

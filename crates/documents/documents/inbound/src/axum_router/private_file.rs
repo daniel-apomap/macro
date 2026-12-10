@@ -10,24 +10,24 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use entity_access::{
-    domain::{
-        models::{EditAccessLevel, OwnerAccessLevel},
-        ports::EntityAccessService,
-    },
-    inbound::axum_extractors::{DocumentAccessExtractor, ProjectBodyAccessLevelExtractorV2},
+use entity_access_core::{
+    models::{EditAccessLevel, OwnerAccessLevel},
+    ports::EntityAccessService,
+};
+use entity_access_inbound::axum_extractors::{
+    DocumentAccessExtractor, ProjectBodyAccessLevelExtractorV2,
 };
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
-use macro_authorization::{
-    MacroAuthorizationExtractor, MacroAuthorizationService, UserOnly, is_program_run,
-};
+use macro_authorization_core::ports::MacroAuthorizationService;
+use macro_authorization_inbound::{MacroAuthorizationExtractor, UserOnly, is_program_run};
 use shared_types::document::{DocumentBasic, response::CreateDocumentRequest};
 use model_error_response::ErrorResponse;
 use tokio::sync::Semaphore;
 use tracing::Instrument;
 use uuid::Uuid;
 
-use super::{DocumentRouterState, create_document::new_document};
+use super::{DocumentRejection, DocumentRouterState, create_document::new_document};
+use documents_core::adapters::DocumentAdapters;
 use documents_core::{
     models::DocumentError,
     ports::DocumentService,
@@ -108,8 +108,25 @@ pub(super) async fn reserve<
     T: DocumentService,
     Svc: EntityAccessService,
     Auth: MacroAuthorizationService,
+    Adapters: DocumentAdapters,
 >(
-    State(state): State<DocumentRouterState<T, Svc, Auth>>,
+    State(state): State<DocumentRouterState<T, Svc, Auth, Adapters>>,
+    user: MacroAuthorizationExtractor<Auth, UserOnly>,
+    headers: HeaderMap,
+    project: ProjectBodyAccessLevelExtractorV2<EditAccessLevel, CreateDocumentRequest, Svc, Auth>,
+) -> Result<Json<CreateDocumentResponse>, DocumentRejection> {
+    reserve_inner(state, user, headers, project)
+        .await
+        .map_err(DocumentRejection)
+}
+
+async fn reserve_inner<
+    T: DocumentService,
+    Svc: EntityAccessService,
+    Auth: MacroAuthorizationService,
+    Adapters: DocumentAdapters,
+>(
+    state: DocumentRouterState<T, Svc, Auth, Adapters>,
     user: MacroAuthorizationExtractor<Auth, UserOnly>,
     headers: HeaderMap,
     project: ProjectBodyAccessLevelExtractorV2<EditAccessLevel, CreateDocumentRequest, Svc, Auth>,
@@ -166,14 +183,33 @@ pub(super) async fn upload<
     T: DocumentService,
     Svc: EntityAccessService,
     Auth: MacroAuthorizationService,
+    Adapters: DocumentAdapters,
 >(
-    State(state): State<DocumentRouterState<T, Svc, Auth>>,
+    State(state): State<DocumentRouterState<T, Svc, Auth, Adapters>>,
     user: MacroAuthorizationExtractor<Auth, UserOnly>,
     access: DocumentAccessExtractor<OwnerAccessLevel, Svc, Auth>,
     // Request-scoped document metadata from ensure_document_exists.
     // ast-grep-ignore: rust-no-axum-extension-param
     Extension(document): Extension<DocumentBasic>,
     Query(query): Query<UploadQuery>,
+    request: Request,
+) -> Result<StatusCode, DocumentRejection<PrivateUploadError>> {
+    upload_inner(state, user, access, document, query, request)
+        .await
+        .map_err(DocumentRejection)
+}
+
+async fn upload_inner<
+    T: DocumentService,
+    Svc: EntityAccessService,
+    Auth: MacroAuthorizationService,
+    Adapters: DocumentAdapters,
+>(
+    state: DocumentRouterState<T, Svc, Auth, Adapters>,
+    user: MacroAuthorizationExtractor<Auth, UserOnly>,
+    access: DocumentAccessExtractor<OwnerAccessLevel, Svc, Auth>,
+    document: DocumentBasic,
+    query: UploadQuery,
     request: Request,
 ) -> Result<StatusCode, PrivateUploadError> {
     if !user.authorization.is_human_session()
@@ -266,21 +302,22 @@ async fn read_upload(request: Request) -> Result<Bytes, PrivateUploadError> {
         })
 }
 
-impl IntoResponse for PrivateUploadError {
+impl IntoResponse for DocumentRejection<PrivateUploadError> {
     fn into_response(self) -> Response {
-        let status = match self {
-            Self::Forbidden => StatusCode::FORBIDDEN,
-            Self::Stale => StatusCode::CONFLICT,
-            Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
-            Self::Invalid | Self::Rejected | Self::ConversionDisabled => {
-                StatusCode::UNPROCESSABLE_ENTITY
-            }
-            Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        let error = self.0;
+        let status = match error {
+            PrivateUploadError::Forbidden => StatusCode::FORBIDDEN,
+            PrivateUploadError::Stale => StatusCode::CONFLICT,
+            PrivateUploadError::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            PrivateUploadError::Invalid
+            | PrivateUploadError::Rejected
+            | PrivateUploadError::ConversionDisabled => StatusCode::UNPROCESSABLE_ENTITY,
+            PrivateUploadError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         };
         (
             status,
             Json(ErrorResponse {
-                message: self.to_string().into(),
+                message: error.to_string().into(),
             }),
         )
             .into_response()

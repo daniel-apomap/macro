@@ -9,17 +9,16 @@ use axum::{
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use entity_access::{
-    domain::ports::EntityAccessService, inbound::axum_extractors::DocumentAccessExtractor,
-};
-use macro_authorization::{
-    MacroAuthorizationExtractor, MacroAuthorizationService, UserOnly, is_program_run,
-};
+use entity_access_core::ports::EntityAccessService;
+use entity_access_inbound::axum_extractors::DocumentAccessExtractor;
+use macro_authorization_core::ports::MacroAuthorizationService;
+use macro_authorization_inbound::{MacroAuthorizationExtractor, UserOnly, is_program_run};
 use shared_types::document::DocumentBasic;
 use model_error_response::ErrorResponse;
 use permissions_types::share_permission::access_level::ViewAccessLevel;
 
-use super::DocumentRouterState;
+use super::{DocumentRejection, DocumentRouterState};
+use documents_core::adapters::DocumentAdapters;
 use documents_core::{
     pdf_read::{PDF_MEDIA_TYPE, PdfRange, PdfReadError},
     ports::DocumentService,
@@ -41,9 +40,10 @@ pub(super) async fn no_store(mut response: Response) -> Response {
     response
 }
 
-impl IntoResponse for PdfReadError {
+impl IntoResponse for DocumentRejection<PdfReadError> {
     fn into_response(self) -> Response {
-        let status = match self {
+        let error = self.0;
+        let status = match error {
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Unsatisfiable(_) => StatusCode::RANGE_NOT_SATISFIABLE,
@@ -54,11 +54,11 @@ impl IntoResponse for PdfReadError {
         let mut response = (
             status,
             Json(ErrorResponse {
-                message: self.to_string().into(),
+                message: error.to_string().into(),
             }),
         )
             .into_response();
-        if let Self::Unsatisfiable(length) = self
+        if let PdfReadError::Unsatisfiable(length) = error
             && let Ok(value) = HeaderValue::from_str(&format!("bytes */{length}"))
         {
             response.headers_mut().insert(header::CONTENT_RANGE, value);
@@ -72,10 +72,11 @@ pub(super) async fn read<
     T: DocumentService,
     Svc: EntityAccessService,
     Auth: MacroAuthorizationService,
+    Adapters: DocumentAdapters,
 >(
     user: MacroAuthorizationExtractor<Auth, UserOnly>,
     access: DocumentAccessExtractor<ViewAccessLevel, Svc, Auth>,
-    State(state): State<DocumentRouterState<T, Svc, Auth>>,
+    State(state): State<DocumentRouterState<T, Svc, Auth, Adapters>>,
     // Request-scoped metadata from ensure_document_exists, not shared state.
     // ast-grep-ignore: rust-no-axum-extension-param
     Extension(document): Extension<DocumentBasic>,
@@ -89,7 +90,7 @@ pub(super) async fn read<
         || is_program_run(user.authorization.attribution(), &headers)
         || access.entity_access_receipt.acting_user_id() != Some(&user.authorization.macro_user_id)
     {
-        return PdfReadError::Unauthorized.into_response();
+        return DocumentRejection(PdfReadError::Unauthorized).into_response();
     }
     let Some(reader) = state.private_pdf_reads else {
         return StatusCode::NOT_FOUND.into_response();
@@ -119,7 +120,7 @@ pub(super) async fn read<
         .await
     {
         Ok(download) => download,
-        Err(error) => return error.into_response(),
+        Err(error) => return DocumentRejection(error).into_response(),
     };
 
     let mut response = attachment_response(PDF_MEDIA_TYPE)
@@ -165,10 +166,11 @@ pub(super) async fn read_original<
     T: DocumentService,
     Svc: EntityAccessService,
     Auth: MacroAuthorizationService,
+    Adapters: DocumentAdapters,
 >(
     user: MacroAuthorizationExtractor<Auth, UserOnly>,
     access: DocumentAccessExtractor<ViewAccessLevel, Svc, Auth>,
-    State(state): State<DocumentRouterState<T, Svc, Auth>>,
+    State(state): State<DocumentRouterState<T, Svc, Auth, Adapters>>,
     // Request-scoped metadata from ensure_document_exists.
     // ast-grep-ignore: rust-no-axum-extension-param
     Extension(document): Extension<DocumentBasic>,
@@ -181,7 +183,7 @@ pub(super) async fn read_original<
         || is_program_run(user.authorization.attribution(), &headers)
         || access.entity_access_receipt.acting_user_id() != Some(&user.authorization.macro_user_id)
     {
-        return PdfReadError::Unauthorized.into_response();
+        return DocumentRejection(PdfReadError::Unauthorized).into_response();
     }
     let Some(reader) = state.private_pdf_reads else {
         return StatusCode::NOT_FOUND.into_response();
@@ -196,7 +198,7 @@ pub(super) async fn read_original<
         .header(header::CONTENT_LENGTH, length)
         .body(Body::from_stream(chunks))
         .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response()),
-        Err(error) => error.into_response(),
+        Err(error) => DocumentRejection(error).into_response(),
     }
 }
 

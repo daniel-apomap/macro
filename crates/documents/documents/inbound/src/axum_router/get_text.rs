@@ -62,19 +62,20 @@ pub(super) async fn get_private_text_handler<
     T: DocumentService,
     Svc: EntityAccessService,
     Auth: MacroAuthorizationService,
+    Adapters: DocumentAdapters,
 >(
     user: MacroAuthorizationExtractor<Auth, UserOnly>,
     access: DocumentAccessExtractor<ViewAccessLevel, Svc, Auth>,
-    State(state): State<DocumentRouterState<T, Svc, Auth>>,
+    State(state): State<DocumentRouterState<T, Svc, Auth, Adapters>>,
     // Request-local, typed metadata from ensure_document_exists.
     // ast-grep-ignore: rust-no-axum-extension-param
     Extension(document): Extension<DocumentBasic>,
     headers: HeaderMap,
-) -> Result<Json<DocumentTextContent>, DocumentError> {
+) -> Result<Json<DocumentTextContent>, DocumentRejection<DocumentError>> {
     if !user.authorization.is_human_session()
         || is_program_run(user.authorization.attribution(), &headers)
     {
-        return Err(DocumentError::Unauthorized);
+        return Err(DocumentRejection(DocumentError::Unauthorized));
     }
     read_private_text(
         state.private_text_reads.as_deref(),
@@ -85,4 +86,5 @@ pub(super) async fn get_private_text_handler<
     )
     .await
     .map(Json)
+    .map_err(DocumentRejection)
 }

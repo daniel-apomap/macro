@@ -35,9 +35,10 @@ pub fn private_original_media_type(file_type: FileType) -> &'static str {
 }
 
 /// Size of the prefix checked without running a PDF parser.
-pub(crate) const PDF_HEADER_LENGTH: usize = 9;
+pub const PDF_HEADER_LENGTH: usize = 9;
 
-pub(crate) fn is_pdf_header(bytes: &[u8]) -> bool {
+/// Whether `bytes` start with the PDF magic header.
+pub fn is_pdf_header(bytes: &[u8]) -> bool {
     matches!(
         bytes.get(..PDF_HEADER_LENGTH),
         Some([

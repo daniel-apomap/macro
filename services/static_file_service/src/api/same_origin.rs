@@ -26,13 +26,14 @@ use axum::{
     routing::{get, put},
 };
 use chrono::Utc;
-use entity_access::{domain::service::EntityAccessServiceImpl, outbound::PgAccessRepository};
+use entity_access_core::service::EntityAccessServiceImpl;
+use entity_access_outbound::PgAccessRepository;
 use macro_auth::credential::{CredentialKind, TokenSource, request_credential};
 use macro_auth::middleware::decode_jwt::JwtValidationArgs;
-use macro_authorization::{
+use macro_authorization_inbound::{
     MacroAuthorizationExtractor, MacroAuthorizationState, UserOrInternal, UserOrInternalCaller,
 };
-use macro_service_urls::{StaticFilePublicUrl, StaticFileServiceUrl, read_override_env};
+use service_urls::{StaticFilePublicUrl, StaticFileServiceUrl, read_override_env};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 use std::{str::FromStr, sync::Arc};

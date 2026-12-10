@@ -77,13 +77,13 @@ impl ConnectionRepo for UnusedRepo {
 
 #[tokio::test(start_paused = true)]
 async fn failed_registration_drops_the_local_socket() {
-    let manager = ConnectionManager::new(UnusedRepo);
+    let manager = ConnectionManager::new(UnusedRepo::default());
     let (sender, _receiver) = tokio::sync::mpsc::channel(1);
     let forwarder = tokio::spawn(std::future::pending::<()>());
 
     let result = manager
         .add_connection(
-            model_entity::EntityType::User
+            entity_kind::EntityType::User
                 .with_entity_str("macro|viewer@example.com")
                 .with_connection_str("connection")
                 .with_user_str("macro|viewer@example.com"),

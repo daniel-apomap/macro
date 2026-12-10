@@ -71,8 +71,8 @@ impl<B: BotFacts + 'static> PgDocumentRepo<B> {
         parent: Option<uuid::Uuid>,
     ) -> Result<(), DocumentError> {
         use entity_access_db_utils::{project_grants, team_share};
-        let mut tx = self.pool.begin().await?;
-        team_share::acquire_guard(&mut tx).await?;
+        let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
+        team_share::acquire_guard(&mut tx).await.map_err(map_sqlx_error)?;
         let id_text = id.to_string();
         let parent_text = parent.map(|id| id.to_string());
         if let Some(target) = parent_text.as_deref() {
@@ -81,20 +81,24 @@ impl<B: BotFacts + 'static> PgDocumentRepo<B> {
                 target
             )
             .fetch_optional(&mut *tx)
-            .await?
+            .await
+            .map_err(map_sqlx_error)?
             .ok_or_else(|| DocumentError::NotFound(target.into()))?;
         }
         let previous=sqlx::query!(r#"SELECT "projectId" AS parent FROM "Document" WHERE id=$1 AND owner=$2 AND "deletedAt" IS NULL FOR UPDATE"#,&id_text,actor.as_ref())
-            .fetch_optional(&mut *tx).await?.ok_or(DocumentError::Unauthorized)?.parent;
+            .fetch_optional(&mut *tx).await.map_err(map_sqlx_error)?.ok_or(DocumentError::Unauthorized)?.parent;
         if previous != parent_text {
             if let Some(target) = parent {
-                project_grants::refuse_filing(&mut tx, &id, EntityType::Document, &target).await?;
+                project_grants::refuse_filing(&mut tx, &id, EntityType::Document, &target)
+                    .await
+                    .map_err(map_sqlx_error)?;
             }
             if let Some(old) = previous {
                 let old =
                     uuid::Uuid::parse_str(&old).map_err(|e| DocumentError::Internal(e.into()))?;
                 project_grants::drop_project_grants(&mut tx, &id, EntityType::Document, &old)
-                    .await?;
+                    .await
+                    .map_err(map_sqlx_error)?;
             }
             edit::update_document_metadata(
                 &mut tx,
@@ -103,13 +107,15 @@ impl<B: BotFacts + 'static> PgDocumentRepo<B> {
                 Some(parent_text.as_deref().unwrap_or("")),
                 None,
             )
-            .await?;
+            .await
+            .map_err(map_sqlx_error)?;
             if let Some(target) = parent {
                 project_grants::inherit_project_grants(&mut tx, &id, EntityType::Document, &target)
-                    .await?;
+                    .await
+                    .map_err(map_sqlx_error)?;
             }
         }
-        tx.commit().await?;
+        tx.commit().await.map_err(map_sqlx_error)?;
         Ok(())
     }
 

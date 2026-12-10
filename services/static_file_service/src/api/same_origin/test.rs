@@ -4,7 +4,8 @@ use crate::service::private_reads::Purpose;
 use crate::service::s3::client::S3Client;
 use axum::http::Request;
 use macro_auth::InternalApiKey;
-use macro_authorization::{InternalAuthConfig, MacroAuthJwtValidator};
+use macro_authorization_core::models::InternalAuthConfig;
+use macro_authorization_outbound::MacroAuthJwtValidator;
 use macro_db_migrator::MACRO_DB_MIGRATIONS;
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -102,8 +103,8 @@ async fn private_store_checks_all_read_routes_after_revocation(pool: PgPool) -> 
             api_key: "test-internal-key".into(),
             default_user_id: Some(crate::api::MACRO_INTERNAL_USER_ID.into()),
         },
-        macro_authorization::NoBotAuthorizer,
-        macro_authorization::NoUserApiKeyAuthorizer,
+        macro_authorization_core::ports::NoBotAuthorizer,
+        macro_authorization_core::ports::NoUserApiKeyAuthorizer,
     )));
     let public_url = Arc::new(StaticFilePublicUrl::from_static(
         "https://workspace.example.test/static-file",
@@ -136,6 +137,7 @@ async fn private_store_checks_all_read_routes_after_revocation(pool: PgPool) -> 
             static_storage_bucket: StaticStorageBucket::new_testing("unused"),
             internal_api_key: InternalApiKey::Comptime("test-internal-key"),
             static_file_metadata_backend: MetadataBackend::Postgres,
+            database_url: datastore_env_vars::DatabaseUrl::Comptime("postgres://unused"),
         }),
         public_url,
         authorization_state: auth.clone(),

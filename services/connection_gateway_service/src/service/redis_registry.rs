@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use anyhow::{Context, Result, ensure};
 use async_trait::async_trait;
-use model_entity::{Entity, EntityType};
+use entity_kind::{Entity, EntityType};
 use redis::{AsyncCommands, Script, aio::ConnectionManager};
 
 use crate::{
@@ -123,6 +123,29 @@ impl ConnectionRepo for RedisConnectionRepo {
             .invoke_async(&mut redis)
             .await?;
         ensure!(renewed, "connection registry lease expired");
+        Ok(())
+    }
+
+    #[tracing::instrument(
+        name = "connection_gateway.redis_refresh_expiry",
+        skip_all,
+        fields(connection_id),
+        err
+    )]
+    async fn refresh_connection_expiry(&self, connection_id: &str) -> Result<()> {
+        let key = connection_key(connection_id);
+        let mut redis = self.redis.clone();
+        let keys: Vec<String> = redis.hkeys(&key).await?;
+        // A lease that already expired is not renewed: the script never
+        // re-creates entries removed since they were read.
+        let _renewed: bool = WRITE_LEASE
+            .key(key)
+            .key(keys.as_slice())
+            .arg(connection_id)
+            .arg(LEASE_MS)
+            .arg("renew")
+            .invoke_async(&mut redis)
+            .await?;
         Ok(())
     }
 

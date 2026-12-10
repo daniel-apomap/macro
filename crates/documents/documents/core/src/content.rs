@@ -271,7 +271,8 @@ impl DocumentContentState {
         }
     }
 
-    pub(crate) fn from_db_value(value: &str) -> Option<Self> {
+    /// The state a stored `"contentState"` value names, if any.
+    pub fn from_db_value(value: &str) -> Option<Self> {
         match value {
             "unknown" => Some(Self::Unknown),
             "pending" => Some(Self::Pending),

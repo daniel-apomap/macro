@@ -266,7 +266,7 @@ async fn run_server() -> anyhow::Result<()> {
     let opensearch_config = config.opensearch_config()?;
     let private_s3_endpoint = macro_aws_config::s3_endpoint();
     config.validate_private_pdf_reads(private_s3_endpoint.as_deref())?;
-    let passwords_provider = config.passwords_provider()?;
+    config.validate_passwords_runtime()?;
     let private_drive_converter_origin = config.private_drive_converter_origin()?;
     let sqs_consumers_enabled = config.dss_sqs_consumers_enabled;
     let in_app_notifications = config.dss_in_app_notifications_enabled;
@@ -1291,10 +1291,22 @@ async fn run_server() -> anyhow::Result<()> {
             ));
             (
                 Arc::new(
-                    passwords_outbound::openbao::OpenBaoProvider::new(
-                        settings.address.to_owned(),
-                        signer.clone(),
-                    )
+                    match config.openbao_ca_cert_file.value() {
+                        // Self-hosted vaults trust only the supplied private CA.
+                        Some(file) => {
+                            let ca = std::fs::read(file)
+                                .context("could not read OPENBAO_CA_CERT_FILE")?;
+                            passwords_outbound::openbao::OpenBaoProvider::with_private_ca(
+                                settings.address,
+                                signer.clone(),
+                                &ca,
+                            )
+                        }
+                        None => passwords_outbound::openbao::OpenBaoProvider::new(
+                            settings.address.to_owned(),
+                            signer.clone(),
+                        ),
+                    }
                     .map_err(|_| anyhow::anyhow!("invalid Passwords OpenBao configuration"))?,
                 ),
                 Arc::new(
