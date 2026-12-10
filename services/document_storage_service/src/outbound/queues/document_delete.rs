@@ -39,7 +39,7 @@ const DOCUMENT_DELETE_SETTINGS: QueueSettings = QueueSettings {
 #[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct DocumentDeleteMessage {
     document_id: String,
-    use r_id: Option<String>,
+    user_id: Option<String>,
 }
 
 fn queue(db: PgPool) -> PgQueue {
@@ -87,7 +87,7 @@ impl DocumentDeleteQueue {
                     .map(|(document_id, user_id)| {
                         serde_json::to_string(&DocumentDeleteMessage {
                             document_id,
-                            use r_id: Some(user_id),
+                            user_id: Some(user_id),
                         })
                         .map(OutgoingMessage::new)
                     })

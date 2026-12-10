@@ -64,8 +64,8 @@ fn pilot_profile_bounds_every_pool_without_changing_the_defaults() {
 
 #[test]
 fn local_pools_keep_one_idle_connection_each() {
-    let primary = primary_limits(Environment::Local);
-    let readonly = readonly_limits(Environment::Local);
+    let primary = primary_limits(Environment::Local, DbPoolProfile::Standard);
+    let readonly = readonly_limits(Environment::Local, DbPoolProfile::Standard);
 
     assert_eq!((primary.min_connections, primary.max_connections), (1, 50));
     assert_eq!(
