@@ -320,7 +320,7 @@ fn collect_crm_record_rows(link: CrmRecordLink) -> Vec<PropertyRow> {
 /// Collect property rows for a single entity's task properties.
 /// All task properties are initialized with null values.
 /// Tasks are always applied to Task entities.
-pub(crate) fn collect_task_property_rows(entity_id: &str) -> Vec<PropertyRow> {
+pub fn collect_task_property_rows(entity_id: &str) -> Vec<PropertyRow> {
     collect_required_property_rows(entity_id, EntityType::Task)
 }
 

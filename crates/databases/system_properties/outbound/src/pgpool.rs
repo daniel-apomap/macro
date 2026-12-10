@@ -36,7 +36,8 @@ impl PgSystemPropertiesRepository {
         let mut rows = system_properties_core::service::collect_task_property_rows(id);
         for row in &mut rows {
             if row.property_definition_id() == SystemPropertyKey::STATUS_UUID {
-                *row = PropertyRow::task_status(id, status)?;
+                *row = PropertyRow::task_status(id, status)
+                    .map_err(SystemPropertyError::Serialization)?;
             }
         }
         Self::bulk_upsert_in(conn, rows).await
@@ -108,7 +109,7 @@ impl SystemPropertiesRepository for PgSystemPropertiesRepository {
         if rows.is_empty() {
             return Ok(());
         }
-        Self::bulk_upsert_in(&mut *self.pool.acquire().await?, rows).await
+        Self::bulk_upsert_in(&mut *self.pool.acquire().await.map_err(map_sqlx_error)?, rows).await
     }
 
     async fn bulk_insert_properties_if_absent(

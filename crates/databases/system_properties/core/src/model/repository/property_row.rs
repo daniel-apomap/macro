@@ -17,7 +17,7 @@ pub struct PropertyRow {
 impl PropertyRow {
     /// The initial status of a newly created task, in the regular property
     /// representation consumed by both Drive and the Properties service.
-    pub(crate) fn task_status(
+    pub fn task_status(
         id: &str,
         status: crate::model::StatusOption,
     ) -> Result<Self, serde_json::Error> {

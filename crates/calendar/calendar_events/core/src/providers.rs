@@ -521,6 +521,7 @@ impl CalendarMutationProvider for UnconfiguredProvider {
         _access_token: &str,
         _target: &ProviderCalendarTarget,
         _master_provider_event_id: &str,
+        _stand_in_provider_event_id: Option<&str>,
         _actor: &ActorInboxes,
         _response: AttendeeResponseStatus,
         _scope: &CalendarRsvpScope,
