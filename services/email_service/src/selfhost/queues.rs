@@ -60,6 +60,12 @@ fn routes() -> Vec<QueueRoute> {
             "email_crm_cleanup",
             settings(60, 5),
         ),
+        // FIFO per mailbox: the message group is the queue's group key.
+        route(
+            macro_queues::EmailCrmPopulationQueue::new().to_string(),
+            "email_crm_population",
+            settings(60, 100),
+        ),
         route(
             macro_queues::GmailInboxSyncQueue::new().to_string(),
             "email_gmail_inbox_sync",
