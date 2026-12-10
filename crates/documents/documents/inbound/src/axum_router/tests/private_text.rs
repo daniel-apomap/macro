@@ -2,7 +2,7 @@ use std::ops::RangeInclusive;
 
 use bytes::Bytes;
 use futures::StreamExt;
-use macro_authorization::CODE_EXECUTION_HEADER;
+use macro_authorization_inbound::CODE_EXECUTION_HEADER;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 

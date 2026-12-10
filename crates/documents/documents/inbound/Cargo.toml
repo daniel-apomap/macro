@@ -68,6 +68,8 @@ messages_inbound = {workspace = true, default-features = false, optional = true}
 task_dedup_core = {workspace = true, default-features = false}
 
 [dev-dependencies]
+wiremock = { workspace = true }
+bytes = { workspace = true }
 messages_core = { workspace = true, default-features = false, features = ["schema", "test-utils"] }
 documents_core = { workspace = true, default-features = false, features = ["document_create_adapters", "schema", "test-utils"] }
 documents_outbound = { workspace = true, default-features = false, features = ["ai_tools", "schema"] }

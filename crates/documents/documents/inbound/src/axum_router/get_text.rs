@@ -79,7 +79,7 @@ pub(super) async fn get_private_text_handler<
     }
     read_private_text(
         state.private_text_reads.as_deref(),
-        state.lexical_client.as_ref(),
+        &state.adapters.lexical_documents(),
         access.entity_access_receipt,
         &document,
         &user.authorization.macro_user_id,

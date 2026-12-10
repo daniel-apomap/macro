@@ -44,12 +44,12 @@ impl IntoResponse for DocumentRejection<PdfReadError> {
     fn into_response(self) -> Response {
         let error = self.0;
         let status = match error {
-            Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::NotFound => StatusCode::NOT_FOUND,
-            Self::Unsatisfiable(_) => StatusCode::RANGE_NOT_SATISFIABLE,
-            Self::Changed => StatusCode::CONFLICT,
-            Self::Storage => StatusCode::BAD_GATEWAY,
-            Self::Metadata => StatusCode::SERVICE_UNAVAILABLE,
+            PdfReadError::Unauthorized => StatusCode::UNAUTHORIZED,
+            PdfReadError::NotFound => StatusCode::NOT_FOUND,
+            PdfReadError::Unsatisfiable(_) => StatusCode::RANGE_NOT_SATISFIABLE,
+            PdfReadError::Changed => StatusCode::CONFLICT,
+            PdfReadError::Storage => StatusCode::BAD_GATEWAY,
+            PdfReadError::Metadata => StatusCode::SERVICE_UNAVAILABLE,
         };
         let mut response = (
             status,

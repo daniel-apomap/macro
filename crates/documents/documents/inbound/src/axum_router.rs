@@ -621,7 +621,7 @@ where
     let document_id_routes = if state.private_pdf_reads.is_some() {
         document_id_routes.route(
             "/{document_id}/private-pdf/{document_version_id}",
-            axum::routing::get(pdf_read::read::<T, Svc, Auth>)
+            axum::routing::get(pdf_read::read::<T, Svc, Auth, Adapters>)
                 .layer(middleware::map_response(pdf_read::no_store)),
         )
     } else {
@@ -633,8 +633,8 @@ where
         document_id_routes
             .route(
                 "/{document_id}/private-upload",
-                axum::routing::put(private_file::upload::<T, Svc, Auth>)
-                    .delete(private_file::upload::<T, Svc, Auth>)
+                axum::routing::put(private_file::upload::<T, Svc, Auth, Adapters>)
+                    .delete(private_file::upload::<T, Svc, Auth, Adapters>)
                     .layer(axum::extract::DefaultBodyLimit::max(
                         documents_core::private_file::MAX_UPLOAD_BYTES,
                     ))
@@ -642,7 +642,7 @@ where
             )
             .route(
                 "/{document_id}/private-source/{document_version_id}",
-                axum::routing::get(pdf_read::read_original::<T, Svc, Auth>)
+                axum::routing::get(pdf_read::read_original::<T, Svc, Auth, Adapters>)
                     .layer(middleware::map_response(pdf_read::no_store)),
             )
     } else {

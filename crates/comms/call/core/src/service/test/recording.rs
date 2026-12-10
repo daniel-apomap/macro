@@ -129,6 +129,7 @@ const RECORDING_ASKING_CONSENT: CallRecordingSettings = CallRecordingSettings {
 
 fn egress_config() -> EgressS3Config {
     EgressS3Config {
+        endpoint: None,
         bucket: "recordings".to_string(),
         region: "us-east-1".to_string(),
         access_key: "access-key".to_string(),
@@ -2107,11 +2108,13 @@ impl RecordingStorage for NamedRecordingStorage {
     async fn open_recording(
         &self,
         recording_key: &str,
-    ) -> anyhow::Result<Option<RecordingDownload>> {
+        _byte_range: Option<&str>,
+    ) -> Result<Option<RecordingDownload>, CallError> {
         let bytes = recording_key.as_bytes().to_vec();
         Ok(Some(RecordingDownload {
             content_type: "video/mp4".to_string(),
             content_length: bytes.len() as u64,
+            content_range: None,
             chunks: Box::pin(futures::stream::iter([Ok(bytes)])),
         }))
     }
@@ -2120,7 +2123,7 @@ impl RecordingStorage for NamedRecordingStorage {
         Ok(format!("https://recordings.example.com/{key}"))
     }
 
-    async fn presign_recording_preview_url(&self, _: &str) -> anyhow::Result<String> {
+    async fn presign_recording_preview_url(&self, _: &str) -> anyhow::Result<Option<String>> {
         unreachable!()
     }
 

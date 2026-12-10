@@ -70,6 +70,7 @@ agent_attribution = {workspace = true}
 entity_registry_core = {workspace = true, default-features = false}
 
 [dev-dependencies]
+system_properties_core = { workspace = true }
 properties_types = { workspace = true }
 axum = { workspace = true }
 bot_id = { workspace = true, features = ["test-utils"] }

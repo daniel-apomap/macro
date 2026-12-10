@@ -34,10 +34,10 @@ fn rejects_multiple_and_non_byte_ranges() {
 
 #[test]
 fn reports_total_size_only_for_an_unsatisfiable_range() {
-    let response = PdfReadError::Unsatisfiable(80).into_response();
+    let response = DocumentRejection(PdfReadError::Unsatisfiable(80)).into_response();
     assert_eq!(response.status(), StatusCode::RANGE_NOT_SATISFIABLE);
     assert_eq!(response.headers()[header::CONTENT_RANGE], "bytes */80");
-    let response = PdfReadError::NotFound.into_response();
+    let response = DocumentRejection(PdfReadError::NotFound).into_response();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     assert!(!response.headers().contains_key(header::CONTENT_RANGE));
 }

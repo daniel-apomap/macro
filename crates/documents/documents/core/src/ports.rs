@@ -51,7 +51,10 @@ use super::models::{
 ///
 /// All methods perform database operations — SQL queries are written
 /// directly in the outbound adapter implementation.
-#[cfg_attr(test, mockall::automock(type Err = anyhow::Error;))]
+#[cfg_attr(
+    any(test, feature = "test-utils"),
+    mockall::automock(type Err = anyhow::Error;)
+)]
 pub trait DocumentRepo: Send + Sync + 'static {
     /// Atomically replace presentation overrides and record attributed history without changing timestamps.
     fn set_appearance(
