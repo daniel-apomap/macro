@@ -25,6 +25,9 @@ spec:
       ports: [{protocol: TCP, port: 8080}]
     - to: [{podSelector: {matchLabels: {app: workspace-storage}}}]
       ports: [{protocol: TCP, port: 8080}]
+    # Inline images and other media attachments are stored as static files.
+    - to: [{podSelector: {matchLabels: {app: workspace-static-files}}}]
+      ports: [{protocol: TCP, port: 8080}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchExpressions: [{key: k8s-app, operator: In, values: [kube-dns, coredns]}]}
@@ -94,6 +97,19 @@ kind: NetworkPolicy
 metadata: {name: workspace-storage-email-ingress}
 spec:
   podSelector: {matchLabels: {app: workspace-storage}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [workspace-email, workspace-email-workers]}
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-static-files-email-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-static-files}}
   policyTypes: [Ingress]
   ingress:
     - from:
