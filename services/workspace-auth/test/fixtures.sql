@@ -30,7 +30,7 @@ CREATE TABLE team (
   subscription_id text, seat_count integer NOT NULL DEFAULT 0,
   auto_join_domain text, allow_non_admin_invites boolean NOT NULL DEFAULT true,
   default_link_share text DEFAULT 'TEAM' CHECK (default_link_share IN ('PUBLIC', 'TEAM')),
-  language text
+  language text, prevent_completing_blocked_tasks boolean NOT NULL DEFAULT false
 );
 CREATE TABLE team_user (
   user_id text UNIQUE NOT NULL REFERENCES "User"(id), team_id uuid NOT NULL REFERENCES team(id),
