@@ -22,7 +22,6 @@ use calendar_events_core::reminder_dispatch::CalendarReminderDispatchService;
 use calendar_events_inbound::axum_router::CalendarRouterState;
 use calendar_events_inbound::dispatch_worker::CalendarReminderDispatchWorker;
 use calendar_events_outbound::notification_notifier::NotificationCalendarReminderNotifier;
-use calendar_events_outbound::sqs_dispatch_queue::SqsCalendarDispatchQueue;
 use channels_inbound::{axum_router::ChannelsRouterState, list_router::ChannelListRouterState};
 use channels_outbound::{
     connection_gateway_realtime::ConnectionGatewayChannelRealtimePublisher,
@@ -210,7 +209,6 @@ use {
     reminders_inbound::dispatch_worker::DispatchWorker,
     reminders_outbound::notification_notifier::NotificationReminderNotifier,
     reminders_outbound::pg_reminders_repo::PgRemindersRepo,
-    reminders_outbound::sqs_dispatch_queue::SqsDispatchQueue,
 };
 use {
     soup_core::service::SoupImpl, soup_inbound::axum_router::SoupRouterState,

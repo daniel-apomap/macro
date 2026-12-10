@@ -1,7 +1,5 @@
 use axum::extract::FromRef;
-use macro_auth::InternalApiKey;
 use sqlx::PgPool;
-use std::sync::Arc;
 use {
     macro_authorization_core::service::MacroAuthorizationServiceImpl,
     macro_authorization_inbound::MacroAuthorizationState,

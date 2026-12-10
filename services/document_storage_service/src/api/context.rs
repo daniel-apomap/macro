@@ -20,7 +20,6 @@ use documents_core::service::DocumentServiceImpl;
 use documents_inbound::axum_router::DocumentRouterState;
 use documents_outbound::pg_document_repo::PgDocumentRepo;
 use documents_outbound::s3_upload_url::S3UploadUrlAdapter;
-use dynamodb_client::DynamodbClient;
 use entity_access_outbound::PgAccessRepository;
 use {
     account_manager_core::service::AccountManagerServiceImpl,
@@ -72,7 +71,6 @@ use {
 use {
     documents_outbound::document_purge::LegacyDocumentPurgeRepository,
     documents_outbound::document_purge::RedisDocxPartReferences,
-    documents_outbound::document_purge::SqsDocumentPurgeQueue,
 };
 use {
     email_core::ports::ReadonlyEmailPreviewAdapter, email_core::service::EmailServiceImpl,
@@ -113,7 +111,6 @@ use folder_outbound::DynamoBulkUploadAdapter;
 use folder_outbound::PgProjectRepo;
 use folder_outbound::S3ProjectUploadAdapter;
 use folder_outbound::ShaCountAdapter;
-use folder_outbound::SqsProjectSearchIndexer;
 use foreign_entity_core::service::ForeignEntityServiceImpl;
 use foreign_entity_inbound::axum_router::ForeignEntityRouterState;
 use foreign_entity_outbound::pg_foreign_entity_repo::PgForeignEntityRepo;
@@ -142,8 +139,6 @@ use macro_authorization_inbound::MacroAuthorizationState;
 use macro_authorization_outbound::MacroAuthJwtValidator;
 use macro_env_var::env_var;
 use macro_sha_count_client::Redis;
-use notification_core::service::SqsNotificationIngress;
-use notification_outbound::queue::SqsQueue;
 use opensearch_client::OpensearchClient;
 use project_core::service::InitiativeServiceImpl;
 use project_inbound::axum_router::InitiativeRouterState;

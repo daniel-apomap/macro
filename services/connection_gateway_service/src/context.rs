@@ -4,7 +4,6 @@ use entity_access_core::service::EntityAccessServiceImpl;
 use entity_access_outbound::PgAccessRepository;
 use last_online_tracker_inbound::LastOnlineWorker;
 use redis::aio::ConnectionManager as RedisConnectionManager;
-use redis::{RedisError, aio::MultiplexedConnection};
 use std::sync::Arc;
 use stream_core::StreamManager;
 use {

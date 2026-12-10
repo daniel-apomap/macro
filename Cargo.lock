@@ -2393,6 +2393,7 @@ dependencies = [
  "soup_types",
  "sqlx",
  "sqs_client",
+ "sqs_pg_connector",
  "static_file_inbound",
  "static_file_outbound",
  "static_file_service_client",
@@ -5986,9 +5987,11 @@ dependencies = [
  "macro_event_topics",
  "macro_user_id",
  "rootcause",
+ "rrule",
  "schemars 1.2.1",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "specta",
  "thiserror 2.0.18",
  "tokio",
@@ -6053,12 +6056,15 @@ dependencies = [
  "notification_core",
  "opentelemetry",
  "opentelemetry_sdk",
+ "quick-xml",
  "reqwest 0.13.4",
  "rootcause",
  "serde",
  "serde_json",
  "service_urls",
+ "sha2 0.10.9",
  "sqlx",
+ "thiserror 2.0.18",
  "tokio",
  "tokio-util",
  "tracing",
@@ -6155,6 +6161,7 @@ dependencies = [
  "aws-sdk-secretsmanager",
  "aws-sdk-sqs",
  "axum",
+ "base64 0.22.1",
  "calendar_events_core",
  "calendar_events_inbound",
  "calendar_events_outbound",
@@ -6187,9 +6194,11 @@ dependencies = [
  "macro_tower_layers",
  "opentelemetry",
  "opentelemetry_sdk",
+ "pg_queue",
  "redis",
  "reqwest 0.13.4",
  "rootcause",
+ "sealed_credentials",
  "secretsmanager_client",
  "serde",
  "serde_json",
@@ -6198,6 +6207,7 @@ dependencies = [
  "sqs_worker",
  "subtle",
  "teams_outbound",
+ "thiserror 2.0.18",
  "tokio",
  "tokio-util",
  "tower 0.5.3",
@@ -6209,6 +6219,7 @@ dependencies = [
  "utoipa-swagger-ui",
  "uuid",
  "workspace-hack",
+ "zeroize",
 ]
 
 [[package]]
@@ -7643,6 +7654,8 @@ dependencies = [
  "opentelemetry",
  "postcard",
  "redis",
+ "reqwest 0.13.4",
+ "rustls",
  "secretsmanager_client",
  "serde",
  "serde_dynamo",
@@ -10106,6 +10119,7 @@ dependencies = [
  "passwords_inbound",
  "passwords_outbound",
  "permissions_types",
+ "pg_queue",
  "project_core",
  "project_inbound",
  "project_outbound",
@@ -10417,6 +10431,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bot_id",
+ "bytes",
  "channel_sender",
  "chrono",
  "cloudfront_sign",
@@ -10482,6 +10497,7 @@ dependencies = [
  "axum-extra",
  "base64 0.22.1",
  "bot_id",
+ "bytes",
  "channel_sender",
  "chrono",
  "document_sub_type",
@@ -10494,6 +10510,7 @@ dependencies = [
  "entity_registry_inbound",
  "futures",
  "http-body-util",
+ "jsonwebtoken 10.3.0",
  "lexical_client",
  "macro_authorization_core",
  "macro_authorization_inbound",
@@ -10527,6 +10544,7 @@ dependencies = [
  "tracing",
  "utoipa",
  "uuid",
+ "wiremock",
  "workspace-hack",
 ]
 
@@ -10543,7 +10561,9 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bot_id",
+ "bytes",
  "chrono",
+ "cloudfront_sign",
  "comms_db_client",
  "document_sub_type",
  "documents_core",
@@ -10569,9 +10589,11 @@ dependencies = [
  "model_owner",
  "permissions_types",
  "pptx_native_engine",
+ "properties_types",
  "redis",
  "reqwest 0.13.4",
  "rootcause",
+ "rustls",
  "s3_key",
  "serde",
  "serde_json",
@@ -10581,6 +10603,7 @@ dependencies = [
  "sqs_client",
  "static_file_service_client",
  "sync_service_client",
+ "system_properties_core",
  "thiserror 2.0.18",
  "tokio",
  "tokio-retry",
@@ -11428,6 +11451,7 @@ dependencies = [
 name = "email_service"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm 0.10.3",
  "agent_attribution",
  "agent_correlation_inbound",
  "agent_correlation_outbound",
@@ -11448,6 +11472,7 @@ dependencies = [
  "calendar_events_core",
  "calendar_events_inbound",
  "calendar_events_outbound",
+ "channel_labels_outbound",
  "channels_core",
  "channels_outbound",
  "chrono",
@@ -11483,6 +11508,7 @@ dependencies = [
  "generic_email_domains",
  "gmail_client",
  "google_token",
+ "hmac 0.12.1",
  "hosted_runtimes_outbound",
  "html-escape",
  "http-body-util",
@@ -11521,6 +11547,7 @@ dependencies = [
  "notification_outbound",
  "opentelemetry",
  "opentelemetry_sdk",
+ "pg_queue",
  "properties_types",
  "rand 0.9.4",
  "redis",
@@ -11529,6 +11556,7 @@ dependencies = [
  "rootcause",
  "s3_client",
  "scraper",
+ "sealed_credentials",
  "secretsmanager_client",
  "serde",
  "serde_json",
@@ -11538,6 +11566,7 @@ dependencies = [
  "sqlx",
  "sqlx-core",
  "sqs_client",
+ "sqs_pg_connector",
  "sqs_worker",
  "static_file_service_client",
  "strum 0.27.2",
@@ -11565,6 +11594,7 @@ dependencies = [
  "uuid",
  "wiremock",
  "workspace-hack",
+ "zeroize",
 ]
 
 [[package]]
@@ -16164,6 +16194,7 @@ dependencies = [
  "nom 8.0.0",
  "quick-xml",
  "reqwest 0.13.4",
+ "sealed_credentials",
  "serde",
  "serde_json",
  "service_urls",
@@ -21451,6 +21482,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pg_queue"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "macro_db_migrator",
+ "sqlx",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "workspace-hack",
+]
+
+[[package]]
 name = "pgvector"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -24536,6 +24580,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sealed_credentials"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm 0.10.3",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.18",
+ "uuid",
+ "workspace-hack",
+ "zeroize",
+]
+
+[[package]]
 name = "search_cursor_types"
 version = "0.1.0"
 dependencies = [
@@ -24731,6 +24790,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "base64 0.22.1",
  "bot_id",
  "calendar_events_core",
  "channels_core",
@@ -24744,9 +24804,11 @@ dependencies = [
  "entity_access_core",
  "indexmap 2.14.0",
  "item_filters",
+ "macro_auth",
  "macro_authorization_core",
  "macro_authorization_inbound",
  "macro_db_client",
+ "macro_db_migrator",
  "macro_user_id",
  "name_search",
  "nom 8.0.0",
@@ -24768,6 +24830,7 @@ dependencies = [
  "system_properties_core",
  "thiserror 2.0.18",
  "tokio",
+ "tower 0.5.3",
  "tracing",
  "tracing-subscriber",
  "utoipa",
@@ -24909,9 +24972,11 @@ name = "secretsmanager_client"
 version = "0.1.0"
 dependencies = [
  "aws-sdk-secretsmanager",
+ "macro_env_var",
  "mockall",
  "remote_env_var",
  "thiserror 2.0.18",
+ "tokio",
  "tracing",
  "workspace-hack",
 ]
@@ -26664,6 +26729,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqs_pg_connector"
+version = "0.1.0"
+dependencies = [
+ "aws-sdk-sqs",
+ "aws-smithy-runtime-api",
+ "aws-smithy-types",
+ "http-body-util",
+ "macro_db_migrator",
+ "md-5 0.10.6",
+ "pg_queue",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "sqs_worker",
+ "tokio",
+ "tracing",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sqs_worker"
 version = "0.1.0"
 dependencies = [
@@ -26822,6 +26907,10 @@ dependencies = [
  "chrono",
  "datastore_env_vars",
  "doppler-config",
+ "entity_access_core",
+ "entity_access_outbound",
+ "hex",
+ "infer 0.19.0",
  "macro_auth",
  "macro_authorization_core",
  "macro_authorization_inbound",
@@ -26835,6 +26924,7 @@ dependencies = [
  "macro_env_var",
  "macro_queues",
  "macro_tower_layers",
+ "macro_user_id",
  "s3_key",
  "secretsmanager_client",
  "serde",
@@ -26848,6 +26938,7 @@ dependencies = [
  "strum_macros 0.27.2",
  "thiserror 2.0.18",
  "tokio",
+ "tokio-util",
  "tower 0.5.3",
  "tower-http",
  "tracing",
@@ -30664,6 +30755,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+ "url",
  "web_search_core",
  "wiremock",
  "workspace-hack",
@@ -32000,6 +32092,72 @@ dependencies = [
  "zstd 0.14.3",
  "zstd-safe 8.2.0",
  "zstd-sys",
+]
+
+[[package]]
+name = "workspace_documents"
+version = "0.1.0"
+dependencies = [
+ "activity_outbound",
+ "anyhow",
+ "aws-sdk-s3",
+ "axum",
+ "base64 0.22.1",
+ "bebop",
+ "bots_outbound",
+ "documents_core",
+ "documents_inbound",
+ "documents_outbound",
+ "entity_access_core",
+ "entity_access_management_core",
+ "entity_access_management_outbound",
+ "entity_access_outbound",
+ "entity_registry_core",
+ "entity_registry_db_utils",
+ "folder_core",
+ "folder_inbound",
+ "folder_outbound",
+ "forms_core",
+ "forms_outbound",
+ "futures",
+ "hex",
+ "infer 0.19.0",
+ "jsonwebtoken 10.3.0",
+ "loro",
+ "macro_auth",
+ "macro_authorization_core",
+ "macro_authorization_inbound",
+ "macro_authorization_outbound",
+ "macro_aws_config",
+ "macro_db_migrator",
+ "macro_env_var",
+ "macro_event_broker_core",
+ "macro_sync_service_jwt",
+ "macro_user_id",
+ "messages_core",
+ "messages_inbound",
+ "messages_outbound",
+ "model_user",
+ "permissions_types",
+ "reqwest 0.13.4",
+ "rootcause",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "shared_types",
+ "sqlx",
+ "subtle",
+ "sync_service_bebop_schema",
+ "sync_service_client",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-tungstenite 0.28.0",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+ "workspace-hack",
 ]
 
 [[package]]
