@@ -62,4 +62,25 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     public.user_agent_session_notification_setting
 TO :"storage_role";
 
+-- Upstream 8d27174a725: task dependencies and blocked-completion policy,
+-- inherited-access overrides on project folders, CRM contact phones and
+-- retired deal fields, email focus, team join notifications, conversation
+-- defaults and agent approvals.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.agent_approval_request_events,
+    public.agent_approval_requests,
+    public.crm_contact_phones,
+    public.email_focus_inboxes,
+    public.email_thread_focus_checks,
+    public.entity_access_inheritance_override,
+    public.task_dependency_edges,
+    public.team_join_notification_outbox,
+    public.user_agent_defaults
+TO :"storage_role";
+GRANT SELECT ON TABLE
+    public.connector_connections,
+    public.connector_grants,
+    public.crm_retired_company_deal_definitions
+TO :"storage_role";
+
 COMMIT;

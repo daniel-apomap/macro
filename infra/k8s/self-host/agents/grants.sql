@@ -27,4 +27,20 @@ GRANT SELECT (singleton, allowed_models, default_model, default_efforts,
               routine_efforts)
     ON workspace_ai.model_policy TO :"agents_role";
 
+-- Public tables upstream added after the harness login was bootstrapped
+-- (8d27174a725), which its agent tools read and write.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.crm_contact_phones,
+    public.email_focus_inboxes,
+    public.email_thread_focus_checks,
+    public.entity_access_inheritance_override,
+    public.task_dependency_edges,
+    public.user_agent_defaults
+TO :"agents_role";
+GRANT SELECT ON TABLE
+    public.connector_connections,
+    public.connector_grants,
+    public.crm_retired_company_deal_definitions
+TO :"agents_role";
+
 COMMIT;

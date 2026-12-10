@@ -40,4 +40,12 @@ GRANT SELECT (user_id, team_id, subject, sealed_credentials)
 -- Offboarded addresses: their inboxes are disconnected.
 GRANT SELECT (email) ON public."BlockedEmail" TO :"email_role";
 
+-- Public tables upstream added after this login was bootstrapped
+-- (8d27174a725): email focus and CRM contact phones.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.crm_contact_phones,
+    public.email_focus_inboxes,
+    public.email_thread_focus_checks
+TO :"email_role";
+
 COMMIT;
