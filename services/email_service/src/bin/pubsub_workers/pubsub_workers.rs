@@ -248,7 +248,7 @@ async fn main() -> anyhow::Result<()> {
     let crm_population_workers = (0..config.crm_population_queue_workers)
         .map(|_| {
             sqs_worker::SQSWorker::new(
-                aws_sdk_sqs::Client::new(&gmail_queue_aws_config),
+                sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
                 crm_population_queue.to_string(),
                 1,
                 config.queue_wait_time_seconds,
