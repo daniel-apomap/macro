@@ -14,7 +14,7 @@ use super::values::{
     DATE_FORMAT, IcalTime, LOCAL_FORMAT, UTC_FORMAT, ZoneResolver, localize, parse_time_value,
     year_of,
 };
-use crate::domain::models::{
+use crate::models::{
     CalendarEventOverride, CalendarOccurrence, EventStart, EventStatus, EventTime, OccurrenceRange,
 };
 

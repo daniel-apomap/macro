@@ -3,7 +3,7 @@ use chrono::{NaiveDate, TimeZone};
 use super::*;
 use serde_json::json;
 
-use crate::domain::models::{CalendarProvider, EventTime, OccurrenceRange};
+use crate::models::{CalendarProvider, EventTime, OccurrenceRange};
 
 fn target() -> ProviderCalendarTarget {
     let starts_at = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();

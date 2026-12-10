@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use entity_access::domain::{
+use entity_access_core::{
     models::{
         EditAccessLevel, EntityAccessAuth, EntityAccessReceipt, EntityType, OwnerAccessLevel,
     },
@@ -11,7 +11,7 @@ use entity_access::domain::{
 };
 use futures::future::BoxFuture;
 use macro_user_id::user_id::MacroUserIdStr;
-use model::document::{DocumentBasic, FileType};
+use shared_types::document::{DocumentBasic, FileType};
 use s3_key::{build_cloud_storage_bucket_document_key, build_docx_to_pdf_converted_document_key};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

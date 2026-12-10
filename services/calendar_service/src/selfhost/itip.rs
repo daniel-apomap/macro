@@ -6,14 +6,14 @@
 use std::time::Duration;
 
 use base64::Engine;
-use calendar_events::domain::caldav::{
+use calendar_events_core::caldav::{
     CalDavItipOutbox, CalDavWriteFactsReader, ClaimedOutboxMessage, OutboxMessage, OutboxMethod,
     SchedulingMailError, SchedulingMailSender, ical,
 };
-use calendar_events::domain::models::OccurrenceRange;
-use calendar_events::domain::ports::{CalendarAccessTokenProvider, CalendarProviderErrorKind};
-use calendar_events::outbound::caldav::client::CalDavClient;
-use calendar_events::outbound::pg::PgCalendarRepository;
+use calendar_events_core::models::OccurrenceRange;
+use calendar_events_core::ports::{CalendarAccessTokenProvider, CalendarProviderErrorKind};
+use calendar_events_outbound::caldav::client::CalDavClient;
+use calendar_events_outbound::pg::PgCalendarRepository;
 use macro_auth::credential::INTERNAL_API_KEY_HEADER;
 use pg_queue::{PgQueue, QueueSettings};
 use tokio_util::sync::CancellationToken;
@@ -261,7 +261,7 @@ async fn apply_one<T: CalendarAccessTokenProvider>(
     };
     let token = match tokens.fetch_access_token(&place.token_identity).await {
         Ok(token) => token,
-        Err(calendar_events::domain::ports::CalendarTokenError::ReauthRequired(_)) => {
+        Err(calendar_events_core::ports::CalendarTokenError::ReauthRequired(_)) => {
             span.record("outcome", "credentials rejected");
             return true;
         }

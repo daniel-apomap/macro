@@ -15,12 +15,12 @@ use entity_access::{
 use macro_authorization::{
     MacroAuthorizationExtractor, MacroAuthorizationService, UserOnly, is_program_run,
 };
-use model::document::DocumentBasic;
+use shared_types::document::DocumentBasic;
 use model_error_response::ErrorResponse;
-use models_permissions::share_permission::access_level::ViewAccessLevel;
+use permissions_types::share_permission::access_level::ViewAccessLevel;
 
 use super::DocumentRouterState;
-use crate::domain::{
+use documents_core::{
     pdf_read::{PDF_MEDIA_TYPE, PdfRange, PdfReadError},
     ports::DocumentService,
 };
@@ -191,7 +191,7 @@ pub(super) async fn read_original<
         .await
     {
         Ok((file_type, length, chunks)) => attachment_response(
-            crate::domain::pdf_read::private_original_media_type(file_type),
+            documents_core::pdf_read::private_original_media_type(file_type),
         )
         .header(header::CONTENT_LENGTH, length)
         .body(Body::from_stream(chunks))

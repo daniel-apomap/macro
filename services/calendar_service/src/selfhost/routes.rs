@@ -11,10 +11,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
-use calendar_events::domain::caldav::{
+use calendar_events_core::caldav::{
     CalDavAccountStatus, CalDavCredentialRepository, CalDavItipOutbox, DeliveryFailure,
 };
-use calendar_events::outbound::pg::PgCalendarRepository;
+use calendar_events_outbound::pg::PgCalendarRepository;
 use macro_authorization::{
     InternalOnly, MacroAuthorizationExtractor, MacroAuthorizationService, MacroAuthorizationState,
     UserOrInternal,

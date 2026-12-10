@@ -793,7 +793,7 @@ async fn run_server() -> anyhow::Result<()> {
     let document_repo = PgDocumentRepo::new(db.clone(), owned_entity_registrar.clone());
     let pdf_repo = config.dss_private_pdf_reads.then(|| document_repo.clone());
     let private_file_uploads = if config.private_drive_uploads_enabled() {
-        use documents_hex::inbound::axum_router::private_file::PrivateFileRoutes;
+        use documents_inbound::axum_router::private_file::PrivateFileRoutes;
 
         let app_url = macro_service_urls::AppServiceUrl::new()?;
         let origin =
@@ -3177,7 +3177,7 @@ async fn run_server() -> anyhow::Result<()> {
     );
 
     let graphql_entity_mutation_service =
-        Arc::new(service::entity_mutation::DssEntityMutationService::new(
+        Arc::new(service::entity_mutation_core::DssEntityMutationService::new(
             document_service.clone(),
             chat_mutation_service,
             channels_service.clone(),
@@ -3187,7 +3187,7 @@ async fn run_server() -> anyhow::Result<()> {
             databases_service.clone(),
             forms_service.clone(),
             entity_access_service.clone(),
-            Arc::new(outbound::entity_mutation::DssEntityLifecycleAdapter::new(
+            Arc::new(outbound::entity_mutation_core::DssEntityLifecycleAdapter::new(
                 db.clone(),
                 redis_sha_client.clone(),
                 document_deletes.clone(),

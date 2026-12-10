@@ -8,12 +8,12 @@ use super::http::{
     collection_path, member_of,
 };
 use super::xml::PROPFIND_STATE;
-use crate::domain::caldav::normalize::{self, NormalizeContext, Normalized};
-use crate::domain::caldav::{
+use calendar_events_core::caldav::normalize::{self, NormalizeContext, Normalized};
+use calendar_events_core::caldav::{
     CalDavAccountFacts, CalDavCalendarReader, CalDavRead, CollectionState, Member, SyncPage,
 };
-use crate::domain::models::{OccurrenceRange, ProviderCalendarTarget};
-use crate::domain::ports::{CalendarProviderError, CalendarProviderErrorKind};
+use calendar_events_core::models::{OccurrenceRange, ProviderCalendarTarget};
+use calendar_events_core::ports::{CalendarProviderError, CalendarProviderErrorKind};
 
 #[cfg(test)]
 mod test;

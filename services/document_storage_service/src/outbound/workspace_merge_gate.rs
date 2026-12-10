@@ -4,7 +4,7 @@
 //! through a read-only projection of that one flag. No row keeps merging
 //! off. A failed read refuses the merge with a retryable error.
 
-use crm::domain::record_merge::{MergeError, service::MergeGate};
+use crm_core::record_merge::{MergeError, service::MergeGate};
 use macro_user_id::user_id::MacroUserIdStr;
 use sqlx::PgPool;
 

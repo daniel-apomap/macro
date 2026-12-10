@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::caldav::ical::parse;
+use crate::caldav::ical::parse;
 
 #[test]
 fn durations_parse_and_format() {

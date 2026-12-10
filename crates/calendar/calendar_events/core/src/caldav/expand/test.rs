@@ -1,7 +1,7 @@
 use chrono::TimeZone;
 
 use super::*;
-use crate::domain::caldav::ical::parse;
+use crate::caldav::ical::parse;
 
 fn range(from: (i32, u32, u32), until: (i32, u32, u32)) -> OccurrenceRange {
     let starts_at = Utc

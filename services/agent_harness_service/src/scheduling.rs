@@ -1414,7 +1414,7 @@ fn event_content(
             ),
         ),
         lexical_client::LexicalClient::new(
-            ai_tools::lexical_service_key(&config.internal_api_key.to_string()),
+            agent_tools::lexical_service_key(&config.internal_api_key.to_string()),
             LexicalServiceUrl::new()?.to_string(),
         ),
     ))

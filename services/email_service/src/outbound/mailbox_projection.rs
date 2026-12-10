@@ -270,10 +270,10 @@ where
     }
     async fn received_calendar_parts(
         &self,
-        link: &models_email::service::link::Link,
+        link: &email_types::service::link::Link,
         message_id: Uuid,
         sender: Option<&str>,
-        parts: &[email_api_client::domain::models::CalendarPart],
+        parts: &[email_api_client_core::models::CalendarPart],
     ) -> Result<(), MailboxError> {
         let Some(itip) = &self.itip else {
             return Ok(());

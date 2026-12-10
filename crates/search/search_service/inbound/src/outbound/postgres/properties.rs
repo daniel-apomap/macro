@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use macro_user_id::{lowercased::Lowercase, user_id::MacroUserId};
-use models_properties::{
+use properties_types::{
     service::property_definition::PropertyDefinition,
     shared::{DataType, EntityType, PropertyOwner},
 };

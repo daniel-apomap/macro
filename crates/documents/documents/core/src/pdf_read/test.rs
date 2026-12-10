@@ -1,6 +1,6 @@
 use super::*;
-use crate::domain::ports::MockDocumentRepo;
-use entity_access::domain::models::{AccessLevel, Entity, EntityPermission};
+use crate::ports::MockDocumentRepo;
+use entity_access_core::models::{AccessLevel, Entity, EntityPermission};
 use futures::StreamExt;
 use macro_user_id::user_id::MacroUserIdStr;
 use model_owner::Owner;

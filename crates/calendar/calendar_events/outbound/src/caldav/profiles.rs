@@ -16,7 +16,7 @@
 
 use reqwest::Url;
 
-use crate::domain::caldav::{CalDavServerFeatures, SchedulingMode};
+use calendar_events_core::caldav::{CalDavServerFeatures, SchedulingMode};
 
 #[cfg(test)]
 mod test;

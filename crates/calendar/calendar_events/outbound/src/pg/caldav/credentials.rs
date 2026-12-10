@@ -1,7 +1,7 @@
 //! Credential custody for managed inboxes (plan §5.1) and the account facts a
 //! CalDAV write reads.
 use super::*;
-use crate::domain::caldav::{
+use calendar_events_core::caldav::{
     CalDavAccountStatus, CalDavCredentialRepository, CalDavItipTarget, CalDavWriteFacts,
     CalDavWriteFactsReader, CredentialState, ManagedLink, NewCredential, SchedulingMode,
     StoredCredential, StoredGeneration,

@@ -3,16 +3,16 @@
 use std::{sync::Arc, time::Duration};
 
 use bytes::{Bytes, BytesMut};
-use entity_access::domain::{
+use entity_access_core::{
     models::{EntityAccessReceipt, EntityType, ViewAccessLevel},
     ports::EntityAccessService,
 };
 use futures::{StreamExt, future::BoxFuture};
 use macro_user_id::user_id::MacroUserIdStr;
-use model::document::DocumentBasic;
+use shared_types::document::DocumentBasic;
 
 use super::{DocumentTextContent, LiveMarkdownReader, TextSource, read_from_sources, source};
-use crate::domain::{
+use crate::{
     models::DocumentError,
     pdf_read::{PdfReadError, PrivatePdfReads},
     ports::DocumentService,

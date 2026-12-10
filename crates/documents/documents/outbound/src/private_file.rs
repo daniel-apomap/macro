@@ -12,7 +12,7 @@ use aws_sdk_s3::{
 };
 use bytes::{Bytes, BytesMut};
 
-use crate::domain::{
+use documents_core::{
     pdf_read::PDF_MEDIA_TYPE,
     private_file::{
         MAX_PREVIEW_BYTES, PrivateFileType, PrivateOfficeConverter, PrivateUploadError,

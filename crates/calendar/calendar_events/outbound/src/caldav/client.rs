@@ -14,21 +14,21 @@ use super::http::{
     CalDavAuth, CalDavError, CalDavHttp, Fetched, FetchedResource, ResourceRef, ServerOrigin,
 };
 use super::reader::provider_error;
-use crate::domain::caldav::ical::{self, Component};
-use crate::domain::caldav::normalize::{Normalized, normalize_bytes};
-use crate::domain::caldav::write::{
+use calendar_events_core::caldav::ical::{self, Component};
+use calendar_events_core::caldav::normalize::{Normalized, normalize_bytes};
+use calendar_events_core::caldav::write::{
     self, Organizer, PatchScope, TruncateEffect, WriteContext, WriteRefusal,
 };
-use crate::domain::caldav::{
+use calendar_events_core::caldav::{
     CalDavItipOutbox, CalDavItipTarget, CalDavWriteFacts, CalDavWriteFactsReader, OutboxMessage,
     SchedulingMode, itip,
 };
-use crate::domain::ics::EventSnapshot;
-use crate::domain::models::{
+use calendar_events_core::ics::EventSnapshot;
+use calendar_events_core::models::{
     ActorInboxes, AttendeeResponseStatus, CalendarAttendeeInput, CalendarEventDraft,
     CalendarEventPatch, CalendarEventUpsert, ProviderCalendarTarget,
 };
-use crate::domain::ports::{
+use calendar_events_core::ports::{
     CalendarMutationProvider, CalendarProviderError, CalendarProviderErrorKind, CalendarRsvpScope,
     CalendarUpdateScope, ProviderImportOutcome, ProviderInstanceUpdateOutcome,
     ProviderInviteOutcome, ProviderRsvpOutcome, ProviderSeriesMutationOutcome,
@@ -444,7 +444,7 @@ impl<F: CalDavWriteFactsReader, O: CalDavItipOutbox> CalDavClient<F, O> {
                 let organizer = tree
                     .children("VEVENT")
                     .find_map(|event| event.value("ORGANIZER"))
-                    .and_then(crate::domain::caldav::normalize::address);
+                    .and_then(calendar_events_core::caldav::normalize::address);
                 let Some(organizer) = organizer else {
                     return Ok("invitation without organizer");
                 };
@@ -688,6 +688,8 @@ impl<F: CalDavWriteFactsReader, O: CalDavItipOutbox> CalendarMutationProvider
         access_token: &str,
         target: &ProviderCalendarTarget,
         master_provider_event_id: &str,
+        // CalDAV addresses occurrences by RECURRENCE-ID, never by stand-in.
+        _stand_in_provider_event_id: Option<&str>,
         _actor: &ActorInboxes,
         response: AttendeeResponseStatus,
         scope: &CalendarRsvpScope,

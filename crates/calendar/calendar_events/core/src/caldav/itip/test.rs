@@ -2,8 +2,8 @@ use chrono::TimeZone;
 use chrono_tz::Tz;
 
 use super::*;
-use crate::domain::caldav::SchedulingMode;
-use crate::domain::caldav::ical::parse;
+use crate::caldav::SchedulingMode;
+use crate::caldav::ical::parse;
 
 fn ctx() -> NormalizeContext {
     NormalizeContext {

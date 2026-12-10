@@ -15,7 +15,7 @@ use super::values::{
     parse_time, parse_time_value, year_of,
 };
 use super::vtimezone::{HORIZON_YEARS, vtimezone};
-use crate::domain::models::{
+use crate::models::{
     AttendeeResponseStatus, CalendarAttendeeInput, CalendarEventDraft, CalendarEventPatch,
     ConferenceChange, EventReminders, EventStart, EventTime, EventTransparency, EventVisibility,
 };
@@ -187,7 +187,7 @@ pub fn new_resource(
 /// calendar (plan §9.5): the meeting's UID and organizer, the account as its
 /// only guest, and the snapshot marker.
 pub fn snapshot_resource(
-    snapshot: &crate::domain::ics::EventSnapshot,
+    snapshot: &crate::ics::EventSnapshot,
     ctx: &WriteContext,
 ) -> Result<Component, WriteRefusal> {
     let mut root = Component::new("VCALENDAR");
@@ -936,7 +936,7 @@ fn set_alarms(event: &mut Component, reminders: &EventReminders, title: &str, me
     for reminder in &reminders.overrides {
         let mut alarm = Component::new("VALARM");
         let trigger = format_duration(-Duration::minutes(i64::from(reminder.minutes)));
-        if reminder.method == crate::domain::models::REMINDER_METHOD_EMAIL {
+        if reminder.method == crate::models::REMINDER_METHOD_EMAIL {
             alarm
                 .properties
                 .push(Property::new("ACTION", Vec::new(), "EMAIL"));

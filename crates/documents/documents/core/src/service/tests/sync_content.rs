@@ -11,7 +11,7 @@ async fn private_locations_keep_native_rooms_without_signing_object_urls() {
         });
         let service = spreadsheet_test_service(
             repo,
-            crate::domain::ports::sync::MockDocumentSyncPort::new(),
+            crate::ports::sync::MockDocumentSyncPort::new(),
         );
         let mut document = task_document_context("doc-1");
         document.file_type = Some(file_type.to_owned());
@@ -38,7 +38,7 @@ async fn private_native_locations_keep_pending_rooms_without_sending_an_object_u
                     initial_location,
                 )))))
             });
-        let mut sync = crate::domain::ports::sync::MockDocumentSyncPort::new();
+        let mut sync = crate::ports::sync::MockDocumentSyncPort::new();
         sync.expect_exists()
             .withf(|id| id == "doc-1")
             .returning(|_| Box::pin(std::future::ready(Ok(false))));
@@ -63,7 +63,7 @@ async fn private_locations_refuse_converted_docx_and_legacy_object_markdown() {
             DocumentContentLocation::ObjectStorage,
         )))))
     });
-    let mut sync = crate::domain::ports::sync::MockDocumentSyncPort::new();
+    let mut sync = crate::ports::sync::MockDocumentSyncPort::new();
     sync.expect_exists()
         .withf(|id| id == "doc-1")
         .return_once(|_| Box::pin(std::future::ready(Ok(false))));

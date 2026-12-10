@@ -1,8 +1,8 @@
 use chrono::NaiveDateTime;
 
 use super::*;
-use crate::domain::caldav::ical::{parse, serialize};
-use crate::domain::caldav::values::parse_offset;
+use crate::caldav::ical::{parse, serialize};
+use crate::caldav::values::parse_offset;
 
 /// The offset a reader applying only the observances gets at `instant`: the
 /// latest observance that began at or before it.

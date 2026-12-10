@@ -1,9 +1,9 @@
-use entity_registry::BotFacts;
-use model::document::DocumentBasic;
+use entity_registry_core::BotFacts;
+use shared_types::document::DocumentBasic;
 use sqlx::{Postgres, Transaction};
 
 use super::PgDocumentRepo;
-use crate::domain::{
+use documents_core::{
     content::{DocumentContent, DocumentContentState},
     ports::DocumentRepo,
     private_file::{PrivateUploadPublication, PrivateUploadRepo, UploadIntent},

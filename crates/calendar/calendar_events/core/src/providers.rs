@@ -283,6 +283,7 @@ impl<G: CalendarMutationProvider, O: CalendarMutationProvider, C: CalendarMutati
                         access_token,
                         target,
                         master_provider_event_id,
+                        stand_in_provider_event_id,
                         actor,
                         response,
                         scope,

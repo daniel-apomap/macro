@@ -116,9 +116,9 @@ fn inline_and_attached_invitations_become_decoded_calendar_parts() {
         "From: Organizer <organizer@example.com>\r\nTo: guest@example.com\r\nSubject: Invitation\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=outer\r\n\r\n--outer\r\nContent-Type: multipart/alternative; boundary=alt\r\n\r\n--alt\r\nContent-Type: text/plain\r\n\r\nYou are invited.\r\n--alt\r\nContent-Type: text/calendar; method=REQUEST; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{encoded}\r\n--alt--\r\n--outer\r\nContent-Type: application/ics; name=invite.ics\r\nContent-Disposition: attachment; filename=invite.ics\r\n\r\n{ics}\r\n--outer\r\nContent-Type: text/calendar; method=REQUEST\r\nContent-Disposition: attachment; filename=copy.ics\r\n\r\n{ics}\r\n--outer--\r\n"
     );
     let source = models::Message {
-        id: imap_engine::domain::models::MessageId::new("m:invite").unwrap(),
-        thread_id: imap_engine::domain::models::ThreadId::new("t:invite").unwrap(),
-        folder_id: imap_engine::domain::models::FolderId::new("inbox").unwrap(),
+        id: imap_engine_core::models::MessageId::new("m:invite").unwrap(),
+        thread_id: imap_engine_core::models::ThreadId::new("t:invite").unwrap(),
+        folder_id: imap_engine_core::models::FolderId::new("inbox").unwrap(),
         flags: Vec::new(),
         tags: Vec::new(),
         version: "v1".into(),

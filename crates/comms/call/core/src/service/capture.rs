@@ -1,11 +1,11 @@
 //! Participant authorization, capture start, stop and restart, and participant notice.
 
 use super::*;
-use crate::domain::capture::{
+use crate::capture::{
     CaptureAttempt, CaptureSelection, CaptureState, CaptureStatus, TranscriberStatus,
 };
-use crate::domain::models::ResumedCallRecording;
-use entity_access::domain::models::TeamRole;
+use crate::models::ResumedCallRecording;
+use entity_access_core::models::TeamRole;
 use recording::RecordingChange;
 use tracing::Instrument;
 

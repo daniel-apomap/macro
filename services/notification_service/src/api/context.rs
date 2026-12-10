@@ -78,8 +78,8 @@ impl ApiContext {
                     db.clone(),
                 ),
                 crate::ping::outbound::entity_access::EntityAccessLinks(
-                    entity_access::domain::service::EntityAccessServiceImpl::new(
-                        entity_access::outbound::PgAccessRepository::new(db.clone()),
+                    entity_access_core::service::EntityAccessServiceImpl::new(
+                        entity_access_outbound::PgAccessRepository::new(db.clone()),
                     ),
                 ),
             ),

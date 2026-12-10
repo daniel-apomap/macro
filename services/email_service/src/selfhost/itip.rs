@@ -12,8 +12,8 @@
 use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use email_api_client::domain::models::CalendarPart;
-use models_email::service::link::{Link, UserProvider};
+use email_api_client_core::models::CalendarPart;
+use email_types::service::link::{Link, UserProvider};
 use pg_queue::{OutgoingMessage, PgQueue, QueueSettings};
 use uuid::Uuid;
 

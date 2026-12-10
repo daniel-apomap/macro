@@ -11,8 +11,8 @@ use std::{sync::Arc, time::Duration};
 
 use anyhow::Context;
 use aws_sdk_sqs::types::{Message, MessageAttributeValue};
-use documents_hex::domain::{models::DocumentError, purge::DocumentPurgeQueue};
-use macro_event_broker::MacroEventBroker;
+use documents_core::{models::DocumentError, purge::DocumentPurgeQueue};
+use macro_event_broker_core::MacroEventBroker;
 use model_owner::Owner;
 use pg_queue::{OutgoingMessage, PgQueue, QueueSettings, ReceivedMessage};
 use projects_hex::{domain::ports::ProjectSearchIndexer, outbound::SqsProjectSearchIndexer};

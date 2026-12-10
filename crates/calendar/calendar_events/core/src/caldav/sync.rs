@@ -12,12 +12,12 @@ use super::{
     CalDavCalendarLease, CalDavCalendarReader, CalDavCalendarRepository, CalDavProgress,
     ChangeMode, Member, exceeds_round_bound,
 };
-use crate::domain::models::OccurrenceRange;
-use crate::domain::ports::{
+use crate::models::OccurrenceRange;
+use crate::ports::{
     CalendarAccessTokenProvider, CalendarProviderError, CalendarProviderErrorKind,
     CalendarRefreshNotifier, CalendarTokenError,
 };
-use crate::domain::sync_progress::{CalendarsChange, SyncCheckpoint, SyncQueueDepth};
+use crate::sync_progress::{CalendarsChange, SyncCheckpoint, SyncQueueDepth};
 
 #[cfg(test)]
 mod test;
@@ -256,7 +256,7 @@ where
     async fn list(
         &self,
         lease: &CalDavCalendarLease,
-        target: &crate::domain::models::ProviderCalendarTarget,
+        target: &crate::models::ProviderCalendarTarget,
         token: &str,
     ) -> Result<CalDavProgress, CalendarProviderError> {
         let origin = &lease.server_origin;
@@ -339,7 +339,7 @@ where
         // A first import reads this month and next first.
         let near_window = !lease.near_window_done;
         let soon = if near_window {
-            let near = crate::domain::models::ProviderCalendarTarget {
+            let near = crate::models::ProviderCalendarTarget {
                 range: OccurrenceRange::near_window(chrono::Utc::now()),
                 ..target.clone()
             };

@@ -21,14 +21,14 @@ use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use macro_authorization::{
     MacroAuthorizationExtractor, MacroAuthorizationService, UserOnly, is_program_run,
 };
-use model::document::{DocumentBasic, response::CreateDocumentRequest};
+use shared_types::document::{DocumentBasic, response::CreateDocumentRequest};
 use model_error_response::ErrorResponse;
 use tokio::sync::Semaphore;
 use tracing::Instrument;
 use uuid::Uuid;
 
 use super::{DocumentRouterState, create_document::new_document};
-use crate::domain::{
+use documents_core::{
     models::DocumentError,
     ports::DocumentService,
     private_file::{PrivateFileType, PrivateFileUploads, PrivateUploadError, UploadIntent},

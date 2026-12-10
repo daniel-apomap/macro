@@ -5,7 +5,7 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, Offset, Tim
 use chrono_tz::Tz;
 
 use super::ical::{Component, Property};
-use crate::domain::time_zone::windows;
+use crate::time_zone::windows;
 
 #[cfg(test)]
 mod test;

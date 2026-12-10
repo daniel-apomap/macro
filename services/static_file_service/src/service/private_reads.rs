@@ -2,7 +2,7 @@
 //! file use this policy, never a storage URL that outlives the decision.
 
 use super::dynamodb::model::MetadataObject;
-use entity_access::domain::{
+use entity_access_core::{
     models::{AccessError, AccessLevel, EntityType, ViewAccessLevel},
     ports::EntityAccessService,
 };

@@ -159,7 +159,7 @@ fn a_workspace_offers_only_its_enabled_models_whatever_the_agents_key() {
 
     let session = SessionModels::new(
         workspace,
-        Some(agent_api_keys::domain::ModelProvider::Anthropic),
+        Some(agent_api_keys_core::ModelProvider::Anthropic),
     );
     assert_eq!(session.agent_key(), None);
     assert_eq!(session.models(&supported), [large, flash]);

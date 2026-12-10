@@ -1,7 +1,7 @@
 //! PostgreSQL ownership of one capture attempt and its retention deadline.
 
 use super::*;
-use crate::domain::capture::{CaptureAttempt, CaptureSelection, CaptureState};
+use call_core::capture::{CaptureAttempt, CaptureSelection, CaptureState};
 
 pub(super) fn state_from_db(state: i16) -> CaptureState {
     match state {

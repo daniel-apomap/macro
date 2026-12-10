@@ -4,7 +4,7 @@ use wiremock::{
 };
 
 use super::*;
-use crate::outbound::caldav::http::AllowedOrigins;
+use crate::caldav::http::AllowedOrigins;
 
 const PRINCIPAL: &str = r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
   <d:response><d:href>/principals/ana/</d:href><d:propstat><d:prop>

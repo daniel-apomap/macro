@@ -6,16 +6,16 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use calendar_events::domain::caldav::{
+use calendar_events_core::caldav::{
     CalDavCredentialRepository, ConfiguredScheduling, NewCredential, SchedulingMode,
     scheduling_mode,
 };
-use calendar_events::outbound::caldav::{
+use calendar_events_outbound::caldav::{
     discovery::{self, DiscoveryError},
     http::{CalDavAuth, CalDavHttp},
     profiles,
 };
-use calendar_events::outbound::pg::PgCalendarRepository;
+use calendar_events_outbound::pg::PgCalendarRepository;
 use rootcause::Report;
 use sealed_credentials::SealedCipher;
 use uuid::Uuid;
@@ -364,10 +364,10 @@ const QUEUE_DEPTH_INTERVAL: std::time::Duration = std::time::Duration::from_secs
 /// The change-log retention alone, for tasks without the Google outbox loop
 /// (which otherwise runs it).
 pub async fn run_retention<P>(
-    retention: calendar_events::domain::changes::CalendarChangeLogRetention<P>,
+    retention: calendar_events_core::changes::CalendarChangeLogRetention<P>,
     cancellation: tokio_util::sync::CancellationToken,
 ) where
-    P: calendar_events::domain::changes::CalendarChangeLogPruner,
+    P: calendar_events_core::changes::CalendarChangeLogPruner,
 {
     let mut tick = tokio::time::interval(RETENTION_INTERVAL);
     loop {
@@ -382,7 +382,7 @@ pub async fn run_retention<P>(
 }
 
 /// The CalDAV mutation adapter type the API composes.
-pub type CalDavMutations = calendar_events::outbound::caldav::client::CalDavClient<
+pub type CalDavMutations = calendar_events_outbound::caldav::client::CalDavClient<
     PgCalendarRepository,
     PgCalendarRepository,
 >;
@@ -425,13 +425,13 @@ async fn compose_inner(
     // http origins are for the local lab only.
     let allow_http = matches!(config.environment, crate::config::Environment::Local);
     let origins = if enabled {
-        calendar_events::outbound::caldav::http::AllowedOrigins::parse(
+        calendar_events_outbound::caldav::http::AllowedOrigins::parse(
             &config.caldav_allowed_origins,
             allow_http,
         )
         .map_err(|_| anyhow::anyhow!("CALDAV_ALLOWED_ORIGINS holds an invalid origin"))?
     } else {
-        calendar_events::outbound::caldav::http::AllowedOrigins::default()
+        calendar_events_outbound::caldav::http::AllowedOrigins::default()
     };
     let http = CalDavHttp::new(origins).map_err(|_| anyhow::anyhow!("CalDAV client failed"))?;
     let api_repository = PgCalendarRepository::new(db.clone());
@@ -536,7 +536,7 @@ impl SelfHostCalDav {
         notifier: N,
     ) -> anyhow::Result<()>
     where
-        N: calendar_events::domain::ports::CalendarRefreshNotifier + Clone,
+        N: calendar_events_core::ports::CalendarRefreshNotifier + Clone,
     {
         let (Some(worker_db), Some(cipher)) = (&self.worker_db, &self.cipher) else {
             return Ok(());
@@ -548,9 +548,9 @@ impl SelfHostCalDav {
 
         if self.loops.sync {
             let sync = Arc::new(
-                calendar_events::domain::caldav::sync::CalDavCalendarSync::new(
+                calendar_events_core::caldav::sync::CalDavCalendarSync::new(
                     worker_repository.clone(),
-                    calendar_events::outbound::caldav::reader::CalDavReader::new(self.http.clone()),
+                    calendar_events_outbound::caldav::reader::CalDavReader::new(self.http.clone()),
                     worker_tokens.clone(),
                     notifier,
                 ),

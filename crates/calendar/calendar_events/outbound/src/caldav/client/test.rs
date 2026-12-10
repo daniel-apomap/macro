@@ -8,12 +8,12 @@ use wiremock::{
 };
 
 use super::*;
-use crate::domain::caldav::normalize::NormalizeContext;
-use crate::domain::caldav::{
+use calendar_events_core::caldav::normalize::NormalizeContext;
+use calendar_events_core::caldav::{
     CalDavServerFeatures, ClaimedOutboxMessage, DeliveryFailure, OutboxMethod, StoredMember,
 };
-use crate::domain::models::{CalendarProvider, EventTime, OccurrenceRange};
-use crate::outbound::caldav::http::AllowedOrigins;
+use calendar_events_core::models::{CalendarProvider, EventTime, OccurrenceRange};
+use crate::caldav::http::AllowedOrigins;
 
 const AUTH: &str = "Basic YW5hOnB3";
 const COLLECTION: &str = "/cal/";
@@ -30,7 +30,7 @@ impl CalDavWriteFactsReader for Facts {
         _link_id: Uuid,
         _ical_uid: &str,
         _range: OccurrenceRange,
-    ) -> Result<Option<crate::domain::caldav::CalDavItipTarget>, Report> {
+    ) -> Result<Option<calendar_events_core::caldav::CalDavItipTarget>, Report> {
         Ok(None)
     }
 

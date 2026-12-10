@@ -2,19 +2,19 @@
 //! its checkpoints, failures, and the scheduling-mail outbox.
 use super::changes::{counter, ops_after};
 use super::*;
-use crate::domain::caldav::{
+use calendar_events_core::caldav::{
     CalDavAccountFacts, CalDavCalendarLease, CalDavCalendarRepository, CalDavCollectionFacts,
     CalDavCredentialRepository, CalDavFailureOutcome, CalDavItipOutbox, CalDavProgress, CalDavRead,
     CalDavServerFeatures, CalDavWriteFactsReader, ChangeMode, CredentialState, Member,
     NewCredential, OutboxMessage, OutboxMethod, SchedulingMode, StoredGeneration, StoredMember,
 };
-use crate::domain::changes::CalendarChangeLogPruner;
-use crate::domain::invitations::{
+use calendar_events_core::changes::CalendarChangeLogPruner;
+use calendar_events_core::invitations::{
     CalendarInvitationRepository, InvitationIdentity, InvitationRevision,
 };
-use crate::domain::outlook::CalendarProjectionOutbox;
-use crate::domain::ports::{CalendarProviderErrorKind, CalendarSyncHealthReader};
-use crate::domain::sync_progress::SyncCheckpoint;
+use calendar_events_core::outlook::CalendarProjectionOutbox;
+use calendar_events_core::ports::{CalendarProviderErrorKind, CalendarSyncHealthReader};
+use calendar_events_core::sync_progress::SyncCheckpoint;
 
 /// The reader revision of the tests' worker.
 const READER_REVISION: i16 = 1;

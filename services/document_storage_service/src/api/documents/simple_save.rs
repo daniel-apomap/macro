@@ -3,7 +3,7 @@ use std::str::FromStr;
 use crate::api::context::{AuthorizationService, EntityAccessService};
 use crate::{
     api::{context::ApiContext, documents::utils},
-    model::response::documents::save::{SaveDocumentResponse, SaveDocumentResponseData},
+    shared_types::response::documents::save::{SaveDocumentResponse, SaveDocumentResponseData},
 };
 use anyhow::Context;
 use axum::{

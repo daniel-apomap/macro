@@ -52,7 +52,7 @@ impl PresignedUploadUrlPort for S3UploadUrlAdapter {
     async fn document_download_url(
         &self,
         key: &str,
-        config: &crate::domain::models::CloudFrontConfig,
+        config: &documents_core::models::CloudFrontConfig,
     ) -> anyhow::Result<String> {
         if macro_aws_config::s3_endpoint().is_some() {
             let request = self

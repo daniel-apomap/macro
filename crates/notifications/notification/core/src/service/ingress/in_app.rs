@@ -7,7 +7,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::{NotificationAdmission, NotificationIngress, Publication, SendNotificationError};
-use crate::domain::{
+use crate::{
     models::{
         Notification, NotificationResult, SendNotificationRequest,
         queue_message::ConnGatewayNotification,

@@ -184,7 +184,7 @@ pub async fn build(
         )));
 
     let lexical_client = Arc::new(lexical_client::LexicalClient::new(
-        ai_tools::lexical_service_key(&internal_api_key),
+        agent_tools::lexical_service_key(&internal_api_key),
         LexicalServiceUrl::new()?.to_string(),
     ));
 

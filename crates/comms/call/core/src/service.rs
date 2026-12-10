@@ -846,7 +846,7 @@ impl<
         call_id: Uuid,
         actor: MacroUserIdStr<'a>,
         human_session: bool,
-    ) -> Result<crate::domain::capture::CaptureStatus, CallError> {
+    ) -> Result<crate::capture::CaptureStatus, CallError> {
         let call = self.active_capture_call(call_id, &actor).await?;
         let may_start = self.actor_may_capture(&call, &actor, human_session).await?;
         self.read_capture(Some(call_id), may_start).await
@@ -856,7 +856,7 @@ impl<
         &self,
         token: MeetingToken,
         actor: Option<MacroUserIdStr<'a>>,
-    ) -> Result<crate::domain::capture::CaptureStatus, CallError> {
+    ) -> Result<crate::capture::CaptureStatus, CallError> {
         let meeting = self.resolve_invitation(&token).await?;
         self.authorize_invitation(&meeting, actor).await?;
         self.read_capture(meeting.call_id, false).await
@@ -867,8 +867,8 @@ impl<
         call_id: Uuid,
         actor: MacroUserIdStr<'a>,
         human_session: bool,
-        selection: crate::domain::capture::CaptureSelection,
-    ) -> Result<crate::domain::capture::CaptureStatus, CallError> {
+        selection: crate::capture::CaptureSelection,
+    ) -> Result<crate::capture::CaptureStatus, CallError> {
         self.request_capture(call_id, actor, human_session, selection)
             .await
     }
@@ -878,14 +878,14 @@ impl<
         call_id: Uuid,
         actor: MacroUserIdStr<'a>,
         human_session: bool,
-    ) -> Result<crate::domain::capture::CaptureStatus, CallError> {
+    ) -> Result<crate::capture::CaptureStatus, CallError> {
         self.stop_capture(call_id, actor, human_session).await
     }
 
     async fn acknowledge_transcriber(
         &self,
         room_name: Uuid,
-        status: crate::domain::capture::TranscriberStatus,
+        status: crate::capture::TranscriberStatus,
     ) -> Result<(), CallError> {
         self.transcriber_report(room_name, status).await
     }
@@ -1927,7 +1927,7 @@ impl<
                 .as_deref()
                 .and_then(|room| Uuid::parse_str(room).ok())
         {
-            use crate::domain::capture::CaptureState::{Active, Finished, Starting, Unknown};
+            use crate::capture::CaptureState::{Active, Finished, Starting, Unknown};
 
             let state = match event.event.as_str() {
                 "egress_started" => Some((&[Starting, Unknown][..], Active)),
@@ -2472,7 +2472,7 @@ impl<
                 .await
                 .map_err(|error| CallError::Internal(error.into()))?
                 .is_some_and(|attempt| {
-                    attempt.transcription == crate::domain::capture::CaptureState::Active
+                    attempt.transcription == crate::capture::CaptureState::Active
                 });
             if !authorized || segment.embedding.is_some() {
                 return Err(CallError::Forbidden(

@@ -33,7 +33,7 @@ impl PgSystemPropertiesRepository {
         id: &str,
         status: StatusOption,
     ) -> Result<(), SystemPropertyError> {
-        let mut rows = crate::domain::service::collect_task_property_rows(id);
+        let mut rows = system_properties_core::service::collect_task_property_rows(id);
         for row in &mut rows {
             if row.property_definition_id() == SystemPropertyKey::STATUS_UUID {
                 *row = PropertyRow::task_status(id, status)?;

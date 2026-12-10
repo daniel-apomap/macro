@@ -567,7 +567,7 @@ async fn native_search_requires_a_current_room_revision_and_view_grant(
     )
 )]
 async fn my_tasks_search_reads_current_assignments_and_dates(pool: PgPool) -> anyhow::Result<()> {
-    use models_properties::service::property_value::PropertyValue;
+    use properties_types::service::property_value::PropertyValue;
     use system_properties::SystemPropertyKey;
 
     let mut ctx = unreachable_state(one_at_a_time());

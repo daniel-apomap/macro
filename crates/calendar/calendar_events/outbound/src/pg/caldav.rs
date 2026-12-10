@@ -11,14 +11,14 @@ use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
 
 use super::*;
-use crate::domain::caldav::{
+use calendar_events_core::caldav::{
     CalDavAccountFacts, CalDavCalendarLease, CalDavCalendarRepository, CalDavFailureOutcome,
     CalDavProgress, CalDavRead, CalDavServerFeatures, ChangeMode, StoredMember,
     normalize::NormalizeContext,
 };
-use crate::domain::models::ProviderCalendarTarget;
-use crate::domain::ports::CalendarProviderErrorKind;
-use crate::domain::sync_progress::{CalendarsChange, SyncCheckpoint, SyncQueueDepth};
+use calendar_events_core::models::ProviderCalendarTarget;
+use calendar_events_core::ports::CalendarProviderErrorKind;
+use calendar_events_core::sync_progress::{CalendarsChange, SyncCheckpoint, SyncQueueDepth};
 use round::{
     finish_round, log_account_calendars, record_credential_success, rescan_for_verification,
     reset_scan, restart_calendar_scan, retire_hrefs, retire_unobserved, update_account_status,

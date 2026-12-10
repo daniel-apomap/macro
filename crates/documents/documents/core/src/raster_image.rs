@@ -1,6 +1,6 @@
 //! Raster formats that the upstream Image block displays without conversion.
 
-use model::document::FileType;
+use shared_types::document::FileType;
 
 /// Original file bytes are served as attachments; the browser decodes the image.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

@@ -27,7 +27,7 @@ use macro_authorization::{
     NoUserApiKeyAuthorizer,
 };
 use macro_env::Environment;
-use macro_event_broker::{GlobalSpawner, KafkaEventPublisher, MacroEventBrokerService};
+use macro_event_broker_core::{GlobalSpawner, KafkaEventPublisher, MacroEventBrokerService};
 use macro_service_urls::ConnectionGatewayUrl;
 use rootcause::Report;
 use secretsmanager_client::SecretManager;

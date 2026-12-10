@@ -19,13 +19,13 @@ impl PropertyRow {
     /// representation consumed by both Drive and the Properties service.
     pub(crate) fn task_status(
         id: &str,
-        status: crate::StatusOption,
+        status: crate::model::StatusOption,
     ) -> Result<Self, serde_json::Error> {
         Ok(Self {
             entity_id: id.into(),
             entity_type: EntityType::Task,
-            property_definition_id: crate::SystemPropertyKey::STATUS_UUID,
-            values: serde_json::to_value(models_properties::api::PropertyValue::SelectOption(
+            property_definition_id: crate::model::SystemPropertyKey::STATUS_UUID,
+            values: serde_json::to_value(properties_types::api::PropertyValue::SelectOption(
                 vec![status.uuid()],
             ))?,
         })

@@ -1,5 +1,5 @@
 use super::*;
-use crate::outbound::caldav::http::AllowedOrigins;
+use crate::caldav::http::AllowedOrigins;
 
 const HOME_LISTING: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"

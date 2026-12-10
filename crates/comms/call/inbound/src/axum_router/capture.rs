@@ -1,7 +1,7 @@
 //! Installation-private controls and disclosure for organizer capture.
 
 use super::*;
-use crate::domain::{
+use call_core::{
     capture::{CaptureSelection, CaptureStatus, TranscriberStatus},
     meetings::MeetingToken,
 };

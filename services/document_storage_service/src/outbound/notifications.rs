@@ -1,9 +1,9 @@
 //! Notification adapters selected at DSS composition, never as a fallback.
 use std::{collections::HashSet, sync::Arc};
 
-use channel_labels::outbound::section_membership::PgChannelSectionMembership;
-use entity_access::domain::ports::EntityAudienceLookup;
-use macro_event_broker::MacroEventBroker;
+use channel_labels_outbound::section_membership::PgChannelSectionMembership;
+use entity_access_core::ports::EntityAudienceLookup;
+use macro_event_broker_core::MacroEventBroker;
 use macro_user_id::user_id::MacroUserIdStr;
 use notification::{
     domain::{

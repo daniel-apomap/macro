@@ -7,7 +7,7 @@ use wiremock::{
 };
 
 use super::*;
-use crate::outbound::caldav::http::AllowedOrigins;
+use crate::caldav::http::AllowedOrigins;
 use crate::test_spans::recorded_span;
 
 const EVENT: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VEVENT\r\nUID:uid-1\r\nDTSTART:20260105T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";

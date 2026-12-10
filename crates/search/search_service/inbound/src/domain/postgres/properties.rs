@@ -1,5 +1,5 @@
 use item_filters::ast::properties::DateRange;
-use models_properties::{
+use properties_types::{
     service::{property_definition::PropertyDefinition, property_value::PropertyValue},
     shared::{DataType, EntityType},
 };

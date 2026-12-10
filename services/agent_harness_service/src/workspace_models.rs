@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use agent::ReasoningEffort;
-use agent_inmem::domain::model_access::{
+use agent_inmem_core::model_access::{
     InMemModelAccess, ModelAccess, ModelAccessError, WorkspaceModels,
 };
 use async_trait::async_trait;

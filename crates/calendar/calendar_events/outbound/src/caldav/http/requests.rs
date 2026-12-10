@@ -12,9 +12,9 @@ use super::{
     MAX_MULTIGET_BYTES, MAX_MULTISTATUS_BYTES, MAX_OBJECT_BYTES, Precondition, ServerOrigin,
     member_of,
 };
-use crate::domain::caldav::{Member, SyncPage, ical};
-use crate::domain::models::OccurrenceRange;
-use crate::outbound::caldav::xml::{self, MultiStatus};
+use calendar_events_core::caldav::{Member, SyncPage, ical};
+use calendar_events_core::models::OccurrenceRange;
+use crate::caldav::xml::{self, MultiStatus};
 
 #[cfg(test)]
 mod test;

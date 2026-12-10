@@ -1,5 +1,5 @@
-use calendar_events::domain::models::CalendarReminderDispatchOperation;
-use reminders::domain::models::ReminderDispatchOperation;
+use calendar_events_core::models::CalendarReminderDispatchOperation;
+use reminders_core::models::ReminderDispatchOperation;
 
 use super::*;
 
@@ -31,7 +31,7 @@ async fn fanned_out_firings_come_back_to_the_worker(pool: PgPool) {
         REMINDER_DISPATCH_QUEUE,
         DISPATCH_SETTINGS,
     ));
-    let firing = ReminderDispatchMessage::deliver(reminders::domain::models::DueFiring {
+    let firing = ReminderDispatchMessage::deliver(reminders_core::models::DueFiring {
         reminder_id: uuid::Uuid::now_v7(),
         scheduled_for: "2026-11-30T10:01:00Z".parse().unwrap(),
     });

@@ -412,8 +412,8 @@ fn routine_runs_and_drafts_run_a_routine() {
         .expect("a user id");
     let mut session = test_agent_session(AgentSessionId::new());
     session.owner_id = model_owner::Owner::User(owner.clone());
-    session.source = agent_session::domain::model::SessionSource::User;
-    session.visibility = agent_session::domain::model::SessionVisibility::Hidden;
+    session.source = agent_session_core::model::SessionSource::User;
+    session.visibility = agent_session_core::model::SessionVisibility::Hidden;
     session.origin = trigger_context::TriggerOrigin::Requested { by: owner };
     assert!(!runs_a_routine(&session, reply_delivery(&session)));
 
@@ -421,6 +421,6 @@ fn routine_runs_and_drafts_run_a_routine() {
     assert!(runs_a_routine(&session, reply_delivery(&session)));
 
     session.instructions = None;
-    session.source = agent_session::domain::model::SessionSource::Routine;
+    session.source = agent_session_core::model::SessionSource::Routine;
     assert!(runs_a_routine(&session, reply_delivery(&session)));
 }

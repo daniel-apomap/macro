@@ -7,8 +7,8 @@ use wiremock::{
 };
 
 use super::*;
-use crate::domain::models::CalendarProvider;
-use crate::outbound::caldav::http::AllowedOrigins;
+use calendar_events_core::models::CalendarProvider;
+use crate::caldav::http::AllowedOrigins;
 
 const EVENT: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:uid-1\r\nDTSTART:20260310T090000Z\r\nDTEND:20260310T100000Z\r\nSUMMARY:Plan\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
 const TASK: &str =

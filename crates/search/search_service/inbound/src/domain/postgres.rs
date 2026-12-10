@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use document_sub_type::DocumentSubType;
 use item_filters::NotificationState;
 use macro_user_id::{lowercased::Lowercase, user_id::MacroUserId};
-use models_properties::shared::EntityType as PropertyEntityType;
+use properties_types::shared::EntityType as PropertyEntityType;
 use rootcause::Report;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

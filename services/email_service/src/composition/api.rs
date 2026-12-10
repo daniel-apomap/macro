@@ -242,7 +242,7 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
                     RedisCalendarRequestGate::new((*redis_client).clone()),
                 ),
                 // Fork: CalDAV calendars are written by calendar_service only.
-                caldav: calendar_events::domain::providers::UnconfiguredProvider,
+                caldav: calendar_events_core::providers::UnconfiguredProvider,
             },
             CalendarTokenProviderAdapter::new(redis_conn.clone(), auth_service_client.clone()),
             macro_event_broker.clone(),

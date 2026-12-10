@@ -722,7 +722,7 @@ pub(crate) type DssOwnedPurgeState =
 
 /// Concrete unified entity mutation service wired into GraphQL.
 pub(crate) type DssEntityMutationService =
-    crate::service::entity_mutation::DssEntityMutationService<
+    crate::service::entity_mutation_core::DssEntityMutationService<
         DocumentService,
         DssChatMutationService,
         DssChannelService,
@@ -732,7 +732,7 @@ pub(crate) type DssEntityMutationService =
         DatabasesServiceType,
         FormsServiceType,
         EntityAccessService,
-        crate::outbound::entity_mutation::DssEntityLifecycleAdapter<DssEventBroker>,
+        crate::outbound::entity_mutation_core::DssEntityLifecycleAdapter<DssEventBroker>,
         InitiativeServiceType,
     >;
 

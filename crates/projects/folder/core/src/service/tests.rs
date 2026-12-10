@@ -2198,6 +2198,7 @@ async fn unavailable_cleanup_blocks_permanent_deletion_but_not_trash() {
                 project_ids: vec![project_id.to_string()],
                 document_ids: Vec::new(),
                 chat_ids: Vec::new(),
+                detached_initiative_folders: Vec::new(),
             })
         })
     });

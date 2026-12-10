@@ -6,7 +6,7 @@ use super::dynamodb::model::{DeleteError, MetadataObject};
 use super::private_reads::{FileAudience, Purpose, ReadRecord, ReadRepository};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use entity_access::domain::models::EntityType;
+use entity_access_core::models::EntityType;
 use sqlx::PgPool;
 use std::collections::HashMap;
 use uuid::Uuid;

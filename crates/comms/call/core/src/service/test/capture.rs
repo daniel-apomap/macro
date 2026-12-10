@@ -1,8 +1,8 @@
 use super::access::TeamAccessService;
 use super::*;
-use crate::domain::capture::{CaptureAttempt, CaptureSelection, CaptureState, TranscriberStatus};
-use crate::domain::models::{LiveCallParticipant, LiveParticipantKind};
-use entity_access::domain::models::TeamRole;
+use crate::capture::{CaptureAttempt, CaptureSelection, CaptureState, TranscriberStatus};
+use crate::models::{LiveCallParticipant, LiveParticipantKind};
+use entity_access_core::models::TeamRole;
 
 #[tokio::test]
 async fn capture_rejects_programs_before_touching_an_active_room() {

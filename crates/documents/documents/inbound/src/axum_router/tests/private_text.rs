@@ -7,7 +7,7 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::domain::{
+use documents_core::{
     content::DocumentContentLocation,
     pdf_read::{PdfChunks, PdfObject, PdfObjectStore, PdfReadError, PrivatePdfService},
     ports::MockDocumentRepo,

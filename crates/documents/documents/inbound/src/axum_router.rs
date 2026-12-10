@@ -258,7 +258,7 @@ pub struct DocumentRouterState<T, Svc, Auth, Adapters: DocumentAdapters> {
     /// Private browser PDF delivery. Unset keeps hosted delivery unchanged.
     pub private_pdf_reads: Option<Arc<dyn PrivatePdfReads>>,
     /// Opt-in text processing for private Drive attachments.
-    pub private_text_reads: Option<Arc<dyn crate::domain::text::private::PrivateTextReads>>,
+    pub private_text_reads: Option<Arc<dyn documents_core::text::private::PrivateTextReads>>,
     /// Private browser file publication, enabled only in the workspace profile.
     #[cfg(feature = "document_create")]
     pub private_file_uploads: Option<Arc<private_file::PrivateFileRoutes>>,
@@ -636,7 +636,7 @@ where
                 axum::routing::put(private_file::upload::<T, Svc, Auth>)
                     .delete(private_file::upload::<T, Svc, Auth>)
                     .layer(axum::extract::DefaultBodyLimit::max(
-                        crate::domain::private_file::MAX_UPLOAD_BYTES,
+                        documents_core::private_file::MAX_UPLOAD_BYTES,
                     ))
                     .layer(middleware::map_response(pdf_read::no_store)),
             )

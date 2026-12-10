@@ -80,7 +80,7 @@ pub fn catalog() -> &'static [CatalogModel] {
     static CATALOG: OnceLock<Vec<CatalogModel>> = OnceLock::new();
     CATALOG.get_or_init(|| {
         serde_json::from_str(include_str!(
-            "../../../services/workspace-auth/ai-models.json"
+            "../../../../../services/workspace-auth/ai-models.json"
         ))
         .expect("ai-models.json is a valid catalog; its test parses it")
     })

@@ -57,7 +57,7 @@ pub fn pool_size(configured: u32, built_in: (u32, u32)) -> (u32, u32) {
 pub(crate) async fn compose(
     config: &crate::config::Config,
     db: sqlx::PgPool,
-    engine: Arc<imap_engine::domain::service::Engine>,
+    engine: Arc<imap_engine_core::service::Engine>,
 ) -> anyhow::Result<SelfHost> {
     let file_urls = match config.email_attachment_urls {
         AttachmentUrls::Cloudfront => None,

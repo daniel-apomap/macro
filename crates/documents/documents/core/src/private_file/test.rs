@@ -1,5 +1,5 @@
 use super::*;
-use entity_access::domain::{
+use entity_access_core::{
     models::{AccessLevel, Entity, EntityPermission},
     ports::NoOpEntityAccessService,
 };
@@ -45,7 +45,7 @@ fn matching_sha_is_required_and_does_not_make_non_pdf_bytes_a_pdf() {
 
 #[test]
 fn raster_upload_checks_the_header_as_well_as_the_digest() {
-    use crate::domain::raster_image::RasterImage;
+    use crate::raster_image::RasterImage;
 
     for (kind, bytes) in [
         (RasterImage::Png, b"\x89PNG\r\n\x1a\n".as_slice()),
@@ -229,7 +229,7 @@ impl PrivateOfficeConverter for Office {
 
 #[tokio::test]
 async fn no_converter_still_publishes_pdf_and_png_but_refuses_new_office_uploads() {
-    use crate::domain::{models::InitialLinkShare, raster_image::RasterImage};
+    use crate::{models::InitialLinkShare, raster_image::RasterImage};
 
     let owner = MacroUserIdStr::try_from_email("owner@example.test").unwrap();
     let receipt = EntityAccessReceipt::try_new(

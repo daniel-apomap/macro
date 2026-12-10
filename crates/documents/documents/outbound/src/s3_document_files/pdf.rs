@@ -7,10 +7,10 @@ use aws_sdk_s3::{
     operation::get_object::{GetObjectError, GetObjectOutput},
 };
 #[cfg(feature = "document_create")]
-use model::document::FileType;
+use shared_types::document::FileType;
 
 use super::S3DocumentFiles;
-use crate::domain::pdf_read::{
+use documents_core::pdf_read::{
     PDF_HEADER_LENGTH, PDF_MEDIA_TYPE, PdfChunks, PdfObject, PdfObjectStore, PdfReadError,
     is_pdf_header,
 };
@@ -79,12 +79,12 @@ impl PdfObjectStore for S3DocumentFiles {
             .content_length()
             .and_then(|length| u64::try_from(length).ok())
             .filter(|length| {
-                (1..=crate::domain::private_file::MAX_UPLOAD_BYTES as u64).contains(length)
+                (1..=documents_core::private_file::MAX_UPLOAD_BYTES as u64).contains(length)
             })
             .ok_or(PdfReadError::Storage)?;
         if !has_media_type(
             &out,
-            crate::domain::pdf_read::private_original_media_type(file_type),
+            documents_core::pdf_read::private_original_media_type(file_type),
         ) || out.content_range().is_some()
         {
             return Err(PdfReadError::NotFound);

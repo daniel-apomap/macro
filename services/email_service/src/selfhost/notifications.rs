@@ -9,7 +9,7 @@
 
 use std::{collections::HashSet, sync::Arc};
 
-use channel_labels::outbound::section_membership::PgChannelSectionMembership;
+use channel_labels_outbound::section_membership::PgChannelSectionMembership;
 use macro_user_id::user_id::MacroUserIdStr;
 use notification::{
     domain::{

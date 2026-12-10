@@ -660,7 +660,7 @@ pub async fn run() -> anyhow::Result<()> {
     let macro_mcp_on_own_listener = is_own_listener(&macro_mcp_url, config.port);
     let mut forwarder = ReqwestForwarder::new(mcp_address_policy)?;
     let mut actor_mcp =
-        agent_egress::outbound::actor_mcp::HttpActorMcpTransport::new(mcp_address_policy)?;
+        agent_egress_outbound::actor_mcp::HttpActorMcpTransport::new(mcp_address_policy)?;
     if macro_mcp_on_own_listener {
         forwarder = forwarder.with_loopback_origin(&macro_mcp_url)?;
         actor_mcp = actor_mcp.with_loopback_origin(&macro_mcp_url)?;
@@ -1498,7 +1498,7 @@ pub async fn run() -> anyhow::Result<()> {
     )
     .with_macro_event_broker(broker.clone());
     let lexical = LexicalClient::new(
-        ai_tools::lexical_service_key(&config.internal_api_key),
+        agent_tools::lexical_service_key(&config.internal_api_key),
         LexicalServiceUrl::new()?.to_string(),
     );
     let message_realtime = messages_outbound::connection_gateway::ConnectionGatewayMessages(

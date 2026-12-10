@@ -1,7 +1,7 @@
 //! Domain models for the documents crate.
 
 use chrono::{DateTime, Utc};
-use entity_mutation::PermanentDeletionUnavailable;
+use entity_mutation_core::PermanentDeletionUnavailable;
 use macro_user_id::user_id::MacroUserIdStr;
 use model_owner::Owner;
 use permissions_types::share_permission::TeamLinkShareDefault;

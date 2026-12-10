@@ -64,7 +64,9 @@ impl PgAccessRepository {
     ) -> Result<SourceIds, AccessError> {
         let ids = if self.fresh_memberships {
             match user_id {
-                Some(user) => queries::query_user_source_ids(&self.pool, user.as_ref()).await?,
+                Some(user) => queries::query_user_source_ids(&self.pool, user.as_ref())
+                    .await
+                    .map_err(access_error)?,
                 None => SourceIds(Vec::new()),
             }
         } else {

@@ -57,7 +57,7 @@ async fn channel_find_is_separate_and_rechecks_browser_session_access(
         agent_via: None,
         routine_id: None,
         macro_user_id: macro_user_id::user_id::MacroUserIdStr::try_from(VIEWER.to_string())?,
-        user_context: model::user::UserContext {
+        user_context: shared_types::user::UserContext {
             user_id: VIEWER.into(),
             fusion_user_id: "fixture-user".into(),
             permissions: None,

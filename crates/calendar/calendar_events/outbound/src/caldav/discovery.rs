@@ -9,8 +9,8 @@ use super::profiles;
 use super::xml::{
     MultiStatus, PROPFIND_COLLECTIONS, PROPFIND_PRINCIPAL, PROPFIND_PRINCIPAL_DETAILS, Props,
 };
-use crate::domain::caldav::{CalDavAccountFacts, CalDavCollectionFacts, CalDavServerFeatures};
-use crate::domain::calendar_color::CalendarColor;
+use calendar_events_core::caldav::{CalDavAccountFacts, CalDavCollectionFacts, CalDavServerFeatures};
+use calendar_events_core::calendar_color::CalendarColor;
 
 #[cfg(test)]
 mod test;

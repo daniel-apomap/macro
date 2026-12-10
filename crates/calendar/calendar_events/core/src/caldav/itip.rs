@@ -556,10 +556,10 @@ fn instance_key(root: &Component, recurrence: &Property, ctx: &NormalizeContext)
     let time = super::values::parse_time(recurrence)?;
     let start = match (&times.start, &time) {
         (super::expand::SeriesStart::AllDay(_), super::values::IcalTime::Date(date)) => {
-            crate::domain::models::EventStart::AllDay(*date)
+            crate::models::EventStart::AllDay(*date)
         }
         (_, super::values::IcalTime::Utc(instant)) => {
-            crate::domain::models::EventStart::Timed(*instant)
+            crate::models::EventStart::Timed(*instant)
         }
         (_, super::values::IcalTime::Local(local, tzid)) => {
             let zone = match tzid {
@@ -569,7 +569,7 @@ fn instance_key(root: &Component, recurrence: &Property, ctx: &NormalizeContext)
                     _ => chrono_tz::Tz::UTC,
                 },
             };
-            crate::domain::models::EventStart::Timed(super::values::localize(*local, zone))
+            crate::models::EventStart::Timed(super::values::localize(*local, zone))
         }
         _ => return None,
     };

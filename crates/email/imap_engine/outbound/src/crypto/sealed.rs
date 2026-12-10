@@ -1,6 +1,6 @@
 //! Self-hosted credential encryption with a cluster-held key
 //! (`sealed_credentials`) instead of KMS.
-use crate::domain::{models::*, ports::CredentialCipher};
+use imap_engine_core::{models::*, ports::CredentialCipher};
 use sealed_credentials::{Sealed, SealedCipher};
 use uuid::Uuid;
 use zeroize::Zeroizing;

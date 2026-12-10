@@ -30,10 +30,10 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
-use email::domain::mailbox::imap_connection::{
+use email_core::mailbox::imap_connection::{
     ImapConnectRequest, ImapConnectionEnrollment, ImapConnectionError, ImapConnectionService,
 };
-use imap_engine::domain::models::{Endpoint, Login, Secret, TlsMode};
+use imap_engine_core::models::{Endpoint, Login, Secret, TlsMode};
 use macro_authorization::{InternalOnly, MacroAuthorizationExtractor};
 use macro_user_id::user_id::MacroUserIdStr;
 use sha2::{Digest, Sha256};
@@ -343,7 +343,7 @@ async fn disconnect_owner(
     ctx: &ApiContext,
     actor: &MacroUserIdStr<'static>,
 ) -> Result<usize, EmployeeMailError> {
-    use email::domain::mailbox::lifecycle::{InboxActor, InboxLifecycleError};
+    use email_core::mailbox::lifecycle::{InboxActor, InboxLifecycleError};
     let links = sqlx::query_as!(
         ActiveLink,
         r#"

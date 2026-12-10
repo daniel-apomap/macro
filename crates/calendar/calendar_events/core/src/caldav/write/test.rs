@@ -1,13 +1,13 @@
 use chrono::TimeZone;
 
 use super::*;
-use crate::domain::caldav::ical::{Component, parse};
-use crate::domain::models::{EventReminderOverride, OutOfOfficeProperties};
+use crate::caldav::ical::{Component, parse};
+use crate::models::{EventReminderOverride, OutOfOfficeProperties};
 
 /// The serialized tree with its content lines unfolded, so assertions can
 /// match a whole property however long it is.
 fn serialize(root: &Component) -> String {
-    crate::domain::caldav::ical::serialize(root).replace("\r\n ", "")
+    crate::caldav::ical::serialize(root).replace("\r\n ", "")
 }
 
 fn ctx(mode: SchedulingMode) -> WriteContext {

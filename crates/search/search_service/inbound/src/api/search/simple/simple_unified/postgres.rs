@@ -16,7 +16,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use item_filters::{TagFilterMode, ast::document::resolve_file_types};
 use macro_authorization::MacroUserAuthentication;
 use macro_user_id::user_id::MacroUserIdStr;
-use models_properties::shared::EntityType as PropertyEntityType;
+use properties_types::shared::EntityType as PropertyEntityType;
 use models_search::unified::{SearchEntityFilters, UnifiedSearchRequest, UnifiedSearchResponse};
 use models_search::{MatchType, SearchOn};
 use uuid::Uuid;
@@ -308,7 +308,7 @@ fn search_query(req: UnifiedSearchRequest, viewer: &str) -> Result<SearchQuery, 
         check_filter_lengths(&[&channels.channel_types])?;
         for channel_type in &channels.channel_types {
             channel_type
-                .parse::<channels::domain::models::ChannelType>()
+                .parse::<channels_core::models::ChannelType>()
                 .map_err(|_| SearchError::InvalidChannelType(channel_type.clone()))?;
         }
         if channels.importance != Some(false) {

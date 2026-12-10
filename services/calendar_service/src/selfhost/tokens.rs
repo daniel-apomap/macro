@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
-use calendar_events::domain::caldav::{CalDavCredentialRepository, CredentialState};
-use calendar_events::domain::models::{CalendarLinkTokenIdentity, CalendarProvider};
-use calendar_events::domain::ports::{CalendarAccessTokenProvider, CalendarTokenError};
-use calendar_events::outbound::pg::PgCalendarRepository;
+use calendar_events_core::caldav::{CalDavCredentialRepository, CredentialState};
+use calendar_events_core::models::{CalendarLinkTokenIdentity, CalendarProvider};
+use calendar_events_core::ports::{CalendarAccessTokenProvider, CalendarTokenError};
+use calendar_events_outbound::pg::PgCalendarRepository;
 use sealed_credentials::SealedCipher;
 
 use super::{CREDENTIAL_PURPOSE, basic_header};

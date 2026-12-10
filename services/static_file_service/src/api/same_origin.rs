@@ -257,7 +257,7 @@ pub fn router(
         })
         .layer(middleware::from_fn_with_state(
             jwt_validation_args,
-            agent_correlation::inbound::enforce_signed_scope,
+            agent_correlation_inbound::enforce_signed_scope,
         ));
     protect_reads(app)
 }

@@ -2,7 +2,7 @@
 //! change-log retention deletes sent and failed rows after 30 days
 //! (`prune_itip_outbox`).
 use super::*;
-use crate::domain::caldav::{
+use calendar_events_core::caldav::{
     CalDavItipOutbox, ClaimedOutboxMessage, DeliveryFailure, OutboxMessage, OutboxMethod,
 };
 

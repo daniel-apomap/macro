@@ -13,15 +13,15 @@ use uuid::Uuid;
 use super::expand::{self, MasterTimes, SeriesStart};
 use super::ical::{self, Component, Property};
 use super::values::{IcalTime, ZoneResolver, localize, parse_duration, parse_time, year_of};
-use crate::domain::capabilities::{GuestPolicy, ViewerCapabilities};
-use crate::domain::models::{
+use crate::capabilities::{GuestPolicy, ViewerCapabilities};
+use crate::models::{
     AttendeeResponseStatus, CalendarAttendee, CalendarEvent, CalendarEventOverride,
     CalendarEventSource, CalendarEventUpsert, ConferenceProvider, EventReminderOverride,
     EventReminders, EventStart, EventStatus, EventTransparency, EventType, EventVisibility,
     ProviderCalendarTarget, ProviderEventSource, REMINDER_METHOD_EMAIL, REMINDER_METHOD_POPUP,
     REMINDER_MINUTES_MAX,
 };
-use crate::domain::sync_progress::SkippedOccurrence;
+use crate::sync_progress::SkippedOccurrence;
 
 #[cfg(test)]
 mod test;

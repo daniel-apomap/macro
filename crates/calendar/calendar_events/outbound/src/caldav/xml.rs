@@ -14,8 +14,8 @@ use quick_xml::{
 };
 
 use super::http::{CalDavError, ServerOrigin};
-use crate::domain::caldav::{ical, values::ZoneResolver};
-use crate::domain::models::OccurrenceRange;
+use calendar_events_core::caldav::{ical, values::ZoneResolver};
+use calendar_events_core::models::OccurrenceRange;
 
 #[cfg(test)]
 mod test;

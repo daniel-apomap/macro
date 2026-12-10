@@ -131,7 +131,7 @@ pub async fn router(
 /// this listener over loopback.
 pub fn api_key_router(
     config: &Config,
-    tool_context: ai_tools::ToolServiceContext,
+    tool_context: agent_tools::ToolServiceContext,
     db: sqlx::PgPool,
     jwt_args: JwtValidationArgs,
     code_mode: Option<PublicCodeMode>,
@@ -159,12 +159,12 @@ pub fn api_key_router(
 fn mcp_service(
     config: &Config,
     public_url: &macro_service_urls::McpPublicUrl,
-    tool_context: ai_tools::ToolServiceContext,
+    tool_context: agent_tools::ToolServiceContext,
     db: sqlx::PgPool,
     code_mode: Option<PublicCodeMode>,
 ) -> anyhow::Result<
     StreamableHttpService<
-        AuthenticatedToolService<ai_tools::ToolServiceContext>,
+        AuthenticatedToolService<agent_tools::ToolServiceContext>,
         LocalSessionManager,
     >,
 > {

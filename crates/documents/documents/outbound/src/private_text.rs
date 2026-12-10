@@ -5,7 +5,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use reqwest::{Client, StatusCode, Url, header};
 
-use crate::domain::{
+use documents_core::{
     models::DocumentError, pdf_read::PDF_MEDIA_TYPE, text::private::PdfTextExtractor,
 };
 
