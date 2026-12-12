@@ -128,7 +128,8 @@ owners and admins turn some remote flags on or off for the whole workspace.
 Only a `selfhost` build shows it; phones open it from the settings sheet.
 **Reset** returns a flag to the build's value, and a reload applies a change.
 
-Before rendering, `features/workspace-features/startup.ts` reads
+Before rendering and again after OTP verification, before publishing the
+signed-in session, `features/workspace-features/startup.ts` reads
 `GET /auth/workspace/features` (two-second limit) and sets `override` on the
 matching flags. Signed out, failed or slow, the `.env.selfhost` values stay.
 `useFeatureFlag` reads `override` once, so open windows keep their values

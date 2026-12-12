@@ -16,6 +16,7 @@
     "fast-xml-parser": "5.12.1",
     "imapflow": "2.12.2",
     "jose": "6.2.18",
+    "livekit-server-sdk": "2.20.2",
     "nodemailer": "10.6.1",
     "pg": "8.23.1",
     "short-uuid": "6.0.3"

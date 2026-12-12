@@ -168,6 +168,31 @@ test('offboarding invalidates a current session even when the Better Auth login 
   );
 });
 
+test('offboarding revokes personal keys and links even if a live call must be retried', async (t) => {
+  const { enrollPerson, db, authDb } = await workspace(t);
+  const owner = await enrollPerson('leaving@example.test');
+  const id = `macro|${owner.email}`;
+  const call = randomUUID();
+  await db.query('INSERT INTO "UserApiKey" VALUES ($1), ($2)', [id, 'other']);
+  await db.query(
+    `INSERT INTO call_meetings(user_id, channel_id) VALUES ($1, NULL), ($1, $2), ('other', NULL)`,
+    [id, randomUUID()],
+  );
+  await db.query(`INSERT INTO calls VALUES ($1, 'open')`, [call]);
+  await db.query(`INSERT INTO call_participants VALUES ($1, $2, NULL)`, [call, id]);
+  await assert.rejects(() => offboard(authDb, db, owner.subject, owner.email), /Retry/);
+  assert.deepEqual((await db.query('SELECT * FROM "UserApiKey"')).rows, [{ user_id: 'other' }]);
+  assert.deepEqual(
+    (await db.query('SELECT user_id, channel_id FROM call_meetings WHERE cancelled_at IS NOT NULL')).rows,
+    [{ user_id: id, channel_id: null }],
+  );
+  const removed = [];
+  await offboard(authDb, db, owner.subject, owner.email, async (room, user) => {
+    removed.push([room, user]);
+  });
+  assert.deepEqual(removed, [['open', id]]);
+});
+
 test('profile directory does not disclose unrelated, blocked, linked or unverified profiles', async (t) => {
   const { enrollPerson, db } = await workspace(t);
   const owner = await enrollPerson('directory-owner@example.test');

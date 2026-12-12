@@ -135,9 +135,12 @@ for the optional EU mailbox connection key and network policy.
 2. In the auth image run `node main.mjs enroll ROOT_UUID ADDRESS`. The member
    signs in at `/app/login` with an emailed code.
 3. To offboard, run `node main.mjs offboard ROOT_UUID ADDRESS` in an operator
-   job with `MACRO_OPERATOR_DATABASE_URL` (never on the Deployment). It blocks
-   the address in MacroDB, then deletes the login and sessions. It cannot end
-   a live call; disconnect that in LiveKit.
+   job with `MACRO_OPERATOR_DATABASE_URL` (never on the Deployment). Label the
+   pod `app: workspace-offboard` and supply `LIVEKIT_API_KEY` and
+   `LIVEKIT_API_SECRET` from `workspace-livekit-auth` for active calls. Provide
+   the job's DNS, database and mail access separately. The command blocks the
+   address before deleting sessions and API keys, cancelling personal meeting
+   links and removing the active participant. Retry a partial failure.
 
 ## Component index
 

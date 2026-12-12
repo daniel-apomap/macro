@@ -3,7 +3,7 @@ kind: NetworkPolicy
 metadata: {name: workspace-meeting-signaling}
 spec:
   podSelector:
-    matchExpressions: [{key: app, operator: In, values: [workspace-gateway, workspace-storage]}]
+    matchExpressions: [{key: app, operator: In, values: [workspace-gateway, workspace-storage, workspace-offboard]}]
   policyTypes: [Egress]
   egress:
     - to: [{podSelector: {matchLabels: {app: workspace-livekit}}}]
@@ -19,6 +19,7 @@ spec:
     - from:
         - podSelector: {matchLabels: {app: workspace-gateway}}
         - podSelector: {matchLabels: {app: workspace-storage}}
+        - podSelector: {matchLabels: {app: workspace-offboard}}
       ports: [{port: 7880, protocol: TCP}]
     - ports:
         - {port: 3478, protocol: UDP}

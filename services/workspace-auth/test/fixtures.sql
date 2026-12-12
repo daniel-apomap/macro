@@ -15,6 +15,10 @@ CREATE TABLE macro_user_email_verification (
 CREATE TABLE "RolesOnUsers" ("userId" text, "roleId" text, PRIMARY KEY("userId", "roleId"));
 CREATE TABLE "RolesOnPermissions" ("roleId" text, "permissionId" text, PRIMARY KEY("permissionId", "roleId"));
 CREATE TABLE "BlockedEmail" (email text PRIMARY KEY);
+CREATE TABLE "UserApiKey" (user_id text NOT NULL);
+CREATE TABLE calls (id uuid PRIMARY KEY, room_name text NOT NULL);
+CREATE TABLE call_participants (call_id uuid, user_id text, left_at timestamptz);
+CREATE TABLE call_meetings (user_id text, channel_id uuid, cancelled_at timestamptz);
 CREATE TABLE "Permission" (id text PRIMARY KEY, description text NOT NULL);
 CREATE TABLE macro_user_info (
   macro_user_id uuid PRIMARY KEY REFERENCES macro_user(id),

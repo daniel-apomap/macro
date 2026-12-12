@@ -69,15 +69,17 @@ try {
       const [, , , subject, email] = process.argv;
       if (!subject || !email)
         throw new Error(`Usage: ${mode} <Macro root UUID> <primary email>`);
-      const action = mode === 'offboard' ? offboard : enroll;
-      await action(authDb, macroDb, subject, email.trim().toLowerCase());
-      // Stop the offboarded employee's Mail now; the email service would
-      // also find the blocked address on its own.
-      if (mode === 'offboard')
+      const address = email.trim().toLowerCase();
+      if (mode === 'offboard') {
+        const { disconnectParticipant } = await import('./offboard-rtc.mjs');
+        await offboard(authDb, macroDb, subject, address, disconnectParticipant);
         await employeeMailDisconnect(
           process.env.WORKSPACE_EMAIL_SERVICE_URL,
           process.env.INTERNAL_API_KEY,
-        )?.(`macro|${email.trim().toLowerCase()}`);
+        )?.(`macro|${address}`);
+      } else {
+        await enroll(authDb, macroDb, subject, address);
+      }
       console.log(
         mode === 'offboard'
           ? 'Workspace sign-in removed'

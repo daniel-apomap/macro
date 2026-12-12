@@ -313,6 +313,12 @@ privileges before retrying. Do not designate an operator until provisioning
 passes.
 Never supply `MACRO_OPERATOR_DATABASE_URL` to the server. Keep the Better Auth
 migration and offboarding credentials in operator jobs.
+The [offboarding job](../../infra/k8s/self-host/README.md#members) needs
+`SELECT` on `calls` and `call_participants`, `SELECT` and `UPDATE (cancelled_at)`
+on `call_meetings`, and `SELECT` and `DELETE` on `"UserApiKey"`. The block is
+committed first. The command can be repeated after a database or LiveKit error.
+Only the job receives the room administration credentials. Team removal is
+not offboarding and does not invalidate all of a person's credentials.
 
 ## Not supported
 

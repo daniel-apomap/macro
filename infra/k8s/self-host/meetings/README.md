@@ -45,8 +45,10 @@ does not trust node-to-node traffic, enable CNI transport encryption.
 ## Guest access
 
 A standalone link admits **anyone who has it**, a guest can start its call,
-and links do not expire; offboarding a member does not revoke theirs, so
-revoke them in **Manage call links**. Revoking a link stops future admission
+and links do not expire. [Operator offboarding](../README.md#members)
+cancels the employee's standalone links and disconnects their current
+participant, not other guests. It cannot invalidate an already issued RTC
+token. Revoking a link in **Manage call links** stops future admission
 only. Guests get audio, video, screen sharing and the call's chat, nothing
 else. Only these DSS routes are public
 ([`storage/meeting-calls.conf`](storage/meeting-calls.conf)); the gateway
