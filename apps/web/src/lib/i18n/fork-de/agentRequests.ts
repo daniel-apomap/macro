@@ -1,6 +1,22 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  asksApproval: 'Bittet um Ihre Freigabe',
+  questionLabel: 'Frage des Agenten',
+  screenshotLabel: 'Nächste Aktion des Agenten',
+  approve: 'Freigeben',
+  approved: 'Freigegeben von {{name}} · {{when}}',
+  approvalForbidden: 'Nur die vom Agenten gefragten Personen können antworten',
+  approvalSettled:
+    'Diese Anfrage wurde bereits beantwortet oder ist abgelaufen.',
+  danger_payment: 'Zahlung',
+  danger_send_money: 'Sendet Geld',
+  danger_delete_data: 'Löscht Daten',
+  danger_irreversible_submit: 'Kann nicht rückgängig gemacht werden',
+  danger_share_secret: 'Gibt vertrauliche Informationen weiter',
+  danger_post_publicly: 'Veröffentlicht einen Beitrag',
+  danger_accept_terms: 'Akzeptiert Bedingungen',
+  danger_contact_outsider: 'Schreibt einer Person außerhalb des Teams',
   cardLabel: '{{agent}}: {{request}}',
   needs_login: 'Benötigt eine Anmeldung',
   needs_login_for: 'Benötigt eine Anmeldung für {{host}}',

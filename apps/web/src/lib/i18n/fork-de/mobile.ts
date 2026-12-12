@@ -1,6 +1,10 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  newContact: 'Neuer Kontakt',
+  newNote: 'Neue Notiz',
+  newCall: 'Neuer Anruf',
+  entry: 'Eintrag',
   addExistingTasks: 'Vorhandene Aufgaben hinzufügen',
   addTasks: 'Aufgaben hinzufügen',
   searchTasks: 'Aufgaben suchen…',

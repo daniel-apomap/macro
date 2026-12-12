@@ -1,6 +1,39 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  defaultGroup: 'Standardeinstellungen',
+  defaultInviteChat: 'Für jeden neuen Chat verwenden?',
+  defaultInviteCode: 'Für jede neue Programmiersitzung verwenden?',
+  setAsDefault: 'Als Standard festlegen',
+  yourDefault: 'Ihr Standard',
+  changeDefault: 'Ändern',
+  defaultIs: 'Standard: {{name}}',
+  useDefault: 'Standard verwenden',
+  upgrade: 'Tarif wechseln',
+  defaultUpdated: 'Standard aktualisiert',
+  defaultUpdateFailed: 'Standard konnte nicht aktualisiert werden',
+  undo: 'Rückgängig',
+  defaultAgentMissing: 'Ihr Standardagent ist nicht mehr verfügbar.',
+  defaultAgentUnavailable:
+    'Ihr Standardagent {{agent}} kann derzeit nicht starten.',
+  defaultModelNeedsPlan:
+    'Für Ihr Standardmodell {{model}} ist ein kostenpflichtiger Tarif erforderlich.',
+  defaultModelRetired: 'Ihr Standardmodell {{model}} ist nicht mehr verfügbar.',
+  defaultsTitle: 'Standardeinstellungen',
+  defaultsDescription:
+    'Wählen Sie das Modell oder den Agenten für neue Unterhaltungen. Für einzelne Unterhaltungen können Sie die Auswahl im Eingabefeld ändern.',
+  defaultsChat: 'Chat',
+  defaultsCode: 'Code',
+  defaultsRunsOn: 'Läuft auf {{runtime}}',
+  defaultsNotSetChat:
+    'Nicht festgelegt: Neue Chats starten mit dem zuletzt verwendeten Agenten und Modell.',
+  defaultsNotSetCode:
+    'Nicht festgelegt: Neue Programmiersitzungen starten mit dem zuletzt verwendeten Agenten.',
+  defaultsReset: 'Zurücksetzen',
+  defaultsPickerChat: 'Standardmodell oder Agent für Chats',
+  defaultsPickerCode: 'Standardmodell oder Agent für Code',
+  loadingModels: 'Modelle werden geladen',
+  modelsUnavailable: 'Modelle konnten nicht geladen werden',
   thinking: 'Nachdenken',
   thinkingUnavailable: 'Für dieses Modell nicht verfügbar',
   shortUsageFast: '2×',

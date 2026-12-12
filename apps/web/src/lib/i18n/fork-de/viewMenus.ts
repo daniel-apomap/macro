@@ -1,6 +1,7 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  subtasksOf: 'Unteraufgaben von {{name}}',
   newTag: 'Neuer Tag',
   noTagsYet: 'Noch keine Tags',
   addTask: 'Aufgabe hinzufügen',

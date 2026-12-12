@@ -1,6 +1,13 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  renameTitle: '{{name}} umbenennen',
+  nameTooLong: 'Der Name darf höchstens {{max}} Zeichen lang sein.',
+  changeRole: 'Rolle ändern',
+  changeRoleTitle: 'Rolle von {{name}} ändern',
+  roleTooLong: 'Die Rolle darf höchstens {{max}} Zeichen lang sein.',
+  save: 'Speichern',
+  saving: 'Wird gespeichert…',
   label: 'Details zu {{name}}',
   show: 'Details zum Teammitglied anzeigen',
   hide: 'Details zum Teammitglied ausblenden',

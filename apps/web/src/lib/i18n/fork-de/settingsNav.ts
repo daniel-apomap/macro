@@ -1,6 +1,9 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  tabTasks: 'Aufgaben',
+  teamMembers: 'Teammitglieder',
+  teamUnavailable: 'Dieses Team ist für Ihr Konto nicht mehr verfügbar.',
   tabFeatures: 'Funktionen',
   tabAiModels: 'KI-Modelle',
   tabAccountManagers: 'Account-Manager',

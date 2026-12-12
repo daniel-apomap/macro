@@ -1,6 +1,19 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  logoUpdated: 'Firmenlogo aktualisiert',
+  changeLogo: 'Firmenlogo ändern',
+  uploadLogo: 'Logo hochladen',
+  replaceLogo: 'Logo ersetzen',
+  resetLogo: 'Auf automatisch zurücksetzen',
+  logoFailed:
+    'Firmenlogo konnte nicht aktualisiert werden. Versuchen Sie es erneut.',
+  logoFormat:
+    'Wählen Sie ein PNG-, JPG-, WebP- oder GIF-Bild mit höchstens 2 MiB',
+  teamVisibility: 'Team',
+  emailBlocked: 'E-Mail blockiert',
+  sharedWithAdmins:
+    'Teamadministratoren und Inhaber können archivierte Einträge öffnen',
   emailTeam: 'E-Mail an das Team',
   email: 'E-Mail',
   addTask: 'Aufgabe hinzufügen',

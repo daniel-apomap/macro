@@ -1,6 +1,8 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  insertLink: 'Link einfügen',
+  removeLink: 'Link entfernen',
   collapseSection: 'Abschnitt einklappen',
   expandSection: 'Abschnitt ausklappen',
   missingItem: 'Fehlendes Element',

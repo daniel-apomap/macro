@@ -1,5 +1,6 @@
 import type { PartialDictionary } from '../dictionary';
 import accountManager from './accountManager';
+import agentAssignee from './agentAssignee';
 import agentAutoArchive from './agentAutoArchive';
 import agentCards from './agentCards';
 import agentControls from './agentControls';
@@ -10,6 +11,7 @@ import agentRequests from './agentRequests';
 import agentScreen from './agentScreen';
 import agentSetup from './agentSetup';
 import agentWork from './agentWork';
+import aiToolRows from './aiToolRows';
 import aiUsage from './aiUsage';
 import appearance from './appearance';
 import calendar from './calendar';
@@ -22,15 +24,19 @@ import commandMenu from './commandMenu';
 import commands from './commands';
 import common from './common';
 import computers from './computers';
+import connectorCallback from './connectorCallback';
+import connectorRemoval from './connectorRemoval';
 import create from './create';
 import crm from './crm';
 import crmRecord from './crmRecord';
 import databaseAnswers from './databaseAnswers';
 import databaseEditor from './databaseEditor';
 import dictation from './dictation';
+import documentLoading from './documentLoading';
 import docxEditor from './docxEditor';
 import drive from './drive';
 import editorControls from './editorControls';
+import emailAccounts from './emailAccounts';
 import emailConnect from './emailConnect';
 import emailEmpty from './emailEmpty';
 import emailThread from './emailThread';
@@ -52,6 +58,7 @@ import passwords from './passwords';
 import pdfEditor from './pdfEditor';
 import planRaise from './planRaise';
 import promptBlock from './promptBlock';
+import prPage from './prPage';
 import routineDrafts from './routineDrafts';
 import routineFilters from './routineFilters';
 import routineMenu from './routineMenu';
@@ -76,6 +83,7 @@ import settingsNav from './settingsNav';
 import settingsNotifications from './settingsNotifications';
 import settingsShortcuts from './settingsShortcuts';
 import settingsTags from './settingsTags';
+import settingsTasks from './settingsTasks';
 import slidePanels from './slidePanels';
 import slideRibbon from './slideRibbon';
 import slidesEditor from './slidesEditor';
@@ -107,6 +115,7 @@ import workspaceTasks from './workspaceTasks';
 /** Only entries not yet present in the upstream German dictionary belong here. */
 export const germanSupplement: PartialDictionary = {
   accountManager,
+  agentAssignee,
   agentAutoArchive,
   agentCards,
   agentControls,
@@ -117,6 +126,7 @@ export const germanSupplement: PartialDictionary = {
   agentScreen,
   agentSetup,
   agentWork,
+  aiToolRows,
   aiUsage,
   appearance,
   calendar,
@@ -129,15 +139,19 @@ export const germanSupplement: PartialDictionary = {
   commands,
   common,
   computers,
+  connectorCallback,
+  connectorRemoval,
   create,
   crm,
   crmRecord,
   databaseAnswers,
   databaseEditor,
   dictation,
+  documentLoading,
   docxEditor,
   drive,
   editorControls,
+  emailAccounts,
   emailConnect,
   emailEmpty,
   emailThread,
@@ -159,6 +173,7 @@ export const germanSupplement: PartialDictionary = {
   pdfEditor,
   planRaise,
   promptBlock,
+  prPage,
   routineDrafts,
   routineFilters,
   routineMenu,
@@ -183,6 +198,7 @@ export const germanSupplement: PartialDictionary = {
   settingsNotifications,
   settingsShortcuts,
   settingsTags,
+  settingsTasks,
   slidePanels,
   slideRibbon,
   slidesEditor,

@@ -1,6 +1,18 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  presentationLabel: 'PowerPoint',
+  presentationDescription: 'PowerPoint-Präsentation erstellen',
+  presentationHint: 'Folien hier bearbeiten und als .pptx speichern',
+  presentationDefaultName: 'Unbenannte Präsentation',
+  couldNotCreatePresentation: 'Präsentation konnte nicht erstellt werden',
+  presentationTagline: 'PowerPoint-Folien',
+  presentationDetails:
+    'Erstellen Sie Folien mit Text, Bildern, Diagrammen und Tabellen.\nLaden Sie die Präsentation als PowerPoint-Datei herunter.',
+  presentationExample1: 'Unternehmenspräsentation',
+  presentationExample2: 'Quartalsrückblick',
+  presentationExample3: 'Unterrichtseinheit',
+  addSubtask: 'Unteraufgabe hinzufügen',
   couldNotCreateDocument: 'Das Dokument konnte nicht erstellt werden',
   couldNotCreateSnippet: 'Der Textbaustein konnte nicht erstellt werden',
   couldNotCreateCanvas: 'Die Canvas konnte nicht erstellt werden',

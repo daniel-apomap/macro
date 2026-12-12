@@ -1,6 +1,66 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  kindProject: 'Projekt',
+  newProject: 'Neues Projekt',
+  newProjectDescription:
+    'Aufgaben, Dokumente und Unterordner gemeinsam verwalten',
+  folderSearchResults: 'Gefundene Ordner',
+  folderSearchEmptyTitle: 'Keine passenden Ordner',
+  folderSearchEmptyDescription: 'Keine Ordner für „{{query}}“ gefunden',
+  folderSearchRowTooltip: '{{name}} · {{location}}',
+  folderSearchNoFoldersTitle: 'Noch keine Ordner',
+  folderSearchNoFoldersDescription:
+    'Hier erscheinen Ordner, die Sie erstellen oder die andere für Sie freigeben.',
+  filterTypeProject: 'Projekt',
+  openInProjects: 'In „Projekte“ öffnen',
+  openInDrive: 'In der Ablage öffnen',
+  projectModeLabel: 'Projektansicht',
+  projectModeFiles: 'Dateien',
+  projectModeTasks: 'Aufgaben',
+  projectModeOverview: 'Übersicht',
+  projectInlineLoadFailed: 'Projekt konnte nicht geladen werden.',
+  deleteProject: 'Projekt löschen…',
+  deleteProjectConfirmTitle: 'Projekt löschen?',
+  deleteProjectConfirmDescription:
+    'Das Projekt wird gelöscht. Seine Aufgaben bleiben im Arbeitsbereich. Dateien und Unterordner werden in den übergeordneten Ordner verschoben.',
+  toastProjectDeleted: 'Projekt gelöscht',
+  toastProjectDeleteFailed: 'Projekt konnte nicht gelöscht werden',
+  projectLocation: 'Speicherort',
+  moveProjectToFolder: 'In Ordner verschieben…',
+  projectDriveRoot: 'Meine Ablage',
+  projectFilesEmptyTitle: 'Noch keine Dateien in diesem Projekt',
+  projectFilesEmptyDescription:
+    'Erstellen Sie ein Dokument oder einen Unterordner oder ziehen Sie Dateien hierher, um sie zum Projekt hinzuzufügen.',
+  projectFilesLoading: 'Projektdateien werden geladen…',
+  accessInheritanceTitle: 'Übergeordnete Berechtigungen',
+  accessInheritingFrom: 'Berechtigungen von „{{parent}}“ übernommen',
+  accessInheritingGeneric: 'Berechtigungen vom Ordner übernommen',
+  accessInheritingEffectFrom:
+    'Zusätzlich zu den eigenen Freigaben gelten die Berechtigungen von „{{parent}}“.',
+  accessInheritingEffectGeneric:
+    'Zusätzlich zu den eigenen Freigaben gelten die Berechtigungen des Ordners.',
+  accessCustomTitle: 'Eigene Berechtigungen',
+  accessCustomEffectFrom:
+    'Nur die eigenen Freigaben gelten. Berechtigungen von „{{parent}}“ werden nicht übernommen.',
+  accessCustomEffect: 'Nur die eigenen Freigaben dieses Elements gelten.',
+  accessStopHintFrom:
+    'Die von „{{parent}}“ übernommenen Berechtigungen entfallen. Eigene Freigaben bleiben erhalten.',
+  accessStopHintGeneric:
+    'Die vom Ordner übernommenen Berechtigungen entfallen. Eigene Freigaben bleiben erhalten.',
+  accessRestoreHintFrom:
+    'Alle mit Zugriff auf „{{parent}}“ erhalten wieder Zugriff auf dieses Element.',
+  accessRestoreHintGeneric:
+    'Dieses Element übernimmt wieder die Berechtigungen aller Ordner, in denen es liegt.',
+  accessOwnerOnly: 'Nur der Inhaber kann dies ändern.',
+  accessStopButton: 'Vererbung beenden',
+  accessRestoreButton: 'Vererbung wiederherstellen',
+  accessRestoredToast: 'Vererbung wiederhergestellt',
+  toastAccessInheritanceFailed:
+    'Vererbung der Berechtigungen konnte nicht geändert werden',
+  loadingFile: 'Datei wird geladen',
+  loadingFolders: 'Ordner werden geladen',
+  loadingTags: 'Tags werden geladen',
   myDrive: 'Meine Ablage',
   recent: 'Zuletzt verwendet',
   sharedWithMe: 'Mit mir geteilt',

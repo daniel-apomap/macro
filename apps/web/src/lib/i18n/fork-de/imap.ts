@@ -1,6 +1,16 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  incomingShort: 'Posteingang',
+  outgoingShort: 'Postausgang',
+  yourName: 'Ihr Name',
+  yourNameHint: 'Für Empfänger sichtbar',
+  addressHint:
+    'Geben Sie die Adresse des zu verbindenden Postfachs ein. Macro ermittelt die Mailserver.',
+  mailServers: 'Mailserver',
+  continue: 'Weiter',
+  senderName: 'Absendername',
+  senderNamePlaceholder: 'Ihr Name',
   mailboxSettings: 'Postfacheinstellungen',
   mailboxSettingsFor: 'Postfacheinstellungen für {{email}}',
   serversSummary: 'Eingehend {{incoming}} · Ausgehend {{outgoing}}',

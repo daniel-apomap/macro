@@ -1,6 +1,7 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  'project-files': 'Dateien',
   tablist: 'Tabs',
   newTab: 'Neuer Tab',
   closeTab: 'Tab schließen',

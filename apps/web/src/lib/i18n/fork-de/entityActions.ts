@@ -1,6 +1,45 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  taskBlocked: 'Blockiert',
+  taskStatusNotStarted: 'Nicht begonnen',
+  taskStatusInProgress: 'In Bearbeitung',
+  taskStatusInReview: 'In Prüfung',
+  taskStatusCompleted: 'Abgeschlossen',
+  taskStatusCanceled: 'Abgebrochen',
+  taskStatusIconLabel: 'Aufgabe: {{status}}',
+  taskBlockedStatusIconLabel: 'Aufgabe: {{status}}, {{blocked}}',
+  taskBlockedCompletion: 'Aufgabe ist blockiert',
+  taskBlockedBy: 'Blockiert durch',
+  taskBlocking: 'Blockiert folgende Aufgaben',
+  taskDependencyEditDeniedError:
+    'Sie benötigen Bearbeitungsrechte für „{{name}}“, um diese Abhängigkeit zu ändern.',
+  taskDependencyAccessDeniedError:
+    'Sie müssen die blockierte Aufgabe bearbeiten und die blockierende Aufgabe ansehen dürfen.',
+  taskDependencyCycleError:
+    'Diese Aufgaben blockieren sich bereits gegenseitig',
+  taskDependencySelfError: 'Eine Aufgabe kann sich nicht selbst blockieren.',
+  taskDependenciesGallery: 'Aufgabenabhängigkeiten',
+  taskDependencyCount: {
+    one: '{{count}} Aufgabe',
+    other: '{{count}} Aufgaben',
+  },
+  taskRemoveBlocker: 'Blockierende Aufgabe entfernen',
+  taskSearchBlockers: 'Blockiert durch…',
+  taskSearchDependents: 'Blockiert folgende Aufgaben…',
+  taskAddDependency: 'Hinzufügen',
+  taskLoading: 'Aufgabe wird geladen…',
+  taskUnavailable: 'Aufgabe nicht verfügbar',
+  taskUntitled: 'Unbenannte Aufgabe',
+  taskDependenciesFailed: 'Aufgabenabhängigkeiten konnten nicht geladen werden',
+  taskDependencyLoadFailed: 'Laden fehlgeschlagen',
+  taskBlockedByLoadFailedTooltip:
+    'Blockierende Aufgaben konnten nicht geladen werden. Klicken Sie hier, um es erneut zu versuchen.',
+  taskBlockingLoadFailedTooltip:
+    'Blockierte Aufgaben konnten nicht geladen werden. Klicken Sie hier, um es erneut zu versuchen.',
+  taskDependencyRetry: 'Erneut versuchen',
+  taskOpenBlocker: 'Blockierende Aufgabe öffnen',
+  taskViewBlockers: 'Blockierende Aufgaben anzeigen',
   notSpam: 'Kein Spam',
   restoreEmail: 'Wiederherstellen',
   toastEmailRestoreRequested: 'Wiederherstellung angefordert',

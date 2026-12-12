@@ -1,6 +1,8 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  dialogTitle: 'KI-Nutzung',
+  dialogUsed: '{{percent}} % des Monatskontingents verbraucht',
   meterLabel: 'KI-Nutzung: {{percent}} % dieses Monats verbraucht',
   meterResets: 'Wird am {{date}} zurückgesetzt',
   meterOut: 'Kein KI-Guthaben mehr',

@@ -1,6 +1,26 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  addSidebarTask: 'Aufgabe hinzufügen',
+  searchSidebarTasks: 'Aufgaben suchen',
+  removeSidebarTask: '„{{title}}“ aus der Liste entfernen',
+  noSidebarTasks: 'Keine Aufgaben in dieser Liste',
+  noSidebarTaskMatches: 'Keine passenden Aufgaben',
+  loadingTeamTimeOff: 'Abwesenheiten im Team werden geladen',
+  customReminderAmount: 'Zeit vor dem Termin',
+  customReminderUnit: 'Zeiteinheit der Erinnerung',
+  reopen: 'Wieder öffnen',
+  reminderUnitMinutes: 'Minuten',
+  reminderUnitHours: 'Stunden',
+  reminderUnitDays: 'Tage',
+  googleMeet: 'Google Meet',
+  microsoftTeams: 'Microsoft Teams',
+  timeLockCancelled: 'Abgesagte Termine können nicht verschoben werden',
+  timeLockReadOnly: 'Dieser Kalender ist schreibgeschützt',
+  timeLockOrganizerOnly: 'Nur der Organisator kann diesen Termin verschieben',
+  timeLockRepeating: 'Serientermine lassen sich nicht durch Ziehen verschieben',
+  timeLockOpenEvent: 'Öffnen Sie den Termin, um die Uhrzeit zu ändern',
+  attendeeNeedsAction: 'Antwort ausstehend',
   openDayView: 'Tagesansicht öffnen',
   recurrenceScopeReason:
     'Die Wiederholungsregel gilt für alle Termine. Wählen Sie „Alle Termine“, um sie zu ändern.',

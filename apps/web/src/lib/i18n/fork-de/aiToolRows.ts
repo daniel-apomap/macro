@@ -1,0 +1,36 @@
+import type { PartialDictionary } from '../dictionary';
+
+export default {
+  readPresentation: 'Präsentation lesen',
+  editPresentation: 'Präsentation bearbeiten',
+  createPresentation: 'Präsentation erstellen',
+  createdPresentation: 'Präsentation erstellt',
+  slides: { one: '{{count}} Folie', other: '{{count}} Folien' },
+  changesSaved: {
+    one: '{{count}} Änderung gespeichert',
+    other: '{{count}} Änderungen gespeichert',
+  },
+  copied: 'Kopiert',
+  renderPresentation: 'Präsentation ansehen',
+  renderedPresentation: 'Präsentation angesehen',
+  shownSlides: { one: 'Folie {{slides}}', other: 'Folien {{slides}}' },
+  noSlidesShown: 'Keine Folien angezeigt',
+  slidesNotLoaded: '{{slides}} konnten nicht geladen werden.',
+  read: 'Lesen',
+  readCanvas: 'Canvas lesen',
+  renderCanvas: 'Canvas anzeigen',
+  renderedCanvas: 'Canvas angezeigt',
+  editCanvas: 'Canvas bearbeiten',
+  canvasSnapshot: 'Canvas-Momentaufnahme',
+  canvasSize: '{{width}} × {{height}}',
+  operations: { one: '{{count}} Vorgang', other: '{{count}} Vorgänge' },
+  readDesign: 'Design lesen',
+  pages: { one: '{{count}} Seite', other: '{{count}} Seiten' },
+  readPhotoshopDocument: 'Photoshop-Dokument lesen',
+  layers: { one: '{{count}} Ebene', other: '{{count}} Ebenen' },
+  readIllustratorDocument: 'Illustrator-Dokument lesen',
+  artboards: {
+    one: '{{count}} Zeichenfläche',
+    other: '{{count}} Zeichenflächen',
+  },
+} satisfies NonNullable<PartialDictionary['aiToolRows']>;

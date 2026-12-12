@@ -1,6 +1,28 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  policyModeCurrent: 'Aktuell',
+  phone: 'Telefon',
+  addPhone: 'Telefonnummer hinzufügen',
+  editPhone: 'Telefonnummer bearbeiten',
+  removePhone: 'Telefonnummer entfernen',
+  savePhone: 'Speichern',
+  callPhone: '{{number}} anrufen',
+  phonePlaceholder: 'Telefonnummer',
+  phoneInvalid: 'Geben Sie eine gültige Telefonnummer ein.',
+  phoneChanged:
+    'Die Nummer hat sich geändert. Schließen Sie den Editor und versuchen Sie es erneut.',
+  phoneCountry: 'Landesvorwahl',
+  phoneCountryValue: 'Landesvorwahl: {{country}} ({{code}})',
+  searchCountries: 'Länder oder Vorwahlen suchen',
+  noMatchingCountries: 'Keine Länder für „{{query}}“ gefunden',
+  privacyArchivedCompanyDomainsNote:
+    'Stellen Sie eine archivierte Firma wieder her, um ihre Domain zu entfernen.',
+  legacyCompanyDealFieldsNote: {
+    one: 'Deals gehören jetzt zu Pipeline-Einträgen. Dieser Wert ist schreibgeschützt.',
+    other:
+      'Deals gehören jetzt zu Pipeline-Einträgen. Diese Werte sind schreibgeschützt.',
+  },
   stagesTitle: 'Standardphasen für neue Pipelines',
   stagesDescription:
     'Neue Pipelines beginnen mit diesen Phasen. Änderungen wirken sich auf keine bestehende Pipeline aus; die Phasen einer Pipeline bearbeiten Sie über ihr Feld „Phase“.',

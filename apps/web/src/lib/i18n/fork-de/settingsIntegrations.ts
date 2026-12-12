@@ -1,4 +1,8 @@
 export default {
+  pipedreamOutage:
+    'Derzeit liegt eine Störung beim Anbieter für externe KI-Verbindungen (MCP) vor.',
+  pipedreamConnectFailed:
+    'Diese Integration ist nicht verfügbar, bis die Störung beim externen Anbieter behoben ist.',
   connectFailed: '{{app}} konnte nicht verbunden werden',
   toolsUnavailable: 'Agenten-Tools konnten nicht geladen werden.',
   loading: 'Integrationen werden geladen…',
