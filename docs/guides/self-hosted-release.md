@@ -55,6 +55,12 @@ after a login database failure before promoting the new employee flow.
   with `infra/k8s/self-host/web/Dockerfile`, keeping the Dockerfile outside
   the context. Call background assets come from the locked LiveKit
   dependency and `vendor/mediapipe-selfie-segmenter/`; no CDN is needed.
+- **Company web pilot:** after `just build-wasm`, replace the generic bundle
+  command with the [pilot check](../../infra/k8s/self-host/upgrade/README.md#3-check-the-pilot)
+  using `--render` and `--bundle` from the repository root. This sets managed
+  mail, CalDAV, draft replies, routine events, templates and suggestions, and
+  session notification preferences for the matched installation. Never retag
+  an earlier build as a later source revision.
 - **Transcription**: `git -c core.autocrlf=false archive HEAD:services/transcription_service | docker build --build-arg TRANSCRIPTION_REQUIREMENTS=requirements-selfhost.txt -t workspace-call-transcriber:<sha> -`.
 
 ## Publish

@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Check a pinned pilot release. Optionally bundle the web app for its rendered overlay."""
+import argparse
+import os
+import subprocess
+from pathlib import Path
+
+import yaml
+
+from check_network import missing_paths
+from preflight import git, revision
+
+
+CHECKS = Path(__file__).resolve().parent
+ROOT = CHECKS.parents[3]
+
+
+def pilot_flags(objects):
+    """Derive optional web switches from the actual pilot pods, not hosted defaults."""
+    deployments = {doc["metadata"]["name"]: doc["spec"]["template"]["spec"]["containers"]
+                   for doc in objects if doc and doc["kind"] == "Deployment"}
+    required = {"workspace-auth", "workspace-storage", "workspace-agents", "workspace-email",
+                "workspace-email-workers", "workspace-static-files", "workspace-calendar",
+                "workspace-notification", "workspace-documents", "workspace-gateway"}
+    missing = required - deployments.keys()
+    if missing:
+        raise SystemExit("Missing pilot deployments: " + ", ".join(sorted(missing)))
+    errors = list(missing_paths(objects, drafts=True))
+    for app, container, name, value in [
+        ("workspace-agents", "harness", "MODEL_PROVIDERS", "mistral"),
+        ("workspace-email", "api", "WORKSPACE_DRAFT_REPLY", "true"),
+        ("workspace-email", "api", "OVERRIDE_AGENT_HARNESS_SERVICE_URL",
+         "http://workspace-agents:8101/agent-harness"),
+        ("workspace-agents", "harness", "EMAIL_QUEUE_BACKEND", "postgres"),
+    ]:
+        env = [e.get("value") for c in deployments[app] if c["name"] == container
+               for e in c.get("env", []) if e["name"] == name]
+        if env != [value]:
+            errors.append(f"{app}/{container} needs {name}={value}")
+    if errors:
+        raise SystemExit("\n".join(errors))
+    return {
+        "VITE_ENABLE_SELF_HOST_MAIL": "true",
+        "VITE_ENABLE_SELFHOST_CALENDAR": "true",
+        "VITE_ENABLE_EMAIL_DRAFT_REPLY": "true",
+        "VITE_ENABLE_EVENT_ROUTINES": "true",
+        "VITE_ENABLE_ROUTINE_STARTER_TEMPLATES": "true",
+        "VITE_ENABLE_ROUTINE_SUGGESTIONS": "true",
+        "VITE_ENABLE_AGENT_SESSION_NOTIFICATION_SETTINGS": "true",
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--release", required=True, help="deployed fork SHA")
+    parser.add_argument("--upstream", required=True, help="pinned main SHA")
+    parser.add_argument("--render", type=Path, help="kubectl kustomize output for this candidate")
+    parser.add_argument("--bundle", action="store_true", help="build for this render after checks")
+    args = parser.parse_args()
+    if args.bundle and not args.render:
+        parser.error("--bundle requires --render")
+    if git("status", "--porcelain"):
+        raise SystemExit("Commit changes first. Checks run on the pinned candidate.")
+    release, upstream, candidate = map(revision, (args.release, args.upstream, "HEAD"))
+
+    def run(*cmd):
+        subprocess.run(cmd, check=True, cwd=ROOT)
+
+    run("python3", CHECKS / "preflight.py", upstream, "--release", release, "--candidate", candidate)
+    run("python3", CHECKS.parent / "web/selfhost-flags.py", "--check")
+    run("python3", CHECKS / "check_translations.py", release, candidate)
+    run("python3", CHECKS / "check_network.py", "--candidate", candidate, "--drafts")
+    run("python3", CHECKS / "rehearse.py", release, candidate, "--task-writers",
+        "--seed", CHECKS / "seed.sql", "--probe", CHECKS / "probe.sql")
+    if not args.render:
+        print("Source checks passed. No installation overlay was supplied.")
+        return
+    flags = pilot_flags(list(yaml.safe_load_all(args.render.read_text())))
+    print(f"Pilot source {candidate}, upstream {upstream}")
+    for key, value in flags.items():
+        print(f"{key}={value}")
+    if args.bundle:
+        if revision("HEAD") != candidate or git("status", "--porcelain"):
+            raise SystemExit("Checkout changed during qualification.")
+        subprocess.run(["just", "bundle", "selfhost"], cwd=ROOT / "apps/web",
+                       env={**os.environ, **flags}, check=True)
+
+
+if __name__ == "__main__":
+    main()

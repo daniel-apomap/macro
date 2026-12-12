@@ -6,11 +6,26 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from check_network import permits
+
 CHECK = Path(__file__).with_name("preflight.py").resolve()
 SYNC = CHECK.with_name("sync-upstream.sh")
 
 
 class UpgradeCheck(unittest.TestCase):
+    def test_network_checks_both_peers_and_the_transport(self):
+        rule = {"to": [{"podSelector": {"matchLabels": {"app": "storage"}}}],
+                "ports": [{"port": 8080}]}
+        policies = [{"podSelector": {"matchExpressions": [
+            {"key": "app", "operator": "In", "values": ["email", "workers"]},
+        ]}, "egress": [rule]}]
+        self.assertTrue(permits(policies, "egress", "workers", "storage", 8080))
+        self.assertFalse(permits(policies, "egress", "gateway", "storage", 8080))
+        self.assertFalse(permits(policies, "egress", "workers", "static-files", 8080))
+        self.assertFalse(permits(policies, "ingress", "storage", "workers", 8080))
+        rule["ports"][0]["protocol"] = "UDP"
+        self.assertFalse(permits(policies, "egress", "workers", "storage", 8080))
+
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.repo, text=True).strip()
 

@@ -62,6 +62,10 @@ if ! git merge --no-ff --no-edit -m "chore(selfhost): merge upstream main into t
 fi
 
 python3 "$checks/preflight.py" "$target" --release "$release" --candidate HEAD
+if ! git diff --quiet "$release" HEAD -- apps/web; then
+  python3 infra/k8s/self-host/web/selfhost-flags.py --check
+  python3 "$checks/check_translations.py" "$release" HEAD
+fi
 
 # CalDAV is a third calendar provider. Upstream SQL that lists only the two
 # hosted providers silently skips CalDAV calendars; review each new hit and

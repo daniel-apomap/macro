@@ -35,9 +35,10 @@ fork point, fetch the missing history; never use `--allow-unrelated-histories`.
 commits, deepens a shallow clone until the fork point is found, and merges
 upstream into a new `sync/upstream-<date>-<sha>` branch, running the preflight
 before and after. It stops on conflicts and never pushes or deploys.
-`.github/workflows/selfhost-upstream-sync.yml` runs it on weekday mornings and
-opens a pull request for a clean merge; it is active only when
-`fully-self-hosted-macro` is the fork's default branch and Actions are enabled.
+Use this manually in the pilot. Actions stay disabled. Fetch only the
+release branch and upstream `main`; neither deleting branches nor removing
+upstream workflows is necessary. A merge touching the web app checks flag
+declarations and compares the German catalog with the release using Bun.
 
 To merge by hand, merge the **pinned** target into a branch at the fork tip
 (never rebase the deployment branch) and rerun the preflight with
@@ -52,7 +53,32 @@ duplicates and modified or deleted history. If a shipped fork migration
 collides with upstream, stop and plan a reviewed reconciliation; never
 renumber released history or edit `_sqlx_migrations`.
 
-## 3. Rehearse the migrations
+## 3. Check the pilot
+
+Use the same command after automatic or manual conflict resolution, from a
+clean checkout of the reviewed integration commit. Requires Python 3.11,
+PyYAML, Bun and the database tools below. Only run it on trusted code: the
+translation checker runs the two revisions' catalog scripts.
+
+```sh
+python3 infra/k8s/self-host/upgrade/pilot.py --release "$RELEASE" --upstream "$TARGET"
+```
+
+This also checks both directions of the mail network policies, applies the
+actual candidate grants to non-owner login roles in disposable PostgreSQL
+and fires the deferred task catalog trigger for each. The baseline regression
+pair is `f854aa2396f` (missing mail paths and task grants) and `4fac2fdd939`
+(both present). Run `check_network.py --candidate SHA` and `rehearse.py`
+with `--task-writers` to isolate them. The newer draft writer needs the
+additional `agents/mail` policies, checked with `--drafts`.
+
+Pass `--render /path/to/render.yaml` for the effective Kustomize output
+and `--bundle` to run `just bundle selfhost` with the pilot switches after
+the dependencies and WASM are built. The policy checker requires explicit
+same-namespace app selectors and TCP ports. It does not simulate the CNI,
+DNS, Cilium policies, service endpoint readiness or the live database ACLs.
+
+## 4. Rehearse the migrations separately
 
 ```sh
 CHECKS=infra/k8s/self-host/upgrade

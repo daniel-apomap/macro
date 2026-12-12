@@ -23,7 +23,60 @@ def export_migrations(commit, directory):
                     (directory / entry.name).write_bytes(tar.extractfile(entry).read())
 
 
-def rehearse(old, new, seed, probe):
+def check_task_writers(run, commit):
+    """Use the candidate's actual grant scripts, not the operator's privileges."""
+    grants = {
+        "storage": "storage-api/route-all/release-grants.sql",
+        "agents": "agents/grants.sql",
+        "email": "mail/grants.sql",
+        "documents": "web/documents-grants.sql",
+    }
+
+    def psql(sql, role="operator"):
+        return run(["psql", "-XqAt", "-U", role, "-v", "ON_ERROR_STOP=1"],
+                   database="upgrade", sql=sql, quiet=True)
+
+    # Emulate an existing installation, not an owner or a fresh bootstrap
+    # which already has all the tables. New trigger dependencies are closed.
+    revoke = git("show", f"{commit}:infra/k8s/self-host/upgrade/revoke-public-defaults.sql")
+    failures = []
+    for service, path in grants.items():
+        role = f"check_{service}"
+        psql(f"CREATE ROLE {role} LOGIN NOINHERIT;")
+        if service != "documents":
+            psql(f"""
+                GRANT USAGE ON SCHEMA public TO {role};
+                GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {role};
+                REVOKE ALL ON _sqlx_migrations, task_catalog_bindings,
+                    task_catalog_binding_backfill, task_dependency_edges FROM {role};
+            """)
+        script = git("show", f"{commit}:infra/k8s/self-host/{path}")
+        script = script.replace(r"\ir ../upgrade/revoke-public-defaults.sql", revoke)
+        psql(f"\\set owner_role operator\n\\set {service}_role {role}\n{script}\n")
+        try:
+            binding = psql("""
+                BEGIN;
+                SELECT document_id FROM task_catalog_bindings LIMIT 0;
+                SELECT singleton FROM task_catalog_binding_backfill LIMIT 0;
+                SELECT * FROM task_dependency_edges LIMIT 0;
+                SELECT prevent_completing_blocked_tasks FROM team LIMIT 0;
+                INSERT INTO document_sub_type (document_id, sub_type)
+                VALUES ('d0000000-0000-0000-0000-000000000001', 'task');
+                SET CONSTRAINTS capture_task_catalog_binding_at_commit IMMEDIATE;
+                SELECT count(*) FROM task_catalog_bindings
+                WHERE document_id = 'd0000000-0000-0000-0000-000000000001';
+                ROLLBACK;
+            """, role)
+            if binding.strip() != "1":
+                failures.append(f"{service}: creating a task did not bind its catalog")
+        except subprocess.CalledProcessError as error:
+            failures.append(f"{service}: {error.stderr.strip()}")
+    if failures:
+        raise ValueError("Task writer checks failed:\n" + "\n".join(failures))
+    print("PASS: task catalog trigger and policy reads as storage, agents, email and documents.")
+
+
+def rehearse(old, new, seed, probe, task_writers=False):
     if os.geteuid() == 0:
         raise SystemExit("Run as a non-root user (initdb requirement).")
     old, new = revision(old), revision(new)
@@ -85,6 +138,8 @@ def rehearse(old, new, seed, probe):
                                             fromfile="upgraded-schema", tofile="fresh-schema")
                 raise ValueError("Fresh and upgraded schemas differ:\n" + "".join(diff))
             print("PASS: seeded data survived; repeated migration and fresh schema comparison passed.")
+            if task_writers:
+                check_task_writers(run, new)
         except subprocess.CalledProcessError as error:
             # The cluster only contains explicitly supplied test fixtures.
             raise SystemExit(error.stderr or str(error)) from error
@@ -98,5 +153,6 @@ if __name__ == "__main__":
     parser.add_argument("candidate")
     parser.add_argument("--seed", type=Path, required=True, help="trusted synthetic old-release fixture SQL")
     parser.add_argument("--probe", type=Path, required=True, help="trusted deterministic nonempty SELECT(s)")
+    parser.add_argument("--task-writers", action="store_true", help="exercise pilot grants with the bundled seed")
     args = parser.parse_args()
-    rehearse(args.old_release, args.candidate, args.seed, args.probe)
+    rehearse(args.old_release, args.candidate, args.seed, args.probe, args.task_writers)

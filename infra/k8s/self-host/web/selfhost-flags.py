@@ -55,15 +55,32 @@ COMPONENT_FLAGS = {
 
 def remote_flags() -> list[tuple[str, str | None, bool | None]]:
     """(PostHog key, env name, literal code default) for each remote flag."""
-    source = FLAGS.read_text(encoding="utf-8")
+    return parse_flags(FLAGS.read_text(encoding="utf-8"))
+
+
+def parse_flags(source: str) -> list[tuple[str, str | None, bool | None]]:
+    # This file uses a flat object literal per call. Don't silently turn
+    # unsupported declarations into env-only flags or drop their overrides.
+    calls = re.sub(r"export function defineFlag\(", "function declaration(", source)
+    bodies = re.findall(r"\bdefineFlag\s*\(\s*\{([^{}]*)\}\s*,?\s*\)", calls)
+    if not bodies or len(bodies) != len(re.findall(r"\bdefineFlag\s*\(", calls)):
+        raise SystemExit("Unrecognized defineFlag call. Review the flag catalog before building.")
     flags = []
-    for body in re.findall(r"defineFlag\(\{(.*?)\}\)", source, re.S):
-        key = re.search(r"key:\s*'([^']+)'", body)
-        env = re.search(r"env:\s*'([^']+)'", body)
+    for body in bodies:
+        fields = {}
+        for field in ("key", "env"):
+            names = re.findall(rf"\b{field}\b\s*:", body)
+            value = re.search(rf"""\b{field}\s*:\s*(['"])([\w-]+)\1\s*(?:,|$)""", body)
+            if len(names) != int(bool(value)) or re.search(rf"""['"]{field}['"]\s*:|\.\.\.""", body):
+                raise SystemExit(f"Unrecognized {field} in defineFlag({body.strip()})")
+            if value:
+                fields[field] = value[2]
+        if not fields:
+            raise SystemExit(f"Missing key or env in defineFlag({body.strip()})")
         literal = re.search(r"^\s*default:\s*(true|false)\s*,?\s*$", body, re.M)
-        if key:
+        if "key" in fields:
             fixed = None if literal is None else literal.group(1) == "true"
-            flags.append((key.group(1), env.group(1) if env else None, fixed))
+            flags.append((fields["key"], fields.get("env"), fixed))
     return flags
 
 

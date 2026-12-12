@@ -112,8 +112,10 @@ def preflight(release, upstream, candidate=None):
     for name in sorted(incoming):
         if not name.startswith((MIGRATIONS + "/", LEGACY_MIGRATIONS + "/")) and (
             PurePosixPath(name).name in {"Dockerfile", "Cargo.lock", "bun.lock", "package-lock.json"}
-            or name.startswith(("infra/", "services/workspace-auth/", "crates/entity_access/",
-                                "crates/macro_auth/", "crates/projects/", "crates/documents/", "crates/call/"))
+            or name.startswith(("infra/k8s/", "services/workspace-auth/", "crates/entity_access/",
+                                "crates/macro_auth/", "crates/projects/", "crates/documents/", "crates/call/",
+                                "crates/platform/auth/macro_auth/", "crates/comms/call/"))
+            or "/entity_access/" in name
         ):
             print("  integration dependency:", name)
     print("History check passed. This does not test migration SQL, runtime grants or data compatibility.")

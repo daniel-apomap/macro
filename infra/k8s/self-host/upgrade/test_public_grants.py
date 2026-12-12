@@ -62,6 +62,18 @@ class PublicGrants(unittest.TestCase):
                 VALUES (true, ARRAY['model'], 'model', NULL, '{}', '{}');
             CREATE SCHEMA workspace_auth;
             CREATE TABLE workspace_auth.private_record (id bigint);
+            CREATE TABLE crm_contact_phones ();
+            CREATE TABLE email_focus_inboxes ();
+            CREATE TABLE email_thread_focus_checks ();
+            CREATE TABLE entity_access_inheritance_override ();
+            CREATE TABLE task_dependency_edges ();
+            CREATE TABLE user_agent_defaults ();
+            CREATE TABLE crm_company_deal_copy_pipelines ();
+            CREATE TABLE task_catalog_bindings ();
+            CREATE TABLE task_catalog_binding_backfill ();
+            CREATE TABLE connector_connections ();
+            CREATE TABLE connector_grants ();
+            CREATE TABLE crm_retired_company_deal_definitions ();
         """)
 
     def psql(self, sql=None, *, args=(), role="migration_owner", check=True):
