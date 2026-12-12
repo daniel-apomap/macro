@@ -1,6 +1,14 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  showAllTemplates: 'Alle Vorlagen anzeigen',
+  showFewerTemplates: 'Weniger Vorlagen anzeigen',
+  useTemplate: 'Vorlage verwenden',
+  useTemplateName: 'Vorlage „{{name}}“ verwenden',
+  reviewDraft: 'Entwurf prüfen',
+  reviewDraftName: 'Entwurf „{{name}}“ prüfen',
+  edit: 'Bearbeiten',
+  open: 'Öffnen',
   surfaceEmail: 'E-Mail',
   surfaceCalendar: 'Kalender',
   surfaceTasks: 'Aufgaben',

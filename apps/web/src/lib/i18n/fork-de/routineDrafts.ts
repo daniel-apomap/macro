@@ -1,6 +1,18 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  draftSection: 'Routine entwerfen',
+  describe: 'Beschreiben Sie Ihre Routine',
+  tryExample: 'Probieren Sie „{{example}}“',
+  exampleMeetings:
+    'Fasse jeden Werktag um 9 Uhr die heutigen Besprechungen zusammen',
+  exampleInvoices: 'Markiere eingehende Rechnungen mit „Finanzen“',
+  exampleTasks: 'Fasse freitags meine offenen Aufgaben zusammen',
+  exampleMentions: 'Erstelle eine Folgeaufgabe, wenn ich im Chat erwähnt werde',
+  describePlaceholder:
+    'Beschreiben Sie, was wann passieren soll. „Wenn eine Rechnung eintrifft, markiere sie mit ‚Finanzen‘ und erstelle eine Aufgabe für die Zahlung.“',
+  draftIt: 'Entwurf erstellen',
+  draftingRequest: 'Entwurf wird erstellt…',
   drafting: 'Routine wird entworfen',
   draftingMany: {
     one: '{{count}} Routine wird entworfen',

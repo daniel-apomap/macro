@@ -1,6 +1,10 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  draftInstruction:
+    'Geben Sie an, was Macro schreiben soll, oder drücken Sie die Eingabetaste, um Macro entscheiden zu lassen.',
+  rewriteInstruction: 'Wie soll Macro den Entwurf ändern?',
+  cancelDraftInstruction: 'Abbrechen',
   reply: 'Antworten',
   replyPlaceholder: 'Antworten…',
   replyAll: 'Allen antworten',

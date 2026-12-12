@@ -86,7 +86,7 @@ export default {
   policyAll: 'Hauptpostfach · Alle freigabefähigen E-Mails',
   policyOff: 'Hauptpostfach · Freigabe aus',
   policyRuleDescription:
-    'Ein Thread wird einbezogen, wenn mindestens eine Regel zutrifft. Private Threads und Sperrlisten haben Vorrang.',
+    'Ein Thread wird einbezogen, wenn mindestens eine Regel zutrifft. Private Threads und gesperrte Domains haben Vorrang.',
   policyDomain: 'Domain',
   policyAddress: 'Adresse',
   policyContact: 'Person',
@@ -217,7 +217,7 @@ export default {
     'Alle bisherigen und künftigen E-Mails freigeben, soweit Ihre Ausschlüsse es zulassen.',
   policyReviewAll: 'Alle freigabefähigen E-Mails freigeben',
   policyReviewAllDescription:
-    'Alle freigabefähigen bisherigen und künftigen E-Mails aus „{{mailbox}}“ werden für Ihr Team freigegeben. Sperrlisten, Einstellungen für private E-Mails und ausgeschlossene Threads gelten weiterhin.',
+    'Alle freigabefähigen bisherigen und künftigen E-Mails aus „{{mailbox}}“ werden für Ihr Team freigegeben. Gesperrte Domains, Einstellungen für private E-Mails und ausgeschlossene Threads gelten weiterhin.',
   policySharingOptions: 'Freigabeoptionen',
   policyStoppedTitle: 'E-Mail-Freigabe beendet',
   policyStoppedDescription:
@@ -413,12 +413,12 @@ export default {
     'Die Anforderungen konnten nicht gespeichert werden. Ihre Auswahl bleibt erhalten. Versuchen Sie es erneut.',
   savingRequirements: 'Wird gespeichert …',
   saveRequirements: 'Anforderungen speichern',
-  privacyTeamTitle: 'Team-Sperrliste',
-  privacyPersonalTitle: 'Meine Sperrliste',
+  privacyTeamTitle: 'Gesperrte Domains',
+  privacyPersonalTitle: 'Meine gesperrten Domains',
   privacyTeamDescription:
     'Blendet für das gesamte Team alle bisherigen und künftigen freigegebenen Threads mit Personen aus diesen Domains oder deren Subdomains aus. Nur Admins können eine Domain entfernen.',
   privacyPersonalDescription:
-    'Funktioniert wie die Team-Sperrliste, gilt aber nur für Ihre E-Mails. Die Kopie eines anderen Teammitglieds kann weiterhin freigegeben sein.',
+    'Funktioniert wie die Liste gesperrter Domains des Teams, gilt aber nur für Ihre E-Mails. Die Kopie eines anderen Teammitglieds kann weiterhin freigegeben sein.',
   privacyNoDomains: 'Keine Domains gesperrt.',
   privacyRemove: 'Entfernen',
   privacyRemoveDomain: '{{domain}} entfernen',
@@ -445,11 +445,11 @@ export default {
   privacyOn: 'Freigabe an',
   privacyOff: 'Freigabe aus',
   privacyConsentDescription:
-    'Ihr Team erhält Zugriff auf den vollständigen Inhalt aller bisherigen und künftigen E-Mails aus diesem Postfach, außer bei gesperrten Threads. Wenn Sie die Freigabe später beenden, können Sie die Unternehmen und Personen entfernen, die nur dieses Postfach hinzugefügt hat. Prüfen Sie zuerst beide Sperrlisten unten.',
+    'Ihr Team erhält Zugriff auf den vollständigen Inhalt aller bisherigen und künftigen E-Mails aus diesem Postfach, außer bei gesperrten Threads. Wenn Sie die Freigabe später beenden, können Sie die Unternehmen und Personen entfernen, die nur dieses Postfach hinzugefügt hat. Prüfen Sie zuerst unten beide Listen gesperrter Domains.',
   privacyStopDescription:
     'Wenn Sie die Freigabe beenden, werden Ihre E-Mails aus dem CRM zurückgezogen. Anschließend können Sie die Unternehmen und Personen entfernen, die nur Ihr Postfach hinzugefügt hat.',
   privacyReviewBlacklists:
-    'Prüfen Sie beide Sperrlisten unten, bevor Sie E-Mails freigeben.',
+    'Prüfen Sie unten beide Listen gesperrter Domains, bevor Sie E-Mails freigeben.',
   privacyStop: 'Freigabe meiner E-Mails beenden',
   privacyShare: 'Meine E-Mails für das CRM freigeben',
   privacyBanner: 'Ihre E-Mails sind nicht für das CRM freigegeben.',

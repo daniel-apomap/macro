@@ -1,6 +1,9 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  onOnly: 'Nur aktive',
+  yourRoutines: 'Ihre Routinen',
+  noEnabledRoutines: 'Keine Routinen aktiv',
   title: 'Routinen',
   showLabel: 'Routinen anzeigen',
   all: 'Alle',
@@ -12,7 +15,7 @@ export default {
   activity: 'Bei einem Ereignis',
   schedule: 'Nach Zeitplan',
   listLabel: 'Routinen',
-  loading: 'Routinen werden geladen…',
+  loading: 'Routinen werden geladen',
   unavailable: 'Routinen sind nicht verfügbar',
   noMatches: 'Keine passenden Routinen',
   emptyTitle: 'Noch keine Routine aktiv',

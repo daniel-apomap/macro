@@ -1348,7 +1348,7 @@ export const upstreamGerman = {
     busy: 'Beschäftigt',
     free: 'Frei',
     availability: 'Verfügbarkeit',
-    customReminder: 'Benutzerdefiniert',
+    customReminder: 'Benutzerdefiniert…',
     customReminderMinutes: 'Minuten vor dem Termin',
     reminderAtStart: 'Zu Beginn',
     reminderMinutesBefore: {
@@ -1514,7 +1514,7 @@ export const upstreamGerman = {
     recurrenceEndDate: 'Endet am',
     recurrenceEndCount: 'Anzahl der Termine bis zum Ende',
     recurrenceOccurrences: { one: 'Termin', other: 'Terminen' },
-    addGuests: 'Personen hinzufügen',
+    addGuests: 'Gäste hinzufügen',
     guests: 'Gäste',
     guestCount: { one: '{{count}} Gast', other: '{{count}} Gäste' },
     noGuests: 'Keine Gäste',
@@ -1553,7 +1553,7 @@ export const upstreamGerman = {
     providerDeclinesWarning:
       'Macro prüft im Hintergrund auf Überschneidungen, solange dieser Kalender verbunden ist. Bereits gesendete Antworten lassen sich durch Ändern dieses Termins nicht rückgängig machen.',
     declineReply: 'Antwort bei automatischer Ablehnung: „{{message}}“',
-    discardTitle: 'Sie haben noch ungespeicherte Änderungen',
+    discardTitle: 'Änderungen verwerfen?',
     discardBody:
       'Wenn Sie diesen Termin schließen, werden Ihre Änderungen verworfen.',
     discard: 'Verwerfen',
@@ -1590,7 +1590,7 @@ export const upstreamGerman = {
     callDetailsNotUpdated:
       'Termin gespeichert, aber die Anrufdetails konnten nicht aktualisiert werden',
     callLinkNotAdded:
-      'Ihr Termin ist gespeichert, aber der Anruflink konnte nicht hinzugefügt werden. Speichern Sie erneut, um es noch einmal zu versuchen.',
+      'Ihr Termin wurde gespeichert, aber der Anruflink konnte nicht hinzugefügt werden.',
     updateEventFailed: 'Termin konnte nicht aktualisiert werden',
     createEventFailed: 'Termin konnte nicht erstellt werden',
     draftLoadingEditor: 'Kalendereditor wird geladen',

@@ -13,7 +13,7 @@ export default {
     'E-Mail-Anbieter konnten nicht geladen werden. Versuchen Sie es erneut.',
   gmail: 'Gmail',
   outlook: 'Outlook / Microsoft 365',
-  otherProvider: 'Andere E-Mail (IMAP / SMTP)',
+  otherProvider: 'Andere',
   connectSuggestedAddress: '{{email}} verbinden',
   connectYourEmail: 'E-Mail verbinden',
   suggestedInboxDescription:

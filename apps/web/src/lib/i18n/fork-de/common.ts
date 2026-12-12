@@ -1,6 +1,11 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  discussionViewOnly: 'Sie haben nur Lesezugriff.',
+  bot: 'Bot',
+  team: 'Team',
+  guest: 'Gast',
+  guestAuthor: '{{name}} (Gast)',
   add: 'Hinzufügen',
   back: 'Zurück',
   addProperty: 'Eigenschaft hinzufügen',

@@ -1,6 +1,9 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  openChannelWithoutAnswering: '#{{channel}} öffnen, ohne den Anruf anzunehmen',
+  openConversationWithoutAnswering:
+    'Unterhaltung öffnen, ohne den Anruf anzunehmen',
   navigation: 'Anrufnavigation',
   audience: 'Teilnehmerkreis',
   audienceInternal: 'Intern',

@@ -1,6 +1,15 @@
 import type { PartialDictionary } from '../dictionary';
 
 export default {
+  kindTeamMemberJoined: 'Neues Teammitglied',
+  memberJoined: '{{member}} ist beigetreten',
+  memberJoinedTeam: '{{member}} ist dem Team „{{team}}“ beigetreten',
+  unknownTeamMember: 'Ein neues Mitglied',
+  joinedByInvitation: 'Einladung angenommen',
+  joinedByDomain: 'Automatisch über die E-Mail-Domain beigetreten',
+  joinedByInviteLink: 'Einladungslink verwendet',
+  joinedAsTeamAgent: 'Als Teamagent hinzugefügt',
+  categoryTeam: 'Team',
   accessGranted: 'Zugriff gewährt',
   accessDenied: 'Zugriffsanfrage abgelehnt',
   accessAnswerFailed: 'Die Zugriffsanfrage konnte nicht beantwortet werden',
