@@ -7,6 +7,7 @@ import {
   type RemoteFlag,
 } from '@core/constant/featureFlags';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WORKSPACE_FEATURES } from './catalog';
 import { applyWorkspaceFeatures } from './startup';
 
 const flags: RemoteFlag[] = [
@@ -30,9 +31,6 @@ function answer(status: number, body: unknown) {
 
 beforeEach(() => {
   built = flags.map((flag) => flag.override);
-  enableGantt.override = true;
-  enableRecentView.override = false;
-  enableHistoryComponent.override = true;
   enableEmailFocus.override = false;
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -46,6 +44,19 @@ afterEach(() => {
 });
 
 describe('applyWorkspaceFeatures', () => {
+  it('loads settings after sign-in and does not carry them to the next session', async () => {
+    answer(401, {});
+    await applyWorkspaceFeatures();
+    const initial = enableRecentView.override;
+    answer(200, { flags: { 'enable-recent-view': !initial } });
+    await applyWorkspaceFeatures();
+    expect(enableRecentView.override).toBe(!initial);
+
+    answer(200, { flags: {} });
+    await applyWorkspaceFeatures();
+    expect(enableRecentView.override).toBe(initial);
+  });
+
   it('only enables optional flags named by an installed profile', async () => {
     answer(200, {
       flags: { 'enable-task-templates': true },
@@ -78,7 +89,10 @@ describe('applyWorkspaceFeatures', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.credentials).toBe('include');
     expect(enableGantt.override).toBe(false);
     expect(enableRecentView.override).toBe(true);
-    expect(enableHistoryComponent.override).toBe(true);
+    expect(enableHistoryComponent.override).toBe(
+      WORKSPACE_FEATURES.find((entry) => entry.flag === enableHistoryComponent)
+        ?.buildDefault
+    );
     expect(enableEmailFocus.override).toBe(false);
   });
 
@@ -93,8 +107,11 @@ describe('applyWorkspaceFeatures', () => {
 
       await applyWorkspaceFeatures();
 
-      expect(enableGantt.override).toBe(true);
-      expect(enableRecentView.override).toBe(false);
+      for (const feature of WORKSPACE_FEATURES) {
+        expect(feature.flag.override).toBe(
+          feature.profile ? false : feature.buildDefault
+        );
+      }
     }
   );
 
@@ -106,7 +123,10 @@ describe('applyWorkspaceFeatures', () => {
 
     await expect(applyWorkspaceFeatures()).resolves.toBeUndefined();
 
-    expect(enableGantt.override).toBe(true);
-    expect(enableRecentView.override).toBe(false);
+    for (const feature of WORKSPACE_FEATURES) {
+      expect(feature.flag.override).toBe(
+        feature.profile ? false : feature.buildDefault
+      );
+    }
   });
 });

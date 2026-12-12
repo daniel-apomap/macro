@@ -4,9 +4,15 @@ export const EMAIL_CODE_LENGTH = 8;
 /** Seconds before the verify step offers to resend the code. */
 export const RESEND_AFTER_SECONDS = 45;
 
-/** Allow manual submission of shorter codes during the generator rollout. */
-export const isCompleteCode = (code: string) =>
-  code.length >= 6 && code.length <= EMAIL_CODE_LENGTH;
+/** Only the hosted generator has a transition period for shorter codes. */
+export function isCompleteCode(
+  code: string,
+  selfhost = import.meta.env.MODE === 'selfhost'
+) {
+  if (selfhost)
+    return code.length === EMAIL_CODE_LENGTH && /^[a-zA-Z0-9]+$/.test(code);
+  return code.length >= 6 && code.length <= EMAIL_CODE_LENGTH;
+}
 
 /**
  * The session code the auth service appended to the return URL. A redirect

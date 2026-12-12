@@ -44,7 +44,10 @@ export function useInviteToTeamMutation(callbacks?: InviteToTeamCallbacks) {
           toast.success('Invitation sent');
         },
 
-        onError: (error) => {
+        onError: (error, { teamId }) => {
+          // A workspace invitation is committed before the SMTP handoff.
+          if (import.meta.env.MODE === 'selfhost')
+            fireAndForget(invalidateTeamInvites(teamId), 'team-invitations');
           console.error('Failed to invite to team', error);
           toast.failure('Failed to send invitation');
         },
@@ -70,7 +73,9 @@ export function useResendTeamInviteMutation() {
       toast.success('Invitation resent');
     },
 
-    onError: (error: Error) => {
+    onError: (error: Error, { teamId }) => {
+      if (import.meta.env.MODE === 'selfhost')
+        fireAndForget(invalidateTeamInvites(teamId), 'team-invitations');
       console.error('Failed to resend team invite', error);
       toast.failure('Failed to resend invitation');
     },

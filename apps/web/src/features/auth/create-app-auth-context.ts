@@ -1,3 +1,4 @@
+import { applyWorkspaceFeatures } from '@app/features/workspace-features/startup';
 import { useAnalytics } from '@app/lib/analytics/analytics-context';
 import { GOOGLE_GMAIL_IDP, MICROSOFT_IDP } from '@core/auth/email';
 import { toast } from '@core/component/Toast/Toast';
@@ -54,6 +55,8 @@ export function createAppAuthContext(): AuthContext {
     // Reset token state only after the session cookies have changed; resetting
     // earlier lets a visibility-triggered refresh re-latch the old generation.
     unsetTokenPromise();
+    // Publishing the new session can mount routes that read flags only once.
+    if (import.meta.env.MODE === 'selfhost') await applyWorkspaceFeatures();
     await invalidateAllAfterLogin();
     if (import.meta.env.MODE === 'selfhost') return;
     await initEmailLink().match(

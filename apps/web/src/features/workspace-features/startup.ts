@@ -3,6 +3,7 @@ import { WORKSPACE_FEATURES, workspaceFeatureAvailable } from './catalog';
 
 /** The longest the first screen waits for the workspace's values. */
 const STARTUP_TIMEOUT_MS = 2000;
+let generation = 0;
 
 /**
  * Applies the values a workspace admin set in Settings → Features before the
@@ -11,14 +12,15 @@ const STARTUP_TIMEOUT_MS = 2000;
  * profiles stay off. Never rejects: the app renders after this settles.
  */
 export async function applyWorkspaceFeatures(): Promise<void> {
+  const current = ++generation;
   for (const feature of WORKSPACE_FEATURES) {
-    if (feature.profile) feature.flag.override = false;
+    feature.flag.override = feature.profile ? false : feature.buildDefault;
   }
   try {
     const values = await getWorkspaceFeatures(
       AbortSignal.timeout(STARTUP_TIMEOUT_MS)
     );
-    if (values.isErr()) return;
+    if (current !== generation || values.isErr()) return;
 
     for (const feature of WORKSPACE_FEATURES) {
       if (!workspaceFeatureAvailable(feature, values.value.available)) continue;

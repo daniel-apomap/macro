@@ -324,6 +324,17 @@ export function HomeList(props: HomeListProps) {
   const [emptyViewport, setEmptyViewport] = createSignal<HTMLDivElement>();
   const [virtualizer, setVirtualizer] = createSignal<VirtualizerHandle>();
   const [isPullRefreshing, setIsPullRefreshing] = createSignal(false);
+  const [retrying, setRetrying] = createSignal(false);
+
+  async function retryRefresh() {
+    if (retrying()) return;
+    setRetrying(true);
+    try {
+      await source.refresh();
+    } finally {
+      setRetrying(false);
+    }
+  }
   const forceEmptyState = useDebugSetting(
     DEBUG_SETTING_KEYS.FORCE_EMPTY_STATES
   );
@@ -674,22 +685,23 @@ export function HomeList(props: HomeListProps) {
         tabIndex={0}
         class="soup-list relative mt-3 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-none touch:mt-0"
       >
-        <Show when={source.warning()}>
-          {(warning) => (
-            <div
-              role="status"
-              class="flex items-center gap-2 px-4 pb-2 text-xs text-ink-muted"
+        <Show when={source.warning() || retrying()}>
+          <div
+            role="status"
+            class="flex items-center gap-2 px-4 pb-2 text-xs text-ink-muted"
+          >
+            <span>{source.warning()}</span>
+            <button
+              type="button"
+              class="rounded px-1 py-1 underline hover:bg-hover focus-visible:outline-2"
+              style={{ cursor: retrying() ? 'progress' : 'pointer' }}
+              aria-busy={retrying()}
+              disabled={retrying()}
+              onClick={() => fireAndForget(retryRefresh(), 'home')}
             >
-              <span>{warning()}</span>
-              <button
-                type="button"
-                class="underline"
-                onClick={() => fireAndForget(source.refresh(), 'home')}
-              >
-                {t('common.retry')}
-              </button>
-            </div>
-          )}
+              {retrying() ? t('common.loading') : t('common.retry')}
+            </button>
+          </div>
         </Show>
         <PullToRefresh
           scrollContainer={pullScrollContainer}
