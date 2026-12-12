@@ -826,23 +826,7 @@ where
     drop(execution_rx);
 
     let conditions = classifier.map(|classifier| ConditionGate::new(event_content, classifier));
-    let routine_flags = config
-        .posthog_api_key
-        .value()
-        .map(|key| {
-            feature_flags_outbound::posthog::PostHogFeatureFlags::new(
-                config
-                    .posthog_host
-                    .value()
-                    .unwrap_or("https://us.i.posthog.com"),
-                key.to_owned(),
-                Duration::from_secs(3),
-                config.environment,
-            )
-        })
-        .transpose()
-        .map_err(|error| anyhow::anyhow!("invalid routine feature flag configuration: {error}"))?;
-    // Event routines follow each owner's PostHog flag; without PostHog no one has it.
+    let routine_flags = crate::workspace::routine_flags(&config)?;
     // `email.labeled`, `task.due` and `task.starting` are on in development
     // until PostHog has their flags. Sub-routines are on without their flag
     // only locally: a shared environment rolls out over replicas, and one

@@ -60,6 +60,7 @@ mod teammate_tasks;
 mod teammates;
 mod trigger;
 mod voice_gateway;
+mod workspace;
 mod workspace_models;
 
 #[cfg(test)]
@@ -104,7 +105,6 @@ use agent_harness_outbound::forward::RedisCommandForwarder;
 use agent_harness_outbound::github_branches::GithubRepositoryBranches;
 use agent_harness_outbound::github_repositories::GithubReachableRepositories;
 use agent_harness_outbound::local::{LocalContainerManager, LocalSettings};
-use agent_harness_outbound::notifications::IngressAgentSessionNotifier;
 use agent_harness_outbound::routing::RoutedContainerManager;
 use agent_harness_outbound::runtime_registry::{HarnessKeyedConnections, RuntimeRegistry};
 use agent_harness_outbound::tool_approvals::{
@@ -355,14 +355,7 @@ pub async fn run() -> anyhow::Result<()> {
         .resolve_remote_secrets(Environment::new_or_prod(), &secrets)
         .await
         .context("failed to resolve agent harness service secrets")?;
-    agent_loop::self_hosted::check_model_routing().context("model routing is misconfigured")?;
-    let hosted_brain_keys = if agent_loop::self_hosted::strict_routing() {
-        None
-    } else {
-        let keys = macro_config::ConfigLoader::load::<config::HostedBrainKeys>()?;
-        keys.validate_captcha_keys()?;
-        Some(keys)
-    };
+    let hosted_brain_keys = workspace::brain_keys()?;
     let computer_fleet = config.computer_fleet()?;
     let non_user_owners = config.non_user_owners()?;
     let bot_id = BotId::new_from_uuid(config.harness_bot_id);
@@ -448,6 +441,8 @@ pub async fn run() -> anyhow::Result<()> {
             macro_queues::NotificationIngressQueue::new().to_string(),
         ),
     });
+    let session_notifier =
+        workspace::session_notifier(&notifications, &pool, &connection_gateway, broker.clone());
     let admission = ai_billing_outbound::composition::pg_admission_service(
         pool.clone(),
         teams_outbound::team_repo::TeamRepositoryImpl::new(pool.clone()),
@@ -710,7 +705,7 @@ pub async fn run() -> anyhow::Result<()> {
         PgToolApprovalSignals::spawn(pool.clone()),
         SessionToolApprovalAnnouncer::new(
             sessions.clone(),
-            IngressAgentSessionNotifier::new(Arc::clone(&notifications)),
+            session_notifier.clone(),
             held_tool_calls.clone(),
         ),
     ));
@@ -1220,21 +1215,7 @@ pub async fn run() -> anyhow::Result<()> {
     // Cold attaches (fresh spawns and post-restart resumes) rebuild
     // their model context from the same log every frame lands in.
     let frames = Arc::new(LogFrameSource::new(session_repo.clone()));
-    let permissions_repo = roles_and_permissions_outbound::pgpool::MacroDB::new(pool.clone());
-    // A self-hosted workspace offers the models its owners and admins
-    // enabled, whatever anyone's plan; elsewhere the plan decides.
-    let inmem_model_access: Arc<dyn agent_inmem_core::model_access::InMemModelAccess> =
-        if agent_loop::self_hosted::strict_routing() {
-            Arc::new(workspace_models::PgWorkspaceModels::new(pool.clone()))
-        } else {
-            Arc::new(
-                agent_inmem_core::model_access::PermissionModelAccess::new(
-                    roles_and_permissions_core::service::UserRolesAndPermissionsServiceImpl::new(
-                        permissions_repo,
-                    ),
-                ),
-            )
-        };
+    let inmem_model_access = workspace::model_access(&pool);
     // Agents' own Anthropic and OpenAI keys, under the Cursor key's CMK this
     // role already decrypts with. Decrypt-only for the same reason as Cursor
     // keys: saving them is the authentication service's job. Only agents
@@ -2130,9 +2111,7 @@ pub async fn run() -> anyhow::Result<()> {
                 Arc::clone(&tool_approvals),
             ),
             pending_commands,
-            // Finished and asking reach people through the same
-            // notification ingress channel messages use.
-            IngressAgentSessionNotifier::new(Arc::clone(&notifications)),
+            session_notifier,
         )
         .with_external_replies(Arc::new(
             agent_harness_outbound::external_replies::PgExternalReplyStore::new(pool.clone()),
