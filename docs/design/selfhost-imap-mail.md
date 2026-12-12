@@ -27,7 +27,7 @@ built at startup but never called for IMAP links.
 | PostgreSQL (MacroDB) | everywhere | links, mailbox work, projection, engine tables (`imap_*`) | Managed PostgreSQL; dedicated `pilot_email` login, [`grants.sql`](../../infra/k8s/self-host/mail/grants.sql). |
 | SQS producers: link manager (interactive, maintenance), scheduled, backfill (CRM contact population), contacts, notification ingress, search events, Gmail queues | `sqs_client::SQS`, `SqsContactsQueue`, `SqsNotificationIngress` | Disconnect/purge (`DeleteMailbox` → link manager), send wake-ups, projection effects (contacts, CRM backfill) | `EMAIL_QUEUE_BACKEND=postgres`: every SQS client in the two processes is built with an in-process connector that serves the SQS JSON protocol from `pg_queue` (`crates/sqs_pg_connector`). Projection effects must not fail, or entity FIFO stalls. |
 | SQS consumers (`sqs_worker::SQSWorker`) | `pubsub_workers` | link manager, scheduled, backfill | Same connector; the workers are unchanged. |
-| Queues nobody consumes here (contacts, notification ingress, search events, SFS uploader/delete) | projection, thread reindex | contacts and search side effects | Kept in `workspace_queue` (durable, inspectable), not consumed. `NOTIFICATIONS_ENABLED=false` keeps new-mail notifications from piling up. Listed in [what remains](#what-remains). |
+| Contacts, notifications and search | projection, thread reindex | contacts and search side effects | `pubsub_workers` embeds the contacts and outbox workers. `EMAIL_NOTIFICATION_INGRESS=in_app` routes new mail to in-app delivery. `email_search_event` remains in `workspace_queue` pending a PostgreSQL search integration. |
 | KMS (`KmsCipher`) | engine credential port | encrypts saved IMAP/SMTP passwords | `IMAP_CREDENTIAL_CIPHER=sealed`: AES-256-GCM (`sealed_credentials`) with a cluster-held key file from the Secret volume, same associated context (purpose, link, owner digest), behind the engine's `CredentialCipher` port. |
 | S3 attachment bucket | attachment cache, draft uploads, draft transfer | downloads, compose attachments | UpCloud object storage (private bucket), unchanged S3 API. |
 | CloudFront signer | `MailAttachmentFiles::url` | attachment download URLs | `EMAIL_ATTACHMENT_URLS=service`: HMAC-signed same-origin URLs served by email_service (`/email/selfhost/files`), plus a signed upload route replacing the browser's presigned S3 PUT. |
@@ -36,7 +36,7 @@ built at startup but never called for IMAP links.
 | Connection gateway | projection refresh | live inbox refresh in open browsers | `workspace-connection-gateway:8080` (installed). |
 | Secrets Manager | `LocalOrRemoteSecret`, JWT key | secrets | `MACRO_SECRETS_DIRECTORY` flat Secret volume. |
 | Doppler | `email_service_doppler_config` binary only | none | Not used; config is plain env. |
-| PostHog | Outlook flags, contacts list writes, `enable-imap-connections`, mailbox action chunks | IMAP enrollment flag (public connect) | No key: flags read off. The public connect stays off; employee links come only from the internal route, which does not read the user flag. |
+| PostHog | Outlook flags, contacts list writes, `enable-imap-connections`, mailbox action chunks | IMAP enrollment flag (public connect) | The PostgreSQL queue profile explicitly enables list-aware contact writes. Public connect stays off; employee links come only from the internal route, which does not read the user flag. |
 | Google (Gmail API, Pub/Sub topic, Calendar, push keys) | constructed only | none | Endpoints pointed at a closed local port; `OVERRIDE_*` URLs. |
 | Microsoft Graph, auth service (OAuth tokens) | constructed only | none | Closed port. |
 | deadsimple.email (agent mailboxes) | startup webhook check, reconciler | none | `AGENT_MAILBOXES_ENABLED=false`: the check, relay, reconciler and walker never start. |
@@ -157,15 +157,17 @@ on these:
 
 ## What remains
 
-Tracked here until each lands; the pilot gap list links to this section.
+See the [pilot handoff](../../infra/k8s/upcloud-workspace/pilot/HANDOFF.md)
+for the candidate and outstanding integrations.
 
-- Contacts and CRM side effects: contacts queue has no consumer; CRM homepage
-  enrichment has no internet egress.
+- Historical contact list coverage and consent-based CRM correspondence.
+  CRM homepage enrichment has no direct internet egress.
 - Search indexing of mail (search event queue has no consumer).
 - "Open attachment as document" (DSS upload path from email_service not
   qualified).
 - Mobile push and email notifications (in-app only).
-- The calendar side of I4 and I5 (consumer, sender) is separate work.
+- Install the [calendar component](../../infra/k8s/self-host/calendar/README.md)
+  before enabling scheduling messages.
 
 ## Notifications
 

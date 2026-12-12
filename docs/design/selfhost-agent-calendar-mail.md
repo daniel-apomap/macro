@@ -1,7 +1,7 @@
 # Self-hosted agents: calendar, booking links and mail
 
-Status: implemented on `selfhost/agent-calendar-mail-access` (code and
-manifests only; builds, tests and the release checks below are still to run).
+For current candidate changes and remaining work, see the
+[web pilot handoff](../../infra/k8s/upcloud-workspace/pilot/HANDOFF.md).
 
 ## Goal
 
@@ -100,12 +100,12 @@ separate service the fork does not run.
 
 ## Not covered
 
-- Mail search beyond what MacroDB holds (search events are not consumed),
-  contacts and CRM enrichment (see the mail README's gaps).
+- Unified PostgreSQL mail search and CRM enrichment. The mail workers now
+  include the contacts consumer; historical list coverage is a separate check.
 - `from` aliases: the sender provider asks Gmail; IMAP inboxes send from
   their own address.
-- Mail's "draft a reply" (the email service calling the harness) and agent
-  teammates' mailboxes.
+- Agent teammates' mailboxes. The employee draft writer is separate and
+  available through the [agents/mail component](../../infra/k8s/self-host/agents/README.md#mail-and-calendar).
 - Previews, sandboxed runtimes and connectors.
 
 ## Release checks

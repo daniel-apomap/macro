@@ -2,7 +2,8 @@
 
 This OpenTofu root owns one pilot's network, UKS cluster and application data
 services. It does not manage the account, DNS zone, other projects, or the
-bucket that holds its state. Deferred work and known gaps are in
+bucket that holds its state. For the December candidate, start with the
+[engineering handoff](HANDOFF.md). Deferred work and known gaps are in
 [`TODO.md`](TODO.md); the design is in the
 [architecture doc](../../../../docs/architecture/self-hosted.md).
 
