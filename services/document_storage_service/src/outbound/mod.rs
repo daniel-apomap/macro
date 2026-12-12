@@ -17,3 +17,4 @@ pub mod replica_position;
 pub mod saved_view_changes;
 pub(crate) mod workspace_merge_gate;
 pub(crate) mod workspace_session;
+pub(crate) mod workspace_tasks;

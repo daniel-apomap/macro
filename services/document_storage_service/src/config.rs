@@ -114,6 +114,8 @@ env_vars! {
 }
 
 maybe_env_vars! {
+    /// Dedicated opt-in for a workspace that uses Mistral task vectors.
+    pub struct DssTaskEmbeddingKey;
     /// Separate outbound credential when the private Lexical service is installed.
     pub struct LexicalServiceAuthKey;
     /// Passwords vault endpoint; provision together with issuer and signing key.
@@ -243,6 +245,7 @@ pub struct Config {
     /// Shared server credential for task embeddings and Whisper, supplied by Doppler.
     pub openai_api_key: OpenaiApiKey,
     pub cohere_api_key: CohereApiKey,
+    pub dss_task_embedding_key: DssTaskEmbeddingKey,
     pub github_webhook_secret_key: LocalOrRemoteSecret<GithubWebhookSecretKey>,
     pub github_sync_app_pem_secret_key: LocalOrRemoteSecret<GithubSyncAppPemSecretKey>,
     pub cal_webhook_secret_key: CalWebhookSecretKey,

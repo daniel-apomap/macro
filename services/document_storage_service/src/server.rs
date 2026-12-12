@@ -39,7 +39,6 @@ use documents_inbound::axum_router::DocumentRouterState;
 use documents_outbound::pg_document_repo::PgDocumentRepo;
 use documents_outbound::s3_upload_url::S3UploadUrlAdapter;
 use dynamodb_client::DynamodbClient;
-use embedding::embedding_provider::openai::TextEmbedding3Small;
 use entity_registry_core::OwnerGrantPolicy;
 use entity_registry_db_utils::OwnedEntityRegistrar;
 use github_inbound::pull_request_index_router::PullRequestIndexRouterState;
@@ -73,18 +72,9 @@ use soup_realtime_outbound::{
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::{sync::Arc, time::Duration};
 use sync_service_client::SyncServiceClient;
-use task_dedup_core::service::{TaskDedupService, TaskDuplicateDetection};
-use task_dedup_outbound::{
-    cohere::CohereReranker,
-    connection_gateway::ConnectionGatewayTaskDedupNotifier,
-    judge::AgentDuplicateJudge,
-    postgres::{PgTaskMatchRepo, PgTaskVectorDb},
-};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use documents_core::pdf_read::{PrivatePdfReads, PrivatePdfService};
-use documents_core::private_file::PrivateFileUploadService;
 use documents_outbound::markdown_init::LexicalSyncMarkdownInitializer;
-use documents_outbound::private_file::{HttpPrivateOfficeConverter, S3PrivateUploadObjects};
 use documents_outbound::private_text::HttpPrivateTextExtractor;
 use entity_mutation_core::PermanentDeletionAvailability;
 use {
@@ -790,42 +780,13 @@ async fn run_server() -> anyhow::Result<()> {
         OwnedEntityRegistrar::new(OwnerGrantPolicy::new(PgBotsRepo::new(db.clone())));
     let document_repo = PgDocumentRepo::new(db.clone(), owned_entity_registrar.clone());
     let pdf_repo = config.dss_private_pdf_reads.then(|| document_repo.clone());
-    let private_file_uploads = if config.private_drive_uploads_enabled() {
-        use documents_inbound::axum_router::private_file::PrivateFileRoutes;
-
-        let app_url = service_urls::AppServiceUrl::new()?;
-        let origin =
-            reqwest::Url::parse(app_url.as_ref()).context("invalid private Drive app origin")?;
-        anyhow::ensure!(
-            origin.scheme() == "https" && crate::config::is_bare_origin(&origin),
-            "private Drive requires an HTTPS app origin"
-        );
-        let key = config.document_permission_jwt.as_ref();
-        anyhow::ensure!(
-            key.len() >= 32,
-            "private Drive requires a 32-byte document permission key"
-        );
-        let uploads = PrivateFileUploadService::new(
-            document_repo.clone(),
-            S3PrivateUploadObjects::connect(
-                macro_aws_config::s3_client().await,
-                config.document_storage_bucket.to_string(),
-            )
-            .await?,
-            private_drive_converter_origin
-                .as_ref()
-                .map(HttpPrivateOfficeConverter::new)
-                .transpose()?,
-            entity_access_service.clone(),
-        );
-        Some(Arc::new(PrivateFileRoutes::new(
-            Arc::new(uploads),
-            origin.origin().ascii_serialization(),
-            key,
-        )))
-    } else {
-        None
-    };
+    let private_file_uploads = crate::workspace::private_uploads(
+        &config,
+        private_drive_converter_origin.as_ref(),
+        &document_repo,
+        &entity_access_service,
+    )
+    .await?;
     let cloudfront_config = CloudFrontConfig {
         signing_mode: std::sync::Arc::new(documents_outbound::signing_mode::CloudFrontSigningMode),
         distribution_url: config
@@ -1816,11 +1777,6 @@ async fn run_server() -> anyhow::Result<()> {
         !openai_api_key.trim().is_empty(),
         "OpenAI API key is required for task dedup embeddings and dictation",
     );
-    let cohere_api_key = config.cohere_api_key.as_ref().to_owned();
-    anyhow::ensure!(
-        !cohere_api_key.trim().is_empty(),
-        "Cohere API key is required for task dedup reranking",
-    );
     let dictation_state = dictation_inbound::axum_router::DictationRouterState::new(
         dictation_core::DictationServiceImpl::new(
             dictation_outbound::WhisperTranscriber::new(&config.openai_api_key)?,
@@ -1837,21 +1793,8 @@ async fn run_server() -> anyhow::Result<()> {
         },
         authorization_state.clone(),
     );
-    let task_dedup_service: Arc<dyn TaskDuplicateDetection> = Arc::new(TaskDedupService::new(
-        TextEmbedding3Small::new(openai_api_key),
-        PgTaskVectorDb::new(db.clone()),
-        CohereReranker::new(cohere_api_key),
-        Arc::new(AgentDuplicateJudge::new(
-            ai_usage_outbound::composition::pg_recorder_with_enforcement(
-                db.clone(),
-                config.enable_ai_usage_enforcement,
-            ),
-        )),
-        Arc::new(ConnectionGatewayTaskDedupNotifier::new(
-            conn_gateway_client.clone(),
-        )),
-        Arc::new(PgTaskMatchRepo::new(db.clone())),
-    ));
+    let task_dedup_service =
+        crate::workspace::task_detection(&config, &db, conn_gateway_client.clone())?;
     let channels_repo = PgChannelsRepo::new(db.clone());
     // Built-in agents read the same committed-post stream as hosted and
     // external agents, for channel and document posts alike, so the channel

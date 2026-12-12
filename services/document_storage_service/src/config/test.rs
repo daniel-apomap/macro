@@ -1,6 +1,21 @@
 use super::{Config, SearchBackend};
 
 #[test]
+fn private_task_vectors_keep_cosine_geometry_and_reject_invalid_responses() {
+    use crate::outbound::workspace_tasks::store_vector;
+    let mut fields = [0.0; 1024];
+    assert!(store_vector(&fields).is_err());
+    fields[0] = 3.0;
+    fields[1023] = 4.0;
+    let stored = store_vector(&fields).expect("valid embedding");
+    assert_eq!(stored.iter().map(|v| v * v).sum::<f32>(), 25.0);
+    assert_eq!(stored[1023], 4.0);
+    assert!(store_vector(&fields[..1023]).is_err());
+    fields[1] = f32::NAN;
+    assert!(store_vector(&fields).is_err());
+}
+
+#[test]
 fn missing_posthog_key_fails_config_loading() {
     let error = serde_json::from_value::<Config>(serde_json::json!({}))
         .err()
