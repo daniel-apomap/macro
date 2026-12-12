@@ -241,6 +241,7 @@ macro_event_broker_outbound = {workspace = true,  default-features = true}
 notification_core = {workspace = true, default-features = false}
 channels_core = {workspace = true, default-features = false}
 contacts_core = {workspace = true}
+contacts_inbound = {workspace = true, features = ["worker"]}
 contacts_outbound = {workspace = true}
 system_properties_core = {workspace = true, default-features = false}
 system_properties_outbound = {workspace = true, default-features = false}

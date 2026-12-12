@@ -269,6 +269,9 @@ pub struct Config {
     pub email_public_origin: EmailPublicOrigin,
     #[macro_config_default(false)]
     pub workspace_employee_mail: bool,
+    /// Only the combined agents/mail component installs the internal writer.
+    #[macro_config_default(false)]
+    pub workspace_draft_reply: bool,
     /// Self-hosted connection budget: the largest size of each of this
     /// process's PostgreSQL pools. 0 keeps the built-in size for the
     /// environment. `EMAIL_DB_MAX_CONNECTIONS` is the API's or the workers'

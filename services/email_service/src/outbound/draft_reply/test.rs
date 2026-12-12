@@ -68,6 +68,12 @@ async fn draft_reply_is_on_locally_and_off_without_posthog_elsewhere() {
             .await
     );
     assert!(
+        FlagDraftReplyRollout::new(None, Environment::Production)
+            .with_workspace_writer(true)
+            .enabled(&user)
+            .await
+    );
+    assert!(
         !FlagDraftReplyRollout::new(unreachable(), Environment::Develop)
             .enabled(&user)
             .await

@@ -19,3 +19,24 @@ spec:
   ingress:
     - from: [{podSelector: {matchLabels: {app: workspace-agents}}}]
       ports: [{protocol: TCP, port: 8080}]
+---
+# Only the email API requests drafts. No browser route to the internal writer.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-email-draft-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-email}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-agents}}}]
+      ports: [{protocol: TCP, port: 8101}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-agents-draft-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-agents}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-email}}}]
+      ports: [{protocol: TCP, port: 8101}]

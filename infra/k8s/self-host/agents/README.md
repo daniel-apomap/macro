@@ -108,7 +108,10 @@ as the migration owner (`-v agents_role=pilot_agents`):
 | [`calendar/`](calendar/kustomization.yaml) | [`calendar`](../calendar/README.md) | `OVERRIDE_CALENDAR_SERVICE_URL=http://workspace-calendar:8080`, `CALENDAR_TEAM_SHARING_ENABLED=true` | [`calendar/grants.sql`](calendar/grants.sql): which links have a CalDAV calendar |
 
 Each adds the harness's egress to the service's port 8080 and the service's
-ingress from the harness. What reaches what, always as the acting employee:
+ingress from the harness. `agents/mail` also lets the email API request
+drafts from the internal harness on TCP 8101. The browser never calls the
+writer directly. The email service checks thread ownership and saves a
+draft, not a sent message. What reaches what, always as the acting employee:
 
 - Native tools read mail, calendars, availability and booking-page settings
   from MacroDB as the harness login. `SendEmail` and `SendConfirmedEmail`
@@ -187,14 +190,31 @@ forwards an `Authorization` header to `/mcp`. That one loopback origin is
 the only non-public address the session egress reaches. `PREVIEW_MCP=off`:
 the `macro-preview` server is answered by the egress with no tools.
 
+## Private routines, notifications and task matching
+
+The private harness supplies just the event routines and routine suggestions
+flags to the scheduler. The upstream event consumers, owner authorization and
+routine replay rules still apply. Classifier conditions, label and date
+triggers are separate. Starter templates are a web switch. Session completion
+and input requests use in-app delivery through MacroDB, Kafka and the
+connection gateway, with the original session audience and mute rules.
+Build the [pilot profile](../upgrade/README.md#3-check-the-pilot) for these controls.
+
+`DSS_TASK_EMBEDDING_KEY` selects `mistral-embed` for new task and draft
+similarity checks. Task titles and text go to Mistral. The existing pgvector
+store uses 1,536 dimensions, so we zero-extend the 1,024 component vectors,
+which preserves cosine distance. Rank by the best field and use the existing
+Mistral-routed duplicate judge on new tasks. There is no model identifier
+on the stored rows. Use an empty or exclusively Mistral corpus; do not run
+the hosted embedding backfill or switch providers on a populated corpus.
+
 ## Features that stay off
 
 Daytona sandboxes, Macro computers, Cursor and Codex, previews, connectors
 and MCP OAuth (so no Claude.ai or ChatGPT web connector), KMS-encrypted keys,
-web search, image generation, mail and calendar without the subcomponents
-above, SQS notifications (so no "agent finished" notifications), event
-triggers and routine templates (`VITE_ENABLE_EVENT_ROUTINES=false` in the web
-build), TypeSafe classification, and image attachments in prompts.
+image generation, mail and calendar without the subcomponents above,
+SQS notification delivery, TypeSafe classification, and image attachments
+in prompts. Web search uses the configured Mistral tool.
 
 ## Tests
 

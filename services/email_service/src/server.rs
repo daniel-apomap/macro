@@ -130,10 +130,9 @@ async fn run_server() -> anyhow::Result<()> {
         ConnectionGatewayUrl::new()?.to_string(),
     );
     let service_flags = crate::outlook_flags::posthog(&config)?;
-    let contacts_ingress = std::sync::Arc::new(crate::composition::contacts_producer(
+    let contacts_ingress = std::sync::Arc::new(crate::selfhost::contacts::producer(
+        &config,
         queues.client(aws_sdk_sqs::Client::new(&aws_config)),
-        macro_queues::ContactsQueue::new().to_string(),
-        config.environment,
         service_flags.clone(),
     ));
     let read_receipts = crate::composition::read_receipts(db.clone(), env)?;

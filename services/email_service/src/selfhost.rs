@@ -13,6 +13,7 @@
 //! - `WORKSPACE_EMPLOYEE_MAIL=true`: `workspace-auth` creates employees'
 //!   IMAP inboxes from the connection an admin saved ([`employee_mail`]).
 
+pub mod contacts;
 pub mod employee_mail;
 pub mod file_urls;
 pub mod itip;

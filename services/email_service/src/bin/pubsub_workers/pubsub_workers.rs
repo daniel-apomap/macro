@@ -136,7 +136,6 @@ async fn main() -> anyhow::Result<()> {
     let sfs_delete_queue = macro_queues::SfsDeleteQueue::new();
     let link_manager_queue = macro_queues::LinkManagerQueue::new();
     let link_maintenance_queue = macro_queues::LinkMaintenanceQueue::new();
-    let contacts_queue = macro_queues::ContactsQueue::new();
     let notification_queue = macro_queues::NotificationIngressQueue::new();
     let search_event_queue = macro_queues::SearchEventQueue::new();
 
@@ -170,10 +169,18 @@ async fn main() -> anyhow::Result<()> {
         macro_event_broker_outbound::spawner::TrackedSpawner::new(event_broker_tracker.clone()),
     );
 
-    let contacts_ingress = Arc::new(email_service::composition::contacts_producer(
+    if config.email_queue_backend == email_service::selfhost::QueueBackend::Postgres {
+        email_service::selfhost::contacts::start(
+            &db,
+            sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
+            config.internal_api_key.to_string(),
+            &worker_tracker,
+            &worker_cancellation_token,
+        )?;
+    }
+    let contacts_ingress = Arc::new(email_service::selfhost::contacts::producer(
+        &config,
         sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
-        contacts_queue.to_string(),
-        config.environment,
         email_service::outlook_flags::posthog(&config)?,
     ));
 

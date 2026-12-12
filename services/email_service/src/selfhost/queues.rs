@@ -4,7 +4,7 @@
 //! Every queue either process sends to or receives from has a route, with
 //! the hosted queue's visibility timeout and receive limit
 //! (`infra/stacks/email-service/index.ts`). Queues nobody consumes in a
-//! self-hosted installation (contacts, notification ingress, search events)
+//! self-hosted installation (notification ingress, search events)
 //! keep their messages in `workspace_queue` rather than failing the mailbox
 //! projection that sends them.
 
@@ -96,8 +96,7 @@ fn routes() -> Vec<QueueRoute> {
             "email_sfs_delete",
             settings(30, 5),
         ),
-        // Produced here, consumed by services a self-hosted installation does
-        // not run; kept for a later consumer.
+        // Consumed by the embedded upstream contact worker.
         route(
             macro_queues::ContactsQueue::new().to_string(),
             "email_contacts",

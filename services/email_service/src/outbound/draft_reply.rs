@@ -167,18 +167,29 @@ pub(crate) fn read_answer(
 pub struct FlagDraftReplyRollout {
     flags: Option<PostHogFeatureFlags>,
     environment: Environment,
+    workspace_writer: bool,
 }
 
 impl FlagDraftReplyRollout {
     /// Read the flag with `flags`, in `environment`.
     pub fn new(flags: Option<PostHogFeatureFlags>, environment: Environment) -> Self {
-        Self { flags, environment }
+        Self {
+            flags,
+            environment,
+            workspace_writer: false,
+        }
+    }
+
+    /// The private mail component has its own harness and no PostHog.
+    pub fn with_workspace_writer(mut self, installed: bool) -> Self {
+        self.workspace_writer = installed;
+        self
     }
 }
 
 impl DraftReplyRollout for FlagDraftReplyRollout {
     async fn enabled(&self, user: &MacroUserIdStr<'_>) -> bool {
-        if matches!(self.environment, Environment::Local) {
+        if self.workspace_writer || matches!(self.environment, Environment::Local) {
             return true;
         }
         let Some(flags) = &self.flags else {

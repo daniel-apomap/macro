@@ -149,10 +149,13 @@ the old synchronization stops.
 ## Gaps
 
 - **No mobile push or email notifications**; in-app only.
-- **Contacts, CRM contact lists and mail search** are not fed: their queues
-  (`email_contacts`, `email_search_event`) keep messages in
-  `workspace_queue` without a consumer. CRM company enrichment has no
-  internet egress.
+- **Contacts:** the PostgreSQL profile runs the upstream contacts and
+  outbox workers in the mail worker process. They share its database pool,
+  consume `email_contacts` and publish directory invalidations. Deploy the
+  worker before the API. Existing legacy messages do not reconstruct prior
+  list membership. Monitor queue age and dead letters during catch-up.
+- **Mail search:** `email_search_event` still needs its index consumer.
+  CRM company enrichment has no direct internet egress.
 - **Open attachment as document** (Drive copy) is not qualified.
 - **Calendar** (CalDAV) is separate work. For it, `CALDAV_ITIP_QUEUE=true`
   enables `POST /internal/links/{linkId}/scheduling-messages` (send an iMIP
@@ -167,9 +170,9 @@ Queue backlog, as the MacroDB owner:
 ```sql
 SELECT queue, count(*), min(enqueued_at) FROM workspace_queue.messages
 WHERE queue LIKE 'email\_%' GROUP BY queue;
--- Messages kept for consumers this installation does not run.
-DELETE FROM workspace_queue.messages
-WHERE queue IN ('email_contacts', 'email_search_event');
+-- Do not discard queued events; they are needed for catch-up.
+SELECT queue, count(*) FROM workspace_queue.dead_letters
+WHERE queue LIKE 'email\_%' GROUP BY queue;
 ```
 
 ## Rollback

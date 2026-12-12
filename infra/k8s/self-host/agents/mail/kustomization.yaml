@@ -9,6 +9,18 @@ patches:
   - patch: |
       apiVersion: apps/v1
       kind: Deployment
+      metadata: {name: workspace-email}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - {name: WORKSPACE_DRAFT_REPLY, value: "true"}
+                  - {name: OVERRIDE_AGENT_HARNESS_SERVICE_URL, value: "http://workspace-agents:8101/agent-harness"}
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
       metadata: {name: workspace-agents}
       spec:
         template:

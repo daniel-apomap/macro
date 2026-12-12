@@ -11479,6 +11479,7 @@ dependencies = [
  "cloudfront_sign",
  "connection_gateway_client",
  "contacts_core",
+ "contacts_inbound",
  "contacts_outbound",
  "crm_core",
  "crm_outbound",
