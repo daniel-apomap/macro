@@ -12,7 +12,7 @@ use serde::Deserialize;
 
 use crate::error::AgentError;
 use crate::model::router::ModelRouter;
-use crate::model::strict_routing::model_providers;
+use crate::model::strict_routing::strict_provider;
 
 #[cfg(test)]
 mod test;
@@ -49,7 +49,8 @@ pub struct CatalogModel {
 #[must_use]
 pub fn strict_routing() -> bool {
     static STRICT: OnceLock<bool> = OnceLock::new();
-    *STRICT.get_or_init(|| model_providers().is_some())
+    // Invalid settings must reach router validation, never the hosted path.
+    *STRICT.get_or_init(|| !matches!(strict_provider(), Ok(false)))
 }
 
 /// Build the model router now when routing is strict, so a missing key or tier

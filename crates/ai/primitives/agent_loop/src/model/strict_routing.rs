@@ -90,9 +90,21 @@ const INTERNAL_MODEL_TIERS: &[(&str, ModelTier)] = &[
     ("fireworks/qwen3p8-max", ModelTier::Smart),
 ];
 
-/// `MODEL_PROVIDERS`, or `None` when it is unset or blank (upstream routing).
-pub(crate) fn model_providers() -> Option<String> {
-    macro_env_var::maybe_read_env(MODEL_PROVIDERS).filter(|providers| !providers.trim().is_empty())
+/// Only an absent setting opts into hosted routing.
+pub(crate) fn strict_provider() -> Result<bool, AgentError> {
+    let providers = macro_env_var::optional_read_env_var(MODEL_PROVIDERS)
+        .map_err(|_| config_error(format!("{MODEL_PROVIDERS} is not valid Unicode")))?;
+    validate_provider(providers.as_deref())
+}
+
+fn validate_provider(providers: Option<&str>) -> Result<bool, AgentError> {
+    match providers.map(str::trim) {
+        None => Ok(false),
+        Some(STRICT_PROVIDER) => Ok(true),
+        Some(_) => Err(config_error(format!(
+            "{MODEL_PROVIDERS} must be {STRICT_PROVIDER} when set"
+        ))),
+    }
 }
 
 /// A strict deployment's tier models, read from the environment.
@@ -107,13 +119,8 @@ impl StrictRouting {
     /// (upstream routing). Any provider list but `mistral`, or a missing
     /// tier, is an error.
     pub(crate) fn from_env() -> Result<Option<Self>, AgentError> {
-        let Some(providers) = model_providers() else {
+        if !strict_provider()? {
             return Ok(None);
-        };
-        if providers.trim() != STRICT_PROVIDER {
-            return Err(config_error(format!(
-                "{MODEL_PROVIDERS} is {providers}; only {STRICT_PROVIDER} is supported"
-            )));
         }
         let fast = macro_env_var::read_env(MODEL_TIER_FAST)?;
         let smart = macro_env_var::read_env(MODEL_TIER_SMART)?;

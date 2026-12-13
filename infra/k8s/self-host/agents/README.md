@@ -21,7 +21,9 @@ adds the database policy and registry pull Secret.
    `PUBLIC_MCP=api-key` (public MCP without the FusionAuth OAuth broker; each
    request authenticates with the caller's own user API key),
    `MODEL_PROVIDERS=mistral` (only
-   the Mistral client; an unroutable model is an error, never a fallback), and
+   the Mistral client; an unroutable model is an error, never a fallback).
+   Blank or unsupported values stop startup. Only an absent variable selects
+   the upstream router. Also set
    `LEXICAL_SERVICE_AUTH_KEY` for Lexical calls.
 3. **Migrations.** Including `20261130210125_workspace_ai_model_policy.sql`,
    `20261208140213_workspace_ai_default_efforts.sql` and

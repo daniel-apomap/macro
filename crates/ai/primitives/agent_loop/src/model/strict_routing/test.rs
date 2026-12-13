@@ -1,6 +1,15 @@
 use super::*;
 use crate::model::PredefinedModel;
 
+#[test]
+fn only_an_absent_provider_selects_hosted_routing() {
+    assert!(matches!(validate_provider(None), Ok(false)));
+    assert!(matches!(validate_provider(Some(" mistral ")), Ok(true)));
+    for value in ["", " \t\n", "other", "mistral,other"] {
+        assert!(validate_provider(Some(value)).is_err());
+    }
+}
+
 fn mistral() -> StrictRouting {
     StrictRouting::new(
         "mistral/deepseek-v4-1-flash-1017",
