@@ -53,8 +53,18 @@ access. Removing a member is not workspace offboarding.
 Members sign in with [email codes](login.md); there is no external sign-in.
 [Calls and meeting links](calls.md) run in DSS; guests can join standalone
 links without an account. [Calendar](calendar.md) is upstream's view; its
-integration is deferred. Search covers the sources in the
+integration is optional. Search covers the sources in the
 [PostgreSQL search contract](../../crates/search/search_service/SELF_HOST_SEARCH.md).
+For mail, use `type:email` and follow **More Results** even on an empty
+page. Agents check the first page of important mail only. A shared CRM
+record does not give anyone access to the contributor's inbox in Search.
+
+With the [CRM mail workers](../../infra/k8s/self-host/storage-api/data-workflows/crm-email-workers/README.md)
+installed, open CRM email privacy settings to review and preview rules
+before sharing. CRM access and contributing mail are separate decisions.
+Without that profile you can inspect and withdraw an existing initialized
+grant but cannot start sharing.
+
 Home, Drive and AI chat live updates use the same-origin GraphQL socket
 ([websocket component](../../infra/k8s/self-host/storage-api/browser-graphql/websocket/README.md)).
 To check discussion delivery, open the same project in two accounts. A post

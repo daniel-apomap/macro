@@ -1,9 +1,9 @@
 # Self-hosted PostgreSQL search
 
 With `DSS_SEARCH_BACKEND=postgres`, DSS's existing `POST /dss/search` serves
-the upstream [Home Signal body](fixtures/home_signal_request.json), workspace
-Search, [Drive folder search](fixtures/drive_folder_search_request.json),
-[My Tasks](fixtures/my_tasks_search_request.json) and company-only CRM
+the upstream [Home Signal body](inbound/fixtures/home_signal_request.json), workspace
+Search, [Drive folder search](inbound/fixtures/drive_folder_search_request.json),
+[My Tasks](inbound/fixtures/my_tasks_search_request.json) and company-only CRM
 search from PostgreSQL.
 Search is partial by entity type: mixed requests return the supported kinds.
 OpenSearch mode is unchanged.
@@ -65,21 +65,21 @@ OpenSearch mode is unchanged.
 1. Apply the MacroDB migrations, including `workspace_document_search`. The
    `workspace-documents` projection worker indexes new, edited and copied
    rooms at their committed revision; an
-   [operator backfill](../../infra/k8s/self-host/storage-api/sync/README.md)
+   [operator backfill](../../../infra/k8s/self-host/storage-api/sync/README.md)
    can enqueue older ones.
-2. Apply the [route-all grants](../../infra/k8s/self-host/upgrade/README.md#public-runtime-grants)
+2. Apply the [route-all grants](../../../infra/k8s/self-host/upgrade/README.md#public-runtime-grants)
    and, as the MacroDB owner,
    `psql -X -v storage_role=YOUR_DSS_ROLE -f crates/search/search_service/self_host_search_grants.sql`.
    The room grant covers only `document_id` and `head`.
 3. Set `DSS_SEARCH_BACKEND=postgres` and omit `OPENSEARCH_*`.
-4. [route-all](../../infra/k8s/self-host/storage-api/route-all/README.md)
+4. [route-all](../../../infra/k8s/self-host/storage-api/route-all/README.md)
    forwards `POST /dss/search` with the live session check.
 
 ## In-channel Find
 
 `DSS_SEARCH_BACKEND=postgres_with_channel_find`, with its
-[gateway component](../../infra/k8s/self-host/storage-api/channel-find/README.md),
-adds the [browser request](fixtures/channel_find_request.json) at
+[gateway component](../../../infra/k8s/self-host/storage-api/channel-find/README.md),
+adds the [browser request](inbound/fixtures/channel_find_request.json) at
 `POST /dss/search/channel`. It needs a personal session and current
 membership, checked on every continuation.
 
@@ -93,7 +93,8 @@ or approximate count; a non-member gets 403.
 
 ## Tests
 
-Run `cargo test -p search_service` against a disposable migrated MacroDB with
-`SQLX_OFFLINE` unset. The fixtures cover access revocation with prior cursors,
-sparse pages, notification states, tags, task filters, channel membership and
-CRM team scope.
+Run `cargo test -p search_service_core -p search_service_inbound -p search_service_outbound`
+against a disposable migrated MacroDB with `SQLX_OFFLINE` unset. The fixtures
+cover mailbox delegation, revocation between pages, sign-in messages, sparse
+pages, notification states, tags, task filters, channel membership and CRM team
+scope. Use `rehearse.py --mail-search` to exercise the column grants separately.

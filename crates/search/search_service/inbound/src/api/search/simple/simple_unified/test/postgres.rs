@@ -431,6 +431,33 @@ async fn mail_rechecks_link_authority_and_omits_sign_in_codes(pool: PgPool) -> a
     );
     assert!(!String::from_utf8_lossy(&body).contains("private-code"));
 
+    // The agent's ContentSearch supplies an include list and an optional
+    // resolved inbox, not a type: operator. NameSearch must not match bodies.
+    let filters = search_types::unified::entity_filters_from_include(
+        vec![search_types::unified::UnifiedSearchIndex::Emails],
+        item_filters::EntityFilters {
+            email_filters: item_filters::EmailFilters {
+                importance: Some(true),
+                link_ids: vec![hit.extra.link_id.to_string()],
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    );
+    let mut agent = json!({
+        "query": "invoice",
+        "match_type": "partial",
+        "search_on": "content",
+        "filters": filters,
+        "term_matching": search_types::TermMatching::All
+    });
+    assert_eq!(page(&ctx, "/", &agent, VIEWER).await?.results.len(), 2);
+    assert!(page(&ctx, "/", &agent, OUTSIDER).await?.results.is_empty());
+    agent["search_on"] = json!("name");
+    assert_eq!(page(&ctx, "/", &agent, VIEWER).await?.results.len(), 1);
+    agent["filters"]["email_filters"]["link_ids"] = json!([Uuid::from_u128(123)]);
+    assert!(page(&ctx, "/", &agent, VIEWER).await?.results.is_empty());
+
     sqlx::query!(
         "DELETE FROM macro_user_links WHERE primary_macro_id = $1",
         VIEWER
@@ -444,6 +471,29 @@ async fn mail_rechecks_link_authority_and_omits_sign_in_codes(pool: PgPool) -> a
             .is_empty()
     );
     assert_eq!(page(&ctx, "/", &request, OWNER).await?.results.len(), 2);
+    // Simulate a later sync. The first window no longer has a hit, but
+    // the cursor still reaches the older mail without an indexing job.
+    sqlx::query!(
+        r#"INSERT INTO email_threads (id, link_id, updated_at, is_signal)
+           SELECT gen_random_uuid(), $1, now() + n * interval '1 minute', true
+           FROM generate_series(1,64) n"#,
+        hit.extra.link_id
+    )
+    .execute(&pool)
+    .await?;
+    let recent = page(&ctx, "/", &request, OWNER).await?;
+    assert!(recent.results.is_empty());
+    let older = format!("/?cursor={}", recent.next_cursor.expect("older threads"));
+    assert_eq!(page(&ctx, &older, &request, OWNER).await?.results.len(), 2);
+    sqlx::query!(
+        r#"INSERT INTO email_messages (id, thread_id, link_id, subject, mailbox_state)
+           SELECT gen_random_uuid(), id, link_id, 'Invoice received', '{}'::jsonb
+           FROM email_threads WHERE link_id = $1 ORDER BY updated_at DESC LIMIT 1"#,
+        hit.extra.link_id
+    )
+    .execute(&pool)
+    .await?;
+    assert_eq!(page(&ctx, "/", &request, OWNER).await?.results.len(), 1);
     sqlx::query!(
         "UPDATE email_links SET deleting_at = now() WHERE macro_id = $1",
         OWNER
