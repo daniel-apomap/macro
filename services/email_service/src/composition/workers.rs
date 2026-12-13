@@ -1,5 +1,6 @@
 //! Concrete service types and constructors shared by worker composition.
 
+use crate::outbound::crm_homepage::CrmHomepage;
 use crm_core::service::CrmServiceImpl;
 use crm_outbound::companies_repo::CompaniesRepositoryImpl;
 use crm_outbound::unfurl_resolver::UnfurlCompanyMetadataResolver;
@@ -20,9 +21,27 @@ pub type PubSubEventBroker = MacroEventBrokerService<
 pub type NotificationIngressType = SqsNotificationIngress<SqsQueue>;
 
 /// CRM company metadata resolved from the company's public homepage.
-pub type CrmMetadataResolver = UnfurlCompanyMetadataResolver<
-    unfurl_core::service::UnfurlServiceImpl<unfurl_outbound::ReqwestUnfurlFetcher>,
->;
+pub type CrmMetadataResolver = UnfurlCompanyMetadataResolver<CrmHomepage>;
+
+/// The private profile has no hosted fallback, even when previews are absent.
+pub fn crm_homepage(backend: crate::config::QueueBackend) -> anyhow::Result<CrmHomepage> {
+    use crate::config::QueueBackend;
+    use service_urls::UnfurlServiceUrl;
+
+    match backend {
+        QueueBackend::Sqs => Ok(CrmHomepage::Hosted(
+            unfurl_core::service::UnfurlServiceImpl::new(
+                unfurl_outbound::ReqwestUnfurlFetcher::new()?,
+            ),
+        )),
+        QueueBackend::Postgres => {
+            match service_urls::read_override_env(UnfurlServiceUrl::OVERRIDE_ENV_VAR_NAME)? {
+                Some(base) => CrmHomepage::workspace(&base),
+                None => Ok(CrmHomepage::Unavailable),
+            }
+        }
+    }
+}
 
 /// The concrete CRM service type, backed by Postgres and the
 /// homepage-backed [`CrmMetadataResolver`]. The resolver is consulted only

@@ -535,21 +535,23 @@ async fn main() -> anyhow::Result<()> {
     // The CRM crate's company-metadata resolver is consulted by
     // `crm_service.populate_contact` on `crm_domain_directory` misses and by
     // the enrichment worker for pending entries other binaries leave behind.
-    // Resolve public homepage metadata with the SSRF-safe unfurl fetcher.
-    let unfurl_service = Arc::new(unfurl_core::service::UnfurlServiceImpl::new(
-        unfurl_outbound::ReqwestUnfurlFetcher::new()
-            .context("failed to build ReqwestUnfurlFetcher")?,
-    ));
-    let metadata_resolver = CrmMetadataResolver::new(unfurl_service);
+    let homepage = email_service::composition::workers::crm_homepage(config.email_queue_backend)?;
+    let enrich = !matches!(
+        homepage,
+        email_service::outbound::crm_homepage::CrmHomepage::Unavailable
+    );
+    let metadata_resolver = CrmMetadataResolver::new(Arc::new(homepage));
 
     let crm_service = crm_core::service::CrmServiceImpl::new(
         crm_outbound::companies_repo::CompaniesRepositoryImpl::new(db.clone()),
         metadata_resolver.clone(),
     );
-    worker_tracker.spawn(email_service::crm_enrichment_worker::run(
-        crm_service.clone(),
-        worker_cancellation_token.clone(),
-    ));
+    if enrich {
+        worker_tracker.spawn(email_service::crm_enrichment_worker::run(
+            crm_service.clone(),
+            worker_cancellation_token.clone(),
+        ));
+    }
 
     // Backfill workers run against a dedicated pool to keep their writes
     // off the primary worker pool. CRM writes that are part of the backfill

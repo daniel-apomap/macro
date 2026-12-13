@@ -162,7 +162,9 @@ the old synchronization stops.
 - **Mail search:** [unified search](../../../../crates/search/search_service/SELF_HOST_SEARCH.md)
   reads mail directly. Apply `self_host_search_grants.sql` to the storage
   role. Keep `email_search_event` for rollback and monitor its growth.
-  CRM company enrichment has no direct internet egress.
+- **CRM:** [policy authoring](../storage-api/data-workflows/crm-email-workers/README.md)
+  and [company enrichment](crm-enrichment/README.md) are separate opt-ins.
+  Neither requires general internet access for the workers.
 - **Open attachment as document** (Drive copy) is not qualified.
 - **Calendar** (CalDAV) is separate work. For it, `CALDAV_ITIP_QUEUE=true`
   enables `POST /internal/links/{linkId}/scheduling-messages` (send an iMIP

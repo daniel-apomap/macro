@@ -131,6 +131,87 @@ pub(crate) fn router() -> Router<crate::api::context::ApiContext> {
 
 #[cfg(test)]
 mod test {
+    use crate::outbound::crm_homepage::CrmHomepage;
+    use unfurl_core::ports::UnfurlService;
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{method, path, query_param},
+    };
+
+    #[tokio::test]
+    async fn workspace_previews_forward_only_the_company_homepage() -> anyhow::Result<()> {
+        for invalid in [
+            "",
+            "https://example.com",
+            "http://name:secret@preview:8080",
+            "http://preview:8080/unfurl",
+            "http://preview:8080?url=other",
+        ] {
+            assert!(CrmHomepage::workspace(invalid).is_err());
+        }
+        let server = MockServer::start().await;
+        let homepage = "https://example.com";
+        Mock::given(method("GET"))
+            .and(path("/unfurl"))
+            .and(query_param("url", homepage))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "url": homepage, "title": "Example"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let CrmHomepage::Workspace {
+            client,
+            mut endpoint,
+        } = CrmHomepage::workspace("http://preview:8080")?
+        else {
+            panic!("expected preview client")
+        };
+        let local = url::Url::parse(&server.uri())?;
+        endpoint.set_host(local.host_str())?;
+        endpoint.set_port(local.port()).expect("mock port");
+        let service = CrmHomepage::Workspace { client, endpoint };
+        for invalid in [
+            "https://user@example.com",
+            "https://example.com/private",
+            "https://example.com?token=private",
+            "https://127.0.0.1",
+            "http://example.com",
+            "https://internal",
+        ] {
+            assert!(service.unfurl(invalid).await.is_err());
+        }
+        assert_eq!(service.unfurl(homepage).await?.title, "Example");
+        let requests = server.received_requests().await.expect("recorded");
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].url.query_pairs().count(), 1);
+        assert!(!requests[0].headers.contains_key("authorization"));
+        assert!(!requests[0].headers.contains_key("cookie"));
+        assert!(requests[0].body.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn workspace_preview_never_follows_a_service_redirect() -> anyhow::Result<()> {
+        let server = MockServer::start().await;
+        Mock::given(path("/unfurl"))
+            .respond_with(ResponseTemplate::new(302).insert_header("Location", "/other"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let CrmHomepage::Workspace { client, .. } = CrmHomepage::workspace("http://preview:8080")?
+        else {
+            panic!("expected preview client")
+        };
+        let service = CrmHomepage::Workspace {
+            client,
+            endpoint: url::Url::parse(&format!("{}/unfurl", server.uri()))?,
+        };
+        assert!(service.unfurl("https://example.com").await.is_err());
+        assert_eq!(server.received_requests().await.expect("recorded").len(), 1);
+        Ok(())
+    }
+
     #[test]
     fn a_configured_pool_size_caps_both_bounds() {
         assert_eq!(super::pool_size(0, (3, 20)), (3, 20));

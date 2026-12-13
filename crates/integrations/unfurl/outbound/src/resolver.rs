@@ -39,11 +39,7 @@ impl Resolve for PrivateIpFilteringResolver {
                 .filter(|sa| {
                     let allowed = !is_non_public_ip(&sa.ip());
                     if !allowed {
-                        tracing::warn!(
-                            host = %hostname,
-                            ip = %sa.ip(),
-                            "dropped resolved private/internal IP from connection candidates"
-                        );
+                        tracing::warn!("dropped private/internal IP from connection candidates");
                     }
                     allowed
                 })

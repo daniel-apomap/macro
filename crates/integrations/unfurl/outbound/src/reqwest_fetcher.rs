@@ -6,7 +6,6 @@ use std::sync::Arc;
 use futures::StreamExt;
 use scraper::{Html, Selector};
 use thiserror::Error;
-use tracing::Level;
 use url::Url;
 
 use super::http_safety::{
@@ -84,7 +83,7 @@ enum UnfurlFetchError {
     Parse(anyhow::Error),
 }
 
-#[tracing::instrument(err(Debug, level = Level::DEBUG), skip(client))]
+#[tracing::instrument(skip_all)]
 async fn extract_meta_tags(
     client: &reqwest::Client,
     raw_url: &str,
@@ -105,7 +104,7 @@ async fn extract_meta_tags(
                 .into());
             }
             let next = redirect_target(&url, &response)?;
-            tracing::debug!(from = %url, to = %next, "following redirect");
+            tracing::debug!(redirects_remaining, "following redirect");
             redirects_remaining -= 1;
             url = next;
             continue;
@@ -123,7 +122,7 @@ async fn extract_meta_tags(
         return Err(FetchError::UnexpectedContentType(content_type).into());
     }
 
-    check_content_length(&response, MAX_HTML_SIZE, raw_url)?;
+    check_content_length(&response, MAX_HTML_SIZE)?;
 
     let html_content = read_body_capped(response, MAX_HTML_SIZE).await?;
 
@@ -150,7 +149,7 @@ async fn read_body_capped(
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|e| {
             let chain = build_error_chain(&e);
-            tracing::warn!(error = %chain, "error reading unfurl response body");
+            tracing::warn!("error reading unfurl response body");
             UnfurlFetchError::Fetch(FetchError::ResponseRead(chain))
         })?;
         if (buf.len() as u64) + (chunk.len() as u64) > max {
@@ -169,7 +168,7 @@ async fn read_body_capped(
     })
 }
 
-#[tracing::instrument(skip(html_content))]
+#[tracing::instrument(skip_all)]
 fn parse_document(html_content: &str, url: &Url) -> Result<HashMap<String, String>, anyhow::Error> {
     fn no_tag(tag: &str) -> anyhow::Error {
         anyhow::anyhow!("Missing expected tag: [{tag}]")

@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - network.yaml
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-email-workers}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: workers
+                env:
+                  - {name: OVERRIDE_UNFURL_SERVICE_URL, value: "http://workspace-unfurl:8080"}

@@ -262,9 +262,9 @@ impl World {
         );
         let crm_service = crm_core::service::CrmServiceImpl::new(
             crm_outbound::companies_repo::CompaniesRepositoryImpl::new(db.clone()),
-            CrmMetadataResolver::new(Arc::new(unfurl_core::service::UnfurlServiceImpl::new(
-                unfurl_outbound::ReqwestUnfurlFetcher::new().expect("unfurl fetcher"),
-            ))),
+            CrmMetadataResolver::new(Arc::new(
+                crate::outbound::crm_homepage::CrmHomepage::Unavailable,
+            )),
         );
         let sync_context = |retry_worker: bool, queue: &str| {
             crate::pubsub::inbox_sync::worker::context(

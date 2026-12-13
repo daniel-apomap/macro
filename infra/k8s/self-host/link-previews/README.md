@@ -52,6 +52,10 @@ another service. They fetch what a signed-in member names, so:
 Both services answer `/health` for probes. Each replica keeps its favicon
 cache in memory.
 
+The optional [CRM enrichment component](../mail/crm-enrichment/README.md)
+also allows the mail workers to reach `workspace-unfurl` on TCP 8080.
+It does not grant them access to the image proxy.
+
 ## Check
 
 `python3 -B ../media-session/test_proxy.py` in a Linux container with Nginx.

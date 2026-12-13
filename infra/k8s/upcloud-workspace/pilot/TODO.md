@@ -22,8 +22,9 @@ components with the candidate before rolling forward.
 - **Global and agent mail search:** qualify the bounded PostgreSQL windows
   with real mail. Single-page tools miss older hits. Keep `email_search_event`
   intact until the replacement and backlog handling are qualified.
-- **CRM:** finish consent-based correspondence history and safe homepage
-  enrichment. Do not grant the mail workers general internet access.
+- **CRM:** qualify correspondence history after opt-in and withdrawal, and
+  [isolated homepage enrichment](../../self-host/mail/crm-enrichment/README.md).
+  Do not grant the mail workers general internet access.
 - **Sending aliases:** agree on a verification source and enforce approved
   identities at inbox selection, draft creation and delivery.
 - **Calendar:** the [calendar component](../../self-host/calendar/README.md)

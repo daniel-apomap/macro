@@ -160,8 +160,9 @@ on these:
 See the [pilot handoff](../../infra/k8s/upcloud-workspace/pilot/HANDOFF.md)
 for the candidate and outstanding integrations.
 
-- Historical contact list coverage and consent-based CRM correspondence.
-  CRM homepage enrichment has no direct internet egress.
+- Qualify historical contact list coverage and consent-based CRM correspondence.
+  [CRM homepage enrichment](../../infra/k8s/self-host/mail/crm-enrichment/README.md)
+  uses the isolated preview service, not direct worker internet egress.
 - Qualify the preserved search event backlog and bound its growth before rollout.
 - "Open attachment as document" (DSS upload path from email_service not
   qualified).
@@ -183,5 +184,8 @@ the gateway.
 
 Every pool has a self-hosted cap (`EMAIL_DB_MAX_CONNECTIONS`,
 `EMAIL_BACKFILL_DB_MAX_CONNECTIONS`, `IMAP_ENGINE_DB_MAX_CONNECTIONS`,
-`EMAIL_QUEUE_DB_MAX_CONNECTIONS`; 0 keeps upstream's). The component uses 6
-for the API and 8 for the workers; see the component README.
+`EMAIL_QUEUE_DB_MAX_CONNECTIONS`; 0 keeps upstream's). The additional CRM
+population pool uses `max(CRM_POPULATION_QUEUE_WORKERS, 1)`. The component
+uses up to 6 connections for the API and 10 for the workers. See the
+[mail budget](../../infra/k8s/self-host/mail/README.md#connection-budget)
+before rolling out either deployment.

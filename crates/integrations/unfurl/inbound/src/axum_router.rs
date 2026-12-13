@@ -81,7 +81,7 @@ pub struct GetUnfurlQueryParams {
     ),
     params(GetUnfurlQueryParams)
 )]
-#[tracing::instrument(skip(state))]
+#[tracing::instrument(skip_all)]
 pub async fn get_unfurl_handler<T>(
     State(state): State<UnfurlRouterState<T>>,
     Query(params): Query<GetUnfurlQueryParams>,
@@ -91,8 +91,8 @@ where
 {
     match state.inner.unfurl(&params.url).await {
         Ok(response) => (StatusCode::OK, Json(Some(response))),
-        Err(e) => {
-            tracing::warn!(error = %e, url = %params.url, "unfurl failed");
+        Err(_) => {
+            tracing::warn!("unfurl failed");
             (StatusCode::INTERNAL_SERVER_ERROR, Json(None))
         }
     }

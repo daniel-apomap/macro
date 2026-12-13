@@ -105,8 +105,8 @@ only the first page. An empty result does not rule out older correspondence.
 
 ## Not covered
 
-- CRM enrichment. The mail workers now
-  include the contacts consumer; historical list coverage is a separate check.
+- Historical list coverage for the contacts consumer. Company homepage
+  lookups are a separate [opt-in](../../infra/k8s/self-host/mail/crm-enrichment/README.md).
 - `from` aliases: the sender provider asks Gmail; IMAP inboxes send from
   their own address.
 - Agent teammates' mailboxes. The employee draft writer is separate and

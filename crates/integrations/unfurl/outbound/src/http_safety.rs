@@ -81,7 +81,7 @@ pub(super) async fn assert_not_internal(url: &Url) -> Result<(), FetchError> {
 
     for addr in addrs {
         if is_non_public_ip(&addr.ip()) {
-            tracing::warn!(host, ip = %addr.ip(), "blocked request to private/internal IP");
+            tracing::warn!("blocked request to private/internal IP");
             return Err(FetchError::PrivateIp);
         }
     }
@@ -168,7 +168,7 @@ pub(super) async fn send_request(
 ) -> Result<reqwest::Response, FetchError> {
     http_client.get(url.as_str()).send().await.map_err(|e| {
         let error_chain = build_error_chain(&e);
-        tracing::warn!(url = %url, error = %error_chain, "upstream request failed");
+        tracing::warn!(timeout = e.is_timeout(), "upstream request failed");
         if e.is_timeout() {
             FetchError::UpstreamTimeout(error_chain)
         } else if e.is_connect() {
@@ -224,14 +224,9 @@ pub(super) fn content_type_of(response: &reqwest::Response) -> String {
 pub(super) fn check_content_length(
     response: &reqwest::Response,
     max: u64,
-    original_url: &str,
 ) -> Result<(), FetchError> {
     if let Some(content_length) = response.content_length() {
-        tracing::info!(
-            content_length,
-            url = original_url,
-            "upstream content length"
-        );
+        tracing::debug!(content_length, "upstream content length");
         if content_length > max {
             return Err(FetchError::ResponseTooLarge {
                 content_length,
