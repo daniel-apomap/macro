@@ -1113,7 +1113,9 @@ describe('routines opened from a template', () => {
     expect(templateReview(alone, NOW)?.agents).toHaveLength(1);
   });
 
-  it('can be created once every missing value is filled in', () => {
+  it('can be created once all values are filled in', ({ onTestFinished }) => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
+    onTestFinished(() => clock.mockRestore());
     const filled = Object.values(FILLS).reduce(
       (draft, fill) => fill(draft),
       opened()
