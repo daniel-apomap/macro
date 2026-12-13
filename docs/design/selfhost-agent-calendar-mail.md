@@ -98,9 +98,14 @@ separate service the fork does not run.
 - A routine or a turn prompted by someone other than the owner goes through
   the existing owner approvals; nothing here changes them.
 
+NameSearch and ContentSearch call unified search with the caller's identity.
+[PostgreSQL mail search](../../crates/search/search_service/SELF_HOST_SEARCH.md)
+checks mailbox access on each request. The tools request important mail and
+only the first page. An empty result does not rule out older correspondence.
+
 ## Not covered
 
-- Unified PostgreSQL mail search and CRM enrichment. The mail workers now
+- CRM enrichment. The mail workers now
   include the contacts consumer; historical list coverage is a separate check.
 - `from` aliases: the sender provider asks Gmail; IMAP inboxes send from
   their own address.

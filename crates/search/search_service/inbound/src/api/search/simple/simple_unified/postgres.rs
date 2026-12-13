@@ -8,20 +8,20 @@ use super::{
     draws_api_key_allowance, drop_wordless_terms, read_query, search_caller, split_operator_terms,
     time_zone, trimmed_query,
 };
-use macro_user_id::{lowercased::Lowercase, user_id::MacroUserId};
-use search_service_core::search_lanes::{LaneTurn, SearchCaller, SearchLanes};
 use crate::domain::postgres::{
-    Kind, KindFilter, MessageStart, Position, PostgresSearchError, PropertyCondition,
+    Kind, KindFilter, MailFilter, MessageStart, Position, PostgresSearchError, PropertyCondition,
     PropertyFilters, SearchPage, SearchQuery, SearchText, ThreadFilter,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use item_filters::{TagFilterMode, ast::document::resolve_file_types};
 use macro_authorization_core::models::MacroUserAuthentication;
 use macro_user_id::user_id::MacroUserIdStr;
+use macro_user_id::{lowercased::Lowercase, user_id::MacroUserId};
 use properties_types::shared::EntityType as PropertyEntityType;
+use search_service_core::adapters::SearchAdapters;
+use search_service_core::search_lanes::{LaneTurn, SearchCaller, SearchLanes};
 use search_types::unified::{SearchEntityFilters, UnifiedSearchRequest, UnifiedSearchResponse};
 use search_types::{MatchType, SearchOn};
-use search_service_core::adapters::SearchAdapters;
 use uuid::Uuid;
 
 /// Wait for the caller's turn in its search lane.
@@ -48,7 +48,7 @@ const MAX_QUERY_BYTES: usize = 512;
 const MAX_FILTER_VALUES: usize = 100;
 const MAX_PROPERTY_CONDITIONS: usize = 16;
 const MAX_TAG_IDS: usize = 32;
-const CURSOR_PREFIX: &str = "pg-search-v2:";
+const CURSOR_PREFIX: &str = "pg-search-v3:";
 
 pub(in crate::api::search) struct PostgresSearchPage {
     page: SearchPage,
@@ -212,14 +212,39 @@ fn search_query(req: UnifiedSearchRequest, viewer: &str) -> Result<SearchQuery, 
     if properties.document_conditions.len() > MAX_PROPERTY_CONDITIONS {
         return Err(SearchError::InvalidPostgresFilter);
     }
-    let has_supported_source = filters.should_include_documents
+    let other_source = filters.should_include_documents
         || thread_search_requested && filters.should_include_channels
         || names
             && (filters.should_include_chats
                 || filters.should_include_projects
                 || filters.should_include_channels
                 || filters.should_include_agent_sessions);
-    if !has_supported_source
+    let mail = if filters.should_include_emails && properties.tag_ids.is_empty() {
+        let mut email = filters.email_filters;
+        let scope = MailFilter {
+            links: filter_ids(&std::mem::take(&mut email.link_ids))?,
+            threads: filter_ids(&std::mem::take(&mut email.email_thread_ids))?,
+            important: email.importance.take(),
+            read: email.is_read.take(),
+            done: email.done.take(),
+        };
+        // Mixed Drive requests also ask for folder-scoped email. Never
+        // substitute an unrestricted inbox for an unsupported scope.
+        if email != Default::default() || read.from_me.is_some() || read.conditions.names_senders {
+            if !other_source {
+                return Err(SearchError::UnsupportedInPostgres(
+                    "unsupported email scope",
+                ));
+            }
+            None
+        } else {
+            Some(scope)
+        }
+    } else {
+        None
+    };
+    if !other_source
+        && mail.is_none()
         && (bodies && !names
             || filters.should_include_emails
             || filters.should_include_call_records
@@ -371,6 +396,7 @@ fn search_query(req: UnifiedSearchRequest, viewer: &str) -> Result<SearchQuery, 
     Ok(SearchQuery {
         filters: kinds,
         threads: thread_filter,
+        mail,
         text: SearchText {
             terms: read.terms,
             excluded_terms: read.excluded_terms,
@@ -475,8 +501,10 @@ fn decode_cursor(encoded: &str) -> Option<Position> {
         .decode(encoded.strip_prefix(CURSOR_PREFIX)?)
         .ok()?;
     let position: Position = serde_json::from_slice(&bytes).ok()?;
-    (position.starts.items.is_some() || !matches!(position.starts.messages, MessageStart::Done))
-        .then_some(position)
+    (position.starts.items.is_some()
+        || !matches!(position.starts.messages, MessageStart::Done)
+        || !matches!(position.starts.mail, MessageStart::Done))
+    .then_some(position)
 }
 
 fn encode_cursor(position: Position) -> Option<String> {

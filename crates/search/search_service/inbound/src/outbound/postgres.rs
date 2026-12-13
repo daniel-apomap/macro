@@ -1,5 +1,6 @@
 //! Primary PostgreSQL adapter for the self-hosted search sources.
 
+mod mail;
 mod messages;
 mod properties;
 
@@ -63,6 +64,22 @@ impl SearchSource for PgSearchSource {
                 &query.text,
                 starts.messages,
                 message_end,
+                &mut window,
+            )
+            .await?;
+        }
+        let mail_end = within.and_then(|bounds| bounds.mail_end);
+        if let Some(mail) = &query.mail
+            && !matches!(starts.mail, MessageStart::Done)
+            && (within.is_none() || mail_end.is_some())
+        {
+            mail::read_mail(
+                &mut tx,
+                viewer,
+                mail,
+                &query.text,
+                starts.mail,
+                mail_end,
                 &mut window,
             )
             .await?;
@@ -147,7 +164,7 @@ async fn read_items(
                 let Some(bot_id) = row.bot_id else { continue };
                 ItemDetails::AgentSession { bot_id }
             }
-            Kind::ChannelMessage => continue,
+            Kind::ChannelMessage | Kind::Email => continue,
         };
         let item = Item {
             id,

@@ -2,8 +2,8 @@
 
 use opensearch_types::SearchEntityType;
 use search_types::{
-    Highlight, SearchGotoChannel, SearchGotoContent, SearchHighlight, SimpleSearchResponse,
-    SimpleSearchResponseItem,
+    Highlight, SearchGotoChannel, SearchGotoContent, SearchGotoEmail, SearchHighlight,
+    SimpleSearchResponse, SimpleSearchResponseItem,
     agent_session::{AgentSessionSearchResponseItem, AgentSessionSearchResult},
     channel::{ChannelMessageSearchResponseItem, ChannelMetadata, ChannelNameSearchResponseItem},
     chat::{
@@ -13,6 +13,10 @@ use search_types::{
     document::{
         DocumentMetadata, DocumentSearchResponseItem, DocumentSearchResponseItemWithMetadata,
         DocumentSearchResult,
+    },
+    email::{
+        EmailSearchParticipant, EmailSearchResponseItem, EmailSearchResponseItemWithMetadata,
+        EmailSearchResult,
     },
     project::{
         ProjectMetadata, ProjectSearchResponseItem, ProjectSearchResponseItemWithMetadata,
@@ -53,8 +57,21 @@ impl PostgresSearchPage {
                         Kind::Project => SearchEntityType::Projects,
                         Kind::Channel | Kind::ChannelMessage => SearchEntityType::Channels,
                         Kind::AgentSession => SearchEntityType::AgentSessions,
+                        Kind::Email => SearchEntityType::Emails,
                     };
                     let (entity_id, goto) = match hit.item.details {
+                        ItemDetails::Email(mail) => (
+                            hit.item.id,
+                            Some(SearchGotoContent::Emails(SearchGotoEmail {
+                                email_message_id: mail.message_id,
+                                sender: mail.sender,
+                                sent_at: mail.sent_at,
+                                recipients: Vec::new(),
+                                cc: Vec::new(),
+                                bcc: Vec::new(),
+                                labels: Vec::new(),
+                            })),
+                        ),
                         ItemDetails::ChannelMessage { channel_id, .. } => (
                             channel_id,
                             Some(SearchGotoContent::Channels(SearchGotoChannel {
@@ -121,6 +138,51 @@ fn unified_hit(hit: SearchHit, terms: &[String]) -> UnifiedSearchResponseItem {
         details,
     } = hit.item;
     match details {
+        ItemDetails::Email(mail) => {
+            let subject = (!name.is_empty()).then_some(name);
+            let participants = if mail.sender.is_empty() {
+                Vec::new()
+            } else {
+                vec![EmailSearchParticipant {
+                    email: mail.sender.clone(),
+                    name: mail.sender_name.clone(),
+                }]
+            };
+            UnifiedSearchResponseItem::Email(EmailSearchResponseItemWithMetadata {
+                created_at,
+                updated_at,
+                viewed_at: None,
+                snippet: hit.body_excerpt,
+                is_read: mail.is_read,
+                inbox_visible: mail.inbox_visible,
+                has_received_mail: mail.has_received_mail,
+                is_draft: mail.is_draft,
+                is_important: mail.is_important,
+                properties,
+                extra: EmailSearchResponseItem {
+                    id,
+                    name: subject.clone(),
+                    owner_id: owner.clone(),
+                    subject,
+                    thread_id: id,
+                    user_id: owner,
+                    link_id: mail.link_id,
+                    email_message_search_results: vec![EmailSearchResult {
+                        message_id: Some(mail.message_id),
+                        pretty_sender: mail.sender_name.unwrap_or_else(|| mail.sender.clone()),
+                        sender: mail.sender,
+                        sent_at: mail.sent_at,
+                        recipients: Vec::new(),
+                        cc: Vec::new(),
+                        bcc: Vec::new(),
+                        labels: Vec::new(),
+                        highlight,
+                        score: None,
+                    }],
+                    participants,
+                },
+            })
+        }
         ItemDetails::Document {
             file_type,
             sub_type,

@@ -4,6 +4,17 @@
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 GRANT SELECT (document_id) ON public.document_email TO :"storage_role";
+GRANT SELECT (id, macro_id, deleting_at, disconnect_requested_at)
+    ON public.email_links TO :"storage_role";
+GRANT SELECT (primary_macro_id, link_id) ON public.macro_user_links TO :"storage_role";
+GRANT SELECT (id, link_id, created_at, updated_at, latest_non_spam_message_ts,
+    is_signal, is_read, has_received_mail, inbox_visible)
+    ON public.email_threads TO :"storage_role";
+GRANT SELECT (id, thread_id, link_id, subject, body_text, snippet, from_contact_id,
+    internal_date_ts, sent_at, is_draft) ON public.email_messages TO :"storage_role";
+GRANT SELECT (id, link_id, email_address, name) ON public.email_contacts TO :"storage_role";
+GRANT SELECT (id, is_present, in_trash, in_junk)
+    ON public.email_message_mailbox_facts TO :"storage_role";
 GRANT SELECT (id, owner_id, name, channel_type, created_at, updated_at)
     ON public.comms_channels TO :"storage_role";
 GRANT SELECT (content, sender_id, kind, created_at, updated_at)

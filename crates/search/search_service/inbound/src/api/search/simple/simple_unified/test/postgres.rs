@@ -381,6 +381,79 @@ async fn sparse_windows_continue_without_repeating_ranked_hits(pool: PgPool) -> 
     Ok(())
 }
 
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(
+        path = "../../../../../../fixtures",
+        scripts("document_titles", "mail_search")
+    )
+)]
+async fn mail_rechecks_link_authority_and_omits_sign_in_codes(pool: PgPool) -> anyhow::Result<()> {
+    let mut ctx = unreachable_state(one_at_a_time());
+    ctx.primary_db = pool.clone();
+    ctx.opensearch_client = None;
+    let request = json!({
+        "query": "type:email invoice",
+        "match_type": "partial",
+        "search_on": "name_content",
+        "filters": { "email_filters": { "importance": true } }
+    });
+    assert!(
+        page(&ctx, "/", &request, OUTSIDER)
+            .await?
+            .results
+            .is_empty()
+    );
+    let first = page(&ctx, "/?page_size=1", &request, VIEWER).await?;
+    let UnifiedSearchResponseItem::Email(hit) = &first.results[0] else {
+        panic!("expected email");
+    };
+    assert_eq!(hit.extra.user_id, OWNER);
+    assert_eq!(hit.extra.subject.as_deref(), Some("Invoice total"));
+    let next = format!("/?cursor={}", first.next_cursor.expect("older mail"));
+    let second = page(&ctx, &next, &request, VIEWER).await?;
+    assert_eq!(second.results.len(), 1);
+    let UnifiedSearchResponseItem::Email(hit) = &second.results[0] else {
+        panic!("expected email");
+    };
+    assert!(
+        hit.snippet
+            .as_deref()
+            .is_some_and(|s| s.contains("invoice"))
+    );
+    let simple = post(&ctx, "/simple", &request, Some(VIEWER)).await?;
+    let body = to_bytes(simple.into_body(), 64 * 1024).await?;
+    assert_eq!(
+        serde_json::from_slice::<SimpleSearchResponse>(&body)?
+            .results
+            .len(),
+        2
+    );
+    assert!(!String::from_utf8_lossy(&body).contains("private-code"));
+
+    sqlx::query!(
+        "DELETE FROM macro_user_links WHERE primary_macro_id = $1",
+        VIEWER
+    )
+    .execute(&pool)
+    .await?;
+    assert!(
+        page(&ctx, &next, &request, VIEWER)
+            .await?
+            .results
+            .is_empty()
+    );
+    assert_eq!(page(&ctx, "/", &request, OWNER).await?.results.len(), 2);
+    sqlx::query!(
+        "UPDATE email_links SET deleting_at = now() WHERE macro_id = $1",
+        OWNER
+    )
+    .execute(&pool)
+    .await?;
+    assert!(page(&ctx, "/", &request, OWNER).await?.results.is_empty());
+    Ok(())
+}
+
 #[tokio::test]
 async fn postgres_rejects_unsupported_requests_without_reading() -> anyhow::Result<()> {
     let mut ctx = unreachable_state(one_at_a_time());
@@ -397,7 +470,7 @@ async fn postgres_rejects_unsupported_requests_without_reading() -> anyhow::Resu
             .status(),
         StatusCode::BAD_REQUEST
     );
-    request["query"] = json!("type:email road");
+    request["query"] = json!("type:email label:private road");
     assert_eq!(
         post(&ctx, "/", &request, Some(VIEWER)).await?.status(),
         StatusCode::NOT_IMPLEMENTED

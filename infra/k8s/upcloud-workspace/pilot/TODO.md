@@ -19,9 +19,9 @@ components with the candidate before rolling forward.
 - **Contacts and drafts:** the candidate embeds the upstream `email_contacts`
   and outbox consumers in the mail workers and connects the draft writer
   through `agents/mail`. Qualify historical coverage and retries before rollout.
-- **Global and agent mail search:** extend the PostgreSQL adapter, including
-  delegated access and prompt revocation. Keep `email_search_event` intact
-  until the replacement and backlog handling are qualified.
+- **Global and agent mail search:** qualify the bounded PostgreSQL windows
+  with real mail. Single-page tools miss older hits. Keep `email_search_event`
+  intact until the replacement and backlog handling are qualified.
 - **CRM:** finish consent-based correspondence history and safe homepage
   enrichment. Do not grant the mail workers general internet access.
 - **Sending aliases:** agree on a verification source and enforce approved

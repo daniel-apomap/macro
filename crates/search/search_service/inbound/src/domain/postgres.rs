@@ -1,5 +1,6 @@
 //! Unified search over bounded windows of the viewer's current discovery scope.
 
+mod mail;
 mod properties;
 
 use std::{cmp::Reverse, future::Future};
@@ -13,6 +14,7 @@ use rootcause::Report;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub(crate) use mail::{MailFilter, MailMessage};
 pub(crate) use properties::{PropertyCondition, PropertyFilters, SearchProperty, TASK_PROPERTIES};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
@@ -24,6 +26,7 @@ pub(crate) enum Kind {
     Channel,
     AgentSession,
     ChannelMessage,
+    Email,
 }
 
 impl Kind {
@@ -43,6 +46,7 @@ impl Kind {
             Self::Channel => "channel",
             Self::AgentSession => "agent_session",
             Self::ChannelMessage => "channel_message",
+            Self::Email => "email",
         }
     }
 
@@ -64,6 +68,7 @@ pub(crate) enum ItemDetails {
     AgentSession {
         bot_id: Uuid,
     },
+    Email(Box<MailMessage>),
     ChannelMessage {
         channel_id: Uuid,
         channel_type: String,
@@ -80,6 +85,7 @@ impl ItemDetails {
             Self::Channel { .. } => Kind::Channel,
             Self::AgentSession { .. } => Kind::AgentSession,
             Self::ChannelMessage { .. } => Kind::ChannelMessage,
+            Self::Email(_) => Kind::Email,
         }
     }
 }
@@ -166,6 +172,7 @@ impl KindFilter {
 pub(crate) struct SearchQuery {
     pub filters: Vec<(Kind, KindFilter)>,
     pub threads: Option<ThreadFilter>,
+    pub mail: Option<MailFilter>,
     pub text: SearchText,
     pub properties: PropertyFilters,
 }
@@ -184,7 +191,7 @@ pub(crate) struct ThreadFilter {
 
 impl SearchQuery {
     pub(crate) fn is_empty(&self) -> bool {
-        self.filters.is_empty() && self.threads.is_none()
+        self.filters.is_empty() && self.threads.is_none() && self.mail.is_none()
     }
 }
 
@@ -268,6 +275,7 @@ impl Default for Position {
             starts: Starts {
                 items: Some(Uuid::nil()),
                 messages: MessageStart::First,
+                mail: MessageStart::First,
             },
             within: None,
         }
@@ -279,6 +287,7 @@ pub(crate) struct Starts {
     /// The last scanned entity id, or None once this source is exhausted.
     pub items: Option<Uuid>,
     pub messages: MessageStart,
+    pub mail: MessageStart,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -301,6 +310,8 @@ pub(crate) struct Bounds {
     pub more_items: bool,
     pub message_end: Option<MessageKey>,
     pub more_messages: bool,
+    pub mail_end: Option<MessageKey>,
+    pub more_mail: bool,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -415,10 +426,12 @@ impl<S: SearchSource> PostgresSearch<S> {
         } else {
             let items = bounds.item_end.filter(|_| bounds.more_items);
             let message = bounds.message_end.filter(|_| bounds.more_messages);
-            (items.is_some() || message.is_some()).then_some(Position {
+            let mail = bounds.mail_end.filter(|_| bounds.more_mail);
+            (items.is_some() || message.is_some() || mail.is_some()).then_some(Position {
                 starts: Starts {
                     items,
                     messages: message.map_or(MessageStart::Done, MessageStart::Before),
+                    mail: mail.map_or(MessageStart::Done, MessageStart::Before),
                 },
                 within: None,
             })

@@ -27,7 +27,7 @@ built at startup but never called for IMAP links.
 | PostgreSQL (MacroDB) | everywhere | links, mailbox work, projection, engine tables (`imap_*`) | Managed PostgreSQL; dedicated `pilot_email` login, [`grants.sql`](../../infra/k8s/self-host/mail/grants.sql). |
 | SQS producers: link manager (interactive, maintenance), scheduled, backfill (CRM contact population), contacts, notification ingress, search events, Gmail queues | `sqs_client::SQS`, `SqsContactsQueue`, `SqsNotificationIngress` | Disconnect/purge (`DeleteMailbox` → link manager), send wake-ups, projection effects (contacts, CRM backfill) | `EMAIL_QUEUE_BACKEND=postgres`: every SQS client in the two processes is built with an in-process connector that serves the SQS JSON protocol from `pg_queue` (`crates/sqs_pg_connector`). Projection effects must not fail, or entity FIFO stalls. |
 | SQS consumers (`sqs_worker::SQSWorker`) | `pubsub_workers` | link manager, scheduled, backfill | Same connector; the workers are unchanged. |
-| Contacts, notifications and search | projection, thread reindex | contacts and search side effects | `pubsub_workers` embeds the contacts and outbox workers. `EMAIL_NOTIFICATION_INGRESS=in_app` routes new mail to in-app delivery. `email_search_event` remains in `workspace_queue` pending a PostgreSQL search integration. |
+| Contacts, notifications and search | projection, thread reindex | contacts and search side effects | `pubsub_workers` embeds the contacts and outbox workers. `EMAIL_NOTIFICATION_INGRESS=in_app` routes new mail to in-app delivery. [PostgreSQL search](../../crates/search/search_service/SELF_HOST_SEARCH.md) reads synced mail directly. It does not consume `email_search_event`. |
 | KMS (`KmsCipher`) | engine credential port | encrypts saved IMAP/SMTP passwords | `IMAP_CREDENTIAL_CIPHER=sealed`: AES-256-GCM (`sealed_credentials`) with a cluster-held key file from the Secret volume, same associated context (purpose, link, owner digest), behind the engine's `CredentialCipher` port. |
 | S3 attachment bucket | attachment cache, draft uploads, draft transfer | downloads, compose attachments | UpCloud object storage (private bucket), unchanged S3 API. |
 | CloudFront signer | `MailAttachmentFiles::url` | attachment download URLs | `EMAIL_ATTACHMENT_URLS=service`: HMAC-signed same-origin URLs served by email_service (`/email/selfhost/files`), plus a signed upload route replacing the browser's presigned S3 PUT. |
@@ -162,7 +162,7 @@ for the candidate and outstanding integrations.
 
 - Historical contact list coverage and consent-based CRM correspondence.
   CRM homepage enrichment has no direct internet egress.
-- Search indexing of mail (search event queue has no consumer).
+- Qualify the preserved search event backlog and bound its growth before rollout.
 - "Open attachment as document" (DSS upload path from email_service not
   qualified).
 - Mobile push and email notifications (in-app only).

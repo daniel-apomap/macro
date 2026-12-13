@@ -154,7 +154,9 @@ the old synchronization stops.
   consume `email_contacts` and publish directory invalidations. Deploy the
   worker before the API. Existing legacy messages do not reconstruct prior
   list membership. Monitor queue age and dead letters during catch-up.
-- **Mail search:** `email_search_event` still needs its index consumer.
+- **Mail search:** [unified search](../../../../crates/search/search_service/SELF_HOST_SEARCH.md)
+  reads mail directly. Apply `self_host_search_grants.sql` to the storage
+  role. Keep `email_search_event` for rollback and monitor its growth.
   CRM company enrichment has no direct internet egress.
 - **Open attachment as document** (Drive copy) is not qualified.
 - **Calendar** (CalDAV) is separate work. For it, `CALDAV_ITIP_QUEUE=true`

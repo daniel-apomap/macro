@@ -19,7 +19,8 @@ OpenSearch mode is unchanged.
 | Channels | Stored names for active members, IDs, types and notification states. | Derived names for unnamed channels and DMs. |
 | Channel messages | Root and reply text for active members, with channel, sender, mention and thread filters; Home's `channel_thread_filters` match posters and mentions. Returns the message ID and the reply's root ID. | Separate thread results. |
 | CRM companies | Company-only `name` or `name_content` with `include_crm`: custom names, directory names and domains, for current members of the owning team. Archived-only requests require admin or owner. | Mixed-source requests, `/search/simple`, contacts, pipelines, content. |
-| Email, calendar, calls, initiatives, databases, forms, foreign entities, Passwords | Not searched here. Projects, Drive and database rows use their own APIs. | Unified result variants. |
+| Mail | Synced subject, text (snippet if missing) and sender for owned and delegated inboxes. Restrict by inbox or thread ID, importance, read or done. Both unified routes use the live mailbox facts and exclude disconnected, missing, junk, trashed and sign-in messages. | Label and folder scopes, shared individual threads, typed mail operators, recipient matching, HTML-only text beyond the snippet. |
+| Calendar, calls, initiatives, databases, forms, foreign entities, Passwords | Not searched here. Projects, Drive and database rows use their own APIs. | Unified result variants. |
 
 ## Semantics
 
@@ -49,6 +50,12 @@ OpenSearch mode is unchanged.
   not a global relevance sort. Follow `next_cursor` even after an empty page
   (workspace Search shows **More Results**), and reuse a cursor only with the
   same query and filters. `/search/simple` has no cursor.
+- Mail pages inspect 64 threads across at most 32 inboxes. Each thread
+  contributes at most one hit from its latest 32 messages by internal date,
+  with up to 2,048 subject and 16,384 body characters per message. A
+  content search includes the subject. Single-page callers only see that
+  first window. Restart pre-upgrade searches with no cursor. Mail search
+  reads PostgreSQL directly and does not acknowledge `email_search_event`.
 - Company search keeps `(last_interaction DESC, id DESC)` across pages,
   inspects up to 256 companies and returns 503 rather than an incomplete
   match for a company with more than 129 domains. Its cursor is team-scoped.
