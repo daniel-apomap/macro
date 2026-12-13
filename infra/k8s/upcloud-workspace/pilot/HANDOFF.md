@@ -6,6 +6,17 @@ changes, finish the outstanding mail work below, integrate any newer
 upstream changes and prepare the pilot rollout. Do not start a fresh fork
 or install a second copy of the platform.
 
+**Later checkpoints.** The recovery references and work list below describe
+the original handoff. Check [TODO.md](TODO.md) and the current branch before
+starting. `8ed6f51343f` includes strict model routing, snapshot cleanup and
+offboarding changes. Later local commits add [mail search](../../../../crates/search/search_service/SELF_HOST_SEARCH.md),
+[CRM consent editing](../../self-host/storage-api/data-workflows/crm-email-workers/README.md),
+[isolated homepage enrichment](../../self-host/mail/crm-enrichment/README.md)
+and release checks. These are source changes, not a deployment. If the
+runner's history starts at `8ed6f51343f`, use the original full-history
+checkout for release qualification. Fetching the two published tips cannot
+recover unpublished parents. Do not merge unrelated histories.
+
 ## 1. Recover the right source first
 
 | Reference | Meaning at handoff |
@@ -398,7 +409,8 @@ passed. Do not enable Actions to get around a local check failure.
    event routines, starter templates, suggestions and session notification
    settings. Generic `.env.selfhost` defaults alone do not enable them.
    Session notifications are distinct from the separate agent-pings flag.
-   Check for additional CRM switches if that opt-in is implemented.
+   The CRM editor flag follows the worker profile and gateway routes in
+   the render. Enrichment separately requires the updated unfurl image.
 6. Follow [registry publishing](README.md#release-images) only after
    authorization. Pin tested digests, not tags. Test the actual published
    images on isolated dependencies with synthetic accounts and a mail sink.
