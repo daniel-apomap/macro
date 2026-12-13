@@ -70,12 +70,15 @@ and fires the deferred task catalog trigger for each. The baseline regression
 pair is `f854aa2396f` (missing mail paths and task grants) and `4fac2fdd939`
 (both present). Run `check_network.py --candidate SHA` and `rehearse.py`
 with `--task-writers` to isolate them. The newer draft writer needs the
-additional `agents/mail` policies, checked with `--drafts`.
+additional `agents/mail` policies, checked with `--drafts`. Use `--offboard`
+for the operator job's mail and meeting paths.
 
 Pass `--render /path/to/render.yaml` for the effective Kustomize output
 and `--bundle` to run `just bundle selfhost` with the pilot switches after
 the dependencies and WASM are built. The policy checker requires explicit
-same-namespace app selectors and TCP ports. It does not simulate the CNI,
+same-namespace app selectors and TCP ports. The pilot render also checks
+pod labels, nonzero replicas and the operator's database policy selector.
+It does not simulate the CNI,
 DNS, Cilium policies, service endpoint readiness or the live database ACLs.
 
 ## 4. Rehearse the migrations separately

@@ -7,7 +7,7 @@ metadata: {name: pilot-database-egress}
 spec:
   endpointSelector:
     matchExpressions:
-      - {key: app, operator: In, values: [workspace-auth, workspace-documents]}
+      - {key: app, operator: In, values: [workspace-auth, workspace-documents, workspace-offboard]}
   egress:
     - toEndpoints:
         - matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system}

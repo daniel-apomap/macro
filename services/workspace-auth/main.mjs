@@ -72,11 +72,15 @@ try {
       const address = email.trim().toLowerCase();
       if (mode === 'offboard') {
         const { disconnectParticipant } = await import('./offboard-rtc.mjs');
-        await offboard(authDb, macroDb, subject, address, disconnectParticipant);
-        await employeeMailDisconnect(
-          process.env.WORKSPACE_EMAIL_SERVICE_URL,
-          process.env.INTERNAL_API_KEY,
-        )?.(`macro|${address}`);
+        await offboard(authDb, macroDb, subject, address, {
+          disconnectParticipant,
+          // Resolve optional mail settings only after the account is blocked.
+          disconnectMail: async (userId) =>
+            employeeMailDisconnect(
+              process.env.WORKSPACE_EMAIL_SERVICE_URL,
+              process.env.INTERNAL_API_KEY,
+            )?.(userId),
+        });
       } else {
         await enroll(authDb, macroDb, subject, address);
       }

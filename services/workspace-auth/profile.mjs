@@ -66,11 +66,19 @@ export async function enroll(authDb, macroDb, subject, email) {
 // Commit the block before touching the separate identity database. If the
 // second database is down, active API sessions still lose access; retry the
 // command to remove the login and its Better Auth sessions.
-export async function offboard(authDb, operatorDb, subject, email, disconnect) {
+export async function offboard(
+  authDb,
+  operatorDb,
+  subject,
+  email,
+  { disconnectParticipant, disconnectMail } = {},
+) {
   const userId = `macro|${email}`;
   const binding = await operatorDb.query(
     `WITH bound AS (
-       SELECT email FROM "User" WHERE id=$1 AND macro_user_id=$2 AND email=$3 AND NOT "isAgent"
+       SELECT u.email FROM "User" u
+       JOIN macro_user m ON m.id=u.macro_user_id AND m.email=u.email
+       WHERE u.id=$1 AND u.macro_user_id=$2 AND u.email=$3 AND NOT u."isAgent"
      ), block AS (
        INSERT INTO "BlockedEmail" (email) SELECT email FROM bound ON CONFLICT DO NOTHING
      )
@@ -94,8 +102,8 @@ export async function offboard(authDb, operatorDb, subject, email, disconnect) {
       [userId],
     );
     for (const { room_name } of active.rows) {
-      if (!disconnect) throw new Error('Active call requires LiveKit access');
-      await disconnect(room_name, userId);
+      if (!disconnectParticipant) throw new Error('Active call requires LiveKit access');
+      await disconnectParticipant(room_name, userId);
     }
   };
   const results = await Promise.allSettled([
@@ -103,6 +111,7 @@ export async function offboard(authDb, operatorDb, subject, email, disconnect) {
     operatorDb.query('DELETE FROM "UserApiKey" WHERE user_id=$1', [userId]),
     revokeLinks,
     leaveCalls(),
+    disconnectMail?.(userId),
   ]);
   const failed = results.filter((result) => result.status === 'rejected');
   if (failed.length)

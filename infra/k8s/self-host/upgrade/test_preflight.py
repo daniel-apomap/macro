@@ -6,13 +6,40 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from check_network import permits
+import yaml
+
+from check_network import missing_paths, permits
+from pilot import pilot_flags
 
 CHECK = Path(__file__).with_name("preflight.py").resolve()
 SYNC = CHECK.with_name("sync-upstream.sh")
 
 
 class UpgradeCheck(unittest.TestCase):
+    def test_operator_network_requires_both_sides(self):
+        components = CHECK.parents[1]
+        policies = [doc for component in ("mail", "meetings")
+                    for doc in yaml.safe_load_all((components / component / "network.yaml").read_text())]
+        self.assertEqual(list(missing_paths(policies, offboard=True)), [])
+        policies = [p for p in policies if p["metadata"]["name"] != "workspace-auth-email-egress"]
+        self.assertIn("workspace-offboard to workspace-email TCP/8080: missing explicit egress",
+                      list(missing_paths(policies, offboard=True)))
+
+    def test_render_rejects_disabled_workers_and_wrong_pod_labels(self):
+        names = ("auth", "storage", "agents", "email", "email-workers", "static-files",
+                 "calendar", "notification", "documents", "gateway", "livekit", "dragonfly",
+                 "kafka", "connection-gateway")
+        objects = [{"kind": "Deployment", "metadata": {"name": "workspace-" + name},
+                    "spec": {"replicas": 0 if name == "email-workers" else 1,
+                             "template": {"metadata": {"labels": {"app": "workspace-" + name}},
+                                          "spec": {"containers": []}}}} for name in names]
+        objects[0]["spec"]["template"]["metadata"]["labels"]["app"] = "other"
+        with self.assertRaises(SystemExit) as failure:
+            pilot_flags(objects)
+        self.assertIn("workspace-email-workers is scaled to zero", str(failure.exception))
+        self.assertIn("workspace-auth has the wrong pod app label", str(failure.exception))
+        self.assertIn("pilot-database-egress must select workspace-offboard", str(failure.exception))
+
     def test_network_checks_both_peers_and_the_transport(self):
         rule = {"to": [{"podSelector": {"matchLabels": {"app": "storage"}}}],
                 "ports": [{"port": 8080}]}

@@ -33,8 +33,9 @@ components with the candidate before rolling forward.
   pilot; it needs the mail component first. Out-of-office stays unsupported
   on CalDAV.
 - **Employee administration:** identify the directory source and the scope
-  of team management. Complete operator job network access and test partial
-  offboarding retries. Keep removal from a team separate from offboarding.
+  of team management. The candidate adds operator job network access and
+  independent mail cleanup. Verify the actual operator grants and a live
+  call disconnect before rollout. Team removal is not offboarding.
 
 ## Operator acceptance reference
 
@@ -141,12 +142,9 @@ Calendar, per provider (`zoho-eu`, `mailbox-org`) with two test employees:
   Home retry feedback, stricter flag checks, the renderer memory bounds and
   task-writer and mail network regression checks. Do not assume a historical
   rollback overlay matches the current release.
-- Reject an explicitly blank model provider list at startup; keep an unset
-  list as the hosted default.
-- Find what the `lexical` renderer in `workspace-documents` keeps after bulk
-  work. A large CRM import grew it to 1.4 and 2.3 GiB with no memory limit and
-  starved both app nodes (2026-12-08); idle it sits near 115 MiB. Reproduce
-  with a bulk import on test data, then fix or bound the cache.
+- Verify startup rejects blank provider settings in the built images.
+- Rebuild the Lexical image with the snapshot mirror and document cleanup.
+  Verify memory during a bulk import under the pod limit before rollout.
 - A code-level switch for trace export: mail and calendar log
   `BatchSpanProcessor.ExportError` because the pilot runs no collector.
 - `test_spa_redirects_and_deep_links` in `self-host/web/test_request_path.py`

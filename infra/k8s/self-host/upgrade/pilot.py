@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from check_network import missing_paths
+from check_network import missing_paths, selects
 from preflight import git, revision
 
 
@@ -17,15 +17,28 @@ ROOT = CHECKS.parents[3]
 
 def pilot_flags(objects):
     """Derive optional web switches from the actual pilot pods, not hosted defaults."""
-    deployments = {doc["metadata"]["name"]: doc["spec"]["template"]["spec"]["containers"]
+    deployments = {doc["metadata"]["name"]: doc["spec"]
                    for doc in objects if doc and doc["kind"] == "Deployment"}
     required = {"workspace-auth", "workspace-storage", "workspace-agents", "workspace-email",
                 "workspace-email-workers", "workspace-static-files", "workspace-calendar",
-                "workspace-notification", "workspace-documents", "workspace-gateway"}
+                "workspace-notification", "workspace-documents", "workspace-gateway",
+                "workspace-livekit", "workspace-dragonfly", "workspace-kafka",
+                "workspace-connection-gateway"}
     missing = required - deployments.keys()
     if missing:
         raise SystemExit("Missing pilot deployments: " + ", ".join(sorted(missing)))
-    errors = list(missing_paths(objects, drafts=True))
+    errors = list(missing_paths(objects, drafts=True, offboard=True))
+    for app in sorted(required):
+        spec = deployments[app]
+        if spec.get("replicas", 1) < 1:
+            errors.append(f"{app} is scaled to zero")
+        if spec["template"]["metadata"].get("labels", {}).get("app") != app:
+            errors.append(f"{app} has the wrong pod app label")
+    if not any(doc and doc["kind"] == "CiliumNetworkPolicy"
+               and doc["metadata"]["name"] == "pilot-database-egress"
+               and selects(doc["spec"]["endpointSelector"], "workspace-offboard")
+               for doc in objects):
+        errors.append("pilot-database-egress must select workspace-offboard")
     for app, container, name, value in [
         ("workspace-agents", "harness", "MODEL_PROVIDERS", "mistral"),
         ("workspace-email", "api", "WORKSPACE_DRAFT_REPLY", "true"),
@@ -33,7 +46,8 @@ def pilot_flags(objects):
          "http://workspace-agents:8101/agent-harness"),
         ("workspace-agents", "harness", "EMAIL_QUEUE_BACKEND", "postgres"),
     ]:
-        env = [e.get("value") for c in deployments[app] if c["name"] == container
+        containers = deployments[app]["template"]["spec"]["containers"]
+        env = [e.get("value") for c in containers if c["name"] == container
                for e in c.get("env", []) if e["name"] == name]
         if env != [value]:
             errors.append(f"{app}/{container} needs {name}={value}")
@@ -69,7 +83,7 @@ def main():
     run("python3", CHECKS / "preflight.py", upstream, "--release", release, "--candidate", candidate)
     run("python3", CHECKS.parent / "web/selfhost-flags.py", "--check")
     run("python3", CHECKS / "check_translations.py", release, candidate)
-    run("python3", CHECKS / "check_network.py", "--candidate", candidate, "--drafts")
+    run("python3", CHECKS / "check_network.py", "--candidate", candidate, "--drafts", "--offboard")
     run("python3", CHECKS / "rehearse.py", release, candidate, "--task-writers",
         "--seed", CHECKS / "seed.sql", "--probe", CHECKS / "probe.sql")
     if not args.render:

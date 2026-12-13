@@ -138,7 +138,10 @@ for the optional EU mailbox connection key and network policy.
    job with `MACRO_OPERATOR_DATABASE_URL` (never on the Deployment). Label the
    pod `app: workspace-offboard` and supply `LIVEKIT_API_KEY` and
    `LIVEKIT_API_SECRET` from `workspace-livekit-auth` for active calls. Provide
-   the job's DNS, database and mail access separately. The command blocks the
+   `WORKSPACE_EMAIL_SERVICE_URL` and `INTERNAL_API_KEY` as on the auth pod
+   for immediate mail cleanup. The pilot database policy supplies DNS and
+   database access. Other installations must grant those separately.
+   The command blocks the
    address before deleting sessions and API keys, cancelling personal meeting
    links and removing the active participant. Retry a partial failure.
 

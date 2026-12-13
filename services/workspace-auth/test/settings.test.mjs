@@ -180,16 +180,40 @@ test('offboarding revokes personal keys and links even if a live call must be re
   );
   await db.query(`INSERT INTO calls VALUES ($1, 'open')`, [call]);
   await db.query(`INSERT INTO call_participants VALUES ($1, $2, NULL)`, [call, id]);
-  await assert.rejects(() => offboard(authDb, db, owner.subject, owner.email), /Retry/);
+  const mail = [];
+  const disconnectMail = async (user) => {
+    mail.push(user);
+  };
+  const alias = 'linked@example.test';
+  await db.query('INSERT INTO "User" (id, email, macro_user_id) VALUES ($1, $2, $3)', [
+    `macro|${alias}`, alias, owner.subject,
+  ]);
+  for (const [subject, email] of [[randomUUID(), owner.email], [owner.subject, alias]]) {
+    await assert.rejects(
+      () => offboard(authDb, db, subject, email, { disconnectMail }),
+      /No matching human primary profile/,
+    );
+  }
+  assert.deepEqual(mail, []);
+  assert.equal((await db.query('SELECT 1 FROM "BlockedEmail"')).rowCount, 0);
+  await assert.rejects(
+    () => offboard(authDb, db, owner.subject, owner.email, { disconnectMail }),
+    /Retry/,
+  );
+  assert.deepEqual(mail, [id]);
   assert.deepEqual((await db.query('SELECT * FROM "UserApiKey"')).rows, [{ user_id: 'other' }]);
   assert.deepEqual(
     (await db.query('SELECT user_id, channel_id FROM call_meetings WHERE cancelled_at IS NOT NULL')).rows,
     [{ user_id: id, channel_id: null }],
   );
   const removed = [];
-  await offboard(authDb, db, owner.subject, owner.email, async (room, user) => {
-    removed.push([room, user]);
+  await offboard(authDb, db, owner.subject, owner.email, {
+    disconnectMail,
+    disconnectParticipant: async (room, user) => {
+      removed.push([room, user]);
+    },
   });
+  assert.deepEqual(mail, [id, id]);
   assert.deepEqual(removed, [['open', id]]);
 });
 
@@ -565,7 +589,7 @@ test('invite delivery failure is not success and explicit resend preserves the p
   assert.equal((await send(invites)).status, 409);
   assert.deepEqual(delivered, [good]);
   await db.query(
-    "UPDATE team_invite SET last_sent_at = now() - INTERVAL '10 minutes' WHERE id=$1",
+    "UPDATE team_invite SET last_sent_at = (now() AT TIME ZONE 'UTC') - INTERVAL '10 minutes' WHERE id=$1",
     [failureId],
   );
   unavailable = false;

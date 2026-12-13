@@ -10,11 +10,11 @@ spec:
       - {key: app, operator: In, values: [workspace-email, workspace-email-workers]}
   policyTypes: [Ingress, Egress]
   ingress:
-    # Only the API listens: the gateway (browsers) and workspace-auth (the
-    # internal employee connect route).
+    # Only the API listens: browser gateway, employee management and offboarding.
     - from:
         - podSelector: {matchLabels: {app: workspace-gateway}}
         - podSelector: {matchLabels: {app: workspace-auth}}
+        - podSelector: {matchLabels: {app: workspace-offboard}}
       ports: [{protocol: TCP, port: 8080}]
   egress:
     - to: [{podSelector: {matchLabels: {app: workspace-dragonfly}}}]
@@ -47,7 +47,9 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: workspace-auth-email-egress}
 spec:
-  podSelector: {matchLabels: {app: workspace-auth}}
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [workspace-auth, workspace-offboard]}
   policyTypes: [Egress]
   egress:
     - to: [{podSelector: {matchLabels: {app: workspace-email}}}]
