@@ -23,6 +23,26 @@ def export_migrations(commit, directory):
                     (directory / entry.name).write_bytes(tar.extractfile(entry).read())
 
 
+def check_mail_search(run, commit):
+    """Verify the actual query as a login with only the search column grants."""
+    root = f"{commit}:crates/search/search_service"
+    grants = git("show", f"{root}/self_host_search_grants.sql")
+    query = git("show", f"{root}/inbound/src/outbound/postgres/mail.sql")
+    command = ["psql", "-XqAt", "-v", "ON_ERROR_STOP=1"]
+    run(command, database="upgrade", quiet=True,
+        sql="CREATE ROLE check_search LOGIN NOINHERIT;\n\\set storage_role check_search\n" + grants)
+    run([*command, "-U", "check_search"], database="upgrade", quiet=True, sql=f"""
+        BEGIN READ ONLY;
+        SET LOCAL statement_timeout = '2s';
+        PREPARE mail_search AS {query};
+        EXECUTE mail_search('macro|reader@example.test', '{{}}', NULL,
+            'ffffffff-ffff-ffff-ffff-ffffffffffff', NULL,
+            '00000000-0000-0000-0000-000000000000', '{{}}', NULL, NULL, true, NULL);
+        ROLLBACK;
+    """)
+    print("PASS: mail search runs with the search column grants.")
+
+
 def check_task_writers(run, commit):
     """Use the candidate's actual grant scripts, not the operator's privileges."""
     grants = {
@@ -76,7 +96,7 @@ def check_task_writers(run, commit):
     print("PASS: task catalog trigger and policy reads as storage, agents, email and documents.")
 
 
-def rehearse(old, new, seed, probe, task_writers=False):
+def rehearse(old, new, seed, probe, task_writers=False, mail_search=False):
     if os.geteuid() == 0:
         raise SystemExit("Run as a non-root user (initdb requirement).")
     old, new = revision(old), revision(new)
@@ -140,6 +160,8 @@ def rehearse(old, new, seed, probe, task_writers=False):
             print("PASS: seeded data survived; repeated migration and fresh schema comparison passed.")
             if task_writers:
                 check_task_writers(run, new)
+            if mail_search:
+                check_mail_search(run, new)
         except subprocess.CalledProcessError as error:
             # The cluster only contains explicitly supplied test fixtures.
             raise SystemExit(error.stderr or str(error)) from error
@@ -154,5 +176,6 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=Path, required=True, help="trusted synthetic old-release fixture SQL")
     parser.add_argument("--probe", type=Path, required=True, help="trusted deterministic nonempty SELECT(s)")
     parser.add_argument("--task-writers", action="store_true", help="exercise pilot grants with the bundled seed")
+    parser.add_argument("--mail-search", action="store_true", help="execute mail search with only its grants")
     args = parser.parse_args()
-    rehearse(args.old_release, args.candidate, args.seed, args.probe, args.task_writers)
+    rehearse(args.old_release, args.candidate, args.seed, args.probe, args.task_writers, args.mail_search)

@@ -69,15 +69,19 @@ actual candidate grants to non-owner login roles in disposable PostgreSQL
 and fires the deferred task catalog trigger for each. The baseline regression
 pair is `f854aa2396f` (missing mail paths and task grants) and `4fac2fdd939`
 (both present). Run `check_network.py --candidate SHA` and `rehearse.py`
-with `--task-writers` to isolate them. The newer draft writer needs the
+with `--task-writers` to isolate them. `--mail-search` runs the candidate's
+mail query with a separate login limited to the search grants. The newer draft writer needs the
 additional `agents/mail` policies, checked with `--drafts`. Use `--offboard`
-for the operator job's mail and meeting paths.
+for the operator job's mail and meeting paths and `--enrichment` for the
+worker connection to the isolated preview service.
 
 Pass `--render /path/to/render.yaml` for the effective Kustomize output
 and `--bundle` to run `just bundle selfhost` with the pilot switches after
 the dependencies and WASM are built. The policy checker requires explicit
 same-namespace app selectors and TCP ports. The pilot render also checks
 pod labels, nonzero replicas and the operator's database policy selector.
+The CRM editor build flag needs the `workers` profile and both policy route
+files. A worker preview URL requires the preview deployment and both network paths.
 It does not simulate the CNI,
 DNS, Cilium policies, service endpoint readiness or the live database ACLs.
 

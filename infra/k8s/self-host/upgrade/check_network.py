@@ -32,7 +32,7 @@ def permits(policies, direction, app, peer, port):
     return False
 
 
-def missing_paths(objects, *, drafts=False, offboard=False):
+def missing_paths(objects, *, drafts=False, offboard=False, enrichment=False):
     policies = [doc["spec"] for doc in objects if doc and doc.get("kind") == "NetworkPolicy"]
     paths = [
         ("gateway", "email", 8080),
@@ -47,6 +47,8 @@ def missing_paths(objects, *, drafts=False, offboard=False):
         paths.extend([("agents", "email", 8080), ("email", "agents", 8101)])
     if offboard:
         paths.extend([("offboard", "email", 8080), ("offboard", "livekit", 7880)])
+    if enrichment:
+        paths.append(("email-workers", "unfurl", 8080))
     for source, target, port in paths:
         client, server = "workspace-" + source, "workspace-" + target
         for direction, app, peer in (("egress", client, server), ("ingress", server, client)):
@@ -61,6 +63,7 @@ if __name__ == "__main__":
     source.add_argument("--candidate", help="check the mail policies in a Git commit")
     parser.add_argument("--drafts", action="store_true", help="also check agents/mail")
     parser.add_argument("--offboard", action="store_true", help="also check operator job peers")
+    parser.add_argument("--enrichment", action="store_true", help="also check mail/crm-enrichment")
     args = parser.parse_args()
     if args.render:
         documents = args.render.read_text()
@@ -72,11 +75,13 @@ if __name__ == "__main__":
         components = ["mail", "agents/mail"] if args.drafts else ["mail"]
         if args.offboard:
             components.append("meetings")
+        if args.enrichment:
+            components.append("mail/crm-enrichment")
         documents = "\n---\n".join(subprocess.check_output(
             ["git", "show", f"{commit}:infra/k8s/self-host/{component}/network.yaml"], text=True
         ) for component in components)
     errors = list(missing_paths(yaml.safe_load_all(documents), drafts=args.drafts,
-                                offboard=args.offboard))
+                                offboard=args.offboard, enrichment=args.enrichment))
     if errors:
         raise SystemExit("\n".join(errors))
     print("PASS: explicit mail network policies in both directions.")

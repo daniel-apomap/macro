@@ -44,7 +44,14 @@ def pilot_flags(objects):
     missing = required - deployments.keys()
     if missing:
         raise SystemExit("Missing pilot deployments: " + ", ".join(sorted(missing)))
-    errors = list(missing_paths(objects, drafts=True, offboard=True))
+    workers = deployments["workspace-email-workers"]["template"]["spec"]["containers"]
+    previews = [e.get("value") for c in workers if c["name"] == "workers"
+                for e in c.get("env", []) if e["name"] == "OVERRIDE_UNFURL_SERVICE_URL"]
+    errors = list(missing_paths(objects, drafts=True, offboard=True, enrichment=bool(previews)))
+    if previews:
+        if previews != ["http://workspace-unfurl:8080"] or "workspace-unfurl" not in deployments:
+            raise SystemExit("Mail enrichment requires the local workspace-unfurl service")
+        required.add("workspace-unfurl")
     for app in sorted(required):
         spec = deployments[app]
         if spec.get("replicas", 1) < 1:
@@ -102,8 +109,9 @@ def main():
     run("python3", CHECKS / "preflight.py", upstream, "--release", release, "--candidate", candidate)
     run("python3", CHECKS.parent / "web/selfhost-flags.py", "--check")
     run("python3", CHECKS / "check_translations.py", release, candidate)
-    run("python3", CHECKS / "check_network.py", "--candidate", candidate, "--drafts", "--offboard")
-    run("python3", CHECKS / "rehearse.py", release, candidate, "--task-writers",
+    run("python3", CHECKS / "check_network.py", "--candidate", candidate, "--drafts", "--offboard",
+        "--enrichment")
+    run("python3", CHECKS / "rehearse.py", release, candidate, "--task-writers", "--mail-search",
         "--seed", CHECKS / "seed.sql", "--probe", CHECKS / "probe.sql")
     if not args.render:
         print("Source checks passed. No installation overlay was supplied.")

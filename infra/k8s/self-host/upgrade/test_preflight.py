@@ -16,6 +16,19 @@ SYNC = CHECK.with_name("sync-upstream.sh")
 
 
 class UpgradeCheck(unittest.TestCase):
+    def test_enrichment_reaches_only_the_preview_service_from_workers(self):
+        root = CHECK.parents[1] / "mail"
+        objects = [doc for path in (root / "network.yaml", root / "crm-enrichment/network.yaml")
+                   for doc in yaml.safe_load_all(path.read_text())]
+        self.assertEqual(list(missing_paths(objects, enrichment=True)), [])
+        policies = [doc["spec"] for doc in objects]
+        self.assertFalse(permits(policies, "egress", "workspace-email", "workspace-unfurl", 8080))
+        self.assertFalse(permits(policies, "egress", "workspace-email-workers",
+                                 "workspace-image-proxy", 8080))
+        policies[-1]["ingress"][0]["ports"][0]["port"] = 80
+        self.assertIn("workspace-email-workers to workspace-unfurl TCP/8080: missing explicit ingress",
+                      list(missing_paths(objects, enrichment=True)))
+
     def test_worker_profile_needs_both_session_route_files(self):
         setting = {"name": "DSS_WORKSPACE_EMAIL_POLICY", "value": "true"}
         storage = {"template": {"spec": {"containers": [{"name": "api", "env": [setting]}]}}}
