@@ -29,6 +29,15 @@ integration dependencies. Also read the full incoming diff: a renamed upstream
 contract can break a fork file Git did not conflict on. If a clone lacks the
 fork point, fetch the missing history; never use `--allow-unrelated-histories`.
 
+To see what will actually ship, run again with the pinned baseline and
+`--candidate HEAD` after integration. **Incoming paths** compares upstream
+to the common base. **Release to candidate** compares the installation's
+source revision to the final tree, including fork changes and deletions.
+It lists changed service and library directories and flags common grant,
+deployment, route, configuration and build files for review. These are
+path hints, not an image dependency graph. A shared library change can
+require rebuilding services whose own directories did not change.
+
 ## 2. Integrate on a candidate branch
 
 `bash infra/k8s/self-host/upgrade/sync-upstream.sh [FORK_BRANCH]` pins both

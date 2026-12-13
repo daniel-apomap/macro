@@ -65,6 +65,29 @@ def unchanged(old, new, label):
         raise ValueError(f"removed, renamed or modified {label} migrations:\n  " + "\n  ".join(changed))
 
 
+def release_summary(release, tree):
+    """Include fork-only edits and merge resolutions, even with no incoming commits."""
+    changed = paths(release, tree)
+    print(f"Release to candidate: {len(changed)} changed paths (including deletions)")
+    for root, label in (("services", "Service directories"), ("apps", "Apps"),
+                        ("packages", "Packages"), ("crates", "Rust groups")):
+        areas = sorted({name.split("/")[1] for name in changed
+                        if name.startswith(root + "/") and name.count("/") >= 2})
+        if areas:
+            print(f"  {label}: {', '.join(areas)}")
+
+    for name in sorted(changed):
+        path = PurePosixPath(name)
+        if path.name.endswith("grants.sql"):
+            print("  review database grants:", name)
+        elif name.startswith("infra/k8s/") and path.suffix in {".yaml", ".yml", ".routes", ".inc", ".conf"}:
+            print("  review deployment or routing:", name)
+        elif path.name in {"config.rs", "featureFlags.ts", ".env.selfhost"}:
+            print("  review runtime settings:", name)
+        elif path.name in {"Cargo.lock", "bun.lock", "package-lock.json"} or path.name.endswith("Dockerfile"):
+            print("  review build inputs:", name)
+
+
 def preflight(release, upstream, candidate=None):
     release, upstream = revision(release), revision(upstream)
     try:
@@ -109,6 +132,7 @@ def preflight(release, upstream, candidate=None):
     if interleaved:
         print("Rehearse both orders: incoming versions below the deployed high-water mark:",
               ", ".join(map(str, interleaved)))
+    release_summary(release, tree)
     for name in sorted(incoming):
         if not name.startswith((MIGRATIONS + "/", LEGACY_MIGRATIONS + "/")) and (
             PurePosixPath(name).name in {"Dockerfile", "Cargo.lock", "bun.lock", "package-lock.json"}

@@ -122,6 +122,25 @@ class UpgradeCheck(unittest.TestCase):
         self.commit("0003_added.sql", "SELECT 4;")
         self.assertIn("duplicate SQLx version 3", self.check().stderr)
 
+    def test_release_summary_includes_fork_changes_when_upstream_is_current(self):
+        self.git("switch", "-q", "fork")
+        for name in ("services/mail/src/config.rs", "infra/k8s/mail/network.yaml",
+                     "crates/search/grants.sql", "Cargo.lock"):
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("fixture")
+        self.git("add", ".")
+        self.git("commit", "-qm", "candidate")
+        report = self.check("--candidate", "HEAD")
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertIn("Incoming paths: 0", report.stdout)
+        self.assertIn("Release to candidate: 4 changed paths", report.stdout)
+        self.assertIn("Service directories: mail", report.stdout)
+        self.assertIn("review runtime settings: services/mail/src/config.rs", report.stdout)
+        self.assertIn("review deployment or routing: infra/k8s/mail/network.yaml", report.stdout)
+        self.assertIn("review database grants: crates/search/grants.sql", report.stdout)
+        self.assertIn("review build inputs: Cargo.lock", report.stdout)
+
     def test_sync_stops_before_creating_a_branch_on_migration_collision(self):
         self.commit("0003_added.sql", "SELECT 4;")
         self.git("switch", "-q", "fork")

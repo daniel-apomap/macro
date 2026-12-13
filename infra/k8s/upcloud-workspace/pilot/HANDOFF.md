@@ -1,6 +1,6 @@
 # Web pilot engineering handoff, 2026-12-12
 
-Resume on **`selfhost/pilot-local`**. This is a local release candidate,
+Resume on **`selfhost/pilot-local`**. This is a release candidate,
 not the running installation. The next job is to qualify the recovered
 changes, finish the outstanding mail work below, integrate any newer
 upstream changes and prepare the pilot rollout. Do not start a fresh fork
@@ -9,13 +9,13 @@ or install a second copy of the platform.
 **Later checkpoints.** The recovery references and work list below describe
 the original handoff. Check [TODO.md](TODO.md) and the current branch before
 starting. `8ed6f51343f` includes strict model routing, snapshot cleanup and
-offboarding changes. Later local commits add [mail search](../../../../crates/search/search_service/SELF_HOST_SEARCH.md),
+offboarding changes. Later commits add [mail search](../../../../crates/search/search_service/SELF_HOST_SEARCH.md),
 [CRM consent editing](../../self-host/storage-api/data-workflows/crm-email-workers/README.md),
 [isolated homepage enrichment](../../self-host/mail/crm-enrichment/README.md)
-and release checks. These are source changes, not a deployment. If the
-runner's history starts at `8ed6f51343f`, use the original full-history
-checkout for release qualification. Fetching the two published tips cannot
-recover unpublished parents. Do not merge unrelated histories.
+and release checks. These are source changes, not a deployment. The fork's
+`origin/selfhost/pilot-local` now contains the recovered history through
+`6294845f311` and may have newer commits. Fetch the candidate branch as
+well as the release baseline on a fresh builder. Check ancestry below.
 
 ## 1. Recover the right source first
 
@@ -53,10 +53,8 @@ git diff --check 4fac2fdd939 HEAD
 ```
 
 Expect 96 files, 2,486 insertions and 256 deletions **through `5c172ba1b92`**.
-The branch has not been pushed. A fresh clone of the remote alone will
-not have these commits. If the branch is missing, recover the original
-worktree or ask the operator for a Git bundle of this feature branch and
-its history. If the tip is present but its parents are absent, do not
+For a shallow checkout, fetch enough history from the fork to reach the
+common base. If the tip is present but its parents are absent, do not
 silence the ancestry checks, use `--allow-unrelated-histories`, or publish
 the shallow snapshot as a replacement branch. Fetch missing history from
 the checkout that has the commits. Preserve any concurrent local edits.
@@ -78,9 +76,8 @@ line endings across the repo.
   provider or an additional inference provider to close feature gaps.
   Use the existing PostgreSQL adapters, Kafka, Dragonfly and Better Auth.
 - Keep GitHub Actions disabled. Upstream sync is manual, not a deployment
-  job. Fetch only the fork release branch and upstream `main`. Thousands of
-  inherited refs and roughly a hundred workflow files are not a reason to
-  prune shared branches or delete upstream workflows. Never push to
+  job. Fetch only the fork release and candidate branches and upstream `main`.
+  Do not prune shared branches or delete upstream workflows. Never push to
   `upstream` or the worktree's `local` backlink.
 - Preserve existing employee data, credentials, object versions and queues.
   Do not reset the pilot or run the replacement-install procedure.
@@ -116,23 +113,24 @@ These are source changes, not claims about running pods. Review with
 | `3dd8b6f66d4` | `services/email_service/src/selfhost/contacts.rs` embeds upstream contacts and outbox workers in `pubsub_workers`, with PostgreSQL list-aware writes. `agents/mail` enables `WORKSPACE_DRAFT_REPLY` and the internal writer on port 8101. The upstream mail service checks the thread and saves a draft. | Roll out workers before the API. Check backlog, dead letters, address suggestions and outbox invalidations. Old events may not reconstruct list membership. A draft must not send mail. Verify a second employee cannot draft against a private thread. |
 | `46acc7285a0` | `infra/k8s/self-host/upgrade/` adds task-writer grant probes, source/render network checks, German comparison and `pilot.py`. Web flag parsing rejects unsupported declarations. Sync checks web changes. | Run the Linux rehearsal on the actual candidate and the rendered overlay. Static network checks are intentionally limited. They do not prove live connectivity, database rights or service readiness. |
 
-**Operator caveat:** the new job is labelled `app: workspace-offboard`.
-`meetings/network.yaml` grants it LiveKit signaling on 7880. That does
-not give it DNS, database or mail egress. `mail/network.yaml` currently
-admits `workspace-auth` for immediate disconnect, not the new job. Review
-both sides of that path and the operator-only database privileges before
-relying on immediate cleanup. A failed revocation also exits before the
-explicit mail disconnect in `main.mjs`; test the retry and the mail API's
-periodic blocked-user sweep. Never put operator DB or LiveKit admin
-credentials on the serving auth Deployment. See
+**Operator caveat:** the job labelled `app: workspace-offboard` now has
+mail, database and LiveKit policy changes. Mail disconnect runs independently
+after the block commits. Verify DNS, the effective network policies and the
+operator-only database privileges before relying on immediate cleanup. Test
+retry and the mail API's periodic blocked-user sweep. Never put operator DB
+or LiveKit admin credentials on the serving auth Deployment. See
 [operator steps](../../self-host/README.md#members) and
 [auth grants](../../../../services/workspace-auth/README.md).
 
-## 4. Unfinished work, in recommended order
+## 4. Original work list and acceptance criteria
+
+The initial gaps below describe the recovery checkpoint. For current
+implementation status use [the pilot backlog](TODO.md). Retain the checks
+below for release qualification, not as instructions to repeat completed work.
 
 ### A. Global and agent mail search
 
-The PostgreSQL search backend currently has **no email result source**.
+The recovery checkpoint lacked a PostgreSQL email result source.
 `email_search_event` is retained in `workspace_queue` without a search
 consumer. The new contacts worker does not process it. Upstream's
 `search_processing_service` targets OpenSearch, which is not the pilot backend.
@@ -211,8 +209,8 @@ into sharing their mail.
   separate from the documented shared/backfill/engine/queue budget.
   Recalculate pool maxima and rollout overlap before adding replicas.
 - For enrichment, reuse `crm_outbound::unfurl_resolver` and the
-  `unfurl_core::ports::UnfurlService` contract. The current mail worker
-  constructs a direct `ReqwestUnfurlFetcher`, but does not have general
+  `unfurl_core::ports::UnfurlService` contract. The original mail worker
+  constructed a direct `ReqwestUnfurlFetcher`, but did not have general
   internet egress. Prefer a private adapter to the existing isolated
   `workspace-unfurl` service over opening the mailbox worker to the internet.
   Check `services/email_service/src/composition/workers.rs`, the label-write
@@ -257,8 +255,8 @@ IMAP and SMTP alone do not prove ownership of an alias.
    Ask whether team administration means more controls for the existing
    company team or multiple teams. The single-team bootstrap is intentional;
    do not relax it to guess the requirement.
-2. `crates/ai/primitives/agent_loop/src/model/strict_routing.rs` currently
-   filters out blank `MODEL_PROVIDERS` before validation. Only an **unset**
+2. `crates/ai/primitives/agent_loop/src/model/strict_routing.rs` previously
+   filtered out blank `MODEL_PROVIDERS` before validation. Only an **unset**
    value should choose hosted behavior. Check `self_hosted.rs`,
    `ModelRouter::try_from_env` and the shared environment reader. Add
    unset, empty, whitespace, unsupported and valid-provider cases.
@@ -396,8 +394,11 @@ passed. Do not enable Actions to get around a local check failure.
    service endpoints and the Lexical limit. Run the gateway tests on the
    rendered ConfigMaps, including `mail/test_gateway.py` and
    `storage-api/route-all/test_gateway.py` under `infra/k8s/self-host`.
-5. Build auth, DSS, agent harness, both mail binaries in the same mail
-   image, and web from one source revision per the release guide. After
+5. Use a temporary UpCloud VPS for release builds, not a development laptop
+   or the coding runner. Confirm the approved lifetime and cleanup before
+   provisioning. Build auth, DSS, agent harness, both mail binaries in the
+   same mail image, Lexical, unfurl and web from one pinned source revision.
+   Follow the release guide. After
    `just build-wasm` in `apps/web`, run from the root:
 
    ```sh
