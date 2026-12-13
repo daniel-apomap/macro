@@ -19,26 +19,29 @@ export async function rawMarkdownStateToLoroSnapshot(
   base?: Uint8Array
 ): Promise<Uint8Array | undefined> {
   const loroDoc = new LoroDoc();
-  loroDoc.setRecordTimestamp(true);
-
-  // Seed from the golden base so every document shares a common ancestor — this
-  // is what lets concurrent/optimistic edits converge instead of duplicating.
-  if (base) loroDoc.import(base);
-
-  const mirror = new Mirror({
-    doc: loroDoc,
-    schema: MARKDOWN_LORO_SCHEMA,
-  });
-
-  mirror.setState(state);
-  mirror.sync();
-  await awaitMirrorSync();
-
   try {
-    return loroDoc.export({ mode: 'snapshot' });
-  } catch (e) {
-    console.error('Failed to export snapshot', e);
-    return undefined;
+    loroDoc.setRecordTimestamp(true);
+    // The golden ancestor lets concurrent edits converge without duplication.
+    if (base) loroDoc.import(base);
+
+    const mirror = new Mirror({ doc: loroDoc, schema: MARKDOWN_LORO_SCHEMA });
+    try {
+      mirror.setState(state);
+      mirror.sync();
+      await awaitMirrorSync();
+    } finally {
+      // The WASM subscription retains the mirror and its whole document.
+      mirror.dispose();
+    }
+
+    try {
+      return loroDoc.export({ mode: 'snapshot' });
+    } catch (e) {
+      console.error('Failed to export snapshot', e);
+      return undefined;
+    }
+  } finally {
+    loroDoc.free();
   }
 }
 
