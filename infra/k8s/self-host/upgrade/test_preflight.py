@@ -122,6 +122,21 @@ class UpgradeCheck(unittest.TestCase):
         self.commit("0003_added.sql", "SELECT 4;")
         self.assertIn("duplicate SQLx version 3", self.check().stderr)
 
+    def test_sync_stops_before_creating_a_branch_on_migration_collision(self):
+        self.commit("0003_added.sql", "SELECT 4;")
+        self.git("switch", "-q", "fork")
+        self.git("remote", "add", "upstream", self.repo.as_uri())
+        checks = self.repo / "infra/k8s/self-host/upgrade"
+        checks.mkdir(parents=True)
+        shutil.copy(CHECK, checks)
+        result = subprocess.run([shutil.which("bash"), SYNC.as_posix(), "fork"],
+                                cwd=self.repo, text=True, capture_output=True, timeout=30)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("duplicate SQLx version 3", result.stderr)
+        self.assertEqual(self.git("branch", "--show-current"), "fork")
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.release)
+        self.assertEqual(self.git("branch", "--list", "sync/*"), "")
+
     def test_rewritten_applied_file(self):
         self.commit("0001_base.sql", "SELECT 1; -- different checksum")
         self.assertIn("modified released fork migrations", self.check().stderr)
@@ -169,13 +184,13 @@ exec "$REAL_GIT" "$@"
         git.chmod(0o700)
         env = {
             **os.environ,
-            "PATH": f"{bin_path}:{os.environ['PATH']}",
-            "REAL_GIT": shutil.which("git"),
-            "UPSTREAM": str(self.repo),
+            "PATH": os.pathsep.join((str(bin_path), os.environ["PATH"])),
+            "REAL_GIT": Path(shutil.which("git")).as_posix(),
+            "UPSTREAM": self.repo.as_posix(),
             "SELECTED": selected,
             "NEWER": newer,
         }
-        result = subprocess.run(["bash", SYNC, "fork"], cwd=shallow, env=env,
+        result = subprocess.run([shutil.which("bash"), SYNC.as_posix(), "fork"], cwd=shallow, env=env,
                                 text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.git("rev-parse", "main"), newer)

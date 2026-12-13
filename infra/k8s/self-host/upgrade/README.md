@@ -34,7 +34,11 @@ fork point, fetch the missing history; never use `--allow-unrelated-histories`.
 `bash infra/k8s/self-host/upgrade/sync-upstream.sh [FORK_BRANCH]` pins both
 commits, deepens a shallow clone until the fork point is found, and merges
 upstream into a new `sync/upstream-<date>-<sha>` branch, running the preflight
-before and after. It stops on conflicts and never pushes or deploys.
+before and after. A failed preview, including a migration collision or Git
+conflict, stops before the script creates a branch or changes the checkout.
+For a Git conflict use the manual procedure below with the two printed
+commits. A migration collision needs review even if Git can merge the files.
+The script never pushes or deploys.
 Use this manually in the pilot. Actions stay disabled. Fetch only the
 release branch and upstream `main`; neither deleting branches nor removing
 upstream workflows is necessary. A merge touching the web app checks flag

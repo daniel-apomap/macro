@@ -5,7 +5,7 @@
 #
 # FORK_BRANCH defaults to the current branch. The script never pushes,
 # deploys, rebases or rewrites history. It stops on a dirty index, a missing
-# common ancestor, or merge conflicts, and leaves the sync branch for review.
+# common ancestor, or failed preview before creating a sync branch.
 set -euo pipefail
 \cd "$(git rev-parse --show-toplevel)"
 
@@ -50,7 +50,9 @@ if git merge-base --is-ancestor "$target" "$release"; then
 fi
 
 echo "Incoming upstream commits: $(git rev-list --count "$base..$target")"
-python3 "$checks/preflight.py" "$target" --release "$release" || true
+# A clean Git merge can still introduce two files with the same SQLx version.
+# Validate the preview tree before changing the checkout.
+python3 "$checks/preflight.py" "$target" --release "$release"
 
 sync_branch="sync/upstream-$(date -u +%Y-%m-%d)-${target:0:8}"
 git switch -c "$sync_branch" "$release"
