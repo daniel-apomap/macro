@@ -111,8 +111,9 @@ Calendar, per provider (`zoho-eu`, `mailbox-org`) with two test employees:
   does not cover call transcripts, chat message bodies, CRM contacts or
   pipelines, recursive folders, or unified results for initiatives, forms and
   databases. Older binary uploads without version receipts are name-only.
-- **CRM and workspace switches:** company merge only, no contact merge. CRM
-  email policy allows inspection and withdrawal, not authoring. Several
+- **CRM and workspace switches:** company merge only, no contact merge. The
+  optional [worker profile](../../self-host/storage-api/data-workflows/crm-email-workers/README.md)
+  adds policy authoring. The basic profile only allows inspection and withdrawal. Several
   [upstream feature switches](../../../../docs/agent-guide/self-hosted.md#workspace-feature-flags)
   are not offered in Settings.
 - **Agents and notifications:** the candidate adds event routines, templates,

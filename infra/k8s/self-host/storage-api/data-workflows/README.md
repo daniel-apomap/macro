@@ -28,6 +28,7 @@ Add these after `data-workflows`:
 | `access-requests` | `DSS_IN_APP_ACCESS_REQUEST_DELIVERY=true` and the encoded-recipient path rule for Database direct grants. Requires private in-app notifications and the connection gateway. |
 | [`crm-merge`](crm-merge/README.md) | Company merge routes and switch. |
 | [`crm-email-policy`](crm-email-policy/README.md) | One's own initialized email policy: inspect and withdraw. |
+| [`crm-email-workers`](crm-email-workers/README.md) | Replaces `crm-email-policy` when mail workers are installed. Adds owner rule editing and previews. |
 | [`form-layout`](form-layout/README.md) | Collaborative form authoring in the room service. |
 | [`public-forms`](public-forms/README.md) | Signed-out answers to public forms. |
 | [`tasks-projects/features`](../tasks-projects/features/README.md) | Task templates and appearance writes. |

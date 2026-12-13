@@ -1,6 +1,18 @@
 use super::{Config, SearchBackend};
 
 #[test]
+fn existing_workspace_policy_does_not_enable_authoring() {
+    use super::WorkspaceEmailPolicy;
+
+    for (setting, workers) in [("true", false), ("false", false), ("workers", true)] {
+        let profile: WorkspaceEmailPolicy = serde_json::from_value(serde_json::json!(setting))
+            .expect("supported deployment profile");
+        assert_eq!(matches!(profile, WorkspaceEmailPolicy::Workers), workers);
+    }
+    assert!(serde_json::from_value::<WorkspaceEmailPolicy>(serde_json::json!("")).is_err());
+}
+
+#[test]
 fn private_task_vectors_keep_cosine_geometry_and_reject_invalid_responses() {
     use crate::outbound::workspace_tasks::store_vector;
     let mut fields = [0.0; 1024];

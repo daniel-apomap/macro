@@ -33,6 +33,8 @@ data:
   GMAIL_OPS_QUEUE_WORKERS: "0"
   GMAIL_OPS_RETRY_QUEUE_WORKERS: "0"
   CRM_CLEANUP_QUEUE_WORKERS: "0"
+  # Dedicated population pool, separate from the IMAP backfill queue.
+  CRM_POPULATION_QUEUE_WORKERS: "2"
   SFS_UPLOADER_WORKERS: "0"
   # CRM contact population for IMAP mail runs on the backfill queue.
   BACKFILL_QUEUE_WORKERS: "1"
@@ -205,7 +207,7 @@ spec:
           envFrom: [{configMapRef: {name: workspace-email-env}}]
           env:
             - {name: PORT, value: "8080"}
-            # Connection budget: 8 (shared 3, backfill 1, engine 3, queue 1).
+            # Connection budget: 10 (shared 3, backfill 1, population 2, engine 3, queue 1).
             # The engine needs 3: LISTEN, one state load, heartbeats. See README.
             - {name: EMAIL_DB_MAX_CONNECTIONS, value: "3"}
             - {name: EMAIL_BACKFILL_DB_MAX_CONNECTIONS, value: "1"}

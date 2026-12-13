@@ -30,6 +30,29 @@ pub enum DbPoolProfile {
     Pilot,
 }
 
+/// Keep the deployed boolean spellings. Only an explicit worker installation
+/// can offer rule authoring without the hosted rollout service.
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(try_from = "String")]
+pub enum WorkspaceEmailPolicy {
+    Hosted,
+    WithdrawalOnly,
+    Workers,
+}
+
+impl TryFrom<String> for WorkspaceEmailPolicy {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "false" => Ok(Self::Hosted),
+            "true" => Ok(Self::WithdrawalOnly),
+            "workers" => Ok(Self::Workers),
+            _ => Err("DSS_WORKSPACE_EMAIL_POLICY must be false, true or workers"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum PasswordsRuntime {
@@ -265,10 +288,9 @@ pub struct Config {
     #[macro_config_default(false)]
     pub dss_workspace_crm_merge: bool,
 
-    /// Use the self-hosted email policy profile, which cannot activate new
-    /// contributions or queue count previews without the mailbox workers.
-    #[macro_config_default(false)]
-    pub dss_workspace_email_policy: bool,
+    /// Select the installed CRM email policy backend.
+    #[macro_config_default(WorkspaceEmailPolicy::Hosted)]
+    pub dss_workspace_email_policy: WorkspaceEmailPolicy,
 
     /// The port to listen for HTTP requests on.
     #[macro_config_default(8080)]

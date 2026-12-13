@@ -229,6 +229,18 @@ maybe_env_vars! {
     struct SnsApnsVoipPlatformArn;
 }
 
+/// The workspace supplies local preview and reconciliation workers. This
+/// enables the editor, not a grant. CRM still checks membership and consent.
+#[derive(Debug)]
+struct WorkspacePolicyWorkers;
+
+#[async_trait::async_trait]
+impl crm_core::email_policy_api::SelectiveEmailGate for WorkspacePolicyWorkers {
+    async fn enabled_for(&self, _: macro_user_id::user_id::MacroUserIdStr<'_>) -> bool {
+        true
+    }
+}
+
 /// Build the service from the environment and serve until shutdown.
 // Not a `pub async fn`: see CS-73.
 pub fn run() -> impl Future<Output = anyhow::Result<()>> {
@@ -598,16 +610,19 @@ async fn run_server() -> anyhow::Result<()> {
     .with_phone_rollout(Arc::new(crm_outbound::phone_rollout::FlaggedContactPhones(
         flags.clone(),
     )));
-    let crm_service = if config.dss_workspace_email_policy {
-        crm_service.with_email_policy_withdrawal_only()
-    } else {
-        crm_service
+    use crate::config::WorkspaceEmailPolicy;
+    let crm_service = match config.dss_workspace_email_policy {
+        WorkspaceEmailPolicy::WithdrawalOnly => crm_service.with_email_policy_withdrawal_only(),
+        WorkspaceEmailPolicy::Workers => {
+            crm_service.with_selective_email_gate(Arc::new(WorkspacePolicyWorkers))
+        }
+        WorkspaceEmailPolicy::Hosted => crm_service
             .with_thread_exclusion_gate(Arc::new(
                 crm_outbound::thread_exclusions::FlaggedThreadExclusions(flags.clone()),
             ))
             .with_selective_email_gate(Arc::new(
                 crm_outbound::email_policy::FlaggedSelectiveEmail(flags.clone()),
-            ))
+            )),
     };
     let access_repo = entity_access_outbound::PgAccessRepository::new(db.clone());
     let access_repo = if config.dss_fresh_access_memberships {

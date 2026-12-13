@@ -51,7 +51,7 @@ apply. There is no mobile push or email digest.
 1. Migrations: `create_workspace_queue`, `workspace_managed_employees` and
    upstream's IMAP migrations (all in `crates/macro_db/macro_db_client/migrations`).
 2. Login: a dedicated non-owner login (for example `pilot_email`) with
-   `CONNECTION LIMIT 16` (the budget below plus room for a rollout). Run the
+   `CONNECTION LIMIT 32` for simultaneous rollout overlap (see below). Run the
    [compatibility bootstrap](../upgrade/README.md#public-runtime-grants) for
    the new login, then as the migration owner:
 
@@ -103,9 +103,14 @@ pool per Deployment; `0` or unset keeps the upstream size:
 | --- | --- | --- | --- |
 | Service (workers: shared by every worker loop) | `EMAIL_DB_MAX_CONNECTIONS` | 3 | 3 |
 | Backfill (CRM contact population) | `EMAIL_BACKFILL_DB_MAX_CONNECTIONS` | — | 1 |
+| Dedicated CRM population | `CRM_POPULATION_QUEUE_WORKERS` | — | 2 |
 | IMAP engine | `IMAP_ENGINE_DB_MAX_CONNECTIONS` | 2 | 3 |
 | Postgres queues | `EMAIL_QUEUE_DB_MAX_CONNECTIONS` | 1 | 1 |
-| **Total** | | **6** | **8** |
+| **Total** | | **6** | **10** |
+
+One API and one worker can use all 16 connections. Two of each need 32.
+Check the login limit and the database's total capacity before a rollout.
+The population pool has a minimum maximum of one even with no consumers.
 
 The worker engine needs at least 3: one held by LISTEN, one for account
 state loads (the engine sizes its load slots from the pool) and one for
@@ -115,8 +120,8 @@ settings, catch-up, parked-work recovery, CRM) each hold a connection only
 for one claim or write and then wait; with three connections they queue for
 up to sqlx's 30-second acquire timeout and retry on the next tick. Only one
 backfill and no Gmail or Outlook consumers run (`*_QUEUE_WORKERS`). The
-queue pool serves five pollers (two link-manager lanes, scheduled, backfill,
-stored-file deletes) that each claim once a second. Raise the shared pool if
+queue pool also serves the population consumers alongside the link-manager,
+scheduled, backfill and stored-file delete pollers. Raise the shared pool if
 logs show pool acquire timeouts; a rollout briefly runs two pods of each.
 
 ## What the gateway does

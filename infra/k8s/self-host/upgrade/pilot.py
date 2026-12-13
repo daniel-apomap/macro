@@ -15,6 +15,23 @@ CHECKS = Path(__file__).resolve().parent
 ROOT = CHECKS.parents[3]
 
 
+def crm_authoring(objects, storage):
+    """The editor needs both the worker backend and its checked session routes."""
+    modes = [e.get("value") for c in storage["template"]["spec"]["containers"]
+             if c["name"] == "api" for e in c.get("env", [])
+             if e["name"] == "DSS_WORKSPACE_EMAIL_POLICY"]
+    routes = [doc.get("data", {}) for doc in objects if doc and doc["kind"] == "ConfigMap"
+              and doc["metadata"]["name"].startswith("workspace-gateway-nginx")]
+    workers = "data-workflows-crm-email-workers.routes"
+    if "workers" not in modes and not any(workers in data for data in routes):
+        return False
+    if modes != ["workers"] or not any(
+        data.get(workers) and data.get("data-workflows-crm-email-policy.routes") for data in routes
+    ):
+        raise SystemExit("Install the CRM email worker backend and policy routes together")
+    return True
+
+
 def pilot_flags(objects):
     """Derive optional web switches from the actual pilot pods, not hosted defaults."""
     deployments = {doc["metadata"]["name"]: doc["spec"]
@@ -53,7 +70,9 @@ def pilot_flags(objects):
             errors.append(f"{app}/{container} needs {name}={value}")
     if errors:
         raise SystemExit("\n".join(errors))
+    authoring = crm_authoring(objects, deployments["workspace-storage"])
     return {
+        "VITE_ENABLE_CRM_SELECTIVE_EMAIL_CONTRIBUTION": "true" if authoring else "false",
         "VITE_ENABLE_SELF_HOST_MAIL": "true",
         "VITE_ENABLE_SELFHOST_CALENDAR": "true",
         "VITE_ENABLE_EMAIL_DRAFT_REPLY": "true",

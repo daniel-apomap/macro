@@ -211,6 +211,7 @@ class Gateway(unittest.TestCase):
         conf = Path(os.environ["WORKSPACE_GATEWAY_CONF_D"])
         merge = (conf / "data-workflows-crm-merge.routes").exists()
         policy = (conf / "data-workflows-crm-email-policy.routes").exists()
+        workers = (conf / "data-workflows-crm-email-workers.routes").exists()
         for prefix in ("/dss", "/dss/v1"):
             for method, route, installed in (
                 ("POST", "/crm/merges/preview", merge),
@@ -220,12 +221,22 @@ class Gateway(unittest.TestCase):
                 ("GET", "/crm/email-privacy/policy", policy),
                 ("GET", f"/crm/email-privacy/policy/history?before={UUID}", policy),
                 ("PUT", "/crm/email-privacy/policy", policy),
-                ("POST", "/crm/email-privacy/policy/preview", False),
+                ("GET", "/crm/email-privacy/policy/revisions/3", policy),
+                ("POST", "/crm/email-privacy/policy/validate", workers),
+                ("GET", "/crm/email-privacy/policy/preview", workers),
+                ("POST", "/crm/email-privacy/policy/preview", workers),
+                ("DELETE", f"/crm/email-privacy/policy/preview/{UUID}", workers),
+                ("DELETE", "/crm/email-privacy/policy/preview", False),
+                ("GET", "/crm/email-privacy/policy/validate", False),
+                ("POST", "/crm/email-privacy/policy/preview?extra=1", False),
                 ("PUT", f"/crm/companies/{UUID}/email-sync", False),
             ):
                 with self.subTest(prefix=prefix, method=method, route=route):
                     self.setUp()
                     admitted = installed and prefix == "/dss"
+                    if admitted:
+                        self.assertEqual(self.request(prefix + route, method=method, cookie=False).status, 401)
+                        self.assertEqual(self.served_by(), [])
                     response = self.request(prefix + route, method=method)
                     self.assertEqual(response.status, 200 if admitted else 404)
                     self.assertEqual(self.served_by(), "workspace-storage" if admitted else [])

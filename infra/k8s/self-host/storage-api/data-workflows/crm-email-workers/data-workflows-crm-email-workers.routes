@@ -1,0 +1,3 @@
+"~^POST:/dss/crm/email-privacy/policy/(?:validate|preview)$" write;
+"~^GET:/dss/crm/email-privacy/policy/preview$" read;
+"~^DELETE:/dss/crm/email-privacy/policy/preview/[0-9A-Fa-f-]{36}$" write;

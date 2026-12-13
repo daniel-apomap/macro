@@ -9,13 +9,29 @@ from pathlib import Path
 import yaml
 
 from check_network import missing_paths, permits
-from pilot import pilot_flags
+from pilot import crm_authoring, pilot_flags
 
 CHECK = Path(__file__).with_name("preflight.py").resolve()
 SYNC = CHECK.with_name("sync-upstream.sh")
 
 
 class UpgradeCheck(unittest.TestCase):
+    def test_worker_profile_needs_both_session_route_files(self):
+        setting = {"name": "DSS_WORKSPACE_EMAIL_POLICY", "value": "true"}
+        storage = {"template": {"spec": {"containers": [{"name": "api", "env": [setting]}]}}}
+        routes = {"data-workflows-crm-email-policy.routes": "policy"}
+        objects = [{"kind": "ConfigMap", "metadata": {"name": "workspace-gateway-nginx-test"},
+                    "data": routes}]
+        self.assertFalse(crm_authoring(objects, storage))
+        routes["data-workflows-crm-email-workers.routes"] = "preview"
+        with self.assertRaises(SystemExit):
+            crm_authoring(objects, storage)
+        setting["value"] = "workers"
+        self.assertTrue(crm_authoring(objects, storage))
+        routes.clear()
+        with self.assertRaises(SystemExit):
+            crm_authoring(objects, storage)
+
     def test_operator_network_requires_both_sides(self):
         components = CHECK.parents[1]
         policies = [doc for component in ("mail", "meetings")

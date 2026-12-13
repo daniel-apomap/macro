@@ -374,6 +374,26 @@ class PublicFormsProxyTest(DataWorkflowsGateway):
         self.assertLessEqual(len(self.storage.seen), 21)
 
 
+class MailPolicyWorkersProxyTest(DataWorkflowsGateway):
+    route_extensions = (
+        ROOT / "crm-email-policy" / "data-workflows-crm-email-policy.routes",
+        ROOT / "crm-email-workers" / "data-workflows-crm-email-workers.routes",
+    )
+
+    def test_only_owner_policy_operations_reach_storage(self):
+        policy = "/dss/crm/email-privacy/policy"
+        for method, suffix in (("GET", ""), ("PUT", ""), ("POST", "/validate"),
+                               ("POST", "/preview"), ("GET", "/preview"),
+                               ("DELETE", f"/preview/{ID}")):
+            with self.subTest(method=method, suffix=suffix):
+                path = policy + suffix
+                self.assertEqual(self.request(method, path, cookies=()), 401)
+                self.assert_checked_proxy(method, path, "/check-read" if method == "GET" else "/check")
+        for method, suffix in (("DELETE", "/preview"), ("GET", "/validate"),
+                               ("POST", "/preview?extra=1"), ("PUT", "/preview")):
+            self.assertEqual(self.request(method, policy + suffix), 404)
+
+
 class PilotFeatureProfilesProxyTest(DataWorkflowsGateway):
     route_extensions = (
         ROOT / "crm-merge" / "data-workflows-crm-merge.routes",
