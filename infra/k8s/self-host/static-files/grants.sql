@@ -1,4 +1,4 @@
--- Apply after the bind_workspace_static_file_access migration, as the MacroDB owner:
+-- Apply after the index_abandoned_static_uploads migration, as the MacroDB owner:
 --   psql -X -v static_files_role=<service login> -f grants.sql
 -- The login must already exist, own nothing and have no other grants. It
 -- needs only column reads for the canonical parent access checks.
@@ -15,7 +15,7 @@ GRANT USAGE ON SCHEMA workspace_static_files TO :"static_files_role";
 GRANT SELECT,
       INSERT (file_id, owner_id, content_type, file_name, extension_data, s3_key,
               content_length, last_accessed, purpose, profile_subject),
-      UPDATE (is_uploaded, sha256),
+      UPDATE (is_uploaded, sha256, cleanup_claimed_at),
       DELETE
     ON workspace_static_files.files TO :"static_files_role";
 

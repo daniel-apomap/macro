@@ -2,6 +2,13 @@ use anyhow::{Context, Result};
 use aws_sdk_s3::{self, presigning::PresigningConfig};
 use std::time::Duration;
 
+impl crate::service::cleanup::UploadObjects for S3Client {
+    async fn delete_original(&self, id: uuid::Uuid) -> Result<()> {
+        self.hard_delete_object(s3_key::StaticFileKey::new(id.to_string()).to_key())
+            .await
+    }
+}
+
 #[derive(Debug)]
 pub struct S3Client {
     inner: aws_sdk_s3::Client,

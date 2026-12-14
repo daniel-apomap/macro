@@ -6,7 +6,7 @@ pub(crate) mod same_origin;
 pub(crate) mod swagger;
 
 use super::config::Config;
-use super::service::s3::client::S3Client;
+use super::service::{cleanup, metadata::MetadataClient, s3::client::S3Client};
 use crate::api::context::{AppState, AuthorizationService};
 use anyhow::Context;
 use axum::Router;
@@ -78,12 +78,7 @@ pub async fn setup_and_serve(
         same_origin: backends.same_origin.clone(),
     };
 
-    let state_clone = state.clone();
-    // Same-origin uploads are marked uploaded as they land; there are no S3 events.
-    if !cfg!(feature = "local_auth") && backends.same_origin.is_none() {
-        tokio::spawn(async move { event::poll::poll_s3_events(state_clone).await });
-    }
-
+    let workers = state.clone();
     let port = state.config.port;
     let environment = state.config.environment;
     let mut app = app(state, jwt_validation_args.clone());
@@ -105,9 +100,24 @@ pub async fn setup_and_serve(
         port
     );
 
-    axum::serve(listener, app.into_make_service())
-        .await
-        .context("error starting service")
+    let server = axum::serve(listener, app.into_make_service());
+    match &workers.metadata_client {
+        MetadataClient::Postgres(metadata) => {
+            // Drive the worker with the server, so shutting down also cancels it.
+            tokio::select! {
+                result = server => result.context("error starting service"),
+                () = cleanup::run(metadata, workers.storage_client.as_ref()) => {
+                    anyhow::bail!("static file cleanup stopped")
+                }
+            }
+        }
+        MetadataClient::DynamoDb(_) => {
+            if !cfg!(feature = "local_auth") {
+                tokio::spawn(async move { event::poll::poll_s3_events(workers).await });
+            }
+            server.await.context("error starting service")
+        }
+    }
 }
 
 /// Every route the service serves. Authentication is enforced per handler by

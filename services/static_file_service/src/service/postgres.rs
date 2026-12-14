@@ -2,6 +2,7 @@
 //! installations without DynamoDB. Same operations and results as
 //! [`super::dynamodb::client::DynamodbClient`].
 
+use super::cleanup::UploadReservations;
 use super::dynamodb::model::{DeleteError, MetadataObject};
 use super::private_reads::{FileAudience, Purpose, ReadRecord, ReadRepository};
 use anyhow::{Context, Result};
@@ -202,7 +203,7 @@ impl PgMetadataClient {
             .collect()
     }
 
-    /// The reservation for `id`, uploaded or not.
+    /// Uploaded files remain retryable. A cleanup claim closes a reservation.
     #[tracing::instrument(skip(self), err)]
     pub async fn pending_upload(&self, id: Uuid) -> Result<Option<PendingUpload>> {
         sqlx::query_as!(
@@ -211,7 +212,7 @@ impl PgMetadataClient {
             SELECT owner_id, content_type, content_length, s3_key, sha256, created_at,
                    purpose, profile_subject
             FROM workspace_static_files.files
-            WHERE file_id = $1
+            WHERE file_id = $1 AND cleanup_claimed_at IS NULL
             "#,
             id,
         )
@@ -221,15 +222,16 @@ impl PgMetadataClient {
     }
 
     /// Records that the object holds bytes with this digest. Repeating it with
-    /// the same digest succeeds again. False when the reservation is gone or
-    /// already holds different bytes.
+    /// the same digest succeeds again. False when the reservation is gone,
+    /// claimed for cleanup or already holds different bytes.
     #[tracing::instrument(skip(self, sha256), err)]
     pub async fn mark_uploaded(&self, id: Uuid, sha256: &[u8]) -> Result<bool> {
         let updated = sqlx::query!(
             r#"
             UPDATE workspace_static_files.files
             SET is_uploaded = true, sha256 = $2
-            WHERE file_id = $1 AND (sha256 IS NULL OR sha256 = $2)
+            WHERE file_id = $1 AND cleanup_claimed_at IS NULL
+              AND (sha256 IS NULL OR sha256 = $2)
             "#,
             id,
             sha256,
@@ -238,6 +240,32 @@ impl PgMetadataClient {
         .await
         .context("failed to mark file uploaded")?;
         Ok(updated.rows_affected() == 1)
+    }
+}
+
+impl UploadReservations for PgMetadataClient {
+    async fn claim_abandoned(&self) -> Result<Vec<Uuid>> {
+        sqlx::query_file_scalar!("src/service/postgres/claim_abandoned.sql")
+            .fetch_all(&self.pool)
+            .await
+            .context("failed to claim abandoned uploads")
+    }
+
+    #[tracing::instrument(skip_all, err)]
+    async fn finish_cleanup(&self, deleted: &[Uuid]) -> Result<()> {
+        sqlx::query!(
+            r#"
+            DELETE FROM workspace_static_files.files
+            WHERE file_id = ANY($1) AND cleanup_claimed_at IS NOT NULL
+              AND NOT is_uploaded AND sha256 IS NULL
+              AND source_kind IS NULL AND source_id IS NULL
+            "#,
+            deleted,
+        )
+        .execute(&self.pool)
+        .await
+        .context("failed to remove abandoned reservations")?;
+        Ok(())
     }
 }
 

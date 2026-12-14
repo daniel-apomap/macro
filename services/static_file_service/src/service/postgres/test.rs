@@ -5,6 +5,7 @@ use entity_access_outbound::PgAccessRepository;
 use macro_db_migrator::MACRO_DB_MIGRATIONS;
 use macro_user_id::user_id::MacroUserIdStr;
 
+use crate::service::cleanup::{self, UploadObjects};
 use crate::service::private_reads::PrivateFileReads;
 
 fn metadata(id: Uuid) -> MetadataObject {
@@ -55,6 +56,156 @@ async fn a_reserved_file_reads_back_pending_until_its_bytes_are_recorded(pool: P
         client.pending_upload(id).await.unwrap().unwrap().sha256,
         Some(digest.to_vec())
     );
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn cleanup_skips_live_bound_recent_and_misdirected_files(pool: PgPool) -> Result<()> {
+    let client = PgMetadataClient::new(pool.clone());
+    let live = Uuid::now_v7();
+    let bound = Uuid::now_v7();
+    let recent = Uuid::now_v7();
+    let wrong_key = Uuid::now_v7();
+    let abandoned = Uuid::now_v7();
+    for id in [live, bound, recent, wrong_key, abandoned] {
+        let mut file = metadata(id);
+        if id == wrong_key {
+            file.s3_key = format!("file/{live}/variant");
+        }
+        client.put_metadata(file, None, Purpose::Private).await?;
+    }
+    sqlx::query!(
+        r#"UPDATE workspace_static_files.files
+           SET created_at = now() - interval '2 days',
+               source_kind = CASE WHEN file_id = $1 THEN 'message' END,
+               source_id = CASE WHEN file_id = $1 THEN 'source' END
+           WHERE file_id <> $2"#,
+        bound,
+        recent,
+    )
+    .execute(&pool)
+    .await?;
+
+    // Completion wins first. Cleanup must not even request this object's deletion.
+    assert!(client.mark_uploaded(live, &[1; 32]).await?);
+    let alias = MetadataObject {
+        s3_key: format!("file/{live}"),
+        ..metadata(Uuid::now_v7())
+    };
+    assert!(
+        client
+            .put_metadata(alias, None, Purpose::Private)
+            .await
+            .is_err()
+    );
+
+    assert_eq!(client.claim_abandoned().await?, [abandoned]);
+    assert!(client.claim_abandoned().await?.is_empty());
+    client
+        .finish_cleanup(&[live, bound, recent, wrong_key, abandoned])
+        .await?;
+    for id in [live, bound, recent, wrong_key] {
+        assert!(client.pending_upload(id).await?.is_some());
+    }
+    assert!(client.mark_uploaded(live, &[1; 32]).await?);
+    assert!(client.get_metadata(&abandoned.to_string()).await?.is_none());
+    Ok(())
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn cleanup_fences_an_inflight_put_and_retries_only_failed_deletes(
+    pool: PgPool,
+) -> Result<()> {
+    struct Objects {
+        fail: Option<Uuid>,
+        deleted: std::sync::Mutex<Vec<Uuid>>,
+    }
+    impl UploadObjects for Objects {
+        async fn delete_original(&self, id: Uuid) -> Result<()> {
+            anyhow::ensure!(Some(id) != self.fail, "object storage unavailable");
+            self.deleted.lock().unwrap().push(id);
+            Ok(())
+        }
+    }
+    let client = PgMetadataClient::new(pool.clone());
+    let failed = Uuid::now_v7();
+    let absent = Uuid::now_v7();
+    for id in [failed, absent] {
+        client
+            .put_metadata(metadata(id), None, Purpose::ProfilePicture(Uuid::now_v7()))
+            .await?;
+    }
+    // The PUT has read the reservation, but has not yet recorded its digest.
+    assert!(client.pending_upload(failed).await?.is_some());
+    sqlx::query!("UPDATE workspace_static_files.files SET created_at = now() - interval '2 days'")
+        .execute(&pool)
+        .await?;
+    let mut objects = Objects {
+        fail: Some(failed),
+        deleted: Default::default(),
+    };
+    cleanup::sweep(&client, &objects).await?;
+    assert_eq!(*objects.deleted.lock().unwrap(), [absent]);
+    assert!(client.get_metadata(&absent.to_string()).await?.is_none());
+    assert!(client.get_metadata(&failed.to_string()).await?.is_some());
+    assert!(client.pending_upload(failed).await?.is_none());
+    assert!(!client.mark_uploaded(failed, &[1; 32]).await?);
+    // Even a pre-upgrade writer cannot record success after a claim.
+    let error = sqlx::query!(
+        "UPDATE workspace_static_files.files SET is_uploaded = true, sha256 = $2 WHERE file_id = $1",
+        failed,
+        &[1u8; 32][..],
+    )
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert!(
+        error
+            .as_database_error()
+            .is_some_and(|db| db.is_check_violation())
+    );
+
+    objects.fail = None;
+    cleanup::sweep(&client, &objects).await?;
+    assert!(client.get_metadata(&failed.to_string()).await?.is_some());
+    sqlx::query!(
+        "UPDATE workspace_static_files.files SET cleanup_claimed_at = now() - interval '2 days' WHERE file_id = $1",
+        failed,
+    )
+    .execute(&pool)
+    .await?;
+    cleanup::sweep(&client, &objects).await?;
+    assert_eq!(*objects.deleted.lock().unwrap(), [absent, failed]);
+    assert!(client.get_metadata(&failed.to_string()).await?.is_none());
+    Ok(())
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn cleanup_caps_each_page_and_skips_a_locked_completion(pool: PgPool) -> Result<()> {
+    let client = PgMetadataClient::new(pool.clone());
+    for i in 1..=34 {
+        client
+            .put_metadata(metadata(Uuid::from_u128(i)), None, Purpose::Private)
+            .await?;
+    }
+    sqlx::query!("UPDATE workspace_static_files.files SET created_at = now() - interval '2 days'")
+        .execute(&pool)
+        .await?;
+    let mut upload = pool.begin().await?;
+    sqlx::query!(
+        "UPDATE workspace_static_files.files SET is_uploaded = true, sha256 = $2 WHERE file_id = $1",
+        Uuid::from_u128(1),
+        &[1u8; 32][..],
+    )
+    .execute(&mut *upload)
+    .await?;
+    let page =
+        tokio::time::timeout(std::time::Duration::from_secs(5), client.claim_abandoned()).await??;
+    assert_eq!(page.len(), 31);
+    assert!(!page.contains(&Uuid::from_u128(1)));
+    upload.commit().await?;
+    assert_eq!(client.claim_abandoned().await?.len(), 2);
+    assert!(client.claim_abandoned().await?.is_empty());
+    Ok(())
 }
 
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]

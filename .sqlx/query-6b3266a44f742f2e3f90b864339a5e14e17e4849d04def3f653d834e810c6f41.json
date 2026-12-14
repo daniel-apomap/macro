@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT owner_id, content_type, content_length, s3_key, sha256, created_at,\n                   purpose, profile_subject\n            FROM workspace_static_files.files\n            WHERE file_id = $1\n            ",
+  "query": "\n            SELECT owner_id, content_type, content_length, s3_key, sha256, created_at,\n                   purpose, profile_subject\n            FROM workspace_static_files.files\n            WHERE file_id = $1 AND cleanup_claimed_at IS NULL\n            ",
   "describe": {
     "columns": [
       {
@@ -60,5 +60,5 @@
       true
     ]
   },
-  "hash": "98607f5d2e196dcd64341593dd3c13a9b569bd7b1a65fe98f72542fb276233af"
+  "hash": "6b3266a44f742f2e3f90b864339a5e14e17e4849d04def3f653d834e810c6f41"
 }

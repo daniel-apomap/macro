@@ -20,6 +20,26 @@ default, `dynamodb`, keeps that behaviour):
 - `GET /static-file/file/{id}` streams the object back. The bucket stays
   private and the browser needs no object-storage CORS or CSP exception.
 
+## Abandoned uploads
+
+The first PUT must start within 10 minutes of reservation. At startup and
+every five minutes, each service replica using PostgreSQL checks up to 32
+reservations older than 24 hours. It skips locked rows, completed uploads
+(even if unattached), files
+with a source binding and keys other than the reservation's own `file/{uuid}`.
+It never lists the bucket or expires objects by age alone.
+
+The service commits a cleanup claim before deleting the original. If the
+upload recorded its digest first, cleanup cannot claim it. If cleanup wins,
+even a delayed PUT cannot record success. The claim stays in place until the
+object delete succeeds and the service removes the row. A failed delete or
+interrupted batch becomes eligible for another attempt after 24 hours.
+Monitor the service logs for `abandoned upload` failures.
+
+Keep the private bucket exclusive to this database. Never reuse file IDs or
+clear claims. Cleanup cannot find objects with no reservation row. Deletions
+are permanent in this unversioned bucket. Back up the table and bucket together.
+
 ## Who can read a file
 
 - An unbound new upload is private to its uploader. The first valid message
@@ -67,12 +87,15 @@ recalled.
 
 ## Enable
 
-1. Apply `create_static_file_metadata` and `bind_workspace_static_file_access` as the
-   migration owner.
+1. Apply MacroDB migrations through `index_abandoned_static_uploads` as the
+   migration owner before upgrading the service. The unique object key index
+   stops the upgrade if rows share a key. Resolve duplicates without deleting
+   live bytes and drop any invalid index before retrying.
 2. Create a dedicated non-owner login (for example `pilot_static_files`) with
    a small connection limit, and apply [`grants.sql`](grants.sql) as the
    MacroDB owner: `psql -X -v static_files_role=<login> -f grants.sql`. It
-   gets metadata writes and column reads for the existing access checks. It
+   gets metadata writes and column reads for the existing access checks.
+   Reapply this script on upgrade for `cleanup_claimed_at` write access. It
    gets no Better Auth access, and cannot write the origin binding. The script
    enables three triggers on the existing attachment and channel tables. They
    remain disabled on hosted installs. The private file service refuses to
@@ -108,7 +131,8 @@ recalled.
 Run the gateway suite in a Linux container with Nginx:
 `python3 -B ../media-session/test_proxy.py`. With a disposable PostgreSQL
 (migrated MacroDB) set `DATABASE_URL` and run
-`cargo test -p static_file_service`. To exercise byte I/O and scoped access
+`cargo test -p static_file_service`. For cleanup races and retries alone, run
+`cargo test -p static_file_service cleanup_`. To exercise byte I/O and scoped access
 against real local S3, set `AWS_ENDPOINT_URL_S3`, local S3 credentials, and
 `TEST_STATIC_STORAGE_BUCKET` to a disposable private bucket, then run
 `cargo test -p static_file_service private_store_checks_all_read_routes_after_revocation -- --ignored`.
@@ -128,9 +152,6 @@ against real local S3, set `AWS_ENDPOINT_URL_S3`, local S3 credentials, and
   SFS media without a trusted binding is not promoted or backfilled. Old
   SFS UUIDv4 links do not route to SFS after this cutover; existing editor
   UUIDv4 links keep their original document-store URL and check.
-- Abandoned reservations and their rows are never cleaned up, and deleting a
-  file deletes the object for good (the bucket is unversioned); back up the
-  table and bucket together.
 
 ## Rollback
 
