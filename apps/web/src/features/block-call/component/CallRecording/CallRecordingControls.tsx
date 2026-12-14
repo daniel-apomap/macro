@@ -41,7 +41,6 @@ function DesktopRecordingControls(props: {
     mount: undefined,
   });
   let controls: HTMLDivElement | undefined;
-  let fullscreenButton: HTMLButtonElement | undefined;
   const setMenuOpen = (menu: 'speedOpen' | 'volumeOpen', open: boolean) => {
     setMenus(menu, open);
     props.visibility.setMenuOpen(menus.speedOpen || menus.volumeOpen);
@@ -68,8 +67,9 @@ function DesktopRecordingControls(props: {
     <div
       ref={controls}
       data-recording-controls
-      class="transition-[transform,opacity] duration-[240ms] ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transform-none absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-surface/95 px-3 pb-2 pt-1"
+      class="transition-[transform,opacity] duration-[240ms] ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transform-none flex flex-col gap-1 bg-surface/95 px-3 pb-2 pt-1"
       classList={{
+        'absolute inset-x-0 bottom-0': !state().audioOnly(),
         'opacity-0 pointer-events-none transform-[translateY(100%)]':
           !props.visibility.visible(),
         'opacity-100 pointer-events-auto transform-[translateY(0)]':
@@ -167,19 +167,19 @@ function DesktopRecordingControls(props: {
           playback={props.playback}
           mount={menus.mount}
           open={menus.volumeOpen}
-          onTabForward={() => fullscreenButton?.focus()}
           onOpenChange={(open) => setMenuOpen('volumeOpen', open)}
         />
-        <Button
-          ref={fullscreenButton}
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t('calls.detailFullscreen')}
-          tooltip={t('calls.detailFullscreen')}
-          onClick={state().fullscreen}
-        >
-          <FullscreenIcon class="size-4" />
-        </Button>
+        <Show when={!state().audioOnly()}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('calls.detailFullscreen')}
+            tooltip={t('calls.detailFullscreen')}
+            onClick={state().fullscreen}
+          >
+            <FullscreenIcon class="size-4" />
+          </Button>
+        </Show>
       </div>
     </div>
   );
@@ -190,12 +190,10 @@ function RecordingVolume(props: {
   mount?: HTMLElement;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onTabForward: () => void;
 }) {
   const silent = () => props.playback.muted() || props.playback.volume() === 0;
   const volume = createRecordingVolume({
     onOpenChange: (open) => props.onOpenChange(open),
-    onTabForward: () => props.onTabForward(),
     toggleMute: () => props.playback.toggleMute(),
   });
 
@@ -383,12 +381,13 @@ export function CallRecordingControls(props: {
 }) {
   return (
     <div
-      class="pointer-events-none absolute inset-0"
+      class="pointer-events-none"
+      classList={{ 'absolute inset-0': !props.playback.audioOnly() }}
       inert={!props.visibility.visible()}
       aria-hidden={!props.visibility.visible()}
     >
       <Show
-        when={isMobile()}
+        when={isMobile() && !props.playback.audioOnly()}
         fallback={
           <DesktopRecordingControls
             playback={props.playback}

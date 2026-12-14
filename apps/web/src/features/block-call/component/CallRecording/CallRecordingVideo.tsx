@@ -30,6 +30,7 @@ export function CallRecordingVideo(props: {
     >
       <video
         ref={media.setVideoRef}
+        hidden={props.playback?.audioOnly()}
         class="aspect-video w-full object-contain transition-opacity duration-200"
         classList={{
           'opacity-0': !hasVisibleVideo(),

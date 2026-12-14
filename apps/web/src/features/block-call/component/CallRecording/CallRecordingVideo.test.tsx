@@ -139,6 +139,41 @@ describe('CallRecordingVideo', () => {
     }
   );
 
+  it('keeps audio controls available when idle and restores fullscreen for a video part', () => {
+    vi.useFakeTimers();
+    const [url, setUrl] = createSignal('/dss/call/record/one/recording');
+    const { container, unmount } = render(() => {
+      const [element, setElement] = createSignal<HTMLVideoElement>();
+      const playback = createRecordingPlayback(element);
+      return (
+        <CallRecordingVideo
+          url={url()}
+          playback={playback}
+          setVideoRef={setElement}
+        />
+      );
+    });
+    const video = getVideo(container);
+    Object.defineProperties(video, {
+      readyState: { value: HTMLMediaElement.HAVE_METADATA },
+      paused: { value: false },
+    });
+    fireEvent.loadedMetadata(video);
+    fireEvent.play(video);
+    vi.advanceTimersByTime(3000);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Fullscreen' })).toBeNull();
+
+    setUrl(nextRecordingUrl);
+    Object.defineProperty(video, 'videoWidth', { value: 1280 });
+    Object.defineProperty(video, 'videoHeight', { value: 720 });
+    fireEvent.loadedMetadata(video);
+    fireEvent.pointerMove(video);
+    expect(screen.getByRole('button', { name: 'Fullscreen' })).toBeTruthy();
+    expect(getVideo(container)).toBe(video);
+    unmount();
+  });
+
   it('dismisses controls after the pointer moves from controls to video', () => {
     vi.useFakeTimers();
     const { container, unmount } = render(() => {

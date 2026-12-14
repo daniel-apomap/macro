@@ -4,7 +4,6 @@ import { onCleanup } from 'solid-js';
 /** Coordinate hover, focus and keyboard traversal without consuming mute clicks. */
 export function createRecordingVolume(options: {
   onOpenChange: (open: boolean) => void;
-  onTabForward: () => void;
   toggleMute: () => void;
 }) {
   let trigger: HTMLButtonElement | undefined;
@@ -19,6 +18,11 @@ export function createRecordingVolume(options: {
   const open = () => {
     close.clear();
     options.onOpenChange(true);
+  };
+  const restoreFocus = () => {
+    restoringFocus = true;
+    trigger?.focus({ preventScroll: true });
+    restoringFocus = false;
   };
   onCleanup(() => close.clear());
   return {
@@ -61,20 +65,14 @@ export function createRecordingVolume(options: {
       if (event.target instanceof Node && trigger?.contains(event.target))
         event.preventDefault();
     },
-    onEscape: () => {
-      restoringFocus = true;
-      trigger?.focus({ preventScroll: true });
-      restoringFocus = false;
-    },
+    onEscape: restoreFocus,
     onSliderKeyDown: (event: KeyboardEvent) => {
       if (event.key !== 'Tab') return;
-      event.preventDefault();
-      if (event.shiftKey) {
-        trigger?.focus({ preventScroll: true });
-        return;
-      }
-      options.onTabForward();
-      options.onOpenChange(false);
+      // Resume native Tab order from the trigger, not the portaled slider.
+      // The next control is fullscreen for video and outside the bar for audio.
+      if (event.shiftKey) event.preventDefault();
+      restoreFocus();
+      if (!event.shiftKey) options.onOpenChange(false);
     },
   };
 }

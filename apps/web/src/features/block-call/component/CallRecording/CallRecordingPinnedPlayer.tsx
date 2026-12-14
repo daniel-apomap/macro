@@ -73,19 +73,21 @@ export function CallRecordingPinnedPlayer(props: {
       >
         <ForwardIcon class="size-4" />
       </Button>
-      <Button
-        variant="ghost"
-        size={props.mobile ? 'icon-sm' : 'sm'}
-        aria-label={
-          props.mobile
-            ? t('calls.detailFullscreen')
-            : t('calls.detailShowVideo')
-        }
-        onClick={props.mobile ? state().fullscreen : props.onShowVideo}
-      >
-        <FullscreenIcon class="size-4" />
-        <Show when={!props.mobile}>{t('calls.detailShowVideo')}</Show>
-      </Button>
+      <Show when={!state().audioOnly()}>
+        <Button
+          variant="ghost"
+          size={props.mobile ? 'icon-sm' : 'sm'}
+          aria-label={
+            props.mobile
+              ? t('calls.detailFullscreen')
+              : t('calls.detailShowVideo')
+          }
+          onClick={props.mobile ? state().fullscreen : props.onShowVideo}
+        >
+          <FullscreenIcon class="size-4" />
+          <Show when={!props.mobile}>{t('calls.detailShowVideo')}</Show>
+        </Button>
+      </Show>
     </div>
   );
 }

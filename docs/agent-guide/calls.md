@@ -249,10 +249,12 @@ a separate credit line. The credit remains the Summary tab's accessible descript
 on touch, where tooltips stay disabled. Details starts closed and
 floats over content without moving it. Playback remains reachable in a pinned bar
 after the recording scrolls above the viewport. Its width follows the left column
-on wide panes and the centered content column on narrow panes. Show video returns
-to the recording; all controls drive one media
-element. Chat jump chips use message time relative to recording start and appear
-only within the known recording duration. Attachments retain their usual cards.
+on wide panes and the centered content column on narrow panes. Audio-only parts
+show a compact playback bar on desktop and phone, without a video frame,
+fullscreen button or Show video action. For video, Show video returns to the
+recording. All controls drive one media element. Chat jump chips use message
+time relative to recording start and appear only within the known recording
+duration. Attachments retain their usual cards.
 There is no caption control without a caption track or synthetic speaker video
 layer over the recorded composite. After 2.5 seconds of idle playback, controls
 slide down by their own height and fade out over 240ms, and the cursor hides,

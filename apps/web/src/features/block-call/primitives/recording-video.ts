@@ -56,7 +56,10 @@ export function createRecordingVideo(options: RecordingVideoOptions) {
   const posterBlobUrl = () =>
     state.posterRevision === posterRevision() ? state.posterBlobUrl : undefined;
   const controls = createRecordingControlsVisibility(
-    () => options.playback?.paused() ?? true
+    () =>
+      !options.playback ||
+      options.playback.paused() ||
+      options.playback.audioOnly()
   );
   let rafId: number | undefined;
   let video: HTMLVideoElement | undefined;

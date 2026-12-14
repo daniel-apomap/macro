@@ -9,6 +9,7 @@ type RecordingPlaybackState = {
   muted: boolean;
   rate: number;
   volume: number;
+  audioOnly: boolean;
   isFullscreen: boolean;
   fullscreenSession: number;
 };
@@ -27,6 +28,7 @@ export function createRecordingPlayback(
     muted: false,
     rate: 1,
     volume: 1,
+    audioOnly: false,
     isFullscreen: false,
     fullscreenSession: 0,
   });
@@ -65,6 +67,12 @@ export function createRecordingPlayback(
           muted: element.muted,
           volume: element.volume,
           rate: element.playbackRate,
+          // Private playback URLs have no extension. Before metadata even
+          // video tracks have zero dimensions, and each part can differ.
+          audioOnly:
+            element.readyState >= HTMLMediaElement.HAVE_METADATA &&
+            element.videoWidth === 0 &&
+            element.videoHeight === 0,
         });
         if (element.volume > 0) audibleVolume = element.volume;
       };
@@ -72,6 +80,7 @@ export function createRecordingPlayback(
         'timeupdate',
         'durationchange',
         'loadedmetadata',
+        'resize',
         'play',
         'pause',
         'ended',
@@ -101,6 +110,7 @@ export function createRecordingPlayback(
     muted: () => state.muted,
     rate: () => state.rate,
     volume: () => state.volume,
+    audioOnly: () => state.audioOnly && !state.isFullscreen,
     isFullscreen: () => state.isFullscreen,
     fullscreenSession: () => state.fullscreenSession,
     seek,
