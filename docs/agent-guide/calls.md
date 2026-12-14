@@ -527,8 +527,9 @@ that the failure is caused by an unsupported media format.
 
 Where a call shows the block header's "…" menu (Rename, Delete), that menu
 also offers **Download** when the call has a recording. It saves the recording
-under the call's name with the recording's extension (`<name>.mp4`), through the
-same download flow and confirmations as Drive files.
+under the call's name through the same download flow and confirmations as
+Drive files. New self-hosted voice recordings use `<name>.mp3`. Older video
+recordings keep their `.mp4` extension.
 
 ### Call links and guests — `/app/meet/join/:shareToken`
 

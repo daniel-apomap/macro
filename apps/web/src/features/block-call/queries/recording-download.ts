@@ -27,7 +27,9 @@ export function callRecordingDownloadSource(
       });
       return result.map((blob) => {
         const extension =
-          blob.type === 'audio/mpeg' ? 'mp3' : (fileExtension(urlName) ?? 'mp4');
+          blob.type === 'audio/mpeg'
+            ? 'mp3'
+            : (fileExtension(urlName) ?? 'mp4');
         return { blob, name: `${fileName}.${extension}` };
       });
     },
