@@ -1,9 +1,7 @@
 # Employee mailboxes: IMAP (993) and SMTP submission (465, implicit TLS) at
-# the two supported EU providers, and nothing else outside the cluster. The
-# hosts match workspace-auth's provider allowlist and the email service's
-# employee connect route; the engine still refuses private addresses. The
-# provider's addresses change, so this follows the DNS answer (Cilium
-# toFQDNs), as auth/employee-connections does.
+# Zoho EU only. The hosts match workspace-auth's provider allowlist.
+# Cilium follows the DNS answer as in auth/employee-connections.
+# The engine still refuses private addresses.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: workspace-email-provider-egress}
@@ -18,7 +16,7 @@ spec:
       toPorts:
         - ports: [{port: "53", protocol: ANY}]
           rules: {dns: [{matchPattern: "*"}]}
-    - toFQDNs: [{matchName: imappro.zoho.eu}, {matchName: imap.mailbox.org}]
+    - toFQDNs: [{matchName: imappro.zoho.eu}]
       toPorts: [{ports: [{port: "993", protocol: TCP}]}]
-    - toFQDNs: [{matchName: smtppro.zoho.eu}, {matchName: smtp.mailbox.org}]
+    - toFQDNs: [{matchName: smtppro.zoho.eu}]
       toPorts: [{ports: [{port: "465", protocol: TCP}]}]

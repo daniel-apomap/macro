@@ -134,7 +134,20 @@ for the optional EU mailbox connection key and network policy.
    UUID of an existing profile instead.
 2. In the auth image run `node main.mjs enroll ROOT_UUID ADDRESS`. The member
    signs in at `/app/login` with an emailed code.
-3. To offboard, run `node main.mjs offboard ROOT_UUID ADDRESS` in an operator
+3. Use **Employees > Offboard employee** for a current employee. **Remove**
+   only ends team membership. Before rollout, apply both offboarding migrations
+   and the [auth and worker grants](../../../services/workspace-auth/README.md#employee-offboarding).
+   Include `auth/offboard` as a Kustomize component alongside auth and meetings,
+   or schedule `node main.mjs offboard-pending` separately. The component runs
+   the same auth image as an isolated CronJob every minute. Provision only its
+   `workspace-offboard-config` Secret with `MACRO_OPERATOR_DATABASE_URL` and
+   `BETTER_AUTH_DATABASE_URL` for the dedicated cleanup logins. With mail,
+   also supply `WORKSPACE_EMAIL_SERVICE_URL` and `INTERNAL_API_KEY` there.
+   The job reads `workspace-livekit-auth` directly. Verify both DB connections,
+   DNS, mail and LiveKit network policy. Without a job, pending revocations
+   and live call removals require manual attention. Drain pending jobs before
+   disabling the component or rolling back auth.
+4. For manual offboarding, run `node main.mjs offboard ROOT_UUID ADDRESS` in an operator
    job with `MACRO_OPERATOR_DATABASE_URL` (never on the Deployment). Label the
    pod `app: workspace-offboard` and supply `LIVEKIT_API_KEY` and
    `LIVEKIT_API_SECRET` from `workspace-livekit-auth` for active calls. Provide
@@ -143,7 +156,9 @@ for the optional EU mailbox connection key and network policy.
    database access. Other installations must grant those separately.
    The command blocks the
    address before deleting sessions and API keys, cancelling personal meeting
-   links and removing the active participant. Retry a partial failure.
+   links and removing the active participant. Retry a partial failure. This
+   command needs permission to insert blocks and does not change membership.
+   See [meeting token limits](meetings/README.md#guest-access).
 
 ## Component index
 

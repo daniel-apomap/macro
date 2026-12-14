@@ -1,0 +1,41 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: workspace-offboard}
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 120
+      template:
+        metadata: {labels: {app: workspace-offboard}}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext: {runAsNonRoot: true, runAsUser: 1000, seccompProfile: {type: RuntimeDefault}}
+          containers:
+            - name: cleanup
+              image: workspace-auth:local
+              args: [offboard-pending]
+              env:
+                - {name: NODE_EXTRA_CA_CERTS, value: /trust/ca.crt}
+                - {name: BETTER_AUTH_TELEMETRY, value: "0"}
+                - name: MACRO_OPERATOR_DATABASE_URL
+                  valueFrom: {secretKeyRef: {name: workspace-offboard-config, key: MACRO_OPERATOR_DATABASE_URL}}
+                - name: BETTER_AUTH_DATABASE_URL
+                  valueFrom: {secretKeyRef: {name: workspace-offboard-config, key: BETTER_AUTH_DATABASE_URL}}
+                - name: LIVEKIT_API_KEY
+                  valueFrom: {secretKeyRef: {name: workspace-livekit-auth, key: api-key}}
+                - name: LIVEKIT_API_SECRET
+                  valueFrom: {secretKeyRef: {name: workspace-livekit-auth, key: api-secret}}
+                - name: WORKSPACE_EMAIL_SERVICE_URL
+                  valueFrom: {secretKeyRef: {name: workspace-offboard-config, key: WORKSPACE_EMAIL_SERVICE_URL, optional: true}}
+                - name: INTERNAL_API_KEY
+                  valueFrom: {secretKeyRef: {name: workspace-offboard-config, key: INTERNAL_API_KEY, optional: true}}
+              securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ["ALL"]}}
+              volumeMounts: [{name: ca, mountPath: /trust, readOnly: true}]
+          volumes: [{name: ca, configMap: {name: workspace-ca}}]

@@ -87,36 +87,102 @@ export async function offboard(
   );
   if (binding.rowCount !== 1)
     throw new Error('No matching human primary profile');
-  // Each revocation is independent and repeatable. A failed cleanup must
-  // neither undo the block nor prevent other credentials being revoked.
-  const revokeLinks = operatorDb.query(
-    `UPDATE call_meetings SET cancelled_at=now()
-     WHERE user_id=$1 AND channel_id IS NULL AND cancelled_at IS NULL`,
-    [userId],
-  );
-  const leaveCalls = async () => {
-    const active = await operatorDb.query(
-      `SELECT c.room_name FROM call_participants p
-       JOIN calls c ON c.id=p.call_id
-       WHERE p.user_id=$1 AND p.left_at IS NULL`,
+  await revokeBlocked(authDb, subject, email, disconnectMail, [
+    () => operatorDb.query('DELETE FROM "UserApiKey" WHERE user_id=$1', [userId]),
+    () => operatorDb.query(
+      `UPDATE call_meetings SET cancelled_at=now()
+       WHERE user_id=$1 AND channel_id IS NULL AND cancelled_at IS NULL`,
       [userId],
-    );
-    for (const { room_name } of active.rows) {
-      if (!disconnectParticipant) throw new Error('Active call requires LiveKit access');
-      await disconnectParticipant(room_name, userId);
-    }
-  };
-  const results = await Promise.allSettled([
-    authDb.query('DELETE FROM "user" WHERE id=$1 AND email=$2', [subject, email]),
-    operatorDb.query('DELETE FROM "UserApiKey" WHERE user_id=$1', [userId]),
-    revokeLinks,
-    leaveCalls(),
-    disconnectMail?.(userId),
+    ),
+    () => leaveCalls(operatorDb, userId, disconnectParticipant),
   ]);
+}
+
+// Only run after the MacroDB block commits. Start every cleanup even if a
+// sibling throws synchronously. A failed mail request still has the sweep.
+async function revokeBlocked(authDb, subject, email, disconnectMail, tasks) {
+  const steps = [
+    () => authDb.query('DELETE FROM "user" WHERE id=$1 AND email=$2', [subject, email]),
+    async () => {
+      if ((await disconnectMail?.(`macro|${email}`)) === false)
+        throw new Error('Mail disconnect deferred');
+    },
+    ...tasks,
+  ];
+  const results = await Promise.allSettled(steps.map(async (run) => run()));
   const failed = results.filter((result) => result.status === 'rejected');
   if (failed.length)
     throw new AggregateError(
       failed.map((result) => result.reason),
       'Sign-in blocked. Retry offboarding to finish revocation.',
     );
+}
+
+async function leaveCalls(operatorDb, userId, disconnectParticipant) {
+  const active = await operatorDb.query(
+    `SELECT c.room_name FROM call_participants p
+     JOIN calls c ON c.id=p.call_id
+     WHERE p.user_id=$1 AND p.left_at IS NULL`,
+    [userId],
+  );
+  for (const { room_name } of active.rows) {
+    if (!disconnectParticipant) throw new Error('Active call requires LiveKit access');
+    await disconnectParticipant(room_name, userId);
+  }
+}
+
+// Neither the web login nor the scheduled job has general key/meeting writes.
+export async function finishEmployeeOffboard(
+  authDb, db, { subject, email, receipt }, { disconnectMail, disconnectParticipant, disconnectCalendar },
+) {
+  const revoke = async (step) => {
+    const { rows: [row] } = await db.query(
+      'SELECT workspace_employees.revoke_offboard($1,$2) AS done',
+      [receipt, step],
+    );
+    return row.done;
+  };
+  await revokeBlocked(authDb, subject, email, disconnectMail, [
+    () => revoke('keys'),
+    () => revoke('links'),
+    () => disconnectCalendar?.(),
+    async () => {
+      if (disconnectParticipant)
+        await leaveCalls(db, `macro|${email}`, disconnectParticipant);
+    },
+  ]);
+  // The HTTP login cannot acknowledge a live call. The operator can once
+  // LiveKit has confirmed removal, even before its webhook updates MacroDB.
+  if (!disconnectParticipant) return revoke('complete');
+  await db.query('DELETE FROM workspace_employees.pending_offboard WHERE receipt=$1', [receipt]);
+  return true;
+}
+
+// Operator job only. Lease a bounded batch so a crash retries and one
+// unavailable dependency can't indefinitely starve newer requests. Never
+// reinstate an operator-lifted block or follow an address to a new subject.
+export async function retryOffboards(authDb, operatorDb, services) {
+  const { rows } = await operatorDb.query(`
+    WITH due AS (
+      SELECT receipt FROM workspace_employees.pending_offboard
+      WHERE retry_at <= now() ORDER BY retry_at, receipt LIMIT 10
+      FOR UPDATE SKIP LOCKED
+    )
+    UPDATE workspace_employees.pending_offboard j SET retry_at = now() + interval '5 minutes'
+    FROM due WHERE j.receipt = due.receipt
+    RETURNING j.receipt, j.subject, j.email`);
+  const results = await Promise.allSettled(rows.map(async ({ receipt, subject, email }) => {
+    const binding = await operatorDb.query(
+      `SELECT 1 FROM "User" u
+       JOIN macro_user m ON m.id=u.macro_user_id AND m.email=u.email
+       JOIN "BlockedEmail" b ON b.email=u.email
+       WHERE u.id=$1 AND m.id=$2 AND u.email=$3 AND NOT u."isAgent"`,
+      [`macro|${email}`, subject, email],
+    );
+    if (binding.rowCount !== 1) throw new Error('Blocked identity changed');
+    const done = await finishEmployeeOffboard(authDb, operatorDb, { subject, email, receipt }, services);
+    if (!done) throw new Error('Active call requires LiveKit access');
+  }));
+  if (results.some((result) => result.status === 'rejected'))
+    throw new Error('Offboarding cleanup incomplete. Check the operator job and pending identities.');
 }

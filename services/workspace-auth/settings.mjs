@@ -14,6 +14,7 @@ import { getFeatures, putFeatures } from './features.mjs';
 import {
   createEmployee,
   employeeSettings,
+  offboardEmployee,
   resendInvitation,
   retryLogin,
   updateConnection,
@@ -63,6 +64,7 @@ const routes = new Map([
   ['GET /auth/team/invites', getTeamInvites],
   ['POST /auth/team/invite', inviteToTeam],
   ['POST /auth/workspace/employees', createEmployee],
+  ['POST /auth/workspace/employees/offboard', offboardEmployee],
   ['POST /auth/workspace/employees/settings', employeeSettings],
   ['PUT /auth/workspace/employees/connection', updateConnection],
   ['POST /auth/workspace/employees/retry-login', retryLogin],

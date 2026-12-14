@@ -11,6 +11,7 @@ import XIcon from '@icon/system/regular/x.svg';
 import {
   Button,
   Checkbox,
+  ConfirmDialog,
   Dialog,
   Input,
   Panel,
@@ -41,17 +42,14 @@ const PROVIDERS = [
     calendarHost: 'calendar.zoho.eu',
     calendarExample: 'https://calendar.zoho.eu/caldav/…/events/',
   },
-  {
-    id: 'mailbox-org',
-    name: 'mailbox.org',
-    servers: 'imap.mailbox.org, smtp.mailbox.org, dav.mailbox.org',
-    calendarHost: 'dav.mailbox.org',
-    calendarExample: 'https://dav.mailbox.org/caldav/…',
-  },
 ] as const;
 type ProviderId = (typeof PROVIDERS)[number]['id'];
-const providerName = (id: string) =>
-  PROVIDERS.find((provider) => provider.id === id)?.name ?? id;
+
+// Saved connections can outlive the choices offered for new credentials.
+function providerName(id: string) {
+  if (id === 'mailbox-org') return 'mailbox.org';
+  return PROVIDERS.find((provider) => provider.id === id)?.name ?? id;
+}
 
 // `calendarStatus` is null while the calendar component is not installed or
 // the employee has no calendar yet; an older workspace-auth omits it.
@@ -199,6 +197,59 @@ async function request(
     throw new Error(t(key ?? fallback));
   }
   return data;
+}
+
+const offboardResult = z.object({ cleanupPending: z.boolean() });
+
+export function OffboardEmployeeDialog(props: {
+  teamId: string;
+  email: string;
+  onClose: () => void;
+  onRefresh: () => void;
+}) {
+  const [pending, setPending] = createSignal(false);
+  const submit = async () => {
+    if (pending()) return;
+    setPending(true);
+    const { email, teamId } = props;
+    try {
+      const result = offboardResult.parse(
+        await request(
+          '/offboard',
+          'POST',
+          { teamId, email },
+          'workspaceAdmin.offboardFailed'
+        )
+      );
+      if (result.cleanupPending) {
+        toast.alert(t('workspaceAdmin.offboardPending', { email }), {
+          persistent: true,
+        });
+      } else {
+        toast.success(t('workspaceAdmin.offboardDone', { email }));
+      }
+    } catch {
+      // A lost response can follow a committed block. Don't suggest that
+      // repeating the action is safe without checking the roster first.
+      toast.failure(t('workspaceAdmin.offboardFailed'));
+    } finally {
+      props.onRefresh();
+      props.onClose();
+    }
+  };
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => !open && props.onClose()}
+      title={t('workspaceAdmin.offboard')}
+      body={t('workspaceAdmin.offboardDescription', { email: props.email })}
+      tone="danger"
+      confirmLabel={t('workspaceAdmin.offboard')}
+      cancelLabel={t('common.cancel')}
+      pending={pending()}
+      onConfirm={() => fireAndForget(submit(), 'employee-offboard')}
+    />
+  );
 }
 
 /**

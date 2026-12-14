@@ -65,6 +65,7 @@ export async function workspace(t, {
   const testDatabase = `bootstrap_${randomBytes(6).toString('hex')}`;
   const readerRole = `${testDatabase}_reader`;
   const writerRole = `${testDatabase}_writer`;
+  const offboardRole = `${testDatabase}_offboard`;
   const admin = new pg.Pool({ connectionString });
   const pools = [];
   let created = false;
@@ -72,7 +73,7 @@ export async function workspace(t, {
     await Promise.all(pools.map((pool) => pool.end()));
     try {
       if (created) await admin.query(`DROP DATABASE ${testDatabase}`);
-      await admin.query(`DROP ROLE IF EXISTS ${readerRole}, ${writerRole}`);
+      await admin.query(`DROP ROLE IF EXISTS ${readerRole}, ${writerRole}, ${offboardRole}`);
     } finally {
       await admin.end();
     }
@@ -148,7 +149,9 @@ export async function workspace(t, {
 
   await db.query(readFileSync(new URL('20261205182702_workspace_managed_employees.sql', migrations), 'utf8'));
   await db.query(readFileSync(new URL('20261208120000_rejoin_removed_employee.sql', migrations), 'utf8'));
-  function provision() {
+  await db.query(readFileSync(new URL('20261214152702_workspace_employee_offboarding.sql', migrations), 'utf8'));
+  await db.query(readFileSync(new URL('20261214152850_workspace_plus_address_guard.sql', migrations), 'utf8'));
+  function provision(file = 'grants.sql') {
     const cliUrl = new URL(url);
     const password =
       cliUrl.searchParams.get('password') ??
@@ -166,8 +169,10 @@ export async function workspace(t, {
         `profile_role=${readerRole}`,
         '-v',
         `settings_role=${writerRole}`,
+        '-v',
+        `offboard_role=${offboardRole}`,
         '-f',
-        fileURLToPath(new URL('../grants.sql', import.meta.url)),
+        fileURLToPath(new URL(`../${file}`, import.meta.url)),
       ],
       {
         env: { ...process.env, ...(password ? { PGPASSWORD: password } : {}) },
@@ -293,6 +298,12 @@ export async function workspace(t, {
 
   return {
     addTeam,
+    async offboardWorker() {
+      const worker = await loginRole(offboardRole);
+      const result = provision('offboard-grants.sql');
+      assert.equal(result.status, 0, result.stderr);
+      return worker;
+    },
     authDb,
     browser,
     config,

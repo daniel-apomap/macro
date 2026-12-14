@@ -196,7 +196,7 @@ export async function removeTeamMember({
   return [204];
 }
 
-async function employeeCalendarLink(db, teamId, userId) {
+export async function employeeCalendarLink(db, teamId, userId) {
   const { rowCount } = await db.query(
     `SELECT 1 FROM workspace_employees.account
      WHERE user_id = $1 AND team_id = $2 AND provider IS NOT NULL`,

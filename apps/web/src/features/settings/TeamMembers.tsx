@@ -3,6 +3,7 @@ import { agentCreatorContent } from '@app/features/agent-creator/agent-creator-c
 import { isUpgrade } from '@app/features/paywall/plans';
 import {
   EmployeeDialog,
+  OffboardEmployeeDialog,
   resendEmployeeInvitation,
 } from '@app/features/workspace-settings/employee-dialog';
 import { useFeatureFlag } from '@app/lib/analytics/posthog';
@@ -13,7 +14,9 @@ import { useUserId } from '@core/context/user';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import {
   getDisplayName,
+  getShownEmailFor,
   isAgentAccount,
+  isPlaceholderAddress,
   macroIdToEmail,
   tryMacroId,
 } from '@core/user';
@@ -85,8 +88,8 @@ import { InviteToTeamDialog, useTeamViewer } from './Team';
 import { CopyTeamInviteLinkButton } from './TeamInviteLinkSection';
 import {
   canInviteToTeam,
+  canManageOtherEmployee,
   canRemoveTeamMember,
-  canResendEmployeeInvitation,
   isTeamAdminOrOwner,
 } from './teamMemberPermissions';
 import {
@@ -175,11 +178,12 @@ export function TeamMemberRoster(props: {
     canEdit: (member: TeamMember) => boolean;
     open: (member: TeamMember) => void;
   };
-  /** Self-hosted: emails an employee their sign-in invitation again. */
-  invitation?: {
-    canResend: (member: TeamMember) => boolean;
+  /** Self-hosted only, for other human employees this viewer manages. */
+  employeeActions?: {
+    canManage: (member: TeamMember) => boolean;
     pending: (member: TeamMember) => boolean;
     resend: (member: TeamMember) => void;
+    offboard: (member: TeamMember) => void;
   };
 }) {
   const [toRemove, setToRemove] = createSignal<TeamMember | null>(null);
@@ -304,11 +308,18 @@ export function TeamMemberRoster(props: {
                     props.crm.onChange(member(), enabled)
                   }
                   onResendInvitation={
-                    props.invitation?.canResend(member())
-                      ? () => props.invitation?.resend(member())
+                    props.employeeActions?.canManage(member())
+                      ? () => props.employeeActions?.resend(member())
                       : undefined
                   }
-                  resendInvitationPending={props.invitation?.pending(member())}
+                  resendInvitationPending={props.employeeActions?.pending(
+                    member()
+                  )}
+                  onOffboard={
+                    props.employeeActions?.canManage(member())
+                      ? () => props.employeeActions?.offboard(member())
+                      : undefined
+                  }
                   removalLock={removalLockOf(member())}
                   onRemove={() => setToRemove(member())}
                 />
@@ -356,6 +367,10 @@ export function TeamMembers(props: { team: TeamSummary }) {
     };
   });
   const userId = useUserId();
+  const [departing, setDeparting] = createSignal<{
+    teamId: string;
+    email: string;
+  }>();
   const [employeeDialog, setEmployeeDialog] = createSignal<{
     email?: string;
   }>();
@@ -762,15 +777,27 @@ export function TeamMembers(props: { team: TeamSummary }) {
                         }
                       : undefined
                   }
-                  invitation={
+                  employeeActions={
                     canCreateEmployees()
                       ? {
-                          canResend: (member) =>
-                            canResendEmployeeInvitation(
-                              userId(),
-                              currentUserRole(),
-                              member
-                            ),
+                          canManage: (member) => {
+                            const id = tryMacroId(member.user_id);
+                            return (
+                              !!id &&
+                              !isPlaceholderAddress(macroIdToEmail(id)) &&
+                              !isAgentAccount(id) &&
+                              canManageOtherEmployee(
+                                userId(),
+                                currentUserRole(),
+                                member
+                              )
+                            );
+                          },
+                          offboard: (member) => {
+                            const email = getShownEmailFor(member.user_id);
+                            if (email)
+                              setDeparting({ teamId: member.team_id, email });
+                          },
                           // One resend at a time across the roster.
                           pending: () => resendingInvitation() !== undefined,
                           resend: resendInvitation,
@@ -930,6 +957,26 @@ export function TeamMembers(props: { team: TeamSummary }) {
         }
       />
 
+      <Show
+        when={
+          canCreateEmployees() &&
+          departing()?.teamId === props.team.id &&
+          departing()
+        }
+        keyed
+      >
+        {(target) => (
+          <OffboardEmployeeDialog
+            teamId={target.teamId}
+            email={target.email}
+            onClose={() => setDeparting(undefined)}
+            onRefresh={() => {
+              if (props.team.id === target.teamId)
+                fireAndForget(teamQuery.refetch(), 'employee-roster');
+            }}
+          />
+        )}
+      </Show>
       <Show when={isAdminOrOwner() && employeeDialog()} keyed>
         {(target) => (
           <EmployeeDialog

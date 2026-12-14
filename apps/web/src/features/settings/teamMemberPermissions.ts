@@ -27,17 +27,17 @@ export function canRemoveTeamMember(
 }
 
 /**
- * Self-hosted: who can email an employee their sign-in invitation again.
- * As workspace-auth checks, owners reach any teammate and admins only
- * ordinary members; nobody resends their own.
+ * The self-hosted invitation resend and offboarding actions share the
+ * employee management boundary, which is stricter than team removal.
  */
-export function canResendEmployeeInvitation(
+export function canManageOtherEmployee(
   actingUserId: string | undefined,
   actingRole: TeamRole | undefined,
   targetMember: TeamMember
 ): boolean {
-  if (actingUserId === undefined || targetMember.user_id === actingUserId)
-    return false;
-  if (actingRole === TeamRole.owner) return true;
-  return actingRole === TeamRole.admin && targetMember.role === TeamRole.member;
+  return (
+    canRemoveTeamMember(actingUserId, actingRole, targetMember) &&
+    (targetMember.role === TeamRole.member ||
+      (actingRole === TeamRole.owner && targetMember.role === TeamRole.admin))
+  );
 }

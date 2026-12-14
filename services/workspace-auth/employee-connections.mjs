@@ -6,11 +6,10 @@ import { onlyFields, RequestError } from './http.mjs';
 
 // Credentials can leave the cluster only for the selected provider. Do not
 // accept arbitrary service hosts, ports, redirect targets or TLS options.
-// Adding or removing a provider also changes the calendar service's
-// profiles, the egress policies and the web dialog (test/employees.test.mjs).
+// This allowlist governs new and replacement credentials, not saved settings.
+// Keep it in sync with pilot egress and the web dialog (test/employees.test.mjs).
 export const providers = {
   'zoho-eu': ['imappro.zoho.eu', 'smtppro.zoho.eu', 'calendar.zoho.eu'],
-  'mailbox-org': ['imap.mailbox.org', 'smtp.mailbox.org', 'dav.mailbox.org'],
 };
 
 function password(value) {
@@ -377,8 +376,10 @@ export function employeeMailDisconnect(baseUrl, internalKey) {
       });
       await response.body?.cancel();
       if (!response.ok) console.warn('Mail disconnect deferred', response.status);
+      return response.ok;
     } catch {
       console.warn('Mail disconnect deferred');
+      return false;
     }
   };
 }

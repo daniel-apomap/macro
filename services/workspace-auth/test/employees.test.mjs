@@ -43,20 +43,17 @@ test('connection settings keep only an allowlisted provider calendar and app pas
       calendarPassword: 'mail-app-password',
     }
   );
-  assert.deepEqual(
-    connectionSettings({
-      provider: 'mailbox-org',
-      calendarUrl: 'https://dav.mailbox.org/caldav/Y2FsOi8vMC8zMQ',
-      mailPassword: 'mail-app-password',
-      calendarPassword: 'calendar-app-password',
-    }),
-    {
-      provider: 'mailbox-org',
-      calendarUrl: 'https://dav.mailbox.org/caldav/Y2FsOi8vMC8zMQ',
-      mailPassword: 'mail-app-password',
-      calendarPassword: 'calendar-app-password',
-    }
-  );
+  assert.deepEqual(connectionSettings(settings), settings);
+  for (const calendarUrl of [
+    'dav.mailbox.org',
+    'https://dav.mailbox.org/caldav/example',
+  ]) {
+    assert.throws(
+      () =>
+        connectionSettings({ ...settings, provider: 'mailbox-org', calendarUrl }),
+      { status: 400, message: 'Invalid provider or calendar address' }
+    );
+  }
   for (const [connection, message] of [
     [
       { provider: 'other', calendarUrl: 'calendar.zoho.eu', mailPassword: 'p' },
@@ -311,9 +308,7 @@ test('the invitation limiter allows one send per employee and interval, and free
   assert.equal(full.take('team:late@example.test'), false);
 });
 
-// Removing a provider deletes it from all four places; adding one adds it to
-// all four. Each place must name exactly the workspace-auth allowlist.
-test('every provider is in the allowlist, calendar profiles, egress policy and web dialog', () => {
+test('employee choices and pilot egress match the workspace-auth allowlist', () => {
   const repo = new URL('../../../', import.meta.url);
   const read = (path) => {
     const file = new URL(path, repo);
@@ -322,29 +317,41 @@ test('every provider is in the allowlist, calendar profiles, egress policy and w
   };
   const expected = Object.keys(providers).sort();
 
-  const profiles = read('crates/calendar/calendar_events/outbound/src/caldav/profiles.rs');
-  assert.deepEqual(
-    [...profiles.matchAll(/\bid:\s*"([^"]+)"/g)].map(([, id]) => id).sort(),
-    expected,
-    'calendar_events caldav PROFILES'
+  // The client also supports profiles that aren't offered for enrollment.
+  const profiles = read(
+    'crates/calendar/calendar_events/outbound/src/caldav/profiles.rs'
   );
+  const profileHosts = new Map(
+    [...profiles.matchAll(/\bid:\s*"([^"]+)",\s*host:\s*"([^"]+)"/g)].map(
+      ([, id, host]) => [id, host]
+    )
+  );
+  for (const [id, [, , host]] of Object.entries(providers))
+    assert.equal(profileHosts.get(id), host, `CalDAV profile for ${id}`);
 
-  const egress = read('infra/k8s/self-host/calendar/provider-egress.yaml');
-  const hosts = [
-    ...egress.matchAll(/matchName:\s*["']?([A-Za-z0-9.-]+)/g),
-  ].map(([, host]) => host);
-  const calendarHosts = Object.fromEntries(
-    Object.entries(providers).map(([id, [, , host]]) => [host, id])
-  );
-  for (const host of hosts)
-    assert.ok(
-      Object.hasOwn(calendarHosts, host),
-      `calendar egress host ${host} belongs to no allowlisted provider`
+  const hosts = Object.values(providers);
+  const calendarHosts = hosts.map(([, , host]) => host).sort();
+  for (const [path, allowed] of [
+    ['auth/employee-connections/egress.yaml', hosts.flat()],
+    ['mail/provider-egress.yaml', hosts.flatMap(([imap, smtp]) => [imap, smtp])],
+    ['calendar/provider-egress.yaml', calendarHosts],
+  ]) {
+    const policy = read(`infra/k8s/self-host/${path}`);
+    const names = [...policy.matchAll(/matchName:\s*["']?([A-Za-z0-9.-]+)/g)];
+    assert.deepEqual(
+      names.map(([, host]) => host).sort(),
+      allowed.toSorted(),
+      path
     );
+  }
+  const config = read('infra/k8s/self-host/calendar/calendar.yaml');
   assert.deepEqual(
-    [...new Set(hosts.map((host) => calendarHosts[host]))].sort(),
-    expected,
-    'calendar provider egress'
+    /CALDAV_ALLOWED_ORIGINS: "([^"]+)"/.exec(config)?.[1].split(',').sort(),
+    calendarHosts.map((host) => `https://${host}`)
+  );
+  assert.equal(
+    /CALDAV_SCHEDULING_MODES: "([^"]+)"/.exec(config)?.[1],
+    'https://calendar.zoho.eu=server'
   );
 
   const dialog = read(

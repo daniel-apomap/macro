@@ -66,8 +66,8 @@
   },
   {
     "key": "enable-crm-merge",
-    "label": "CRM company merge",
-    "description": "Allow CRM admins and owners to merge duplicate companies.",
+    "label": "Merge CRM records",
+    "description": "Allow team admins and owners with CRM access to merge duplicate companies or contacts.",
     "profile": "crm_merge"
   }
 ]

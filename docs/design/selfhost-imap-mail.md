@@ -42,8 +42,8 @@ built at startup but never called for IMAP links.
 | deadsimple.email (agent mailboxes) | startup webhook check, reconciler | none | `AGENT_MAILBOXES_ENABLED=false`: the check, relay, reconciler and walker never start. |
 | SQS notification ingress | projection new-mail and reconnect notifications | new mail | `EMAIL_NOTIFICATION_INGRESS=in_app` ([below](#notifications)). |
 | Thunderbird autoconfig, MX hints | engine discovery | public discovery only | Not reached: the internal route supplies fixed hosts. |
-| DSS / SFS clients | "open attachment as document", contact photos | optional | DSS internal URL; contact photos are Gmail/Outlook only. |
-| Mail servers | engine transport (`egress_guard`) | IMAP 993, SMTP 465 | Cilium FQDN egress to the two providers' four hosts only. |
+| DSS / SFS clients | contact photos | none for opening attachments | The browser uses the signed Mail download and the [private Drive upload](../../infra/k8s/self-host/storage-api/drive-files/README.md). Contact photos are Gmail/Outlook only. |
+| Mail servers | engine transport (`egress_guard`) | IMAP 993, SMTP 465 | Cilium FQDN egress to Zoho EU's two mail hosts only. |
 
 ## Design
 
@@ -115,8 +115,8 @@ for downloads).
 email_service reads `workspace_employees.account` for that user and team,
 opens the sealed connection (JWE `dir`/`A256GCM`) with the shared key, checks
 the sealed `subject` and `team` match the row, maps `provider` to the fixed
-hosts (Zoho EU: `imappro.zoho.eu:993`, `smtppro.zoho.eu:465`; mailbox.org:
-`imap.mailbox.org:993`, `smtp.mailbox.org:465`, implicit TLS) and calls the
+hosts (the pilot allows only Zoho EU: `imappro.zoho.eu:993` and
+`smtppro.zoho.eu:465`, implicit TLS) and calls the
 upstream `ImapConnectionService::connect` with:
 
 - actor `macro|<address>` and credential owner = the row's `subject`;
@@ -164,8 +164,9 @@ for the candidate and outstanding integrations.
   [CRM homepage enrichment](../../infra/k8s/self-host/mail/crm-enrichment/README.md)
   uses the isolated preview service, not direct worker internet egress.
 - Qualify the preserved search event backlog and bound its growth before rollout.
-- "Open attachment as document" (DSS upload path from email_service not
-  qualified).
+- Qualify [opening an attachment in Drive](../agent-guide/email.md) on the
+  installed gateway and converter. The browser does not use the internal
+  email service import or link the upload to the source message.
 - Mobile push and email notifications (in-app only).
 - Install the [calendar component](../../infra/k8s/self-host/calendar/README.md)
   before enabling scheduling messages.

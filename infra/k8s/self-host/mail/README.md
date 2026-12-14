@@ -86,8 +86,8 @@ apply. There is no mobile push or email digest.
    workspace-email-workers)`) to the installation's database and
    object-storage egress policies. The component adds Dragonfly, Kafka, DSS
    and connection-gateway peers, the gateway and auth callers, and
-   [provider egress](provider-egress.yaml) to the four mail hosts. With the
-   [agents](../agents/README.md#mail-and-calendar) component, add
+   [provider egress](provider-egress.yaml) to Zoho EU's IMAP and SMTP hosts.
+   With the [agents](../agents/README.md#mail-and-calendar) component, add
    `self-host/agents/mail` so agents can read and send mail.
 7. Web: build the self-hosted bundle with `VITE_ENABLE_SELF_HOST_MAIL=true`.
 8. Existing saved connections: open each employee's **Mail and calendar** and
@@ -151,6 +151,12 @@ recipient gets it exactly once; repeat with a second employee and confirm
 neither sees the other's mail; replace one employee's password and confirm
 the old synchronization stops.
 
+With [Drive files](../storage-api/drive-files/README.md), open a PDF
+attachment by clicking its filename. Check that the signed Mail download,
+Drive reservation and private PUT stay on the workspace origin. Verify the
+viewer opens the copy in **My Files** under the reader's normal Drive
+permissions. The separate download button must not create another copy.
+
 ## Gaps
 
 - **No mobile push or email notifications**; in-app only.
@@ -165,7 +171,8 @@ the old synchronization stops.
 - **CRM:** [policy authoring](../storage-api/data-workflows/crm-email-workers/README.md)
   and [company enrichment](crm-enrichment/README.md) are separate opt-ins.
   Neither requires general internet access for the workers.
-- **Open attachment as document** (Drive copy) is not qualified.
+- **Attachment previews** follow the Drive file type, size and converter
+  limits. Qualify the browser upload path above before rollout.
 - **Calendar** (CalDAV) is separate work. For it, `CALDAV_ITIP_QUEUE=true`
   enables `POST /internal/links/{linkId}/scheduling-messages` (send an iMIP
   invitation, cancellation or reply from the employee's inbox) and queues

@@ -21,10 +21,10 @@ data:
   CALENDAR_PROVIDERS: caldav
   CALENDAR_QUEUE_BACKEND: postgres
   # The same hosts as provider-egress.yaml and workspace-auth's provider list.
-  CALDAV_ALLOWED_ORIGINS: "https://calendar.zoho.eu,https://dav.mailbox.org"
+  CALDAV_ALLOWED_ORIGINS: "https://calendar.zoho.eu"
   # Who sends invitations: the provider (server) or Macro over the
   # employee's SMTP (client). Confirm with the release check before changing.
-  CALDAV_SCHEDULING_MODES: "https://calendar.zoho.eu=server,https://dav.mailbox.org=client"
+  CALDAV_SCHEDULING_MODES: "https://calendar.zoho.eu=server"
   CALDAV_POLL_INTERVAL_SECS: "120"
   CALDAV_SYNC_LOOPS: "2"
   CALENDAR_TEAM_SHARING_ENABLED: "true"

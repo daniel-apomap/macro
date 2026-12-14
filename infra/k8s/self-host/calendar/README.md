@@ -99,7 +99,7 @@ sent through the mail service.
    (`app: workspace-calendar`) to the installation's database egress policy.
    The component adds the Dragonfly, Kafka, DSS, connection-gateway and
    email peers, the gateway, DSS and auth callers, and
-   [provider egress](provider-egress.yaml) to the two CalDAV hosts. It sets
+   [provider egress](provider-egress.yaml) to the Zoho EU CalDAV host. It sets
    on workspace-auth `CALENDAR_SERVICE_INTERNAL_URL` and
    `WORKSPACE_CALENDAR_INTERNAL_API_KEY`, and on DSS
    `OVERRIDE_CALENDAR_SERVICE_URL` and `CALENDAR_TEAM_SHARING_ENABLED=true`.
@@ -115,9 +115,9 @@ sent through the mail service.
 
 Settings in [`calendar.yaml`](calendar.yaml): `CALDAV_ALLOWED_ORIGINS` must
 list exactly the hosts in `provider-egress.yaml`. `CALDAV_SCHEDULING_MODES`
-starts as `calendar.zoho.eu=server, dav.mailbox.org=client`; release check
-4 below settles it per provider. `SCHEDULING_PUBLIC_ORIGIN` is the
-installation origin (`BETTER_AUTH_URL`).
+is `https://calendar.zoho.eu=server`. Zoho delivers invitations. Confirm
+with release check 4 in the [pilot checklist](../../upcloud-workspace/pilot/TODO.md).
+`SCHEDULING_PUBLIC_ORIGIN` is the installation origin (`BETTER_AUTH_URL`).
 
 ## What the gateway does
 

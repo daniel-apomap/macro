@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { calendarService } from '../calendar-connection.mjs';
-import { offboard } from '../profile.mjs';
+import { offboard, retryOffboards } from '../profile.mjs';
 import { addPrimary, origin, workspace } from './provisioned-workspace.mjs';
 
 test('account name writes the current primary profile and preserves omitted fields', async (t) => {
@@ -215,6 +215,174 @@ test('offboarding revokes personal keys and links even if a live call must be re
   });
   assert.deepEqual(mail, [id, id]);
   assert.deepEqual(removed, [['open', id]]);
+});
+
+test('employee offboarding enforces the browser, live team and database boundaries', async (t) => {
+  const { db, reader, writer, enrollPerson, addTeam } = await workspace(t);
+  const owner = await enrollPerson('owner@example.test');
+  const admin = await enrollPerson('admin@example.test');
+  const peer = await enrollPerson('peer@example.test');
+  const member = await enrollPerson('member@example.test');
+  const outsider = await enrollPerson('outsider@example.test');
+  const teamId = await addTeam(owner, [[member, 'member'], [admin, 'admin'], [peer, 'admin']]);
+  const other = await addTeam(outsider);
+  const path = '/auth/workspace/employees/offboard';
+  const body = { teamId, email: member.email };
+  for (const headers of [{ origin: undefined }, { authorization: 'Bearer invalid' }, { 'x-macro-code-execution': '1' }]) {
+    assert.equal((await admin.request(path, 'POST', body, headers)).status, 403);
+  }
+  assert.equal((await admin.request(path, 'POST', { ...body, subject: member.subject })).status, 400);
+  assert.equal((await admin.request(path, 'POST', { ...body, teamId: other })).status, 409);
+  for (const [actor, target] of [[member, admin], [admin, admin], [owner, owner],
+    [admin, owner], [admin, peer], [admin, outsider]]) {
+    assert.equal((await actor.request(path, 'POST', { teamId, email: target.email })).status, 403);
+  }
+  for (const role of [reader, writer]) {
+    for (const sql of [
+      'INSERT INTO "BlockedEmail" VALUES ($1)',
+      'DELETE FROM "UserApiKey" WHERE user_id=$1',
+      'UPDATE call_meetings SET cancelled_at=now() WHERE user_id=$1',
+      'SELECT receipt FROM workspace_employees.pending_offboard WHERE email=$1',
+    ]) await assert.rejects(role.query(sql, [member.email]), { code: '42501' });
+  }
+  const sql = 'SELECT * FROM workspace_employees.offboard($1,$2,$3,$4,$5)';
+  const args = [admin.id, admin.subject, admin.email, teamId, peer.email];
+  await assert.rejects(reader.query(sql, args), { code: '42501' });
+  await assert.rejects(writer.query(sql, args), { code: 'WA403' });
+  await assert.rejects(writer.query(
+    "SELECT workspace_employees.revoke_offboard($1,'keys')", [randomUUID()],
+  ), { code: 'WA409' });
+  await db.query('UPDATE team SET paying=true WHERE id=$1', [teamId]);
+  assert.equal((await admin.request(path, 'POST', body)).status, 422);
+  await db.query('UPDATE team SET paying=false WHERE id=$1', [teamId]);
+  await db.query('UPDATE "User" SET "isAgent"=true WHERE id=$1', [member.id]);
+  assert.equal((await admin.request(path, 'POST', body)).status, 403);
+  await db.query('UPDATE "User" SET "isAgent"=false WHERE id=$1', [member.id]);
+  await addPrimary(db, 'member+separate@example.test');
+  assert.equal((await admin.request(path, 'POST', body)).status, 409);
+  await db.query("UPDATE team_user SET team_role='member' WHERE user_id=$1", [admin.id]);
+  assert.equal((await admin.request(path, 'POST', body)).status, 403);
+  assert.equal((await db.query('SELECT 1 FROM "BlockedEmail"')).rowCount, 0);
+  assert.equal((await db.query('SELECT 1 FROM workspace_employees.pending_offboard')).rowCount, 0);
+  assert.equal((await member.request('/auth/team')).status, 200);
+  assert.equal((await owner.request(path, 'POST', { teamId, email: peer.email })).status, 200);
+});
+
+test('employee offboarding commits the block and team removal before independent cleanup', async (t) => {
+  const mail = [];
+  const calendar = [];
+  const link = randomUUID();
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calendar.push([String(url), init.method]);
+    return new Response(null, { status: 204 });
+  });
+  const { db, authDb, enrollPerson, addTeam } = await workspace(t, {
+    employees: {
+      calendar: calendarService('http://workspace-calendar.test:8080', 'test'),
+      disconnectMail: async (id) => {
+        mail.push(id);
+        assert.equal((await db.query('SELECT 1 FROM "BlockedEmail" WHERE email=$1', [member.email])).rowCount, 1);
+        assert.equal((await db.query('SELECT 1 FROM team_user WHERE user_id=$1', [id])).rowCount, 0);
+      },
+    },
+  });
+  const owner = await enrollPerson('owner@example.test');
+  const admin = await enrollPerson('admin@example.test');
+  const member = await enrollPerson('member@example.test');
+  const teamId = await addTeam(owner, [[admin, 'admin'], [member, 'member']]);
+  const channel = randomUUID();
+  await db.query('INSERT INTO comms_channels(id,team_id) VALUES ($1,$2)', [channel, teamId]);
+  await db.query("INSERT INTO comms_channel_participants(channel_id,user_id,role) VALUES ($1,$2,'member')", [channel, member.id]);
+  await db.query(`INSERT INTO workspace_employees.account(user_id,team_id,subject,provider,calendar_url,sealed_credentials)
+    VALUES ($1,$2,$3,'zoho-eu','https://example.test/','sealed')`, [member.id, teamId, member.subject]);
+  await db.query(`INSERT INTO email_links(id,macro_id,email_address,provider)
+    VALUES ($1,$2,$3,'IMAP')`, [link, member.id, member.email]);
+  await db.query('INSERT INTO "UserApiKey" VALUES ($1), ($2)', [member.id, admin.id]);
+  await db.query('INSERT INTO call_meetings(user_id,channel_id) VALUES ($1,NULL), ($1,$2), ($3,NULL)', [member.id, channel, admin.id]);
+  const run = () => admin.request('/auth/workspace/employees/offboard', 'POST', { teamId, email: member.email });
+  const response = await run();
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { cleanupPending: false });
+  assert.equal((await run()).status, 403);
+  assert.deepEqual(mail, [member.id]);
+  assert.deepEqual(calendar, [[`http://workspace-calendar.test:8080/internal/caldav/accounts/${link}`, 'DELETE']]);
+  assert.equal((await member.request('/auth/team')).status, 401);
+  assert.equal((await authDb.query('SELECT 1 FROM "user" WHERE id=$1', [member.subject])).rowCount, 0);
+  assert.equal((await authDb.query('SELECT 1 FROM session WHERE "userId"=$1', [member.subject])).rowCount, 0);
+  assert.equal((await db.query('SELECT seat_count FROM team')).rows[0].seat_count, 2);
+  assert.equal((await db.query('SELECT 1 FROM comms_channel_participants WHERE left_at IS NULL')).rowCount, 0);
+  assert.equal((await db.query('SELECT 1 FROM workspace_employees.account')).rowCount, 0);
+  assert.deepEqual((await db.query('SELECT * FROM "UserApiKey"')).rows, [{ user_id: admin.id }]);
+  assert.deepEqual((await db.query('SELECT user_id,channel_id FROM call_meetings WHERE cancelled_at IS NOT NULL')).rows,
+    [{ user_id: member.id, channel_id: null }]);
+  assert.equal((await db.query('SELECT 1 FROM workspace_employees.pending_offboard')).rowCount, 0);
+});
+
+test('a live participant alone keeps offboarding pending; retries refuse a lifted block', async (t) => {
+  const { db, authDb, enrollPerson, addTeam, offboardWorker } = await workspace(t);
+  const worker = await offboardWorker();
+  const owner = await enrollPerson('owner@example.test');
+  const member = await enrollPerson('member@example.test');
+  const teamId = await addTeam(owner, [[member, 'member']]);
+  const call = randomUUID();
+  await db.query("INSERT INTO calls VALUES ($1, 'active')", [call]);
+  await db.query('INSERT INTO call_participants VALUES ($1,$2,NULL)', [call, member.id]);
+  const response = await owner.request('/auth/workspace/employees/offboard', 'POST', { teamId, email: member.email });
+  assert.equal(response.status, 202);
+  assert.equal((await authDb.query('SELECT 1 FROM "user" WHERE id=$1', [member.subject])).rowCount, 0);
+  await db.query('DELETE FROM "BlockedEmail" WHERE email=$1', [member.email]);
+  await db.query('INSERT INTO "UserApiKey" VALUES ($1)', [member.id]);
+  await db.query('UPDATE workspace_employees.pending_offboard SET retry_at=now()');
+  const removed = [];
+  await assert.rejects(retryOffboards(authDb, worker, {
+    disconnectParticipant: async (room, id) => removed.push([room, id]),
+  }), /incomplete/);
+  assert.deepEqual(removed, []);
+  assert.equal((await db.query('SELECT 1 FROM "UserApiKey"')).rowCount, 1);
+  assert.equal((await db.query('SELECT 1 FROM "BlockedEmail"')).rowCount, 0);
+});
+
+test('offboarding retries a failed auth deletion and live calls only through the operator', async (t) => {
+  const { db, authDb, enrollPerson, addTeam, offboardWorker } = await workspace(t);
+  const worker = await offboardWorker();
+  await assert.rejects(worker.query(`INSERT INTO "BlockedEmail" VALUES ('test@example.test')`), { code: '42501' });
+  await assert.rejects(worker.query('DELETE FROM "UserApiKey"'), { code: '42501' });
+  await assert.rejects(worker.query('UPDATE call_meetings SET cancelled_at=now()'), { code: '42501' });
+  const owner = await enrollPerson('owner@example.test');
+  const member = await enrollPerson('member@example.test');
+  const teamId = await addTeam(owner, [[member, 'member']]);
+  await authDb.query(`CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql AS
+    'BEGIN RAISE EXCEPTION ''test refusal''; END';
+    CREATE TRIGGER refuse_delete BEFORE DELETE ON "user" FOR EACH ROW EXECUTE FUNCTION refuse_delete()`);
+  await db.query('INSERT INTO "UserApiKey" VALUES ($1)', [member.id]);
+  await db.query('INSERT INTO call_meetings(user_id) VALUES ($1)', [member.id]);
+  await db.query(`CREATE FUNCTION refuse_cancel() RETURNS trigger LANGUAGE plpgsql AS
+    'BEGIN RAISE EXCEPTION ''test refusal''; END';
+    CREATE TRIGGER refuse_cancel BEFORE UPDATE ON call_meetings FOR EACH ROW EXECUTE FUNCTION refuse_cancel()`);
+  const call = randomUUID();
+  await db.query("INSERT INTO calls VALUES ($1, 'active')", [call]);
+  await db.query('INSERT INTO call_participants VALUES ($1,$2,NULL), ($1,$3,NULL)', [call, member.id, owner.id]);
+  const response = await owner.request('/auth/workspace/employees/offboard', 'POST', { teamId, email: member.email });
+  assert.equal(response.status, 202);
+  assert.deepEqual(await response.json(), { cleanupPending: true });
+  assert.equal((await member.request('/auth/team')).status, 401);
+  assert.equal((await db.query('SELECT 1 FROM "UserApiKey"')).rowCount, 0);
+  assert.equal((await authDb.query('SELECT 1 FROM session WHERE "userId"=$1', [member.subject])).rowCount, 1);
+  assert.equal((await db.query('SELECT 1 FROM call_meetings WHERE cancelled_at IS NULL')).rowCount, 1);
+  await db.query('DROP TRIGGER refuse_cancel ON call_meetings');
+  await authDb.query('DROP TRIGGER refuse_delete ON "user"');
+  await db.query('UPDATE workspace_employees.pending_offboard SET retry_at=now()');
+  await assert.rejects(retryOffboards(authDb, worker, {}), /incomplete/);
+  assert.equal((await authDb.query('SELECT 1 FROM session WHERE "userId"=$1', [member.subject])).rowCount, 0);
+  assert.equal((await db.query('SELECT 1 FROM call_meetings WHERE cancelled_at IS NULL')).rowCount, 0);
+  const removed = [];
+  await db.query('UPDATE workspace_employees.pending_offboard SET retry_at=now()');
+  const retry = () => retryOffboards(authDb, worker, {
+    disconnectParticipant: async (room, id) => removed.push([room, id]),
+  });
+  await Promise.all([retry(), retry()]);
+  assert.deepEqual(removed, [['active', member.id]]);
+  assert.equal((await db.query('SELECT 1 FROM workspace_employees.pending_offboard')).rowCount, 0);
 });
 
 test('profile directory does not disclose unrelated, blocked, linked or unverified profiles', async (t) => {

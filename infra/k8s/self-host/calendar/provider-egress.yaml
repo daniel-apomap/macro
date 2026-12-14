@@ -1,9 +1,6 @@
-# Employee calendars: CalDAV over HTTPS (443) at the two supported EU
-# providers, and nothing else outside the cluster. The hosts match
-# CALDAV_ALLOWED_ORIGINS, workspace-auth's provider allowlist and the CalDAV
-# client's provider profiles; the client still refuses other origins and
-# redirects. The provider's addresses change, so this follows the DNS answer
-# (Cilium toFQDNs), as auth/employee-connections does.
+# Employee calendars: CalDAV over HTTPS (443) at Zoho EU only. The host
+# matches CALDAV_ALLOWED_ORIGINS and workspace-auth's provider allowlist.
+# Cilium follows the DNS answer as in auth/employee-connections.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: workspace-calendar-provider-egress}
@@ -19,5 +16,4 @@ spec:
           rules: {dns: [{matchPattern: "*"}]}
     - toFQDNs:
         - matchName: calendar.zoho.eu
-        - matchName: dav.mailbox.org
       toPorts: [{ports: [{port: "443", protocol: TCP}]}]

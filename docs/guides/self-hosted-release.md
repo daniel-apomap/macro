@@ -31,6 +31,11 @@ For managed employee creation, apply `workspace_managed_employees` and run the
 new auth grants before replacing the auth and web images. Use the private
 credential Secret and optional provider egress component described in
 [workspace auth](../../services/workspace-auth/README.md#invitation-behavior).
+
+For **Offboard employee**, apply `workspace_employee_offboarding` and
+`workspace_plus_address_guard`, rerun the auth grants and provision the
+[isolated cleanup job](../../infra/k8s/self-host/README.md#members) before
+rolling out auth and then web. Never add operator credentials to auth pods.
 Qualify sign-in, first membership, CRM denial, duplicate creation, and retry
 after a login database failure before promoting the new employee flow.
 

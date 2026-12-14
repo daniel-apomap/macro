@@ -5,7 +5,7 @@ browser uses the same-origin `/auth` routes. The service checks the live Better
 Auth cookie against its session database, then checks the current verified
 primary account binding and block list in MacroDB. Macro access JWTs and API
 tokens cannot authorize these routes. The operator bootstraps the first login
-and handles workspace-wide offboarding. This service is for a dedicated self-host MacroDB,
+and finishes pending offboarding. This service is for a dedicated self-host MacroDB,
 not a database shared with the hosted auth service.
 
 ## Private gateway session check
@@ -59,6 +59,7 @@ repeats this check with the original `Origin` and JWT while connected.
 | `GET /auth/team/user/invites`, `GET` / `DELETE /auth/team/join/{id}` | The signed-in invited primary address lists, accepts or declines its own invitations. Accept adds `member` to the team and its auto-join channels, increments the seat count and consumes the invite in one transaction. |
 | `POST /auth/workspace/employees`, `POST /auth/workspace/employees/retry-login` | Owners and admins of the caller's current unbilled team create an employee or finish their pending login, then email them an invitation. The 200 body carries `invitation: "sent"` or `"failed"`; a failed invitation never undoes the employee. See [Invitation behavior](#invitation-behavior). |
 | `POST /auth/workspace/employees/invitation` | Send `{"teamId":"…","email":"…"}` to email a current human teammate their sign-in invitation again. Owners reach any teammate, admins ordinary members. Returns 409 until the employee has a login, 429 within a minute of the last invitation to that employee and 502 if the relay refuses it. |
+| `POST /auth/workspace/employees/offboard` | Send `{"teamId":"…","email":"…"}` with the exact primary address. A 200 response has `cleanupPending: false`. A 202 has `cleanupPending: true`: the block and removal committed but an operator must finish cleanup. See [Employee offboarding](#employee-offboarding). |
 | `GET` / `PUT /auth/workspace/features` | Any signed-in member reads the workspace's web feature flag values as `{"flags":{"enable-gantt":true}}`; a key without a value is absent. Owners and admins of the caller's current team send `{"flags":{"enable-gantt":false,"enable-recent-view":null}}`, where `null` returns a key to the web build's value. Both answer with all current values. See [Workspace features](#workspace-features). |
 | `GET` / `PUT /auth/workspace/ai-models` | Any signed-in member reads the workspace's AI model policy as `{"allowed":["mistral/mistral-large-4-0"],"default":"mistral/mistral-large-4-0","defaultEfforts":{"mistral/mistral-large-4-0":"low"},"routineEfforts":{}}`, or `{"allowed":[],"default":null,"defaultEfforts":{},"routineEfforts":{}}` before anyone has chosen. Owners and admins of the caller's current team replace it by sending the same four fields. Both answer with the current policy. See [AI models](#ai-models). |
 
@@ -130,13 +131,19 @@ employee a minute; with two replicas that is at most two. A failed send does
 not count. The limit lives in memory and resets when a pod restarts, so keep
 outbound quotas at the relay as well.
 
-Connection settings take the employee's primary email as the IMAP/SMTP/CalDAV
-username. For Zoho EU use a paid business mailbox with IMAP enabled. Entering
-only the provider's calendar host (prefilled) makes **Verify and save** find
+New and replacement connections accept only `zoho-eu`. The settings endpoint
+still returns a previously saved provider and calendar URL. To switch an
+employee to Zoho EU, use **Mail and calendar** with fresh app passwords.
+Before applying the Zoho-only egress policies and CalDAV configuration,
+confirm no active sync still needs another provider.
+
+Use a paid Zoho EU business mailbox with IMAP enabled. The employee's primary
+email is the IMAP/SMTP/CalDAV username. Leave the prefilled calendar host
+to let **Verify and save** find
 the account's calendar by CalDAV discovery: the only writable event calendar,
 else the scheduling default, else Zoho's personal `events/` calendar. If that
-is ambiguous, paste the collection URL (Zoho: Calendar → Settings →
-Synchronize → CalDAV; mailbox.org: the calendar properties).
+is ambiguous, paste the collection URL from Calendar → Settings →
+Synchronize → CalDAV.
 Supply a mail app password; supply a separate calendar app password if needed.
 **Verify and save** checks IMAP INBOX, SMTP authentication and CalDAV calendar
 write privileges without changing a provider record. The mailbox must already
@@ -227,8 +234,53 @@ operate on agent or included seats.
 Removal ends access based on that membership and on joined channels attached
 to that team, including channels the member joined manually. It preserves
 direct shares, personal data and channel memberships outside the team.
-It does not block the enrolled account or end its Better Auth sessions. Use
-operator offboarding for workspace-wide sign-in revocation.
+It does not block the enrolled account or end its Better Auth sessions. Choose
+**Offboard employee** instead to revoke workspace access.
+
+## Employee offboarding
+
+The owner can offboard an admin or ordinary member. Admins can offboard
+ordinary members only. No self, owner, agent, included seat, alias or other
+team is eligible. A base address with a separate plus-address profile needs
+operator review because blocking it affects both. Use the operator command
+for an employee already removed from the roster.
+
+The settings writer calls `workspace_employees.offboard` under the team lock.
+It resolves the verified human subject, uses `workspace_auth.remove_team_member`
+for seat, invite, channel and saved connection cleanup, and records the block
+and a private retry receipt in the same commit. A failed commit does none of
+these. Existing workspace sessions fail their next live check even if the
+login database is down. The browser never supplies a UUID for the employee,
+sees a receipt or gets operator access.
+
+After commit, auth independently deletes the exact Better Auth login and its
+sessions, revokes personal API keys, cancels standalone meeting links and
+requests mail and calendar disconnection. Only the receipt-scoped function
+can revoke keys or links for the settings writer. Channel links and other
+participants are unaffected. A current participant or any failed step leaves
+the receipt for `node main.mjs offboard-pending`. If the browser loses the
+response, check the roster, block and pending jobs before taking more action.
+Do not reassign the address or lift the block during cleanup.
+
+Apply `workspace_employee_offboarding` and `workspace_plus_address_guard`,
+then rerun `grants.sql`. Before enabling the UI, provision the
+[isolated job](../../infra/k8s/self-host/README.md#members). Run
+`offboard-grants.sql` as the MacroDB owner with the same `profile_role` and
+`settings_role` variables and a distinct, dedicated `offboard_role`. Neither
+the job nor the web login gets direct writes to keys or meetings. The job
+cannot create blocks. In the Better Auth DB use a separate login
+with schema usage, `SELECT (id,email)` and `DELETE` on `"user"` and the same
+search path as auth. The job needs neither the session nor the JWT secret.
+
+The job claims at most ten due rows, starting one minute after the request.
+It rechecks the exact blocked binding before repeating operator cleanup.
+A crash or failure releases the lease after five minutes. Alert on failed
+jobs and old rows in `workspace_employees.pending_offboard`; inspect changed
+bindings manually. The job retries mail disconnection, not the direct calendar
+request: deleting the mail link also removes the calendar. The mail service
+independently sweeps unmanaged or blocked inboxes. Revoke external provider
+access separately. The block does not wipe files, messages, downloaded data
+or already issued meeting tokens.
 
 ## Workspace features
 
@@ -313,8 +365,9 @@ privileges before retrying. Do not designate an operator until provisioning
 passes.
 Never supply `MACRO_OPERATOR_DATABASE_URL` to the server. Keep the Better Auth
 migration and offboarding credentials in operator jobs.
-The [offboarding job](../../infra/k8s/self-host/README.md#members) needs
-`SELECT` on `macro_user` (to reject linked addresses), `calls` and
+The manual [offboarding job](../../infra/k8s/self-host/README.md#members)
+uses a different login. It needs `INSERT` on `"BlockedEmail"` to create a block, and
+`SELECT` on `"User"`, `macro_user` (to reject linked addresses), `calls` and
 `call_participants`, `SELECT` and `UPDATE (cancelled_at)`
 on `call_meetings`, and `SELECT` and `DELETE` on `"UserApiKey"`. The block is
 committed first. Mail disconnect runs independently of the other revocations.

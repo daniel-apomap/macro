@@ -6,8 +6,8 @@ changing it; the [implementation order](#16-implementation-order-and-commit-boun
 lists the steps. Implementation notes: §20.
 
 This plan adds full two-way CalDAV calendar support to the self-hosted fork. The
-two admin-managed providers are `zoho-eu` (`calendar.zoho.eu`) and `mailbox-org`
-(`dav.mailbox.org`), both using app passwords. Each employee's calendar
+pilot allows only `zoho-eu` (`calendar.zoho.eu`) with app passwords.
+Each employee's calendar
 must offer what upstream offers for Google and Microsoft calendars:
 
 - event list and occurrences, recurrence, create/edit/delete;
@@ -129,8 +129,8 @@ Verified against `zoho-eu`:
 - There is no CalendarServer `getctag` (not needed with sync-tokens).
 - The principal has a `schedule-outbox-URL` (`/caldav/<id>/outbox/`).
 
-Verified against `mailbox-org` (Open-Xchange, read-only probe with a test
-account):
+Historical results for the `mailbox-org` client profile (Open-Xchange,
+read-only probe with a test account, not enabled in the pilot):
 
 - `/.well-known/caldav` answers 301 to `/caldav/`; the principal and calendar
   home resolve from there. The workspace-auth discovery picks the single
@@ -146,7 +146,7 @@ account):
   `sync-collection`, `calendar-query` and `calendar-multiget`; a
   `sync-collection` REPORT answers 207. Schedule inbox and outbox exist.
 
-Still to verify, for both providers (the Zoho items above are settled)
+Checks for any new provider
 ([checklist](#17-provider-verification-checklist)):
 
 - strong ETags on PUT;
@@ -686,8 +686,7 @@ After every PUT:
 
 ### 6.5 Provider profiles (removable) and write safety
 
-The pilot providers (`zoho-eu`, `mailbox-org`) are temporary; the company's
-real provider is not chosen yet. Keep everything provider-specific in one
+The pilot uses `zoho-eu`. Keep everything provider-specific in one
 place so a provider is added or removed without touching the sync, mapping or
 scheduling code:
 
@@ -700,16 +699,16 @@ scheduling code:
 - **One profile table.** `calendar_events::outbound::caldav::profiles` holds a
   `const PROFILES: &[ProviderProfile]` keyed by provider id with only data:
   allowed host, well-known path, personal-calendar fallback (`events/` for
-  Zoho), invitation mode (`Server` for Zoho, `Client` for mailbox.org per the
-  tests), `trusts_query_filters: bool` (false for Zoho), `stable_put_href:
+  Zoho), invitation mode (`Server` for Zoho),
+  `trusts_query_filters: bool` (false for Zoho), `stable_put_href:
   bool` (false for Zoho). A profile may only *restrict* the generic path,
   never add a code path.
-- **Removing a provider** = delete its `PROFILES` entry, its allowlist entry in
-  `services/workspace-auth/employee-connections.mjs`, its FQDNs in the egress
-  policies, its web `PROVIDERS` entry and its provider tests. A test asserts
-  every provider id appears in all four places or none.
-- **Adding the real provider** = one profile entry plus the §17 checklist run
-  with a throwaway account.
+- **Retiring a provider:** remove it from the web `PROVIDERS` choices and
+  `services/workspace-auth/employee-connections.mjs`. Keep saved settings
+  readable and keep the client profile. Once no active account depends on it,
+  remove its auth, mail and calendar egress, CalDAV origin and scheduling mode.
+- **Adding a provider:** check its client profile, update the same allowlists
+  and run the §17 checklist with a throwaway account.
 
 Write safety, enforced in the client and covered by tests:
 
@@ -1147,7 +1146,7 @@ queries for CalDAV accounts. It stays empty for Google and Outlook.
 that matches wins:
 
 1. `CALDAV_SCHEDULING_MODES` override for the origin (for example
-   `https://calendar.zoho.eu=server,https://dav.mailbox.org=server`). Values:
+   `https://calendar.zoho.eu=server`). Values:
    `server`, `client`, `auto`.
 2. `auto`: `server` when `features.auto_schedule && features.schedule_outbox`,
    else `client`.
@@ -1503,10 +1502,10 @@ rollback.
 | File | Content |
 | --- | --- |
 | `calendar.yaml` | `Deployment workspace-calendar` (`replicas: 0` in base, the overlay sets 1; leases make 2 safe later) + `Service workspace-calendar:8080`. Image `registry.invalid/workspace-calendar`. Hardening as the connection gateway: non-root 1000, read-only root, drop ALL, seccomp RuntimeDefault, `automountServiceAccountToken: false`, `enableServiceLinks: false`. Probes: `GET /health`. Resources: requests 100m/192Mi, limits 1 CPU/512Mi. |
-| env (literals) | `ENVIRONMENT=prod`, `PORT=8080`, `MACRO_SECRETS_DIRECTORY=/run/macro-secrets`, `MACRO_DB_URL=macro-db-url`, `JWT_SECRET_KEY=jwt-secret-key`, `CALDAV_CREDENTIAL_KEYS=caldav-credential-keys`, `AUTHENTICATION_SERVICE_SECRET_KEY=authentication-service-secret-key`, `CALENDAR_SYNC_ENABLED=true`, `CALENDAR_PROVIDERS=caldav`, `CALENDAR_QUEUE_BACKEND=postgres`, `CALDAV_ALLOWED_ORIGINS=https://calendar.zoho.eu,https://dav.mailbox.org`, `CALDAV_SCHEDULING_MODES=` (set after §17), `CALDAV_UID_DOMAIN=<installation host>`, `SCHEDULING_PUBLIC_ORIGIN=<origin>`, `CALENDAR_TEAM_SHARING_ENABLED=false` (until qualified), `KAFKA_BROKERS=workspace-kafka:9092`, `KAFKA_TRANSPORT=plaintext`, `OVERRIDE_CONNECTION_GATEWAY_URL=http://workspace-connection-gateway:8080`, `OVERRIDE_DOCUMENT_STORAGE_SERVICE_URL=http://workspace-storage:8080`, `OVERRIDE_EMAIL_SERVICE_URL=http://workspace-email:8080` (mail project's service name), `OVERRIDE_AUTH_SERVICE_URL=http://127.0.0.1:1`, `AWS_EC2_METADATA_DISABLED=true`, `AWS_ENDPOINT_URL=http://127.0.0.1:1`, dummy `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_REGION`, `PGSSLMODE=verify-full`, `PGSSLROOTCERT=/trust/ca.crt`, `SSL_CERT_FILE=/trust/ca.crt`. `AUDIENCE`/`ISSUER` from `workspace-auth-config` (`WORKSPACE_JWT_AUDIENCE`, `BETTER_AUTH_URL`). |
+| env (literals) | `ENVIRONMENT=prod`, `PORT=8080`, `MACRO_SECRETS_DIRECTORY=/run/macro-secrets`, `MACRO_DB_URL=macro-db-url`, `JWT_SECRET_KEY=jwt-secret-key`, `CALDAV_CREDENTIAL_KEYS=caldav-credential-keys`, `AUTHENTICATION_SERVICE_SECRET_KEY=authentication-service-secret-key`, `CALENDAR_SYNC_ENABLED=true`, `CALENDAR_PROVIDERS=caldav`, `CALENDAR_QUEUE_BACKEND=postgres`, `CALDAV_ALLOWED_ORIGINS=https://calendar.zoho.eu`, `CALDAV_SCHEDULING_MODES=https://calendar.zoho.eu=server`, `CALDAV_UID_DOMAIN=<installation host>`, `SCHEDULING_PUBLIC_ORIGIN=<origin>`, `CALENDAR_TEAM_SHARING_ENABLED=false` (until qualified), `KAFKA_BROKERS=workspace-kafka:9092`, `KAFKA_TRANSPORT=plaintext`, `OVERRIDE_CONNECTION_GATEWAY_URL=http://workspace-connection-gateway:8080`, `OVERRIDE_DOCUMENT_STORAGE_SERVICE_URL=http://workspace-storage:8080`, `OVERRIDE_EMAIL_SERVICE_URL=http://workspace-email:8080` (mail project's service name), `OVERRIDE_AUTH_SERVICE_URL=http://127.0.0.1:1`, `AWS_EC2_METADATA_DISABLED=true`, `AWS_ENDPOINT_URL=http://127.0.0.1:1`, dummy `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_REGION`, `PGSSLMODE=verify-full`, `PGSSLROOTCERT=/trust/ca.crt`, `SSL_CERT_FILE=/trust/ca.crt`. `AUDIENCE`/`ISSUER` from `workspace-auth-config` (`WORKSPACE_JWT_AUDIENCE`, `BETTER_AUTH_URL`). |
 | secrets | Secret `workspace-calendar-config` keys `MACRO_DB_URL`, `REDIS_URI`, `INTERNAL_API_KEY`, `CALDAV_CREDENTIAL_KEYS` (JSON key set), `AUTHENTICATION_SERVICE_SECRET_KEY` (random placeholder), projected into `/run/macro-secrets` with `defaultMode: 0440`. Add `WORKSPACE_JWT_SECRET` → `jwt-secret-key` from `workspace-auth-config`. `REDIS_URI` and `INTERNAL_API_KEY` come in as `secretKeyRef` env. workspace-auth gets `WORKSPACE_CALENDAR_INTERNAL_API_KEY` (same value as `INTERNAL_API_KEY`) via a patch. |
 | `network.yaml` | NetworkPolicies. Ingress to calendar :8080 from `workspace-gateway` (browser `/calendar`), `workspace-storage` (DSS mutation client), `workspace-auth` (internal routes). Egress from calendar to `workspace-dragonfly:6379`, `workspace-kafka:9092`, `workspace-connection-gateway:8080`, `workspace-storage:8080` (meeting links), `workspace-email:8080` (I4), kube-dns 53. Paired reverse policies are patched onto those peers (pattern: `notifications/network.yaml`): storage egress to calendar, gateway egress to calendar, auth egress to calendar, plus Dragonfly, Kafka, connection gateway and email ingress from calendar. |
-| `provider-egress.yaml` | `CiliumNetworkPolicy workspace-calendar-provider-egress`: `endpointSelector: {matchLabels: {app: workspace-calendar}}`, the kube-dns rule with `dns: [{matchPattern: "*"}]`, and `toFQDNs: [{matchName: calendar.zoho.eu}, {matchName: dav.mailbox.org}]` on `443/TCP`. Same format as `auth/employee-connections/egress.yaml`. |
+| `provider-egress.yaml` | `CiliumNetworkPolicy workspace-calendar-provider-egress`: `endpointSelector: {matchLabels: {app: workspace-calendar}}`, the kube-dns rule with `dns: [{matchPattern: "*"}]`, and `toFQDNs: [{matchName: calendar.zoho.eu}]` on `443/TCP`. Same format as `auth/employee-connections/egress.yaml`. |
 | database egress | The pilot overlay JSON-patches `pilot-database-egress` to add `workspace-calendar`, as `upcloud-workspace/pilot/storage-reader/kustomization.yaml` does. The image pull secret is added to the Deployment. |
 | `calendar.conf` + `calendar-http.conf` | Nginx: `location /calendar/` → `http://workspace-calendar:8080`. A `map $uri $calendar_methods` allows only the user routes. Use the `auth_request /_workspace/authorize-storage` pattern with `proxy_pass_request_headers off` and the `macro-access-token` cookie (copy `connections/browser/collaboration*.conf`). Reads use the read verifier, writes the strict Origin check. `/calendar/internal/`, `/calendar/docs`, `/calendar/api-doc` and the Google webhook `/calendar/notifications` return 404. Merge via `configMapGenerator` into `workspace-meeting-routes` and `workspace-gateway-nginx`. `test_gateway.py` runs in a Linux Nginx container (release-guide rule). |
 | `storage-patch.yaml` | DSS `OVERRIDE_CALENDAR_SERVICE_URL=http://workspace-calendar:8080`. |
@@ -1670,7 +1669,7 @@ The pilot (`infra/k8s/upcloud-workspace/pilot/`):
 
 ### 15.8 Release checks (pilot, manual; extend `TODO.md`)
 
-Per provider (`zoho-eu`, `mailbox-org`) with two test employees:
+With two Zoho EU test employees:
 
 1. Create an event at the provider; it appears in Macro within one poll
    interval. Edit and delete it at the provider; Macro follows.
@@ -1767,7 +1766,7 @@ transcripts, passwords or hrefs into issues or commits. Record only yes/no
 facts below.
 
 ```sh
-H=https://calendar.zoho.eu   # or https://dav.mailbox.org
+H=https://calendar.zoho.eu
 U=test@example.org; P=…      # app password, from a local prompt
 C=/caldav/<id>/events/       # collection
 curl -s -X OPTIONS -u "$U:$P" -D - -o /dev/null "$H$C" | grep -i '^dav:'
@@ -1790,28 +1789,27 @@ Then:
 - Run the multiget REPORT.
 - Measure the provider's response under 120 requests/min (no 429 expected).
 
-| Fact | zoho-eu | mailbox-org |
-| --- | --- | --- |
-| `.well-known` answers directly | yes (verified) | ? |
-| sync-collection / sync-token | ? | ? |
-| getctag | ? | ? |
-| calendar-multiget | ? | ? |
-| strong ETag on PUT | ? | ? |
-| UID/href preserved | ? | ? |
-| VTIMEZONE/VALARM preserved | ? | ? |
-| `calendar-auto-schedule` in DAV | ? | ? |
-| provider emails attendees on CalDAV PUT | ? | ? |
-| provider sends REPLY on PARTSTAT PUT | ? | ? |
-| invitations auto-placed in calendar | ? | ? |
-| `calendar-user-address-set` lists aliases | yes (verified) | ? |
-| resulting `CALDAV_SCHEDULING_MODES` | ? | ? |
+| Fact | zoho-eu |
+| --- | --- |
+| `.well-known` answers directly | yes (verified) |
+| sync-collection / sync-token | ? |
+| getctag | ? |
+| calendar-multiget | ? |
+| strong ETag on PUT | ? |
+| UID/href preserved | ? |
+| VTIMEZONE/VALARM preserved | ? |
+| `calendar-auto-schedule` in DAV | ? |
+| provider emails attendees on CalDAV PUT | yes |
+| provider sends REPLY on PARTSTAT PUT | ? |
+| invitations auto-placed in calendar | ? |
+| `calendar-user-address-set` lists aliases | yes (verified) |
+| resulting `CALDAV_SCHEDULING_MODES` | `https://calendar.zoho.eu=server` |
 
 ## 18. Decisions (2026-12-07)
 
 Decided by the workspace owner; implement these, not the earlier defaults.
 
-1. **Invitations:** the provider sends them (`server` mode) for both
-   `zoho-eu` and `mailbox-org`; both advertise `calendar-auto-schedule`.
+1. **Invitations:** Zoho EU sends them (`server` mode).
    Macro sends over the employee's SMTP only for a provider the release check
    shows does not. Confirm with one test event per provider before enabling.
 2. **Received invitations** (client mode only): auto-add as tentative only
@@ -1821,8 +1819,7 @@ Decided by the workspace owner; implement these, not the earlier defaults.
 4. **Booking pages: in scope now.** Implement the public unauthenticated
    booking routes and the web section, with their own gateway location,
    rate limits and security review in the PR.
-5. **Out-of-office:** unsupported on CalDAV for now. Future option:
-   mailbox.org's API (https://api.mailbox.org/v1/doc/methods/index.html).
+5. **Out-of-office:** unsupported on CalDAV for now.
 6. **Cipher:** `crates/sealed_credentials`, shared with mail, separate key
    files per purpose; the coordinator owns rotation.
 7. **Team sharing and team availability:** enable with this work.
@@ -1830,7 +1827,7 @@ Decided by the workspace owner; implement these, not the earlier defaults.
    addition to logging.
 
 Provider choice is still open: the owner may move mail and calendar to IONOS
-Mail Business (Open-Xchange, like mailbox.org; IMAP `imap.ionos.com:993`,
+Mail Business (Open-Xchange; IMAP `imap.ionos.com:993`,
 SMTP `smtp.ionos.com:465`, per-calendar CalDAV address) or Hetzner hosting
 mail (IMAP/SMTP plus CalDAV). Keep providers a closed allowlist entry
 (hosts, egress, personal-calendar rule) so adding one is configuration plus a

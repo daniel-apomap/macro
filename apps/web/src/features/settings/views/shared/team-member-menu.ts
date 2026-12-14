@@ -39,6 +39,8 @@ export type TeamMemberMenuProps = {
    * out for viewers who can't manage this employee. */
   onResendInvitation?: () => void;
   resendInvitationPending?: boolean;
+  /** Self-hosted only. Opens a separate workspace-wide confirmation. */
+  onOffboard?: () => void;
   removalLock?: RemovalLock;
   onRemove: () => void;
 };

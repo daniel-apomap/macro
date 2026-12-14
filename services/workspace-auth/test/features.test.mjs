@@ -125,6 +125,40 @@ test('only installed profiles offer optional switches, and do not turn them on',
   });
 });
 
+test('only an admin or owner can change the installed CRM merge gate', async (t) => {
+  const { db, reader, owner, admin, member } = await workspaceTeam(t, {
+    featureProfiles: ['crm_merge'],
+  });
+  const migration = readdirSync(migrations).find((file) =>
+    file.endsWith('_workspace_crm_merge_gate.sql'),
+  );
+  await db.query(readFileSync(new URL(migration, migrations), 'utf8'));
+  const gate = 'SELECT enabled FROM workspace_crm.merge_gate';
+  await assert.rejects(reader.query(gate), { code: '42501' });
+  const available = ['enable-crm-merge'];
+  assert.deepEqual(await (await member.request(path)).json(), {
+    flags: {},
+    available,
+  });
+  const enabled = { 'enable-crm-merge': true };
+  assert.equal((await put(member, enabled)).status, 403);
+  assert.deepEqual((await db.query(gate)).rows, []);
+  assert.equal((await put(admin, enabled)).status, 200);
+  assert.deepEqual((await db.query(gate)).rows, [{ enabled: true }]);
+  assert.deepEqual(await (await member.request(path)).json(), {
+    flags: enabled,
+    available,
+  });
+  assert.equal((await put(owner, { 'enable-crm-merge': false })).status, 200);
+  assert.deepEqual((await db.query(gate)).rows, [{ enabled: false }]);
+  assert.equal((await put(owner, { 'enable-crm-merge': null })).status, 200);
+  assert.deepEqual((await db.query(gate)).rows, []);
+  assert.deepEqual(await (await member.request(path)).json(), {
+    flags: {},
+    available,
+  });
+});
+
 test('only the settings writer can reach stored values, and the migration rejects other grants', async (t) => {
   const { db, reader, readerRole } = await workspaceTeam(t);
   await assert.rejects(

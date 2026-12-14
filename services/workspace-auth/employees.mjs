@@ -4,6 +4,7 @@ import {
   calendarStatus,
   employeeMailLink,
   registerCalendar,
+  removeCalendar,
 } from './calendar-connection.mjs';
 import {
   connectionSettings,
@@ -15,9 +16,9 @@ import {
   requireUnbilledTeam,
 } from './invitations.mjs';
 import { transaction } from './macrodb.mjs';
-import { enroll, primaryProfile } from './profile.mjs';
+import { enroll, finishEmployeeOffboard, primaryProfile, profileKey } from './profile.mjs';
 import { employeeInvitation, invitationLanguage } from './smtp.mjs';
-import { lockAdminTeam } from './team.mjs';
+import { employeeCalendarLink, lockAdminTeam } from './team.mjs';
 
 // Bounds memory if many targets are invited within one interval.
 const maxTrackedInvitations = 1000;
@@ -148,6 +149,48 @@ async function saved(db, email, teamId) {
     [`macro|${email}`, teamId]
   );
   return row;
+}
+
+export async function offboardEmployee(ctx) {
+  const { teamId, email: address } = await jsonObject(ctx.req, ['teamId', 'email']);
+  const email = normalizedAddress(address);
+  if (address !== email) throw new RequestError(400, 'Expected the exact primary address');
+  const id = `macro|${email}`;
+  if (id === ctx.profile.id) throw new RequestError(403, 'Cannot manage this employee');
+
+  let job;
+  try {
+    job = await transaction(ctx.writer, async (db) => {
+      const role = await admin(ctx, db, teamId);
+      await editableMember(db, teamId, email, role);
+      // Removal cascades to the sealed connection. Capture its link first,
+      // but never keep the transaction open across a service request.
+      const linkId = ctx.calendar ? await employeeCalendarLink(db, teamId, id) : undefined;
+      const { rows: [row] } = await db.query(
+        'SELECT subject, receipt FROM workspace_employees.offboard($1,$2,$3,$4,$5)',
+        [...profileKey(ctx.profile), teamId, email],
+      );
+      return { ...row, email, linkId };
+    });
+  } catch (error) {
+    if (error.code === 'WA403' || error.code === 'WA404')
+      throw new RequestError(403, 'Cannot manage this employee');
+    if (error.code === 'WA409' || error.code === 'WA422')
+      throw new RequestError(409, 'Offboarding requires operator review');
+    throw error;
+  }
+
+  try {
+    const done = await finishEmployeeOffboard(ctx.authDb, ctx.writer, job, {
+      disconnectMail: ctx.disconnectMail,
+      disconnectCalendar: () => job.linkId && removeCalendar(ctx.calendar, job.linkId),
+    });
+    if (done) return [200, { cleanupPending: false }];
+  } catch {
+    console.error('Employee offboarding cleanup deferred');
+  }
+  // An active participant needs the private LiveKit operator job too.
+  return [202, { cleanupPending: true }];
 }
 
 // Neither the API nor its DB login can return a credential envelope. A blank

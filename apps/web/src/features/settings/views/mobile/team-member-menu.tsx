@@ -4,6 +4,7 @@ import CheckIcon from '@icon/system/regular/check.svg';
 import DotsThreeIcon from '@icon/system/regular/dots-three.svg';
 import PaperPlaneTiltIcon from '@icon/system/regular/paper-plane-tilt.svg';
 import PlugsIcon from '@icon/system/regular/plugs.svg';
+import ProhibitIcon from '@icon/system/regular/prohibit.svg';
 import TrashIcon from '@icon/system/regular/trash.svg';
 import WaveformIcon from '@icon/system/regular/waveform.svg';
 import { Button, ToggleSwitch } from '@ui';
@@ -262,6 +263,17 @@ export function TeamMemberMenu(props: TeamMemberMenuProps) {
             </Show>
           </span>
         </MobileDrawer.Item>
+        <Show when={props.onOffboard}>
+          {(offboard) => (
+            <MobileDrawer.Item
+              class="text-failure"
+              onClick={() => choose(offboard())}
+            >
+              <ProhibitIcon class="size-4 shrink-0" />
+              {t('workspaceAdmin.offboard')}
+            </MobileDrawer.Item>
+          )}
+        </Show>
       </MobileDrawer.Section>
     </Sheet>
   );

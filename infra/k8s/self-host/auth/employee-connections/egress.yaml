@@ -11,9 +11,9 @@ spec:
       toPorts:
         - ports: [{port: "53", protocol: ANY}]
           rules: {dns: [{matchPattern: "*"}]}
-    - toFQDNs: [{matchName: imappro.zoho.eu}, {matchName: imap.mailbox.org}]
+    - toFQDNs: [{matchName: imappro.zoho.eu}]
       toPorts: [{ports: [{port: "993", protocol: TCP}]}]
-    - toFQDNs: [{matchName: smtppro.zoho.eu}, {matchName: smtp.mailbox.org}]
+    - toFQDNs: [{matchName: smtppro.zoho.eu}]
       toPorts: [{ports: [{port: "465", protocol: TCP}]}]
-    - toFQDNs: [{matchName: calendar.zoho.eu}, {matchName: dav.mailbox.org}]
+    - toFQDNs: [{matchName: calendar.zoho.eu}]
       toPorts: [{ports: [{port: "443", protocol: TCP}]}]

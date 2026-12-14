@@ -3,6 +3,7 @@ import CheckIcon from '@icon/system/regular/check.svg';
 import DotsThreeIcon from '@icon/system/regular/dots-three.svg';
 import PaperPlaneTiltIcon from '@icon/system/regular/paper-plane-tilt.svg';
 import PlugsIcon from '@icon/system/regular/plugs.svg';
+import ProhibitIcon from '@icon/system/regular/prohibit.svg';
 import TrashIcon from '@icon/system/regular/trash.svg';
 import WaveformIcon from '@icon/system/regular/waveform.svg';
 import { Dropdown } from '@ui';
@@ -195,6 +196,17 @@ export function TeamMemberMenu(props: TeamMemberMenuProps) {
               reason={props.removalLock && removalLockReason(props.removalLock)}
             />
           </Dropdown.Item>
+          <Show when={props.onOffboard}>
+            {(offboard) => (
+              <Dropdown.Item
+                class="text-failure data-highlighted:bg-failure-bg"
+                onSelect={() => offboard()()}
+              >
+                <ProhibitIcon class="size-4" />
+                {t('workspaceAdmin.offboard')}
+              </Dropdown.Item>
+            )}
+          </Show>
         </Dropdown.Group>
       </Dropdown.Content>
     </Dropdown>

@@ -9,7 +9,7 @@ import {
   employeeMail,
   employeeMailDisconnect,
 } from './employee-connections.mjs';
-import { enroll, offboard } from './profile.mjs';
+import { enroll, offboard, retryOffboards } from './profile.mjs';
 import {
   deliverEmployeeInvitation,
   deliverWorkspaceInvite,
@@ -43,53 +43,60 @@ function databasePool(env, options = {}) {
   return pool;
 }
 
-const mode = process.argv[2];
-if (!['serve', 'migrate', 'enroll', 'offboard'].includes(mode))
-  throw new Error('Expected serve, migrate, enroll or offboard');
-const origin = required('BETTER_AUTH_URL');
-if (new URL(origin).origin !== origin || !origin.startsWith('https://')) {
-  throw new Error('BETTER_AUTH_URL must be the canonical HTTPS origin');
+function browserConfig(authDb) {
+  const origin = required('BETTER_AUTH_URL');
+  if (new URL(origin).origin !== origin || !origin.startsWith('https://'))
+    throw new Error('BETTER_AUTH_URL must be the canonical HTTPS origin');
+  return { origin, sessionSecret: secret('BETTER_AUTH_SECRET'), authDb };
 }
+
+const mode = process.argv[2];
+const operator = mode === 'offboard' || mode === 'offboard-pending';
+if (!operator && !['serve', 'migrate', 'enroll'].includes(mode))
+  throw new Error('Expected serve, migrate, enroll, offboard or offboard-pending');
 const authDb = databasePool('BETTER_AUTH_DATABASE_URL');
-const config = { origin, sessionSecret: secret('BETTER_AUTH_SECRET'), authDb };
 let macroDb;
 let settingsDb;
 let server;
 try {
   if (mode === 'migrate') {
     // Only the operator runs migrations, never the web process on startup.
-    await (await getMigrations(authOptions(config))).runMigrations();
+    await (await getMigrations(authOptions(browserConfig(authDb)))).runMigrations();
   } else {
     macroDb = databasePool(
-      mode === 'offboard'
+      operator
         ? 'MACRO_OPERATOR_DATABASE_URL'
         : 'MACRO_PROFILE_DATABASE_URL',
     );
-    if (mode === 'enroll' || mode === 'offboard') {
+    if (operator) {
+      const { disconnectParticipant } = await import('./offboard-rtc.mjs');
+      const services = {
+        disconnectParticipant,
+        // Resolve optional mail settings only after the account is blocked.
+        disconnectMail: async (userId) =>
+          employeeMailDisconnect(
+            process.env.WORKSPACE_EMAIL_SERVICE_URL,
+            process.env.INTERNAL_API_KEY,
+          )?.(userId),
+      };
+      if (mode === 'offboard-pending') {
+        await retryOffboards(authDb, macroDb, services);
+      } else {
+        const [, , , subject, email] = process.argv;
+        if (!subject || !email)
+          throw new Error('Usage: offboard <Macro root UUID> <primary email>');
+        await offboard(authDb, macroDb, subject, email.trim().toLowerCase(), services);
+        console.log('Workspace sign-in removed');
+      }
+    } else if (mode === 'enroll') {
       const [, , , subject, email] = process.argv;
       if (!subject || !email)
         throw new Error(`Usage: ${mode} <Macro root UUID> <primary email>`);
-      const address = email.trim().toLowerCase();
-      if (mode === 'offboard') {
-        const { disconnectParticipant } = await import('./offboard-rtc.mjs');
-        await offboard(authDb, macroDb, subject, address, {
-          disconnectParticipant,
-          // Resolve optional mail settings only after the account is blocked.
-          disconnectMail: async (userId) =>
-            employeeMailDisconnect(
-              process.env.WORKSPACE_EMAIL_SERVICE_URL,
-              process.env.INTERNAL_API_KEY,
-            )?.(userId),
-        });
-      } else {
-        await enroll(authDb, macroDb, subject, address);
-      }
-      console.log(
-        mode === 'offboard'
-          ? 'Workspace sign-in removed'
-          : 'Workspace sign-in enrolled',
-      );
+      await enroll(authDb, macroDb, subject, email.trim().toLowerCase());
+      console.log('Workspace sign-in enrolled');
     } else {
+      const config = browserConfig(authDb);
+      const { origin } = config;
       settingsDb = databasePool('MACRO_SETTINGS_DATABASE_URL', {
         max: 4,
         idle_in_transaction_session_timeout: 10000,
@@ -140,7 +147,7 @@ try {
             from,
             to,
             subject: 'Workspace sign-in code',
-            text: `Your sign-in code is ${otp}. It is case-sensitive and expires in five minutes.`,
+            text: `Your sign-in code is ${otp}. It expires in five minutes.`,
           }),
         deliverInvite: (to, link) =>
           deliverWorkspaceInvite(relay, from, to, link),
