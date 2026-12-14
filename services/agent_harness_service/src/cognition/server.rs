@@ -337,6 +337,8 @@ pub async fn build(
     let owned_entity_registrar =
         OwnedEntityRegistrar::new(OwnerGrantPolicy::new(PgBotsRepo::new(db.clone())));
     let document_repo = PgDocumentRepo::new(db.clone(), owned_entity_registrar.clone());
+    let private_attachments =
+        agent_tools::email_attachments::private_storage(db.clone(), document_repo.clone()).await?;
 
     let cloudfront_config = CloudFrontConfig {
         signing_mode: std::sync::Arc::new(documents_outbound::signing_mode::CloudFrontSigningMode),
@@ -553,6 +555,7 @@ pub async fn build(
                 std::sync::Arc::new(entity_access_outbound::PgAccessRepository::new(db.clone())),
             ),
             document_tool_context.service.clone(),
+            private_attachments,
         )
         .await,
     );

@@ -1,0 +1,32 @@
+# Include after agents/mail and drive-objects. The two buckets must use
+# the same private origin. Do not expose credentials to other AWS clients.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target: {kind: CiliumNetworkPolicy, name: pilot-dss-drive-object-egress}
+    patch: |
+      - op: replace
+        path: /spec/endpointSelector
+        value:
+          matchExpressions:
+            - {key: app, operator: In, values: [workspace-storage, workspace-agents]}
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-agents}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: harness
+                env:
+                  - name: WORKSPACE_AGENT_ATTACHMENT_ENDPOINT
+                    valueFrom: {secretKeyRef: {name: workspace-storage-drive-objects, key: AWS_ENDPOINT_URL_S3}}
+                  - name: WORKSPACE_AGENT_DRIVE_BUCKET
+                    valueFrom: {secretKeyRef: {name: workspace-storage-drive-objects, key: DOCUMENT_STORAGE_BUCKET}}
+                  - name: WORKSPACE_AGENT_DRAFT_BUCKET
+                    valueFrom: {secretKeyRef: {name: workspace-email-config, key: ATTACHMENT_BUCKET}}
+                  - name: WORKSPACE_AGENT_ATTACHMENT_ACCESS_KEY
+                    valueFrom: {secretKeyRef: {name: workspace-agent-attachments, key: AWS_ACCESS_KEY_ID}}
+                  - name: WORKSPACE_AGENT_ATTACHMENT_SECRET_KEY
+                    valueFrom: {secretKeyRef: {name: workspace-agent-attachments, key: AWS_SECRET_ACCESS_KEY}}

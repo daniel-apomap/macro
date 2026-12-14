@@ -8,6 +8,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use documents_core::pdf_read::PrivatePdfReads;
 use email_outbound::S3DraftAttachmentStorage;
 use macro_env_var::maybe_env_var;
 use shared_types::document::{ContentType, FileType};
@@ -32,6 +33,9 @@ maybe_env_var! {
     struct AttachmentBucket;
 }
 
+mod private;
+pub use private::{PrivateStorage, private_storage};
+
 /// How long one attachment download may take, body included. A stalled
 /// fetch fails the send instead of holding the tool call open.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
@@ -48,6 +52,7 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 pub struct DocumentAttachmentSource<D> {
     documents: Arc<D>,
     http: reqwest::Client,
+    private: Option<Arc<dyn PrivatePdfReads>>,
 }
 
 impl<D> DocumentAttachmentSource<D> {
@@ -56,6 +61,7 @@ impl<D> DocumentAttachmentSource<D> {
         Self {
             documents,
             http: reqwest::Client::new(),
+            private: None,
         }
     }
 }
@@ -96,6 +102,15 @@ impl<D: DocumentService> DraftAttachmentSource for DocumentAttachmentSource<D> {
             .map_err(|e| unavailable(&document_id, format!("it could not be found ({e})")))?;
         let name = basic.document_name.clone();
         let file_type = basic.try_file_type();
+
+        if let Some(reader) = &self.private {
+            return tokio::time::timeout(
+                DOWNLOAD_TIMEOUT,
+                private::fetch(reader.as_ref(), &receipt, &basic),
+            )
+            .await
+            .map_err(|_| unavailable(&name, "the private file read timed out"))?;
+        }
 
         // A Word document edited in Macro attaches as a PDF of the live
         // document: its stored PDF rendering is of the upload.
@@ -231,6 +246,7 @@ pub async fn build_email_attachment_sender<Svc, R, D>(
     email_service: Arc<Svc>,
     repo: R,
     documents: Arc<D>,
+    private: Option<PrivateStorage>,
 ) -> Arc<dyn EmailAttachmentSendService>
 where
     Svc: DraftSendService,
@@ -238,6 +254,16 @@ where
     D: DocumentService,
     anyhow::Error: From<R::Err>,
 {
+    let mut source = DocumentAttachmentSource::new(documents);
+    if let Some(private) = private {
+        source.private = Some(private.reader);
+        return Arc::new(DraftAttachmentSender::new(
+            email_service,
+            repo,
+            source,
+            private.writer,
+        ));
+    }
     let bucket = AttachmentBucket::new()
         .as_ref()
         .and_then(|bucket| bucket.value())
@@ -251,7 +277,7 @@ where
     Arc::new(DraftAttachmentSender::new(
         email_service,
         repo,
-        DocumentAttachmentSource::new(documents),
+        source,
         storage,
     ))
 }
@@ -259,6 +285,25 @@ where
 #[cfg(test)]
 mod test {
     use super::{attachment_file_name, download};
+
+    #[tokio::test]
+    async fn private_upload_must_match_its_declared_length_and_fit_in_mail() {
+        use super::{EmailErr, MAX_DRAFT_ATTACHMENTS_BYTES, private::collect};
+        use futures::{StreamExt, stream};
+
+        let chunks = || stream::iter([Ok("ab".into()), Ok("cd".into())]).boxed();
+        assert_eq!(collect("file", 4, chunks()).await.unwrap(), b"abcd");
+        for size in [0, 3, 5] {
+            assert!(matches!(
+                collect("file", size, chunks()).await,
+                Err(EmailErr::AttachmentUnavailable { .. })
+            ));
+        }
+        assert!(matches!(
+            collect("file", MAX_DRAFT_ATTACHMENTS_BYTES as u64 + 1, chunks()).await,
+            Err(EmailErr::AttachmentsTooLarge { .. })
+        ));
+    }
 
     #[tokio::test]
     async fn a_failed_download_quotes_no_part_of_its_presigned_url() {

@@ -2314,6 +2314,7 @@ dependencies = [
  "forms_outbound",
  "frecency_core",
  "frecency_outbound",
+ "futures",
  "github_pull_requests_core",
  "github_pull_requests_outbound",
  "harnesses_core",
