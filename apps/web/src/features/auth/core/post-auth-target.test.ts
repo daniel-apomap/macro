@@ -154,10 +154,12 @@ describe('sessionTokenParam', () => {
 });
 
 describe('isCompleteCode', () => {
-  it('only submits a complete alphanumeric workspace code', () => {
+  it('only submits eight digits for the workspace, including leading zeroes', () => {
     expect(isCompleteCode('123456', true)).toBe(false);
     expect(isCompleteCode('1234567', true)).toBe(false);
-    expect(isCompleteCode('aB3kX9mQ', true)).toBe(true);
+    expect(isCompleteCode('aB3kX9mQ', true)).toBe(false);
+    expect(isCompleteCode('00123456', true)).toBe(true);
+    expect(isCompleteCode('123456789', true)).toBe(false);
     expect(isCompleteCode('12345678', true)).toBe(true);
     expect(isCompleteCode('aB3kX9m!', true)).toBe(false);
     expect(isCompleteCode('aB3kX9mQ0', true)).toBe(false);

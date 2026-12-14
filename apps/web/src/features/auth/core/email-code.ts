@@ -10,7 +10,7 @@ export function isCompleteCode(
   selfhost = import.meta.env.MODE === 'selfhost'
 ) {
   if (selfhost)
-    return code.length === EMAIL_CODE_LENGTH && /^[a-zA-Z0-9]+$/.test(code);
+    return code.length === EMAIL_CODE_LENGTH && /^[0-9]+$/.test(code);
   return code.length >= 6 && code.length <= EMAIL_CODE_LENGTH;
 }
 

@@ -25,6 +25,7 @@ export function OtpInput(props: {
   onComplete?: (value: string) => void;
 }) {
   const length = () => props.length ?? EMAIL_CODE_LENGTH;
+  const numeric = import.meta.env.MODE === 'selfhost';
   let inputEl: HTMLInputElement | undefined;
   const [focused, setFocused] = createSignal(false);
 
@@ -61,7 +62,9 @@ export function OtpInput(props: {
   // Strip separators before limiting the length so formatted pastes keep
   // every code character.
   const handleInput = (el: HTMLInputElement) => {
-    const value = el.value.replace(/[^a-zA-Z0-9]/g, '').slice(0, length());
+    const value = el.value
+      .replace(numeric ? /[^0-9]/g : /[^a-zA-Z0-9]/g, '')
+      .slice(0, length());
     if (el.value !== value) el.value = value;
     props.onInput(value);
     if (value.length === length()) props.onComplete?.(value);
@@ -74,7 +77,7 @@ export function OtpInput(props: {
           inputEl = el;
         }}
         type="text"
-        inputMode="text"
+        inputMode={numeric ? 'numeric' : 'text'}
         autocapitalize="off"
         autocorrect="off"
         spellcheck={false}

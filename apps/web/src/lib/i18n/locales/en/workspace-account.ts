@@ -11,7 +11,7 @@ export default {
   continue: 'Continue',
   backToSignIn: 'Back to sign in',
   codeInstructions:
-    'Enter the 8-character code we sent to {{email}}. It is case-sensitive.',
+    'Enter the 8-digit code we sent to {{email}}.',
   oneTimeCode: 'One-time code',
   noCodeReceived: 'Didn’t receive a code?',
   resend: 'Resend',

@@ -20,18 +20,12 @@ const shortId = createTranslator(constants.flickrBase58, {
 });
 const sessionSeconds = 8 * 60 * 60;
 
-// Upstream's login code: eight case-sensitive letters and digits.
-const loginCodeAlphabet =
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 export const loginCodeLength = 8;
-export const loginCodePattern = /^[A-Za-z0-9]{8}$/;
+export const loginCodePattern = new RegExp(`^[0-9]{${loginCodeLength}}$`);
 
 /** A login code from the operating system's CSPRNG, without modulo bias. */
 export function loginCode() {
-  let code = '';
-  for (let i = 0; i < loginCodeLength; i++)
-    code += loginCodeAlphabet[randomInt(loginCodeAlphabet.length)];
-  return code;
+  return String(randomInt(10 ** loginCodeLength)).padStart(loginCodeLength, '0');
 }
 
 export function authOptions({ origin, sessionSecret, authDb, deliver }) {
