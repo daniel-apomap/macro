@@ -44,7 +44,7 @@ export function workspaceRelay(value) {
 }
 
 // The relay must accept exactly this one recipient and reject none.
-async function deliverOne(relay, from, to, subject, text) {
+export async function deliverOne(relay, from, to, subject, text) {
   const result = await relay.sendMail({
     from,
     to: { address: to, name: '' },
@@ -56,7 +56,7 @@ async function deliverOne(relay, from, to, subject, text) {
     result.accepted[0] !== to ||
     result.rejected.length
   ) {
-    throw new Error('Invitation not accepted by SMTP relay');
+    throw new Error('Message not accepted by SMTP relay');
   }
 }
 
