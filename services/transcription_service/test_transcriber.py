@@ -196,6 +196,20 @@ class DiarizedSpeakerTest(unittest.TestCase):
 
 
 class PrivateTranscriberConfigurationTest(unittest.TestCase):
+    def test_auto_does_not_pin_a_language(self):
+        with (
+            patch.dict(os.environ, {"CALL_TRANSCRIPTION_LANGUAGE": "auto"}),
+            patch.object(mistral_speech.mistralai, "STT") as create,
+        ):
+            mistral_speech.create_stt(sentinel.vad)
+        self.assertNotIn("language", create.call_args.kwargs)
+
+    def test_invalid_language_fails_before_connecting(self):
+        for value in ("", "de-DE", "123", "dé"):
+            with patch.dict(os.environ, {"CALL_TRANSCRIPTION_LANGUAGE": value}):
+                with self.assertRaisesRegex(ValueError, "CALL_TRANSCRIPTION_LANGUAGE"):
+                    mistral_speech.create_stt(sentinel.vad)
+
     def test_mistral_requires_a_direct_provider_key(self):
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaisesRegex(ValueError, "MISTRAL_API_KEY"):
@@ -212,6 +226,25 @@ class PrivateTranscriberConfigurationTest(unittest.TestCase):
 
 
 class TranscriberSessionTest(unittest.IsolatedAsyncioTestCase):
+    async def test_speaker_exit_removes_callback_and_closes_private_recognizer(self):
+        session = Mock()
+        recognizer = Mock(aclose=AsyncMock())
+        with (
+            patch.object(transcriber, "TRANSCRIPTION_PROVIDER", "mistral"),
+            patch.object(transcriber.Agent, "__init__", return_value=None),
+            patch.object(transcriber.Transcriber, "session", session),
+        ):
+            speaker = transcriber.Transcriber(
+                participant_identity="synthetic-speaker",
+                channel_id="disposable-room",
+                http_client=sentinel.http_client,
+                speech_recognizer=recognizer,
+            )
+            await speaker.on_enter()
+            await speaker.on_exit()
+        session.off.assert_called_once_with(*session.on.call_args.args)
+        recognizer.aclose.assert_awaited_once()
+
     async def test_private_worker_cannot_open_an_audio_session_without_authorization(self):
         context = Mock()
         context.connect = AsyncMock()
@@ -241,6 +274,7 @@ class TranscriberSessionTest(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(transcriber, "TRANSCRIPTION_PROVIDER", "mistral"),
+            patch.dict(os.environ, {"CALL_TRANSCRIPTION_LANGUAGE": "de"}),
             patch.object(mistral_speech.mistralai, "STT", return_value=sentinel.voxtral) as voxtral,
             patch.object(transcriber.inference, "STT", side_effect=AssertionError("hosted fallback")),
             patch.object(transcriber, "AgentSession", return_value=session) as create_session,
@@ -250,7 +284,8 @@ class TranscriberSessionTest(unittest.IsolatedAsyncioTestCase):
 
         create_session.assert_called_once_with(turn_handling={"turn_detection": "stt"})
         voxtral.assert_called_once_with(
-            model="voxtral-mini-transcribe-realtime-2602", vad=sentinel.vad
+            model="voxtral-mini-transcribe-realtime-3-0", vad=sentinel.vad,
+            language="de", target_streaming_delay_ms=800,
         )
         agent.assert_called_once_with(
             instructions="Transcribe user speech.", stt=sentinel.voxtral

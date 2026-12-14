@@ -17,8 +17,12 @@ recording bucket or agent harness.
 2. Build the lean worker from `services/transcription_service` with
    `--build-arg TRANSCRIPTION_REQUIREMENTS=requirements-selfhost.txt`, replace
    the placeholder image with the reviewed digest and set one replica in the
-   test overlay. The worker uses `voxtral-mini-transcribe-realtime-2602` and a
-   local Silero model for end-of-speech detection. Keep `/call/{room}/transcript`
+   test overlay. The worker uses `voxtral-mini-transcribe-realtime-3-0` and a
+   local Silero model for end-of-speech detection. Set `CALL_TRANSCRIPTION_LANGUAGE=de`
+   on the transcriber for German calls. Omit it or use `auto` for multilingual
+   calls. The language applies to each new speaker's stream, not the web UI
+   or past recordings. The old 1.5.7 plugin ignored language in realtime mode;
+   upgrade the image with the setting. Keep `/call/{room}/transcript`
    and the worker's health port off the public gateway.
 3. The included Cilium policy permits DNS and TLS only to `api.mistral.ai`
    outside the namespace. Use an equivalent restriction on other CNIs.

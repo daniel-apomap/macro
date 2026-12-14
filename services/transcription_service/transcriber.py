@@ -245,6 +245,8 @@ class Transcriber(Agent):
 
     async def on_exit(self) -> None:
         self.session.off("user_state_changed", self._on_user_state_changed)
+        if self._direct_stt is not None:
+            await self._direct_stt.aclose()
 
     def _on_user_state_changed(self, ev: UserStateChangedEvent) -> None:
         # For "speaking", created_at is VAD's speech start, back-dated by
@@ -428,10 +430,6 @@ class Transcriber(Agent):
                     ):
                         self._pending_last_word_offset = last_offset
             yield event
-
-    async def on_exit(self):
-        if self._direct_stt is not None:
-            await self._direct_stt.aclose()
 
     async def on_user_turn_completed(
         self, chat_ctx: llm.ChatContext, new_message: llm.ChatMessage
