@@ -42,6 +42,18 @@ describe('call recording download', () => {
     );
   });
 
+  it('uses the audio type for a private recording without a URL extension', async () => {
+    mocks.fetch.mockResolvedValue(
+      new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } })
+    );
+    const source = callRecordingDownloadSource(
+      record('/dss/call/record/call-1/recording?part=1'),
+      'Weekly sync'
+    );
+    const result = await source?.load(loadOptions());
+    expect(result?._unsafeUnwrap().name).toBe('Weekly sync.mp3');
+  });
+
   it.each([
     'https://recordings.example/calls/call-1/1730000000.mp4?sig=a.b',
     '/dss/call/record/call-1/recording',

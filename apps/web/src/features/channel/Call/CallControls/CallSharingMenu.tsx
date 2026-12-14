@@ -22,8 +22,11 @@ import { Dynamic } from 'solid-js/web';
 import { match } from 'ts-pattern';
 import { CallMoreMenu } from '../components/CallMoreMenu';
 import { RECORDING_RESUMED_MS } from '../components/RecordingIndicator';
-import { RecordingStatusDot } from '../components/RecordingStatus';
-import type { CallRecordingStatus } from '../primitives/create-call-recording';
+import {
+  RecordingStatusDot,
+  recordingStatusText,
+} from '../components/RecordingStatus';
+import type { CaptureDisplayStatus, CaptureMode } from '../core/capture-status';
 import { CallSettingsMenu } from './CallSettingsMenu';
 
 /** Where the call's recording, transcript and summary go once it ends. */
@@ -252,7 +255,8 @@ export function CallSharingMenu(
  * a compact bar keeps only the dot, as its other menus drop their carets.
  */
 export function CallRecordingPill(props: {
-  status: CallRecordingStatus;
+  status: CaptureDisplayStatus;
+  mode?: CaptureMode;
   /** Present for someone who may change where the call goes. */
   sharing?: CallSharing;
   /** Given only to someone who may stop the recording. */
@@ -296,8 +300,7 @@ export function CallRecordingPill(props: {
     )
   );
   // While the owner's change waits, its menu offers no other.
-  const canStop = () =>
-    props.status === 'recording' && !!props.onStop && !props.pending;
+  const canStop = () => !!props.onStop && !props.pending;
   const canResume = () =>
     props.status === 'stopped' && !!props.onResume && !props.pending;
   const owner = () => !!props.onStop || !!props.onResume;
@@ -307,22 +310,29 @@ export function CallRecordingPill(props: {
   const destination = () =>
     props.sharing ? destinationLabel(sharingMode(props.sharing)) : undefined;
   const label = () => {
-    if (props.status === 'stopped') return t('calls.recordingStopped');
-    if (resumed()) return t('calls.recordingResumed');
-    return destination() ?? t('calls.recording');
+    if (props.status === 'off') return destination();
+    if (props.status === 'recording' && !resumed() && destination())
+      return destination();
+    return recordingStatusText(props.status, props.mode, resumed());
   };
   const name = () => {
     const mode = destination();
     return match(props.status)
-      .with('recording', () =>
-        mode
-          ? t('calls.recordingSharingLabel', { mode })
-          : t('calls.recordingDescription')
-      )
-      .with('stopped', () =>
-        mode
+      .with('recording', (status) => {
+        if (mode) return t('calls.recordingSharingLabel', { mode });
+        return props.mode
+          ? recordingStatusText(status, props.mode)
+          : t('calls.recordingDescription');
+      })
+      .with('stopped', (status) => {
+        if (props.mode === 'transcription')
+          return recordingStatusText(status, props.mode);
+        return mode
           ? t('calls.recordingStoppedSharingLabel', { mode })
-          : t('calls.recordingStoppedDescription')
+          : t('calls.recordingStoppedDescription');
+      })
+      .with('starting', 'unknown', 'transcribing', (status) =>
+        recordingStatusText(status, props.mode)
       )
       .with('off', () => t('calls.sharingLabel', { mode: mode ?? '' }))
       .exhaustive();
@@ -411,10 +421,12 @@ export function CallRecordingPill(props: {
               <Dropdown.Group>
                 <CallMoreMenu.StopRecording
                   canStop={canStop()}
+                  mode={props.mode}
                   onSelect={() => props.onStop?.()}
                 />
                 <CallMoreMenu.ResumeRecording
                   canResume={canResume()}
+                  mode={props.mode}
                   onSelect={() => props.onResume?.()}
                 />
               </Dropdown.Group>

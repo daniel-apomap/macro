@@ -150,8 +150,13 @@ impl RecordingStorage for S3RecordingStorage {
             .and_then(|length| u64::try_from(length).ok())
             .ok_or_else(|| anyhow::anyhow!("recording has no valid content length"))?;
         let content_type = if self.workspace_playback {
-            // Treat only the expected MP4 type as inline content on our origin.
-            "video/mp4".to_owned()
+            // Only serve known media types on our origin. Old calls may
+            // still point at an MP4 until the bucket expires that object.
+            if recording_key.ends_with(".mp3") {
+                "audio/mpeg".to_owned()
+            } else {
+                "video/mp4".to_owned()
+            }
         } else {
             response.content_type().unwrap_or("video/mp4").to_owned()
         };

@@ -22,11 +22,14 @@ export function callRecordingDownloadSource(
     name: fileName,
     load: async ({ signal, onProgress }) => {
       const urlName = new URL(url, location.href).pathname.split('/').at(-1);
-      const name = `${fileName}.${fileExtension(urlName) ?? 'mp4'}`;
       const result = await fetchPresignedBlobWithProgress(url, onProgress, {
         signal,
       });
-      return result.map((blob) => ({ blob, name }));
+      return result.map((blob) => {
+        const extension =
+          blob.type === 'audio/mpeg' ? 'mp3' : (fileExtension(urlName) ?? 'mp4');
+        return { blob, name: `${fileName}.${extension}` };
+      });
     },
   };
 }

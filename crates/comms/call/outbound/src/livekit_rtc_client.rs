@@ -99,11 +99,17 @@ fn build_room_composite_egress_request(
     room_name: &str,
     s3_config: &EgressS3Config,
 ) -> RoomCompositeEgressRequest {
+    // With no layout or template, audio-only jobs use LiveKit's SDK mixer,
+    // not the browser compositor. Never request a camera or screen track.
+    let private = s3_config.endpoint.is_some();
     let output = EgressOutput::File(EncodedFileOutput {
-        file_type: EncodedFileType::Mp4 as i32,
+        file_type: if private {
+            EncodedFileType::Mp3
+        } else {
+            EncodedFileType::Mp4
+        } as i32,
         filepath: format!("calls/{room_name}/{{time}}"),
-        // The private profile retains only the MP4 that DSS tracks and deletes.
-        disable_manifest: s3_config.endpoint.is_some(),
+        disable_manifest: private,
         output: Some(encoded_file_output::Output::S3(S3Upload {
             endpoint: s3_config.endpoint.clone().unwrap_or_default(),
             force_path_style: s3_config.endpoint.is_some(),
@@ -116,14 +122,26 @@ fn build_room_composite_egress_request(
         ..Default::default()
     });
 
-    let options = RoomCompositeOptions {
-        layout: "speaker".to_owned(),
-        encoding: encoding::EncodingOptions {
-            audio_codec: AudioCodec::Aac,
-            video_codec: VideoCodec::H264Main,
+    let options = if private {
+        RoomCompositeOptions {
+            audio_only: true,
+            encoding: encoding::EncodingOptions {
+                audio_codec: AudioCodec::AcMp3,
+                video_codec: VideoCodec::DefaultVc,
+                ..Default::default()
+            },
             ..Default::default()
-        },
-        ..Default::default()
+        }
+    } else {
+        RoomCompositeOptions {
+            layout: "speaker".to_owned(),
+            encoding: encoding::EncodingOptions {
+                audio_codec: AudioCodec::Aac,
+                video_codec: VideoCodec::H264Main,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
     };
 
     RoomCompositeEgressRequest {

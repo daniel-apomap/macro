@@ -61,7 +61,7 @@ fn receive_participant_joined(
 }
 
 #[test]
-fn room_composite_egress_uses_speaker_layout() {
+fn private_recording_uses_audio_only_sdk_mixing() {
     let request = build_room_composite_egress_request(
         "room-1",
         &EgressS3Config {
@@ -73,16 +73,42 @@ fn room_composite_egress_uses_speaker_layout() {
         },
     );
 
-    assert_eq!(request.options.layout, "speaker");
+    assert!(request.options.audio_only);
+    assert!(!request.options.video_only);
+    assert!(request.options.layout.is_empty());
+    assert!(request.options.custom_base_url.is_empty());
+    assert_eq!(request.options.encoding.audio_codec, AudioCodec::AcMp3);
     let [EgressOutput::File(file)] = request.outputs.as_slice() else {
         panic!("expected one recording file");
     };
+    assert_eq!(file.file_type, EncodedFileType::Mp3 as i32);
     let Some(encoded_file_output::Output::S3(upload)) = &file.output else {
         panic!("expected S3 output");
     };
     assert!(file.disable_manifest);
     assert_eq!(upload.endpoint, "https://storage.example.test");
     assert!(upload.force_path_style);
+}
+
+#[test]
+fn hosted_recordings_keep_the_speaker_layout() {
+    let request = build_room_composite_egress_request(
+        "room-1",
+        &EgressS3Config {
+            endpoint: None,
+            bucket: "test-bucket".into(),
+            region: "test-region".into(),
+            access_key: "test-key".into(),
+            secret: "test-secret".into(),
+        },
+    );
+    assert!(!request.options.audio_only);
+    assert_eq!(request.options.layout, "speaker");
+    let [EgressOutput::File(file)] = request.outputs.as_slice() else {
+        panic!("expected one recording file");
+    };
+    assert_eq!(file.file_type, EncodedFileType::Mp4 as i32);
+    assert!(!file.disable_manifest);
 }
 
 #[tokio::test]

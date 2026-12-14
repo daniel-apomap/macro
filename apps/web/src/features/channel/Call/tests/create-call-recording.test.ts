@@ -7,6 +7,10 @@ import { err, ok, type Result } from 'neverthrow';
 import { createRoot, createSignal } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  captureControls,
+  captureRecordingStatus,
+} from '../core/capture-status';
+import {
   createCallRecording,
   createRecordingChangeConfirm,
   type RecordingRoom,
@@ -17,6 +21,77 @@ import { createRecordingConsent } from '../primitives/create-recording-consent';
 
 const STOPPED = { callId: 'call-1', stoppedAt: '2026-07-27T18:03:00Z' };
 const RESUMED = { callId: 'call-1', resumedAt: '2026-07-27T18:05:00Z' };
+
+describe('self-hosted capture', () => {
+  it('keeps Stop available when a transcription start times out', () => {
+    const call = {
+      callId: 'call-1',
+      recording: 'unavailable',
+      canStart: false,
+      canStop: true,
+    } as const;
+    expect(
+      captureControls({ ...call, transcription: 'starting' }, null, false)
+    ).toMatchObject({
+      status: 'starting',
+      mode: 'transcription',
+      canStop: true,
+    });
+    expect(
+      captureControls({ ...call, transcription: 'unknown' }, null, false)
+    ).toMatchObject({ status: 'unknown', canStop: true, canStart: false });
+    const active = { ...call, transcription: 'active' } as const;
+    expect(captureControls(active, null, false).status).toBe('transcribing');
+    expect(captureControls(active, null, true)).toMatchObject({
+      status: 'unknown',
+      canStop: true,
+    });
+    expect(captureControls(active, 'stop', false).canStop).toBe(false);
+  });
+
+  it('waits for confirmation after restarting a stopped transcription', () => {
+    const stopped = {
+      callId: 'call-1',
+      recording: 'unavailable',
+      transcription: 'finished',
+      canStart: true,
+      canStop: false,
+    } as const;
+    expect(captureControls(stopped, null, false)).toMatchObject({
+      status: 'stopped',
+      mode: 'transcription',
+      canResume: true,
+    });
+    expect(captureControls(stopped, 'resume', false)).toMatchObject({
+      status: 'starting',
+      canResume: false,
+      canStart: false,
+    });
+    expect(captureControls(stopped, null, true).canStart).toBe(false);
+  });
+
+  it('only reports recording when the recorder itself is active', () => {
+    const call = {
+      callId: 'call-1',
+      canStart: false,
+      canStop: false,
+    };
+    expect(
+      captureRecordingStatus({
+        ...call,
+        recording: 'starting',
+        transcription: 'active',
+      })
+    ).toBe('transcribing');
+    expect(
+      captureRecordingStatus({
+        ...call,
+        recording: 'active',
+        transcription: 'unknown',
+      })
+    ).toBe('recording');
+  });
+});
 
 const token = (
   recording: boolean,

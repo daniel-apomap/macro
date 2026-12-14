@@ -9,13 +9,32 @@ from pathlib import Path
 import yaml
 
 from check_network import missing_paths, permits
-from pilot import crm_authoring, pilot_flags
+from pilot import check_media_relay, crm_authoring, pilot_flags
 
 CHECK = Path(__file__).with_name("preflight.py").resolve()
 SYNC = CHECK.with_name("sync-upstream.sh")
 
 
 class UpgradeCheck(unittest.TestCase):
+    def test_transcription_without_video_still_needs_the_advertised_media_ports(self):
+        direct = CHECK.parents[2] / "upcloud-workspace/pilot/direct-media"
+        component = yaml.safe_load((direct / "kustomization.yaml").read_text())
+        objects = [yaml.safe_load((direct / path).read_text()) for path in component["resources"]]
+        relay = next(doc for doc in objects if doc["metadata"]["name"] == "pilot-call-processing-relay")
+        network = {"kind": "ConfigMap", "metadata": {"name": "workspace-meeting-network"},
+                   "data": {"media-address": "1.1.1.1"}}
+        workers = {"workspace-call-transcriber": {"replicas": 1}}
+        with self.assertRaisesRegex(SystemExit, "pilot-call-processing-relay"):
+            check_media_relay([network], workers)
+        rule = relay["spec"]["egress"][0]
+        rule["to"][0]["ipBlock"]["cidr"] = "1.1.1.1/32"
+        check_media_relay([network, relay], workers)
+        workers["workspace-livekit-egress"] = {"replicas": 1}
+        check_media_relay([network, relay], workers)
+        rule["ports"][1]["protocol"] = "TCP"
+        with self.assertRaisesRegex(SystemExit, "UDP 3478"):
+            check_media_relay([network, relay], workers)
+
     def test_enrichment_reaches_only_the_preview_service_from_workers(self):
         root = CHECK.parents[1] / "mail"
         objects = [doc for path in (root / "network.yaml", root / "crm-enrichment/network.yaml")

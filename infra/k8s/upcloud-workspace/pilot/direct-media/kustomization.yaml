@@ -3,6 +3,8 @@ kind: Component
 # Media through the relay's two forwarded ports, without TURN or a
 # certificate for the relay hostname. See ../README.md, "Meeting media
 # without a relay certificate".
+resources:
+  - processing-relay.yaml
 patches:
   - path: livekit.yaml
   - target: {kind: Deployment, name: workspace-livekit}

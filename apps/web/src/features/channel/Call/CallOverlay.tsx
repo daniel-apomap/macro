@@ -98,8 +98,8 @@ export function CallOverlay(props: {
   };
 }) {
   const callCtx = useCallContext();
-  // A self-hosted call is recorded only once someone in it starts capture;
-  // its status drives the same pill, chip, menu items and dialogs.
+  // Self-hosted workers report their own status, independent of which
+  // features this installation offers.
   const capture =
     import.meta.env.MODE === 'selfhost'
       ? createCallCapture({
@@ -108,10 +108,16 @@ export function CallOverlay(props: {
         })
       : undefined;
   const recording = capture ?? callCtx.recording;
+  const transcriptionOnly = () => capture?.mode() === 'transcription';
   const stopRecording = createRecordingChangeConfirm({
     allowed: recording.canStop,
     change: recording.stop,
-    onFailed: () => toast.failure(t('calls.stopRecordingFailed')),
+    onFailed: () =>
+      toast.failure(
+        transcriptionOnly()
+          ? t('workspaceComms.stopTranscriptionFailed')
+          : t('calls.stopRecordingFailed')
+      ),
   });
   const resumeRecording = createRecordingChangeConfirm({
     allowed: recording.canResume,
@@ -122,8 +128,20 @@ export function CallOverlay(props: {
   const startCapture = createRecordingChangeConfirm({
     allowed: () => !!capture?.canStart(),
     change: () => capture?.start() ?? Promise.resolve(false),
-    onFailed: () => toast.failure(t('workspaceComms.startCaptureFailed')),
+    onFailed: () =>
+      toast.failure(
+        transcriptionOnly()
+          ? t('workspaceComms.startTranscriptionFailed')
+          : t('workspaceComms.startCaptureFailed')
+      ),
   });
+  const startCaptureBody = () => {
+    if (transcriptionOnly())
+      return t('workspaceComms.startCaptureBodyTranscriptionOnly');
+    if (capture?.mode() === 'recording')
+      return t('workspaceComms.startCaptureBodyRecordingOnly');
+    return t('workspaceComms.startCaptureBody');
+  };
   const requestResume = capture
     ? startCapture.request
     : resumeRecording.request;
@@ -529,6 +547,7 @@ export function CallOverlay(props: {
           <Show when={isMobile()}>
             <RecordingIndicator
               status={recording.status()}
+              mode={capture?.mode()}
               onStop={recordingStopAction()}
               onResume={recordingResumeAction()}
               pending={recording.pending() !== null}
@@ -815,6 +834,7 @@ export function CallOverlay(props: {
                           <Show when={!isMobile()}>
                             <CallRecordingPill
                               status={recording.status()}
+                              mode={capture?.mode()}
                               sharing={
                                 canShareWithTeam()
                                   ? {
@@ -861,6 +881,7 @@ export function CallOverlay(props: {
                           {(capture) => (
                             <CallCaptureButton
                               status={capture().status()}
+                              mode={capture().mode()}
                               pending={capture().pending()}
                               canStart={capture().canStart()}
                               canStop={capture().canStop()}
@@ -929,12 +950,14 @@ export function CallOverlay(props: {
                             <Dropdown.Group>
                               <CallMoreMenu.StopRecording
                                 canStop={recording.canStop()}
+                                mode={capture?.mode()}
                                 onSelect={requestFromTrigger(
                                   stopRecording.request
                                 )}
                               />
                               <CallMoreMenu.ResumeRecording
                                 canResume={recording.canResume()}
+                                mode={capture?.mode()}
                                 onSelect={requestFromTrigger(requestResume)}
                               />
                               <CallMoreMenu.Shortcuts />
@@ -1012,7 +1035,7 @@ export function CallOverlay(props: {
           </Show>
         </div>
         <RecordingChangeDialog
-          change="stop"
+          change={transcriptionOnly() ? 'stopTranscription' : 'stop'}
           open={stopRecording.open()}
           onOpenChange={stopRecording.setOpen}
           onCloseAutoFocus={returnFocusToTrigger}
@@ -1027,15 +1050,17 @@ export function CallOverlay(props: {
           onConfirm={() =>
             fireAndForget(startCapture.confirm(), 'call-start-capture')
           }
-          title={t('workspaceComms.startCaptureTitle')}
-          body={
-            capture?.records() === false
-              ? t('workspaceComms.startCaptureBodyTranscriptionOnly')
-              : capture?.transcribes()
-                ? t('workspaceComms.startCaptureBody')
-                : t('workspaceComms.startCaptureBodyRecordingOnly')
+          title={
+            transcriptionOnly()
+              ? t('workspaceComms.startTranscriptionTitle')
+              : t('workspaceComms.startCaptureTitle')
           }
-          confirmLabel={t('workspaceComms.startRecording')}
+          body={startCaptureBody()}
+          confirmLabel={
+            transcriptionOnly()
+              ? t('workspaceComms.startTranscription')
+              : t('workspaceComms.startRecording')
+          }
           cancelLabel={t('common.cancel')}
         />
         <RecordingChangeDialog

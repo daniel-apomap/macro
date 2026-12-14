@@ -27,18 +27,24 @@ spec:
                 insecure: true
                 health_port: 8080
                 disallow_local_storage: true
+                # The SDK mixer needs no browser. Refuse video composites
+                # even if a pre-upgrade DSS tries to start one.
+                cpu_cost:
+                  room_composite_cpu_cost: 100
+                  sdk_audio_room_composite_cpu_cost: 0.75
+                  sdk_audio_room_composite_memory_cost: 0.5
                 redis:
                   address: workspace-livekit-redis:6379
                 session_limits:
                   file_output_max_duration: 2h
           readinessProbe: {httpGet: {path: /, port: 8080}}
           resources:
-            requests: {cpu: "4", memory: 4Gi, ephemeral-storage: 4Gi}
-            limits: {cpu: "4", memory: 4Gi, ephemeral-storage: 5Gi}
+            requests: {cpu: 750m, memory: 512Mi, ephemeral-storage: 256Mi}
+            limits: {cpu: "1", memory: 1Gi, ephemeral-storage: 512Mi}
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
           volumeMounts:
             - {name: recordings, mountPath: /home/egress/tmp}
             - {name: shm, mountPath: /dev/shm}
       volumes:
-        - {name: recordings, emptyDir: {sizeLimit: 4Gi}}
+        - {name: recordings, emptyDir: {sizeLimit: 256Mi}}
         - {name: shm, emptyDir: {medium: Memory, sizeLimit: 256Mi}}

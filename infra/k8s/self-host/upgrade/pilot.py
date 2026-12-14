@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check a pinned pilot release. Optionally bundle the web app for its rendered overlay."""
 import argparse
+import ipaddress
 import os
 import subprocess
 from pathlib import Path
@@ -32,6 +33,29 @@ def crm_authoring(objects, storage):
     return True
 
 
+def check_media_relay(objects, deployments):
+    """Signaling on 7880 is not enough to receive audio from the advertised SFU."""
+    workers = {name for name in ("workspace-call-transcriber", "workspace-livekit-egress")
+               if deployments.get(name, {}).get("replicas", 0) > 0}
+    if not workers:
+        return
+    address = next((doc["data"]["media-address"] for doc in objects
+                    if doc and doc["kind"] == "ConfigMap"
+                    and doc["metadata"]["name"] == "workspace-meeting-network"
+                    and "media-address" in doc.get("data", {})), None)
+    if not address or not ipaddress.IPv4Address(address).is_global:
+        raise SystemExit("Call processing needs the public media-address")
+    policy = next((doc["spec"] for doc in objects if doc and doc["kind"] == "NetworkPolicy"
+                   and doc["metadata"]["name"] == "pilot-call-processing-relay"), {})
+    if (not all(selects(policy.get("podSelector"), app) for app in workers)
+            or policy.get("policyTypes") != ["Egress"]
+            or policy.get("egress") != [{
+                "to": [{"ipBlock": {"cidr": address + "/32"}}],
+                "ports": [{"port": 443, "protocol": "TCP"}, {"port": 3478, "protocol": "UDP"}],
+            }]):
+        raise SystemExit("pilot-call-processing-relay must permit the media-address on TCP 443 and UDP 3478")
+
+
 def pilot_flags(objects):
     """Derive optional web switches from the actual pilot pods, not hosted defaults."""
     deployments = {doc["metadata"]["name"]: doc["spec"]
@@ -44,6 +68,7 @@ def pilot_flags(objects):
     missing = required - deployments.keys()
     if missing:
         raise SystemExit("Missing pilot deployments: " + ", ".join(sorted(missing)))
+    check_media_relay(objects, deployments)
     workers = deployments["workspace-email-workers"]["template"]["spec"]["containers"]
     previews = [e.get("value") for c in workers if c["name"] == "workers"
                 for e in c.get("env", []) if e["name"] == "OVERRIDE_UNFURL_SERVICE_URL"]

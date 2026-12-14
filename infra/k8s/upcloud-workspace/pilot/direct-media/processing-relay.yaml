@@ -1,0 +1,13 @@
+# Both workers join through the SFU's advertised address, even when only
+# transcription is installed. Patch this /32 to match media-address.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: pilot-call-processing-relay}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [workspace-livekit-egress, workspace-call-transcriber]}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ipBlock: {cidr: 192.0.2.1/32}}]
+      ports: [{port: 443, protocol: TCP}, {port: 3478, protocol: UDP}]

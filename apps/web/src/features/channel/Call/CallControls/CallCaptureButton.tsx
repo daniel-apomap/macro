@@ -1,13 +1,16 @@
 import { t } from '@app/lib/i18n';
 import Record from '@icon/system/regular/record.svg';
 import Stop from '@icon/system/regular/stop.svg';
+import Subtitles from '@icon/system/regular/subtitles.svg';
 import { Button } from '@ui';
 import { Spinner } from '@ui/components/Spinner';
-import { Show } from 'solid-js';
-import type {
-  CallRecordingStatus,
-  RecordingChangeKind,
-} from '../primitives/create-call-recording';
+import { Match, Show, Switch } from 'solid-js';
+import {
+  recordingActionLabel,
+  recordingStatusText,
+} from '../components/RecordingStatus';
+import type { CaptureDisplayStatus, CaptureMode } from '../core/capture-status';
+import type { RecordingChangeKind } from '../primitives/create-call-recording';
 
 /**
  * The control bar's record toggle, shown only to someone who may start or
@@ -15,7 +18,8 @@ import type {
  * and before stopping. Everyone else sees only the recording pill.
  */
 export function CallCaptureButton(props: {
-  status: CallRecordingStatus;
+  status: CaptureDisplayStatus;
+  mode?: CaptureMode;
   pending: RecordingChangeKind | null;
   canStart: boolean;
   canStop: boolean;
@@ -23,38 +27,48 @@ export function CallCaptureButton(props: {
   onStart: () => void;
   onStop: () => void;
 }) {
-  const recording = () => props.status === 'recording';
-  const label = () =>
-    recording() ? t('calls.stopRecording') : t('workspaceComms.startRecording');
+  const active = () =>
+    props.status === 'recording' || props.status === 'transcribing';
+  const label = () => {
+    if (props.pending === 'resume')
+      return recordingStatusText('starting', props.mode);
+    if (props.canStop || props.pending === 'stop')
+      return recordingActionLabel('stop', props.mode);
+    return props.mode === 'transcription'
+      ? t('workspaceComms.startTranscription')
+      : t('workspaceComms.startRecording');
+  };
   const iconClass = () => (props.compact ? 'size-3.5' : 'size-5');
   return (
     <Show when={props.canStart || props.canStop || props.pending}>
       <Button
         data-call-capture-toggle={props.status}
         // Pressed like the bar's other toggles; red stays with Leave.
-        variant={recording() ? 'accent' : 'secondary'}
+        variant={active() ? 'accent' : 'secondary'}
         size={props.compact ? 'icon-md' : 'icon-lg'}
         aria-label={label()}
-        aria-pressed={recording()}
+        aria-pressed={active()}
         aria-busy={props.pending !== null}
         // Not `disabled` while a change waits: the spinner replaces the icon.
-        aria-disabled={props.pending === 'stop'}
+        aria-disabled={props.pending !== null}
         tooltip={{ content: label(), placement: 'top' }}
         onClick={() => {
-          if (props.pending === 'stop') return;
-          if (recording() ? props.canStop : props.canStart) {
-            (recording() ? props.onStop : props.onStart)();
-          }
+          if (props.pending) return;
+          if (props.canStop) props.onStop();
+          else if (props.canStart) props.onStart();
         }}
       >
-        <Show
-          when={props.pending === null}
-          fallback={<Spinner size="sm" decorative class={iconClass()} />}
-        >
-          <Show when={recording()} fallback={<Record class={iconClass()} />}>
+        <Switch fallback={<Record class={iconClass()} />}>
+          <Match when={props.pending}>
+            <Spinner size="sm" decorative class={iconClass()} />
+          </Match>
+          <Match when={props.canStop}>
             <Stop class={iconClass()} />
-          </Show>
-        </Show>
+          </Match>
+          <Match when={props.mode === 'transcription'}>
+            <Subtitles class={iconClass()} />
+          </Match>
+        </Switch>
       </Button>
     </Show>
   );

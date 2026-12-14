@@ -3,7 +3,7 @@ import { ConfirmDialog } from '@ui/components/ConfirmDialog';
 import { match } from 'ts-pattern';
 
 /** What the owner is about to do to the call's recording. */
-export type RecordingChange = 'stop' | 'resume';
+export type RecordingChange = 'stop' | 'stopTranscription' | 'resume';
 
 /**
  * Asks the call's owner to confirm stopping its recording, or resuming it:
@@ -23,6 +23,12 @@ export function RecordingChangeDialog(props: {
         title: t('calls.stopRecordingTitle'),
         body: t('calls.stopRecordingBody'),
         confirm: t('calls.stopRecording'),
+        tone: 'danger' as const,
+      }))
+      .with('stopTranscription', () => ({
+        title: t('workspaceComms.stopTranscriptionTitle'),
+        body: t('workspaceComms.stopTranscriptionBody'),
+        confirm: t('workspaceComms.stopTranscription'),
         tone: 'danger' as const,
       }))
       .with('resume', () => ({

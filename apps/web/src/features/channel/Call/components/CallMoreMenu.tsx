@@ -24,7 +24,9 @@ import {
 import { createStore } from 'solid-js/store';
 import { type CallLayout, normalizeCallLayout } from '../core/call-layout';
 import type { CallReactionEmoji } from '../core/call-reactions';
+import type { CaptureMode } from '../core/capture-status';
 import { CallReactionRow } from './CallReactionMenu';
+import { recordingActionLabel } from './RecordingStatus';
 
 const layouts = [
   {
@@ -381,23 +383,31 @@ function Reactions(props: { onReaction: (emoji: CallReactionEmoji) => void }) {
   );
 }
 /** The call owner's Stop recording, shown only while they may stop it. */
-function StopRecording(props: { canStop: boolean; onSelect: () => void }) {
+function StopRecording(props: {
+  canStop: boolean;
+  mode?: CaptureMode;
+  onSelect: () => void;
+}) {
   return (
     <Show when={props.canStop}>
       <Dropdown.Item onSelect={props.onSelect}>
         <Stop class="size-4" />
-        <span class="flex-1">{t('calls.stopRecording')}</span>
+        <span class="flex-1">{recordingActionLabel('stop', props.mode)}</span>
       </Dropdown.Item>
     </Show>
   );
 }
 /** The call owner's Resume recording, shown only while they may resume it. */
-function ResumeRecording(props: { canResume: boolean; onSelect: () => void }) {
+function ResumeRecording(props: {
+  canResume: boolean;
+  mode?: CaptureMode;
+  onSelect: () => void;
+}) {
   return (
     <Show when={props.canResume}>
       <Dropdown.Item onSelect={props.onSelect}>
         <Play class="size-4" />
-        <span class="flex-1">{t('calls.resumeRecording')}</span>
+        <span class="flex-1">{recordingActionLabel('resume', props.mode)}</span>
       </Dropdown.Item>
     </Show>
   );

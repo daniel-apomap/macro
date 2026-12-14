@@ -5,15 +5,14 @@ import { Show } from 'solid-js';
 import {
   type RecordedStatus,
   RecordingStatusLabel,
+  recordingStatusText,
 } from '../components/RecordingStatus';
-import { captureRecordingStatus } from '../primitives/create-call-capture';
+import { captureMode, captureRecordingStatus } from '../core/capture-status';
 import { type CaptureTarget, captureQueryOptions } from '../queries/capture';
 
 /**
- * Before joining a self-hosted call: the recording chip when the call is
- * already recorded, otherwise one line saying nothing is recorded until
- * someone in the call starts it. Inside the call, the control bar's pill
- * and record button take over.
+ * The waiting room uses the same worker status as the in-call controls.
+ * Do not promise that capture is off before the first status arrives.
  */
 export function CallCaptureNotice(props: {
   invitation: { shareToken: string; member: boolean };
@@ -33,30 +32,35 @@ export function CallCaptureNotice(props: {
       target()
     )
   );
+  const capture = () => (status.isPending ? undefined : status.data);
+  const mode = () => captureMode(capture());
   const recorded = (): RecordedStatus | undefined => {
-    const recording = captureRecordingStatus(status.data);
+    const recording = captureRecordingStatus(capture(), null, status.isError);
     return recording === 'off' ? undefined : recording;
+  };
+  const notice = () => {
+    if (!capture()) return;
+    if (!mode()) return t('workspaceComms.captureUnavailable');
+    return mode() === 'transcription'
+      ? t('workspaceComms.transcriptionNotice')
+      : t('workspaceComms.captureNotice');
   };
   return (
     <Show
       when={recorded()}
-      fallback={
-        <p class="text-xs text-ink-muted">
-          {t('workspaceComms.captureNotice')}
-        </p>
-      }
+      fallback={<p class="text-xs text-ink-muted">{notice()}</p>}
     >
       {(recorded) => (
         <span
           role="status"
-          aria-label={
-            recorded() === 'recording'
-              ? t('calls.recordingDescription')
-              : t('calls.recordingStoppedDescription')
-          }
+          aria-label={recordingStatusText(recorded(), mode())}
           class="inline-flex items-center gap-1.5 self-start rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink"
         >
-          <RecordingStatusLabel status={recorded()} resumed={false} />
+          <RecordingStatusLabel
+            status={recorded()}
+            mode={mode()}
+            resumed={false}
+          />
         </span>
       )}
     </Show>

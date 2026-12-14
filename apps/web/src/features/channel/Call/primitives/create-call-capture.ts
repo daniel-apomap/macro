@@ -2,44 +2,23 @@ import { fireAndForget } from '@core/util/fireAndForget';
 import { useQueryAccount } from '@queries/auth/use-query-account';
 import { queryClient } from '@queries/client';
 import { useQuery } from '@tanstack/solid-query';
-import { type Accessor, createSignal } from 'solid-js';
+import { type Accessor, createMemo, createSignal } from 'solid-js';
+import { captureControls } from '../core/capture-status';
 import {
-  type CaptureState,
   type CaptureStatus,
   type CaptureTarget,
   captureQueryOptions,
   startCallCapture,
   stopCallCapture,
 } from '../queries/capture';
-import type {
-  CallRecordingStatus,
-  RecordingChangeKind,
-} from './create-call-recording';
-
-/** A recorder or transcriber runs, starts, or may run. */
-export function captureRuns(state: CaptureState | undefined) {
-  return state === 'starting' || state === 'active' || state === 'unknown';
-}
-
-/** What a capture status means for the call's recording controls. */
-export function captureRecordingStatus(
-  capture: CaptureStatus | undefined
-): CallRecordingStatus {
-  if (!capture) return 'off';
-  if (captureRuns(capture.recording) || captureRuns(capture.transcription))
-    return 'recording';
-  return capture.recording === 'finished' ||
-    capture.transcription === 'finished'
-    ? 'stopped'
-    : 'off';
-}
+import type { RecordingChangeKind } from './create-call-recording';
 
 /**
  * A self-hosted call's organizer capture in the shape of the owner recording
  * that the call's pill, phone chip, More menu items and confirm dialogs read.
- * It is `recording` while anything runs, starts or may run, `stopped` once an
- * organizer stopped it, and `off` until someone starts it. Every participant,
- * guests included, polls the same status, so everyone sees the same state.
+ * Every participant, guests included, polls the same worker status. Only a
+ * local request blocks controls: the server can allow Stop even while a worker
+ * is starting or its status is unknown.
  *
  * Starting asks for every feature the installation offers. After a stop the
  * same request starts it again in a new part.
@@ -66,22 +45,16 @@ export function createCallCapture(options: {
   const query = useQuery(() => captureQueryOptions(key(), target()));
   const capture = () => {
     const callId = options.callId();
-    const data = query.data;
+    const data = query.isPending ? undefined : query.data;
     return callId && data?.callId === callId ? data : undefined;
   };
   const [changing, setChanging] = createSignal<RecordingChangeKind | null>(
     null
   );
 
-  const status = () => captureRecordingStatus(capture());
-  const starting = () =>
-    capture()?.recording === 'starting' ||
-    capture()?.transcription === 'starting';
-  /** The organizer's own change, or a start the server has not confirmed. */
-  const pending = (): RecordingChangeKind | null =>
-    changing() ?? (starting() ? 'resume' : null);
-  const canStart = () => !changing() && !!capture()?.canStart;
-  const canStop = () => !changing() && !!capture()?.canStop;
+  const controls = createMemo(() =>
+    captureControls(capture(), changing(), query.isError)
+  );
 
   const change = async (
     kind: RecordingChangeKind,
@@ -106,31 +79,28 @@ export function createCallCapture(options: {
   };
 
   const start = () => {
-    const current = capture();
-    if (!current?.canStart || changing()) return Promise.resolve(false);
+    const { mode, canStart } = controls();
+    if (!canStart) return Promise.resolve(false);
     return change('resume', (callId) =>
       startCallCapture(callId, {
-        recording: current.recording !== 'unavailable',
-        transcription: current.transcription !== 'unavailable',
+        recording: mode !== 'transcription',
+        transcription: mode !== 'recording',
       })
     );
   };
   const stop = () =>
-    capture()?.canStop
+    controls().canStop
       ? change('stop', stopCallCapture)
       : Promise.resolve(false);
 
   return {
-    status,
-    pending,
+    status: () => controls().status,
+    pending: changing,
     /** May start capture for the first time or again after a stop. */
-    canStart,
-    canStop,
-    canResume: () => status() === 'stopped' && canStart(),
-    /** Whether audio goes to the transcription provider while it runs. */
-    transcribes: () => capture()?.transcription !== 'unavailable',
-    /** Whether the call's media is stored as a recording while it runs. */
-    records: () => capture()?.recording !== 'unavailable',
+    canStart: () => controls().canStart,
+    canStop: () => controls().canStop,
+    canResume: () => controls().canResume,
+    mode: () => controls().mode,
     start,
     stop,
     resume: start,

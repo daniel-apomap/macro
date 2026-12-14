@@ -87,15 +87,34 @@ export default {
   renameCallError: 'Could not rename the call. Try again.',
   copyCallLinkManually: 'Could not copy. Select the URL to copy it manually.',
   callLink: 'Call link',
-  startRecording: 'Start recording',
-  startCaptureTitle: 'Start recording?',
+  startRecording: 'Start audio recording',
+  startCaptureTitle: 'Start audio recording?',
   startCaptureBody:
-    'Everyone in the call sees that it’s recorded. The recording, transcript and summary stay in your workspace, and members with access can open them.',
+    'Everyone sees when audio is recorded. Cameras and screen shares are not recorded. Audio is sent to the transcription provider. Members with access can open the audio recording, transcript and summary.',
   startCaptureBodyRecordingOnly:
-    'Everyone in the call sees that it’s recorded. The recording stays in your workspace, and members with access can open it.',
+    'Everyone sees when audio is recorded. Cameras and screen shares are not recorded. Members with access can play the audio in your workspace.',
   startCaptureBodyTranscriptionOnly:
-    'Everyone in the call sees that it’s recorded. Only a transcript and summary are created; no audio or video is stored. Members with access can open them later.',
+    'Everyone in the call sees the transcription status. Audio is sent to the transcription provider. No audio or video is stored. Members with access can open the transcript and summary in your workspace.',
   startCaptureFailed: 'Recording couldn’t be started. Try again.',
+  startTranscription: 'Start transcription',
+  startTranscriptionTitle: 'Start transcription?',
+  startTranscriptionFailed: 'Transcription couldn’t be started. Try again.',
+  stopTranscription: 'Stop transcription',
+  stopTranscriptionTitle: 'Stop transcription?',
+  stopTranscriptionBody:
+    'Transcription will stop for everyone until you resume. Any transcript created so far is kept.',
+  stopTranscriptionFailed: 'Transcription couldn’t be stopped. Try again.',
+  resumeTranscription: 'Resume transcription',
+  startingTranscription: 'Starting transcription…',
+  transcribing: 'Transcribing',
+  transcriptionStopped: 'Transcription stopped',
+  transcriptionUnknown: 'Transcription unconfirmed',
+  startingRecording: 'Starting recording…',
+  captureUnknown: 'Capture status unknown',
+  captureAction: '{{status}}, {{action}}',
+  captureUnavailable: 'This call can’t be recorded or transcribed.',
+  transcriptionNotice:
+    'Transcription is off until someone in the call starts it. Everyone sees when it’s on. No audio or video is stored.',
   captureNotice:
-    'Calls aren’t recorded until someone in the call starts recording. Everyone sees when it’s on.',
+    'Audio recording is off until someone starts it. Everyone sees when it’s on. Video and screen shares are not recorded.',
 };

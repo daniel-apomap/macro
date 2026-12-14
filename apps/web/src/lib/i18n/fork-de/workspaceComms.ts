@@ -94,16 +94,38 @@ export default {
   copyCallLinkManually:
     'Der Link konnte nicht kopiert werden. Markieren Sie den Link, um ihn manuell zu kopieren.',
   callLink: 'Anruflink',
-  startRecording: 'Aufzeichnung starten',
-  startCaptureTitle: 'Aufzeichnung starten?',
+  startRecording: 'Tonaufnahme starten',
+  startCaptureTitle: 'Tonaufnahme starten?',
   startCaptureBody:
-    'Alle im Anruf sehen, dass aufgezeichnet wird. Aufzeichnung, Transkript und Zusammenfassung bleiben in Ihrem Arbeitsbereich, und Mitglieder mit Zugriff können sie öffnen.',
+    'Alle sehen, wenn der Ton aufgenommen wird. Kamerabilder und Bildschirmfreigaben werden nicht aufgezeichnet. Der Ton wird an den Transkriptionsdienst gesendet. Mitglieder mit Zugriff können die Tonaufnahme, das Transkript und die Zusammenfassung öffnen.',
   startCaptureBodyRecordingOnly:
-    'Alle im Anruf sehen, dass aufgezeichnet wird. Die Aufzeichnung bleibt in Ihrem Arbeitsbereich, und Mitglieder mit Zugriff können sie öffnen.',
+    'Alle sehen, wenn der Ton aufgenommen wird. Kamerabilder und Bildschirmfreigaben werden nicht aufgezeichnet. Mitglieder mit Zugriff können die Tonaufnahme im Arbeitsbereich abspielen.',
   startCaptureBodyTranscriptionOnly:
-    'Alle im Anruf sehen, dass aufgezeichnet wird. Es werden nur ein Transkript und eine Zusammenfassung erstellt; Ton und Video werden nicht gespeichert. Mitglieder mit Zugriff können sie später öffnen.',
+    'Alle im Anruf sehen den Status der Transkription. Der Ton wird an den Transkriptionsdienst gesendet. Ton und Video werden nicht gespeichert. Mitglieder mit Zugriff können das Transkript und die Zusammenfassung in Ihrem Arbeitsbereich öffnen.',
   startCaptureFailed:
     'Die Aufzeichnung konnte nicht gestartet werden. Versuchen Sie es erneut.',
+  startTranscription: 'Transkription starten',
+  startTranscriptionTitle: 'Transkription starten?',
+  startTranscriptionFailed:
+    'Die Transkription konnte nicht gestartet werden. Versuchen Sie es erneut.',
+  stopTranscription: 'Transkription beenden',
+  stopTranscriptionTitle: 'Transkription beenden?',
+  stopTranscriptionBody:
+    'Die Transkription endet für alle, bis Sie sie fortsetzen. Das bisherige Transkript bleibt erhalten.',
+  stopTranscriptionFailed:
+    'Die Transkription konnte nicht beendet werden. Versuchen Sie es erneut.',
+  resumeTranscription: 'Transkription fortsetzen',
+  startingTranscription: 'Transkription startet…',
+  transcribing: 'Transkription läuft',
+  transcriptionStopped: 'Transkription beendet',
+  transcriptionUnknown: 'Transkription unbestätigt',
+  startingRecording: 'Aufzeichnung startet…',
+  captureUnknown: 'Aufnahmestatus unbekannt',
+  captureAction: '{{status}}, {{action}}',
+  captureUnavailable:
+    'Dieser Anruf kann nicht aufgezeichnet oder transkribiert werden.',
+  transcriptionNotice:
+    'Die Transkription ist aus, bis jemand im Anruf sie startet. Alle sehen, wenn sie läuft. Ton und Video werden nicht gespeichert.',
   captureNotice:
-    'Anrufe werden erst aufgezeichnet, wenn jemand im Anruf die Aufzeichnung startet. Alle sehen, wenn sie läuft.',
+    'Die Tonaufnahme ist aus, bis jemand sie startet. Alle sehen, wenn sie läuft. Video und Bildschirmfreigaben werden nicht aufgezeichnet.',
 };
