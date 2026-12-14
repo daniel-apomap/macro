@@ -119,7 +119,7 @@ describe('email sign-in', () => {
   it('offers only the email flow in a self-hosted workspace', async () => {
     vi.stubEnv('MODE', 'selfhost');
     try {
-      setup({ intent: 'signup' });
+      setup({ intent: 'signup', world: { code: '00123456' } });
       expect(
         screen.queryByRole('button', { name: /Google|Microsoft|Apple/ })
       ).toBeNull();
@@ -128,7 +128,11 @@ describe('email sign-in', () => {
         target: { value: 'member@example.test' },
       });
       click('Continue');
-      await screen.findByLabelText(/code/i);
+      const input = await screen.findByLabelText(/code/i);
+      await typeCode('a0012345');
+      expect(input).toHaveProperty('value', '0012345');
+      await typeCode('0012 3456');
+      await screen.findByTestId('signed-in');
     } finally {
       vi.unstubAllEnvs();
     }

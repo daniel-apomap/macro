@@ -77,9 +77,11 @@ async function fixture(t) {
       (await post('/auth/login/passwordless', { email })).status,
       200,
     );
+    const code = inbox.get(email);
+    assert.match(code, /^[0-9]{8}$/);
     const res = await post(
       '/auth/login/verify-code',
-      { email, code: inbox.get(email) },
+      { email, code },
       incomingCookie,
     );
     assert.equal(res.status, 200);
