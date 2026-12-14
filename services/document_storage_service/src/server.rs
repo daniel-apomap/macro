@@ -1141,7 +1141,9 @@ async fn run_server() -> anyhow::Result<()> {
             let endpoint = macro_aws_config::s3_endpoint();
             anyhow::ensure!(
                 !config.dss_call_organizer_capture
-                    || endpoint.as_deref().is_some_and(|url| url.starts_with("https://")),
+                    || endpoint
+                        .as_deref()
+                        .is_some_and(|url| url.starts_with("https://")),
                 "private voice recording requires an HTTPS object storage endpoint"
             );
             tracing::info!(bucket = bucket.as_ref(), "call recording enabled");

@@ -1,23 +1,6 @@
----
-pr: 0
-title: "fix(calls): keep call workers connected without video"
-date: 2026-12-14
-area: "calls"
-crates:
-  - "web"
-  - "transcription_service"
-paths:
-  - "infra/k8s/upcloud-workspace/pilot/direct-media/kustomization.yaml"
-  - "infra/k8s/upcloud-workspace/pilot/direct-media/processing-relay.yaml"
-  - "infra/k8s/upcloud-workspace/pilot/recording/egress.yaml"
-  - "infra/k8s/self-host/upgrade/pilot.py"
-  - "infra/k8s/self-host/upgrade/test_preflight.py"
-  - "apps/web/src/features/channel/Call/core/capture-status.ts"
-severity: user-facing
-source: written
----
+# Call processing without video
 
-# fix(calls): keep call workers connected without video
+Pilot incident, 2026-12-14.
 
 ## Symptom
 
@@ -44,7 +27,8 @@ advertised relay timed out before the rule and succeeded afterwards.
 
 Release validation checks the advertised host and both transports. Test
 transcription without the recorder and with it. Verify the worker can join
-an empty room, then capture synthetic media and check the stored MP4.
+an empty room, then capture synthetic speech and confirm the MP3 contains
+one audio stream and no video.
 
 ## Prior art
 

@@ -128,7 +128,8 @@ check it with `nft -c -f`, install it and restart `nftables` over SSH.
 The [direct media component](direct-media/processing-relay.yaml) owns
 `pilot-call-processing-relay`. Patch its destination to `media-address/32`
 even for transcription alone. Signaling can succeed on port 7880 while the
-worker cannot receive audio on the advertised TCP 443 or UDP 3478.
+worker cannot receive audio on the advertised TCP 443 or UDP 3478. See the
+[call processing incident](call-processing-incident.md) for the regression check.
 
 For German calls, set `CALL_TRANSCRIPTION_LANGUAGE=de` on the `transcriber`
 container in the release overlay with the [Voxtral 3 worker](../../self-host/meetings/transcription/README.md).
