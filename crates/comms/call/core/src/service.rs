@@ -531,10 +531,23 @@ impl<
     /// Refresh the record for its current grant audience. The gateway carries
     /// only the call ID, and the record read checks access again.
     fn publish_call_record_change(&self, call: &Call, message_type: &'static str) {
-        let call_id = call.id;
-        let reach = CallListReach::new(call.channel_id.is_some());
-        let access = self.entity_access_service.clone();
-        let connection = Arc::clone(&self.connection_service);
+        Self::notify_record_viewers(
+            self.entity_access_service.clone(),
+            Arc::clone(&self.connection_service),
+            call.id,
+            call.channel_id.is_some(),
+            message_type,
+        );
+    }
+
+    fn notify_record_viewers(
+        access: E,
+        connection: Arc<Cn>,
+        call_id: Uuid,
+        channel_call: bool,
+        message_type: &'static str,
+    ) {
+        let reach = CallListReach::new(channel_call);
         let span = tracing::info_span!("call.record.change", call.id = %call_id, message_type);
         tokio::spawn(
             async move {
@@ -1976,7 +1989,9 @@ impl<
 
                     // Fire-and-forget summarization now that the
                     // `call_records` row is persisted.
-                    self.spawn_summarize_call(archived.call_id);
+                    if self.organizer_capture.is_none() {
+                        self.spawn_summarize_call(archived.call_id);
+                    }
                     self.spawn_process_voices_for_call(archived.call_id);
 
                     self.send_call_event(
@@ -2923,6 +2938,8 @@ impl<
         let repo = self.repo.clone();
         let event_broker = self.event_broker.clone();
         let hosted = self.organizer_capture.is_none();
+        let access = self.entity_access_service.clone();
+        let connection = Arc::clone(&self.connection_service);
         tokio::spawn(async move {
             if !hosted
                 && !matches!(
@@ -2993,6 +3010,15 @@ impl<
                 }
             }
 
+            if !hosted {
+                Self::notify_record_viewers(
+                    access,
+                    connection,
+                    call_id,
+                    record.channel_id.is_some(),
+                    "call_record_updated",
+                );
+            }
             let ai_name_generated = hosted
                 && generate_and_persist_call_name(
                     &repo,

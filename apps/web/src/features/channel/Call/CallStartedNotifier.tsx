@@ -301,7 +301,7 @@ export function CallStartedNotifier() {
   });
 
   createCallEventsEffect({
-    onParticipantsChanged: (callId, traceparent) => {
+    onRecordChanged: (callId, traceparent) => {
       fireAndForget(
         refreshLiveCallRecord(callId, traceparent),
         'call-membership'

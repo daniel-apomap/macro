@@ -126,6 +126,7 @@ export type CallEvent =
   | ({ type: 'call_ended' } & CallEndedEvent)
   | { type: 'call_participant_joined'; callId: string }
   | { type: 'call_participant_left'; callId: string }
+  | { type: 'call_record_updated'; callId: string }
   | ({ type: 'call_answered' } & CallAnsweredEvent)
   | ({ type: 'call_declined' } & CallDeclinedEvent)
   | ({
@@ -141,6 +142,7 @@ const CALL_EVENT_TYPES = new Set<string>([
   'call_ended',
   'call_participant_joined',
   'call_participant_left',
+  'call_record_updated',
   'call_answered',
   'call_declined',
   'call_share_with_team_toggled',
@@ -187,14 +189,19 @@ export function parseCallEvent(
       if (!channelId || !callId) return null;
       return { type: eventType, channelId, callId };
     })
-    .with('call_participant_joined', 'call_participant_left', (eventType) => {
-      if (!('call_id' in payload) || typeof payload.call_id !== 'string') {
-        return null;
+    .with(
+      'call_participant_joined',
+      'call_participant_left',
+      'call_record_updated',
+      (eventType) => {
+        if (!('call_id' in payload) || typeof payload.call_id !== 'string') {
+          return null;
+        }
+        return payload.call_id
+          ? { type: eventType, callId: payload.call_id }
+          : null;
       }
-      return payload.call_id
-        ? { type: eventType, callId: payload.call_id }
-        : null;
-    })
+    )
     .with('call_answered', (eventType) => {
       // `channel_id` is on the wire but no consumer needs it, so only the call
       // id is required here.
@@ -283,7 +290,7 @@ type CallEventHandlers = {
    */
   onCallStarted?: (event: CallStartedEvent & { isFromSelf: boolean }) => void;
   onCallEnded?: (event: CallEndedEvent) => void;
-  onParticipantsChanged?: (callId: string, traceparent?: string) => void;
+  onRecordChanged?: (callId: string, traceparent?: string) => void;
   onGatewayOpen?: () => void;
   onCallAnswered?: (event: CallAnsweredEvent) => void;
   onCallDeclined?: (event: CallDeclinedEvent) => void;
@@ -334,8 +341,9 @@ export function createCallEventsEffect(handlers: CallEventHandlers) {
       .with(
         { type: 'call_participant_joined' },
         { type: 'call_participant_left' },
+        { type: 'call_record_updated' },
         ({ callId }) =>
-          handlers.onParticipantsChanged?.(callId, data.trace?.traceparent)
+          handlers.onRecordChanged?.(callId, data.trace?.traceparent)
       )
       .with({ type: 'call_answered' }, (event) => {
         // Sent only to the answering user's connections, but guard anyway.

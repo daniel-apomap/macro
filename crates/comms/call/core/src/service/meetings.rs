@@ -745,7 +745,10 @@ impl<
             Err(error) => return Err(error),
         };
         self.publish_archived_call_event(&archived, CallArchiveReason::LastParticipantLeft);
-        self.spawn_summarize_call(archived.call_id);
+        // Private calls summarize only after the offline transcript commits.
+        if self.organizer_capture.is_none() {
+            self.spawn_summarize_call(archived.call_id);
+        }
         self.spawn_process_voices_for_call(archived.call_id);
         let rtc = self.rtc_client.clone();
         let room_name = call.room_name.clone();

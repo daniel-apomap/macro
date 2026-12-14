@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workspace_call_capture (call_id, recording, transcription, expires_at)\n         VALUES ($1, 0, 3, now() + interval '1 day')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7c5e13a565c903d852179365257bbf89a27f84c871912f486fe9761aad60f1ae"
+}

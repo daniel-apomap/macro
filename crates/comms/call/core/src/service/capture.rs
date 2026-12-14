@@ -404,17 +404,23 @@ where
                 "Private transcription is not configured".into(),
             ));
         }
+        let (expected, next) = match status {
+            TranscriberStatus::Ready => (&[CaptureState::Starting][..], CaptureState::Active),
+            TranscriberStatus::Finished => (&[CaptureState::Active][..], CaptureState::Finished),
+            TranscriberStatus::Failed => (&[CaptureState::Active][..], CaptureState::Unknown),
+            TranscriberStatus::CheckArchive => {
+                return self.finish_transcription(room_name, None).await;
+            }
+            TranscriberStatus::Complete(segments) => {
+                return self.finish_transcription(room_name, Some(segments)).await;
+            }
+        };
         let call = self
             .repo
             .get_call_by_room_name(&room_name.to_string())
             .await
             .map_err(|error| CallError::Internal(error.into()))?
             .ok_or(CallError::Ended)?;
-        let (expected, next) = match status {
-            TranscriberStatus::Ready => (&[CaptureState::Starting][..], CaptureState::Active),
-            TranscriberStatus::Finished => (&[CaptureState::Active][..], CaptureState::Finished),
-            TranscriberStatus::Failed => (&[CaptureState::Active][..], CaptureState::Unknown),
-        };
         let changed = self
             .repo
             .update_capture_state(call.id, false, expected, next)
@@ -424,6 +430,86 @@ where
             return Err(CallError::Forbidden(
                 "There is no unclaimed transcription opt-in".into(),
             ));
+        }
+        Ok(())
+    }
+
+    /// A private capture receipt belongs to the initial room (the call UUID).
+    /// Resuming capture in that room adds parts; a rejoined meeting with a
+    /// different room must never inherit the earlier room's authorization.
+    async fn finish_transcription(
+        &self,
+        room: Uuid,
+        segments: Option<Vec<crate::capture::FinalSegment>>,
+    ) -> Result<(), CallError> {
+        if self
+            .repo
+            .get_call_by_id(&room)
+            .await
+            .map_err(|e| CallError::Internal(e.into()))?
+            .is_some()
+        {
+            return Err(CallError::Conflict("Call has not finished".into()));
+        }
+        if !self.capture_summary_allowed(room).await? {
+            return Err(CallError::Ended);
+        }
+        let record = self
+            .repo
+            .get_call_record_by_call_id(&room)
+            .await
+            .map_err(|e| CallError::Internal(e.into()))?
+            .ok_or(CallError::Ended)?;
+        let ended_at = record.ended_at.ok_or(CallError::Ended)?;
+        let room_name = room.to_string();
+        if record.is_active
+            || record.room_name.as_deref() != Some(room_name.as_str())
+            || !record.transcript.is_empty()
+            || record.summary.is_some()
+        {
+            return Err(CallError::Ended);
+        }
+        let Some(segments) = segments else {
+            return Ok(());
+        };
+        if segments.is_empty()
+            || segments.len() > 10_000
+            || !segments.is_sorted_by_key(|s| s.started_at)
+        {
+            return Err(CallError::InvalidRequest("Invalid transcript batch".into()));
+        }
+        let speakers: std::collections::HashSet<_> = record
+            .participants
+            .iter()
+            .map(|p| p.user_id.clone())
+            .chain(record.guests.iter().map(|g| g.id.to_string()))
+            .collect();
+        for segment in &segments {
+            if !speakers.contains(&segment.speaker_id)
+                || segment.content.trim().is_empty()
+                || segment.ended_at < segment.started_at
+                || segment.started_at < record.started_at
+                || segment.ended_at > ended_at + chrono::TimeDelta::seconds(2)
+            {
+                return Err(CallError::InvalidRequest(
+                    "Invalid transcript segment".into(),
+                ));
+            }
+        }
+        if self
+            .repo
+            .save_final_transcript(room, &room_name, ended_at, &segments)
+            .await
+            .map_err(|e| CallError::Internal(e.into()))?
+        {
+            Self::notify_record_viewers(
+                self.entity_access_service.clone(),
+                Arc::clone(&self.connection_service),
+                room,
+                record.channel_id.is_some(),
+                "call_record_updated",
+            );
+            self.spawn_summarize_call(room);
         }
         Ok(())
     }

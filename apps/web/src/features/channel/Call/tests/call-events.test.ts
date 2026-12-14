@@ -39,10 +39,10 @@ it('notifies the live-record handler on gateway open and unwires it on cleanup',
   expect(ws.removeEventListener).toHaveBeenCalledWith('open', reopen);
 });
 
-it('passes the gateway traceparent to the participant handler', () => {
-  const onParticipantsChanged = vi.fn();
+it('passes the gateway traceparent to the record handler', () => {
+  const onRecordChanged = vi.fn();
   const dispose = createRoot((dispose) => {
-    createCallEventsEffect({ onParticipantsChanged });
+    createCallEventsEffect({ onRecordChanged });
     return dispose;
   });
   const traceparent = '00-0123456789abcdef0123456789abcdef-0123456789abcdef-01';
@@ -51,7 +51,7 @@ it('passes the gateway traceparent to the participant handler', () => {
     data: wire({ call_id: 'call-1' }),
     trace: { traceparent },
   });
-  expect(onParticipantsChanged).toHaveBeenCalledWith('call-1', traceparent);
+  expect(onRecordChanged).toHaveBeenCalledWith('call-1', traceparent);
   dispose();
 });
 
@@ -77,16 +77,17 @@ describe('isCallEventType', () => {
 });
 
 describe('parseCallEvent', () => {
-  it.each(['call_participant_joined', 'call_participant_left'])(
-    'parses %s with just the call ID',
-    (type) => {
-      expect(parseCallEvent(type, wire({ call_id: 'call-1' }))).toEqual({
-        type,
-        callId: 'call-1',
-      });
-      expect(parseCallEvent(type, wire({ call_id: 123 }))).toBeNull();
-    }
-  );
+  it.each([
+    'call_participant_joined',
+    'call_participant_left',
+    'call_record_updated',
+  ])('parses %s with just the call ID', (type) => {
+    expect(parseCallEvent(type, wire({ call_id: 'call-1' }))).toEqual({
+      type,
+      callId: 'call-1',
+    });
+    expect(parseCallEvent(type, wire({ call_id: 123 }))).toBeNull();
+  });
 
   it('parses call_started from a JSON string', () => {
     expect(

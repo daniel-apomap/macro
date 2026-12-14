@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- This record is already locked. Never overwrite an earlier transcript,\n-- a speaker edit, or the result of a concurrent delivery.\nWITH authorized AS MATERIALIZED (\n    SELECT c.id\n    FROM call_records c\n    JOIN workspace_call_capture w ON w.call_id = c.id\n    WHERE c.id = $1 AND c.room_name = $2 AND c.ended_at = $3\n      AND c.summary IS NULL\n      AND w.transcription <> 0 AND w.purged_at IS NULL\n      AND w.expires_at > clock_timestamp()\n      AND NOT EXISTS (SELECT 1 FROM calls WHERE id = $1)\n      AND NOT EXISTS (SELECT 1 FROM call_record_transcripts WHERE call_record_id = $1)\n    FOR UPDATE OF w\n)\nINSERT INTO call_record_transcripts\n    (call_record_id, speaker_id, content, started_at, ended_at, sequence_num)\nSELECT a.id, s.speaker, s.content, s.started_at, s.ended_at, s.ordinality::int\nFROM authorized a\nCROSS JOIN unnest($4::text[], $5::text[], $6::timestamptz[], $7::timestamptz[])\n    WITH ORDINALITY AS s(speaker, content, started_at, ended_at, ordinality)\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "TextArray",
+        "TextArray",
+        "TimestamptzArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "815db47a3e1b8bca58b0523483a3d815f98ba2602c4d5ca34e70c4b01817b609"
+}

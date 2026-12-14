@@ -336,6 +336,45 @@ impl CallRepository for PgCallRepo {
         .is_some())
     }
 
+    async fn save_final_transcript(
+        &self,
+        call_id: Uuid,
+        room_name: &str,
+        ended_at: DateTime<Utc>,
+        segments: &[call_core::capture::FinalSegment],
+    ) -> Result<bool, Self::Err> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query!("SET LOCAL statement_timeout = '4s'")
+            .execute(tx.as_mut())
+            .await?;
+        // Serialize with delete, resume and other deliveries. The next
+        // statement gets a fresh snapshot after any competing writer commits.
+        sqlx::query_scalar!(
+            "SELECT id FROM call_records WHERE id = $1 FOR UPDATE",
+            call_id,
+        )
+        .fetch_optional(tx.as_mut())
+        .await?;
+        let speakers: Vec<_> = segments.iter().map(|s| s.speaker_id.as_str()).collect();
+        let text: Vec<_> = segments.iter().map(|s| s.content.as_str()).collect();
+        let starts: Vec<_> = segments.iter().map(|s| s.started_at).collect();
+        let ends: Vec<_> = segments.iter().map(|s| s.ended_at).collect();
+        let saved = sqlx::query_file!(
+            "src/pg_call_repo/save_final_transcript.sql",
+            call_id,
+            room_name,
+            ended_at,
+            &speakers as &[&str],
+            &text as &[&str],
+            &starts,
+            &ends,
+        )
+        .execute(tx.as_mut())
+        .await?;
+        tx.commit().await?;
+        Ok(saved.rows_affected() > 0)
+    }
+
     async fn can_join_call(&self, call_id: &Uuid, user_id: &str) -> Result<bool, Self::Err> {
         sqlx::query_scalar!(
             r#"SELECT (

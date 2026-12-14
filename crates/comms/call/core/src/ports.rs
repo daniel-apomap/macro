@@ -107,6 +107,15 @@ pub trait CallRepository: Send + Sync + 'static {
         call_id: Uuid,
     ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
 
+    /// Insert the complete transcript once, only for the same retained archive.
+    fn save_final_transcript(
+        &self,
+        call_id: Uuid,
+        room_name: &str,
+        ended_at: chrono::DateTime<chrono::Utc>,
+        segments: &[super::capture::FinalSegment],
+    ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
+
     /// Whether this account may enter this live call as a participant.
     fn can_join_call(
         &self,

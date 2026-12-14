@@ -1035,6 +1035,62 @@ async fn set_active_call_recording_key_returns_false_when_no_match(
     Ok(())
 }
 
+#[sqlx::test(
+    fixtures(path = "../../../fixtures", scripts("call_repo")),
+    migrator = "MACRO_DB_MIGRATIONS"
+)]
+async fn final_transcript_requires_retained_consent_and_commits_once(
+    pool: Pool<Postgres>,
+) -> anyhow::Result<()> {
+    let repo = repo(pool.clone());
+    let ended = repo.archive_call(&CALL1, CALL1_ROOM).await?.ended_at;
+    let segments = [USER_A.to_string(), USER_B.to_string()].map(|speaker_id| {
+        call_core::capture::FinalSegment {
+            speaker_id,
+            content: "Meeting notes".into(),
+            started_at: ended - Duration::seconds(1),
+            ended_at: ended,
+        }
+    });
+    assert!(
+        !repo
+            .save_final_transcript(CALL1, CALL1_ROOM, ended, &segments)
+            .await?
+    );
+    sqlx::query!(
+        "INSERT INTO workspace_call_capture (call_id, recording, transcription, expires_at)
+         VALUES ($1, 0, 3, now() + interval '1 day')",
+        CALL1,
+    )
+    .execute(&pool)
+    .await?;
+    assert!(
+        !repo
+            .save_final_transcript(CALL1, "wrong-room", ended, &segments)
+            .await?
+    );
+    assert!(
+        !repo
+            .save_final_transcript(CALL1, CALL1_ROOM, ended - Duration::seconds(1), &segments)
+            .await?
+    );
+    let (a, b) = tokio::try_join!(
+        repo.save_final_transcript(CALL1, CALL1_ROOM, ended, &segments),
+        repo.save_final_transcript(CALL1, CALL1_ROOM, ended, &segments),
+    )?;
+    assert_ne!(a, b);
+    let record = repo
+        .get_call_record_by_call_id(&CALL1)
+        .await?
+        .expect("archive");
+    assert_eq!(record.transcript.len(), 2);
+    for (row, input) in record.transcript.iter().zip(&segments) {
+        assert_eq!(row.speaker_id, input.speaker_id);
+        assert_eq!(row.started_at, input.started_at);
+    }
+    Ok(())
+}
+
 // -- create_transcript_segment ------------------------------------------------
 
 #[sqlx::test(

@@ -5,6 +5,101 @@ use crate::models::{LiveCallParticipant, LiveParticipantKind};
 use entity_access_core::models::TeamRole;
 
 #[tokio::test]
+async fn post_call_upload_waits_for_archive_and_requires_transcription_consent() {
+    let mut repo = MockCallRepository::new();
+    repo.expect_get_call_by_id()
+        .once()
+        .returning(|_| Box::pin(async { Ok(Some(started_event_call(STARTED_EVENT_CREATOR))) }));
+    repo.expect_get_call_by_id()
+        .once()
+        .returning(|_| Box::pin(async { Ok(None) }));
+    repo.expect_has_retained_capture_transcript()
+        .once()
+        .returning(|_| Box::pin(async { Ok(false) }));
+    repo.expect_save_final_transcript().never();
+    let service = CallServiceImpl::<_, _, _, _, _, _, NoopCallSummarizer>::new(
+        repo,
+        MockCallRtcClient::new(),
+        StubConnectionService,
+        NoOpEntityAccessService,
+        StubNotificationIngress,
+        StubRecordingStorage,
+        "wss://example.test",
+    )
+    .with_organizer_capture(true);
+    assert!(matches!(
+        service
+            .acknowledge_transcriber(STARTED_EVENT_CALL_ID, TranscriberStatus::CheckArchive)
+            .await,
+        Err(CallError::Conflict(_))
+    ));
+    assert!(matches!(
+        service
+            .acknowledge_transcriber(STARTED_EVENT_CALL_ID, TranscriberStatus::CheckArchive)
+            .await,
+        Err(CallError::Ended)
+    ));
+}
+
+#[tokio::test]
+async fn post_call_batch_checks_speakers_and_delivers_in_one_write() {
+    let mut repo = MockCallRepository::new();
+    repo.expect_get_call_by_id()
+        .returning(|_| Box::pin(async { Ok(None) }));
+    repo.expect_has_retained_capture_transcript()
+        .returning(|_| Box::pin(async { Ok(true) }));
+    repo.expect_get_call_record_by_call_id().returning(|id| {
+        let mut record = summarized_call_record(None);
+        record.room_name = Some(id.to_string());
+        record.transcript.clear();
+        record
+            .participants
+            .push(crate::models::CallRecordParticipant {
+                user_id: record.created_by.clone(),
+                joined_at: record.started_at,
+                left_at: record.ended_at,
+            });
+        Box::pin(async move { Ok(Some(record)) })
+    });
+    repo.expect_save_final_transcript()
+        .once()
+        .returning(|id, room, end, lines| {
+            assert_eq!(id, SUMMARIZED_EVENT_CALL_ID);
+            assert_eq!(room, id.to_string());
+            assert_eq!(end, started_event_timestamp());
+            assert_eq!(lines.len(), 1);
+            Box::pin(async { Ok(true) })
+        });
+    let service = CallServiceImpl::<_, _, _, _, _, _, NoopCallSummarizer>::new(
+        repo,
+        MockCallRtcClient::new(),
+        StubConnectionService,
+        NoOpEntityAccessService,
+        StubNotificationIngress,
+        StubRecordingStorage,
+        "wss://example.test",
+    )
+    .with_organizer_capture(true);
+    let batch = |speaker| {
+        serde_json::from_value::<TranscriberStatus>(json!({"complete": [{
+            "speakerId": speaker, "content": "Hallo",
+            "startedAt": started_event_timestamp(), "endedAt": started_event_timestamp()
+        }]}))
+        .expect("worker payload")
+    };
+    assert!(matches!(
+        service
+            .acknowledge_transcriber(SUMMARIZED_EVENT_CALL_ID, batch("unknown"))
+            .await,
+        Err(CallError::InvalidRequest(_))
+    ));
+    service
+        .acknowledge_transcriber(SUMMARIZED_EVENT_CALL_ID, batch("macro|creator@example.com"))
+        .await
+        .expect("authorized speaker");
+}
+
+#[tokio::test]
 async fn capture_rejects_programs_before_touching_an_active_room() {
     let service = CallServiceImpl::<_, _, _, _, _, _, NoopCallSummarizer>::new(
         MockCallRepository::new(),
