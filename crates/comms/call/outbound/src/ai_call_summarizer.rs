@@ -29,6 +29,10 @@ call, write a concise, factual summary that captures:
 - Any notable context that would help someone who missed the call catch up.
 
 Rules:
+- Write the entire summary in the main language spoken in the transcript. \
+  For example, summarize German conversations in German and English ones in \
+  English. For mixed speech, use the predominant language of the discussion, \
+  not the language of these instructions, speaker labels, names or quoted text.
 - The first sentence MUST jump straight into substance — a topic, a decision, \
   a participant, or a concrete update. No scene-setting, no framing, no \
   characterizing the meeting itself.
