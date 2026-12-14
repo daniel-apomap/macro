@@ -30,8 +30,9 @@ describe('prejoin media', () => {
       expect(request).toHaveBeenNthCalledWith(2, {
         audio: false,
         video: expect.objectContaining({
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          frameRate: { ideal: 30 },
         }),
       });
       const [microphone, cameraPermission] = tracks;

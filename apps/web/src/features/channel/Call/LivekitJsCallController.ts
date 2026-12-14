@@ -20,6 +20,7 @@ import {
 } from './CallSessionController';
 import { startReceiverStatsSampling } from './call-audio-receiver-stats';
 import { traceCallMedia } from './call-media-telemetry';
+import { cameraResolution } from './core/camera-quality';
 import { createCallSounds } from './primitives/call-sounds';
 import { startCallSpeakerDetection } from './primitives/call-speaker-detection';
 
@@ -81,13 +82,22 @@ function callRoomOptions(
         ? { deviceId: { exact: preferences.microphoneDeviceId } }
         : {}),
     },
-    videoCaptureDefaults: preferences?.cameraDeviceId
-      ? { deviceId: { exact: preferences.cameraDeviceId } }
-      : undefined,
+    videoCaptureDefaults: {
+      resolution: cameraResolution,
+      ...(preferences?.cameraDeviceId
+        ? { deviceId: { exact: preferences.cameraDeviceId } }
+        : {}),
+    },
     audioOutput: preferences?.speakerDeviceId
       ? { deviceId: preferences.speakerDeviceId }
       : undefined,
     publishDefaults: {
+      // Ceilings, not minimums. Keep simulcast and adaptive subscriptions.
+      audioPreset: { maxBitrate: 96_000 },
+      videoEncoding: {
+        maxBitrate: 3_000_000,
+        maxFramerate: cameraResolution.frameRate,
+      },
       // Noise-suppressed audio has a near-silent noise floor, which makes
       // Opus DTX (on by default) misread quiet speech onsets as silence and
       // clip them. Always-on frames cost little at speech bitrates.

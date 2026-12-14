@@ -3,6 +3,7 @@ import {
   recordCallMediaFailure,
   traceCallMedia,
 } from '@channel/Call/call-media-telemetry';
+import { cameraResolution } from '@channel/Call/core/camera-quality';
 import type { BackgroundEffect } from '@core/media/background-effect';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { type Span, Telemetry } from '@macro-inc/observability';
@@ -33,9 +34,9 @@ export type MeetingMediaAccess = {
 
 // Match LiveKit's capture quality when publishing preview tracks.
 const CAMERA_CONSTRAINTS: MediaTrackConstraints = {
-  width: { ideal: 1280 },
-  height: { ideal: 720 },
-  frameRate: { ideal: 30 },
+  width: { ideal: cameraResolution.width },
+  height: { ideal: cameraResolution.height },
+  frameRate: { ideal: cameraResolution.frameRate },
 };
 
 function errorName(error: unknown) {

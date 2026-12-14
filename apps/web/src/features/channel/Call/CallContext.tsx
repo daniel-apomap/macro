@@ -51,6 +51,7 @@ import { traceCallMedia } from './call-media-telemetry';
 import { publishCallResolution } from './call-resolution';
 import { createCallSoundPlayer } from './call-sound-player';
 import { CallVolumeProvider } from './context/call-volume';
+import { cameraResolution } from './core/camera-quality';
 import { createLatestAsyncRequestQueue } from './latest-async-request-queue';
 import {
   getKrisp,
@@ -1292,7 +1293,10 @@ function createCallState() {
 
   async function enableInitialCamera(targetRoom: Room) {
     const deviceId = store.activeVideoInputDeviceId;
-    const capture = deviceId ? { deviceId: { exact: deviceId } } : undefined;
+    const capture = {
+      resolution: cameraResolution,
+      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+    };
     if (store.backgroundEffect.type === 'none') {
       await targetRoom.localParticipant.setCameraEnabled(true, capture);
       return;

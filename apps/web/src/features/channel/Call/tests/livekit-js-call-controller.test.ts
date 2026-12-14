@@ -140,7 +140,10 @@ describe('livekit call controller prejoin tracks', () => {
     expect(roomOptions).toHaveBeenLastCalledWith(
       expect.objectContaining({
         audioCaptureDefaults: { deviceId: { exact: 'mic-2' } },
-        videoCaptureDefaults: { deviceId: { exact: 'camera-2' } },
+        videoCaptureDefaults: {
+          deviceId: { exact: 'camera-2' },
+          resolution: { width: 1920, height: 1080, frameRate: 30 },
+        },
         audioOutput: { deviceId: 'speaker-2' },
       })
     );
@@ -156,6 +159,8 @@ describe('livekit call controller prejoin tracks', () => {
         adaptiveStream: { pixelDensity: 2 },
         dynacast: true,
         publishDefaults: expect.objectContaining({
+          audioPreset: { maxBitrate: 96_000 },
+          videoEncoding: { maxBitrate: 3_000_000, maxFramerate: 30 },
           dtx: false,
           screenShareEncoding: {
             maxBitrate: 5_000_000,
