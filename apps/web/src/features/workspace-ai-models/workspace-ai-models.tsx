@@ -43,7 +43,6 @@ const modelDescriptions: Partial<Record<string, TranslationKey>> = {
   'mistral/mistral-large-4-0': 'workspaceAdmin.mistralLargeDescription',
   'mistral/deepseek-v4-1-flash-1017': 'workspaceAdmin.deepSeekFlashDescription',
   'mistral/zai-glm-5-3-flash': 'workspaceAdmin.glmFlashDescription',
-  'openrouter/muse-ember-1.1-free': 'workspaceAdmin.museEmberDescription',
 };
 
 function modelDescription(model: WorkspaceAiModel): string {
@@ -216,7 +215,7 @@ export function WorkspaceAiModels() {
       <Show when={choice()}>
         {(current) => (
           <>
-            <Show when={stored()?.allowed.length === 0}>
+            <Show when={stored()?.default === null}>
               <SettingsCard>
                 <SettingsRow
                   label={t('workspaceAdmin.modelsNoPolicy')}

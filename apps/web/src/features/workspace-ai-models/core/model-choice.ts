@@ -7,8 +7,8 @@ type Efforts = Readonly<Record<string, string>>;
  * workspace-auth stores them and Settings → AI models edits them:
  * `defaultEfforts` for the Macro agent, chats and members' own agents (unset:
  * the provider's default) and `routineEfforts` for routines (unset: the
- * default effort). Nothing allowed and no default means no admin has chosen
- * yet.
+ * default effort). A missing default means no admin has chosen yet or the
+ * catalog dropped the saved default.
  */
 export type ModelChoice = {
   allowed: readonly string[];

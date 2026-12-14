@@ -18,8 +18,8 @@ const errorBodySchema = z.object({ message: z.string().min(1) });
  * the reasoning effort turns on a model run at until their chat chooses one
  * (model id to effort): `defaultEfforts` for the Macro agent, chats and own
  * agents (a model left out runs at its provider's default), `routineEfforts`
- * for routines (a model left out takes its default effort). Nothing allowed
- * and no default means no admin has chosen yet.
+ * for routines (a model left out takes its default effort). The default is
+ * null until an admin chooses one, or if the catalog drops it.
  */
 export type WorkspaceAiModels = z.infer<typeof workspaceAiModelsSchema>;
 

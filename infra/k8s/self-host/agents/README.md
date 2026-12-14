@@ -129,6 +129,27 @@ The compatibility bootstrap covers the upstream mail and calendar tables only
 if the harness login was created after their migrations; otherwise grant
 them by name as for any upgrade.
 
+### Private mail attachments
+
+The optional [pilot component](../../upcloud-workspace/pilot/agents/attachments/kustomization.yaml)
+uses the Drive viewer's authenticated read path in both agent runtimes.
+It sends PDFs and raster images, and sends the published PDF rendition of
+an Office upload. Native rooms without a file are not attachments. A failed
+read aborts the send. Without this component, leave `ATTACHMENT_BUCKET` unset
+on the harness so that only plain sends work.
+
+1. Require `agents/mail` and `drive-objects` on the same private S3 origin.
+   Set `enable_agent_mail_attachments` with both storage options. Issue the
+   new identity's credentials directly into `workspace-agent-attachments`
+   (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`), never into state.
+2. Add `agents/attachments` from the pilot after those components. Check
+   the rendered Drive policy permits only the private object host on 443.
+   Only the attachment client gets these keys, not other tools.
+3. Before rollout, verify an employee can send a permitted test PDF and
+   the recipient gets the same bytes. Revoke access and repeat: the send
+   must fail without queuing a plain message. Remove the component and
+   restart the harness before retiring the identity.
+
 ## Configuration
 
 [`harness.yaml`](harness.yaml) holds the real and placeholder environment.
@@ -150,16 +171,24 @@ tokens. `WebFetch` is refused. An unknown value, or the setting without
 `MISTRAL_API_KEY`, fails startup
 ([design](../../../../docs/design/selfhost-mistral-websearch.md)).
 
-## OpenRouter models
+## Upgrading after Muse Ember 1.1 retirement
 
-[`openrouter/`](openrouter/kustomization.yaml) adds OpenRouter next to
-Mistral: supply `workspace-openrouter` (`api-key`) and add the component after
-this one. The harness and DSS then route the catalog's `openrouter/` models
-(listed in `services/workspace-auth/ai-models.json`, with OpenRouter's own
-name in `providerModel`) to `https://openrouter.ai/api/v1`, only once an admin
-allows them. Titles, summaries and every other internal call stay on the
-Mistral tiers. Content of a chat on such a model leaves to OpenRouter and the
-upstream host it picks; free models may log prompts.
+The self-hosted router now builds only Mistral. The policy readers ignore
+retired models and their chat and routine efforts. They never add a model.
+If Muse Ember was the default, the agent refuses to run until an owner or
+admin saves a valid default in **Settings → AI models**. If it was the only
+model, the admin must explicitly allow a replacement. No database migration
+is needed.
+
+1. Before rollout, have an admin uncheck Muse Ember and save the policy
+   with an approved default. If no replacement is approved, leave the
+   agent disabled after rollout. Review agents and routines that used it.
+2. Remove `agents/openrouter` from private overlays and any manual
+   `OPENROUTER_API_KEY` or `OPENROUTER_API_BASE_URL` settings. Roll out the
+   updated web app, workspace-auth, harness and DSS together.
+3. Verify neither workload references `workspace-openrouter`. Remove the
+   old `workspace-agents-openrouter-egress` policy if it was not pruned,
+   delete the unused Secret and revoke the key at OpenRouter.
 
 ## Routes and network
 

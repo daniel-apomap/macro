@@ -11,6 +11,7 @@ const migrations = new URL(
 const large = 'mistral/mistral-large-4-0';
 const deepseek = 'mistral/deepseek-v4-1-flash-1017';
 const glm = 'mistral/zai-glm-5-3-flash';
+const retired = 'openrouter/muse-ember-1.1-free';
 
 async function put(
   client,
@@ -137,10 +138,11 @@ test('model writes need the exact origin, catalog ids and an allowed default', a
 
 test('stored models the catalog no longer lists are not reported', async (t) => {
   const { db, owner, member } = await workspaceTeam(t);
+  assert.equal((await put(owner, [retired], retired)).status, 400);
   await db.query(
     `INSERT INTO workspace_ai.model_policy (allowed_models, default_model, updated_by)
      VALUES ($1, 'mistral/retired-model', $2)`,
-    [[glm, 'mistral/retired-model', large], owner.subject],
+    [[glm, retired, 'mistral/retired-model', large], owner.subject],
   );
   assert.deepEqual(await (await member.request(path)).json(), {
     allowed: [large, glm],

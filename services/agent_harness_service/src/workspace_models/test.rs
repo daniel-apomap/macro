@@ -111,26 +111,27 @@ async fn routine_turns_take_the_routine_effort_before_the_default_effort(db: PgP
 
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn models_the_catalog_dropped_are_not_offered(db: PgPool) {
-    choose(&db, &["mistral/retired-model", GLM], GLM).await;
+    let retired = "openrouter/muse-ember-1.1-free";
+    choose(&db, &["mistral/retired-model", retired, GLM], GLM).await;
     let access = PgWorkspaceModels::new(db.clone())
         .access(&owner())
         .await
         .unwrap();
-    assert!(access.allows(GLM));
-    assert!(!access.allows("mistral/retired-model"));
-
-    // A dropped default leaves nothing to start on.
-    choose(
-        &db,
-        &["mistral/retired-model", GLM],
-        "mistral/retired-model",
-    )
-    .await;
-    let access = PgWorkspaceModels::new(db).access(&owner()).await;
-    assert!(
-        matches!(access, Err(ModelAccessError::NotConfigured)),
-        "{access:?}"
+    assert_eq!(
+        access.models(&[LARGE, FLASH, GLM, retired, "mistral/retired-model"]),
+        [GLM]
     );
+    assert_eq!(access.default_model(retired), GLM);
+
+    // Neither another allowed model nor a tier replaces a dropped default.
+    for allowed in [&[retired, GLM][..], &[retired][..]] {
+        choose(&db, allowed, retired).await;
+        let access = PgWorkspaceModels::new(db.clone()).access(&owner()).await;
+        assert!(
+            matches!(access, Err(ModelAccessError::NotConfigured)),
+            "{access:?}"
+        );
+    }
 }
 
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]

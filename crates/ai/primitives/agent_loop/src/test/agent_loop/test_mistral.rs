@@ -108,6 +108,28 @@ fn router(transport: &ScriptedMistral) -> ModelRouter<ScriptedMistral> {
     ModelRouter::strict_for_test(strict).with_mistral_client(client)
 }
 
+#[test]
+fn strict_routing_refuses_retired_ids_even_with_a_registered_client() {
+    let transport = ScriptedMistral::default();
+    let client = openai::CompletionsClient::builder()
+        .api_key("test")
+        .http_client(transport.clone())
+        .build()
+        .unwrap();
+    let router = router(&transport).with_openai_client("openrouter", client);
+
+    for id in [
+        "openrouter/muse-ember-1.1-free",
+        "openrouter/meta/muse-ember-1.1:free",
+    ] {
+        assert!(matches!(
+            router.route_or_default(id),
+            Err(crate::AgentError::UnknownModel(model)) if model == id
+        ));
+        assert!(ReasoningEffort::supported(id).is_empty());
+    }
+}
+
 fn sse(model: &str, deltas: &[Value], finish: &str) -> String {
     let mut events: Vec<String> = deltas
         .iter()
