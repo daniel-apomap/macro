@@ -47,6 +47,7 @@ SERVICES = {
     "workspace-drive-preview": ("127.0.0.14", 8090),
     "workspace-email": ("127.0.0.15", 8080),
     "workspace-calendar": ("127.0.0.16", 8080),
+    "workspace-ai-editing": ("127.0.0.17", 8080),
 }
 PUBLIC = "/calendar/scheduling/public"
 

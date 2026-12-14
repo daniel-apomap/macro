@@ -47,6 +47,7 @@ SERVICES = {
     "workspace-email": ("127.0.0.15", 8080),
     # Present when the overlay also includes calendar.
     "workspace-calendar": ("127.0.0.16", 8080),
+    "workspace-ai-editing": ("127.0.0.17", 8080),
 }
 
 
