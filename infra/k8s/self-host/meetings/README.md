@@ -45,10 +45,14 @@ does not trust node-to-node traffic, enable CNI transport encryption.
 ## Guest access
 
 A standalone link admits **anyone who has it**, a guest can start its call,
-and links do not expire. [Operator offboarding](../README.md#members)
-cancels the employee's standalone links and disconnects their current
-participant, not other guests. It cannot invalidate an already issued RTC
-token. Revoking a link in **Manage call links** stops future admission
+and links do not expire. [Offboarding](../README.md#members) cancels the
+employee's standalone links. Only the isolated operator job can disconnect
+the employee's current participant, not other guests. On self-hosted LiveKit,
+[removal does not revoke issued tokens](https://docs.livekit.io/frontends/reference/tokens-grants/#self-hosted).
+The [call client](../../../../crates/comms/call/outbound/src/livekit_rtc_client.rs)
+issues six-hour join tokens. A holder can rejoin with a valid token. LiveKit
+can refresh tokens for connected clients, so six hours is not a disconnect
+deadline. Revoking a link in **Manage call links** stops future admission
 only. Guests get audio, video, screen sharing and the call's chat, nothing
 else. Only these DSS routes are public
 ([`storage/meeting-calls.conf`](storage/meeting-calls.conf)); the gateway

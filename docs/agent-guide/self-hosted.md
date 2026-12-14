@@ -25,11 +25,12 @@ On the desktop rail, owners and admins can open **Employees** for the same
 roster as **Settings → Team → Members**. Choose **Create employee** to set up
 a new workspace login and team membership for a verified work address. CRM
 access is off for new ordinary employees unless selected. The optional
-provider section verifies and saves credentials for an existing Zoho EU or
-mailbox.org mailbox and writable calendar. Use **Mail and calendar** on the
-employee's row to replace them. Creating the provider mailbox itself and
-synchronizing provider contents into the upstream Mail and Calendar screens
-are separate; the creation form does neither.
+provider section verifies and saves credentials for an existing Zoho EU
+mailbox and writable calendar. You can also choose **Set up later**.
+Open **Mail and calendar** on the employee's row to see a saved connection,
+including an older mailbox.org connection. To replace it, select **Zoho
+Mail (EU)** and enter the new app password. This changes the connection;
+it does not create a mailbox or copy data between providers.
 Personal Email and Calendar connection settings refer employees to their
 administrator. Hosted Google and Outlook consent flows do not run on this build.
 
@@ -48,7 +49,16 @@ emailed one-time code. If that email fails, the employee still exists and a
 warning offers **Resend invitation**; the same action is in the member's ⋯
 menu, at most once a minute per employee. Use the member's menu or
 **Settings → CRM** to change CRM access later. Owners and admins always have
-access. Removing a member is not workspace offboarding.
+access.
+
+For a departing employee, use **Offboard employee** in their row menu and
+confirm the address. Owners can offboard members and admins. Admins can
+offboard ordinary members only. **Remove** alone leaves the login intact.
+Offboarding blocks sign-in, removes the membership, revokes sessions and
+personal API keys, cancels standalone meeting links and disconnects managed
+mail and calendar. Files and messages stay. Revoke external provider access
+separately. Ask the operator to check any pending cleanup or live call.
+Disconnecting a participant does not revoke an issued meeting token.
 
 Members sign in with [email codes](login.md); there is no external sign-in.
 [Calls and meeting links](calls.md) run in DSS; guests can join standalone
@@ -167,6 +177,13 @@ create menu, Chat sections, Resizable Chat sections and Chat threads tab.
 The Tasks Features, CRM merge and CRM email policy profiles add their own
 switches when installed. Task Source, channel tags, Office and design
 editors, in-app tours and time tracking stay out.
+
+**Merge CRM records** controls duplicate companies and standalone contacts
+together. With the [CRM merge component](../../infra/k8s/self-host/storage-api/data-workflows/crm-merge/README.md)
+installed and the switch on, a team admin or owner with CRM access can
+select duplicates in **People** and choose **Merge**, or long-press one
+person on a phone and choose **Merge with…**. Review the survivor and any
+sharing changes before confirming. Turning the switch off does not undo a merge.
 
 ## AI models
 

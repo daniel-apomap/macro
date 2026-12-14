@@ -125,16 +125,21 @@ changes to the relay's first-boot data: after replacing a worker, render
 `/etc/nftables.conf` from `relay-init.sh.tftpl` with the new addresses,
 check it with `nft -c -f`, install it and restart `nftables` over SSH.
 
-Video recording is off. The record button starts transcription only: audio
-goes to Mistral for the transcript and summary, and no audio or video is
-stored. To turn MP4 recording back on, give Egress its own 4 vCPU node group
-(the removed `macro-pilot-recording` group was tainted `dedicated=call-recording`
-for it), add the
-`upcloud-workspace/pilot/recording` component back to `pilot-release-overlay`,
-and run the [recording checks](../../self-host/meetings/recording/README.md).
-`enable_call_recording_storage=true` keeps the private recording bucket and its
-write-only identity; patch the `.invalid` hostname and relay `/32` in
-`pilot-call-processing-relay`, and apply
+The [direct media component](direct-media/processing-relay.yaml) owns
+`pilot-call-processing-relay`. Patch its destination to `media-address/32`
+even for transcription alone. Signaling can succeed on port 7880 while the
+worker cannot receive audio on the advertised TCP 443 or UDP 3478.
+
+For German calls, set `CALL_TRANSCRIPTION_LANGUAGE=de` on the `transcriber`
+container in the release overlay with the [Voxtral 3 worker](../../self-host/meetings/transcription/README.md).
+Changing the web interface language does not configure speech recognition.
+
+Voice recording uses the existing workers, not a dedicated video node.
+Keep `enable_call_recording_storage=true` for private storage. Deploy the
+audio-only DSS before enabling the recorder. Add `upcloud-workspace/pilot/recording` after
+`self-host/meetings/storage` in `pilot-release-overlay` and run the
+[recording checks](../../self-host/meetings/recording/README.md). Patch
+the `.invalid` object hostname in `pilot-call-recording-object-egress` and apply
 [`recording/lifecycle.json`](recording/lifecycle.json) (30-day expiry of
 `calls/`) to that bucket only.
 

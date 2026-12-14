@@ -18,25 +18,26 @@ components with the candidate before rolling forward.
   external mailbox is a separate provider integration.
 - **Contacts and drafts:** the candidate embeds the upstream `email_contacts`
   and outbox consumers in the mail workers and connects the draft writer
-  through `agents/mail`. Qualify historical coverage and retries before rollout.
-- **Global and agent mail search:** qualify the bounded PostgreSQL windows
-  with real mail. Single-page tools miss older hits. Keep `email_search_event`
+  through `agents/mail`. Do not replay old mail until deleted contacts can
+  be distinguished from absent contacts and disconnected links are fenced.
+- **Global and agent mail search:** qualify the mailbox-scoped text indexes
+  and chronological fallback. Single-page tools can still miss common terms.
+  Keep `email_search_event`
   intact until the replacement and backlog handling are qualified.
 - **CRM:** qualify correspondence history after opt-in and withdrawal, and
   [isolated homepage enrichment](../../self-host/mail/crm-enrichment/README.md).
   Do not grant the mail workers general internet access.
-- **Sending aliases:** agree on a verification source and enforce approved
-  identities at inbox selection, draft creation and delivery.
 - **Calendar:** the [calendar component](../../self-host/calendar/README.md)
   runs upstream `calendar_service` with a CalDAV provider (two-way sync,
   invitations, booking pages, team availability; queues on `pg_queue`, a
   cluster-held credential key). [`calendar/`](calendar/) wires it into the
   pilot; it needs the mail component first. Out-of-office stays unsupported
   on CalDAV.
-- **Employee administration:** identify the directory source and the scope
-  of team management. The candidate adds operator job network access and
-  independent mail cleanup. Verify the actual operator grants and a live
-  call disconnect before rollout. Team removal is not offboarding.
+- **Employee administration:** use the built-in company roster. Verify the
+  [offboarding job](../../self-host/auth/offboard/) grants, retry after a
+  partial failure and a live call disconnect. Team removal is not offboarding.
+
+External directory sync and additional sending aliases are out of scope.
 
 ## Operator acceptance reference
 
@@ -52,7 +53,7 @@ a request to repeat a full browser walkthrough for each release.
   private messages or events or change their provider credentials. Replacing
   credentials must not let an old sync process continue publishing changes.
 
-Calendar, per provider (`zoho-eu`, `mailbox-org`) with two test employees:
+Calendar, with two Zoho EU test employees:
 
 1. Create an event at the provider; it appears in Macro within one poll
    interval. Edit and delete it at the provider; Macro follows.
@@ -101,10 +102,11 @@ Calendar, per provider (`zoho-eu`, `mailbox-org`) with two test employees:
 ## Known product gaps
 
 - **Drive and media:** [Office files](../../self-host/storage-api/drive-files/)
-  are preview-only and need a parser worker the pilot does not run; no OCR,
+  are preview-only and need the private conversion worker; no OCR,
   PDF annotation writes or citation extraction.
   [Static attachments](../../self-host/static-files/README.md#gaps) have a
-  25 MiB limit and no resized variants, scanning or abandoned-upload cleanup.
+  25 MiB limit and no resized variants or scanning. Apply the cleanup
+  migrations and grants before rolling out the reservation sweeper.
   Folder copying and permanent deletion are not available.
 - **Document portability:** no importer for hosted editor rooms; Markdown
   export leaves out attachments, comments and edit history.
@@ -112,7 +114,8 @@ Calendar, per provider (`zoho-eu`, `mailbox-org`) with two test employees:
   does not cover call transcripts, chat message bodies, CRM contacts or
   pipelines, recursive folders, or unified results for initiatives, forms and
   databases. Older binary uploads without version receipts are name-only.
-- **CRM and workspace switches:** company merge only, no contact merge. The
+- **CRM and workspace switches:** qualify standalone contact merges with the
+  same admin permissions and consent checks as company merges. The
   optional [worker profile](../../self-host/storage-api/data-workflows/crm-email-workers/README.md)
   adds policy authoring. The basic profile only allows inspection and withdrawal. Several
   [upstream feature switches](../../../../docs/agent-guide/self-hosted.md#workspace-feature-flags)
@@ -122,11 +125,11 @@ Calendar, per provider (`zoho-eu`, `mailbox-org`) with two test employees:
   worker delivery, the web build flags and the existing embedding corpus
   before rollout. Web page fetching and prompt image attachments remain
   separate from Mistral web search (`MISTRAL_WEB_SEARCH`).
-  [In-app notifications](../../self-host/notifications/README.md) have no mail
-  digests, mobile push or replay after a missed live update.
+  [Notification digests](../../self-host/notifications/README.md#optional-daily-digest)
+  require explicit opt-in and a schedule. No mobile push or missed-event replay.
 - **Identity and calls:** no directory sync, domain auto-join,
   additional team creation or team deletion. The operator bootstraps the first
-  login and offboards employees. Candidate offboarding cancels standalone
+  login and handles interrupted cleanup. Candidate offboarding cancels standalone
   links and removes the current participant, but cannot revoke an already
   issued RTC token. One media server, capped at 32 per room.
 

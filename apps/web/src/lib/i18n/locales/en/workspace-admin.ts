@@ -3,6 +3,14 @@ export default {
     'Create a key under API Keys and put it in place of YOUR_API_KEY. The client acts as you, with your access, until you delete the key.',
   employees: 'Employees',
   createEmployee: 'Create employee',
+  offboard: 'Offboard employee',
+  offboardDescription:
+    'Block workspace sign-in for {{email}} and remove them from the team? This revokes sessions, personal API keys and standalone meeting links, and disconnects mail and calendar. Files and messages stay. Live calls may continue and issued meeting tokens can still work. Only an operator can restore access.',
+  offboardDone: 'Workspace access blocked for {{email}}.',
+  offboardPending:
+    'Workspace access blocked for {{email}}. Ask the operator to verify remaining cleanup, including live calls.',
+  offboardFailed:
+    'Could not confirm offboarding. Check the roster and ask the operator to verify access.',
   employeeFirstName: 'First name',
   employeeEmailHint: 'Their login codes are sent to this address.',
   employeeLastName: 'Last name',
@@ -124,9 +132,9 @@ export default {
   tagTeamSharingLabel: 'Team tag sharing',
   tagTeamSharingDescription:
     'Move a personal tag into the team set or merge it into an existing team tag.',
-  crmMergeLabel: 'CRM company merge',
+  crmMergeLabel: 'Merge CRM records',
   crmMergeDescription:
-    'Allow CRM admins and owners to merge duplicate companies.',
+    'Allow team admins and owners with CRM access to merge duplicate companies or contacts.',
   modelsDescription:
     'Choose which models employees can use with the AI agent, and which one new chats start with.',
   modelsLoading: 'Loading AI models…',
@@ -134,7 +142,7 @@ export default {
   modelsLoadFailedDescription: 'The current choice stays in effect.',
   modelsNoPolicy: "Employees can't use the AI agent yet",
   modelsNoPolicyDescription:
-    'Enable at least one model below and save to turn it on.',
+    'Select at least one model and save a default to enable the AI agent.',
   modelTokenContext: '{{size}}-token context',
   modelImageContext: 'Reads images · {{size}}-token context',
   modelAllowed: 'Employees can use',
@@ -180,8 +188,6 @@ export default {
   deepSeekFlashDescription:
     'Fast and inexpensive; answers without a reasoning step. Good for everyday questions.',
   glmFlashDescription: 'Fast model that reasons briefly before it answers.',
-  museEmberDescription:
-    "Meta's model through OpenRouter's free tier. Reasons before it answers; shares the key's free daily request limit.",
   calendarStatusSyncing: 'Calendar is syncing…',
   calendarStatusReady: 'Calendar synced',
   calendarStatusReadyAt: 'Calendar synced {{time}}',

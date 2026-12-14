@@ -3,6 +3,14 @@ export default {
     'Legen Sie unter „API-Schlüssel“ einen Schlüssel an und setzen Sie ihn statt YOUR_API_KEY ein. Der Client handelt in Ihrem Namen und mit Ihren Rechten, bis Sie den Schlüssel löschen.',
   employees: 'Mitarbeitende',
   createEmployee: 'Mitarbeitende anlegen',
+  offboard: 'Arbeitsbereichszugriff sperren',
+  offboardDescription:
+    'Anmeldung für {{email}} im Arbeitsbereich sperren und die Person aus dem Team entfernen? Sitzungen werden beendet, persönliche API-Schlüssel und eigene Besprechungslinks widerrufen, Postfach und Kalender getrennt. Dateien und Nachrichten bleiben erhalten. Laufende Anrufe können fortgesetzt werden und bereits ausgestellte Zugangstoken gültig bleiben. Nur der Betreiber kann den Zugriff wiederherstellen.',
+  offboardDone: 'Zugriff auf den Arbeitsbereich für {{email}} gesperrt.',
+  offboardPending:
+    'Zugriff für {{email}} gesperrt. Bitten Sie den Betreiber, die ausstehenden Schritte einschließlich laufender Anrufe zu prüfen.',
+  offboardFailed:
+    'Die Sperrung konnte nicht bestätigt werden. Prüfen Sie die Mitgliederliste und lassen Sie den Zugriff vom Betreiber prüfen.',
   employeeFirstName: 'Vorname',
   employeeEmailHint: 'Die Anmeldecodes werden an diese Adresse gesendet.',
   employeeLastName: 'Nachname',
@@ -139,9 +147,9 @@ export default {
   tagTeamSharingLabel: 'Tags im Team teilen',
   tagTeamSharingDescription:
     'Ein persönliches Tag zu den Team-Tags verschieben oder mit einem vorhandenen Team-Tag zusammenführen.',
-  crmMergeLabel: 'Unternehmen im CRM zusammenführen',
+  crmMergeLabel: 'CRM-Einträge zusammenführen',
   crmMergeDescription:
-    'CRM-Admins und -Inhabern erlauben, doppelte Unternehmenseinträge zusammenzuführen.',
+    'Team-Admins und -Inhabern mit CRM-Zugriff erlauben, doppelte Unternehmens- oder Kontakteinträge zusammenzuführen.',
   modelsDescription:
     'Legen Sie fest, welche Modelle Beschäftigte mit dem KI-Agenten verwenden können und welches Modell für neue Chats voreingestellt ist.',
   modelsLoading: 'KI-Modelle werden geladen …',
@@ -150,7 +158,7 @@ export default {
   modelsLoadFailedDescription: 'Die aktuelle Auswahl bleibt gültig.',
   modelsNoPolicy: 'Beschäftigte können den KI-Agenten noch nicht verwenden',
   modelsNoPolicyDescription:
-    'Aktivieren Sie unten mindestens ein Modell und speichern Sie, um den KI-Agenten freizuschalten.',
+    'Wählen Sie mindestens ein Modell aus und speichern Sie ein Standardmodell, um den KI-Agenten freizuschalten.',
   modelTokenContext: 'Kontext: {{size}} Tokens',
   modelImageContext: 'Kann Bilder verarbeiten · Kontext: {{size}} Tokens',
   modelAllowed: 'Für Beschäftigte freigeben',
@@ -205,8 +213,6 @@ export default {
     'Schnell und kostengünstig. Es antwortet ohne vorherigen Analyseschritt und eignet sich für alltägliche Fragen.',
   glmFlashDescription:
     'Ein schnelles Modell, das die Anfrage vor der Antwort kurz analysiert.',
-  museEmberDescription:
-    'Metas Modell über die kostenlose Stufe von OpenRouter. Denkt vor der Antwort nach; teilt sich das kostenlose Tageslimit des Schlüssels.',
   calendarStatusSyncing: 'Kalender wird synchronisiert…',
   calendarStatusReady: 'Kalender synchronisiert',
   calendarStatusReadyAt: 'Kalender synchronisiert am {{time}}',
