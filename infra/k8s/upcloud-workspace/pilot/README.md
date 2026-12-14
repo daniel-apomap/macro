@@ -131,9 +131,10 @@ even for transcription alone. Signaling can succeed on port 7880 while the
 worker cannot receive audio on the advertised TCP 443 or UDP 3478. See the
 [call processing incident](call-processing-incident.md) for the regression check.
 
-For German calls, set `CALL_TRANSCRIPTION_LANGUAGE=de` on the `transcriber`
-container in the release overlay with the [Voxtral 3 worker](../../self-host/meetings/transcription/README.md).
-Changing the web interface language does not configure speech recognition.
+The [Voxtral Small Transcribe 3 worker](../../self-host/meetings/transcription/README.md)
+detects the spoken language by default. For German-only installations, set
+`CALL_TRANSCRIPTION_LANGUAGE=de` on `post-call`, not `transcriber`. Changing
+the interface language does not configure speech recognition.
 
 Voice recording uses the existing workers, not a dedicated video node.
 Keep `enable_call_recording_storage=true` for private storage. Deploy the

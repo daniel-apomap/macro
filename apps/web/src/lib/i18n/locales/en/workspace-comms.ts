@@ -90,11 +90,11 @@ export default {
   startRecording: 'Start audio recording',
   startCaptureTitle: 'Start audio recording?',
   startCaptureBody:
-    'Everyone sees when audio is recorded. Cameras and screen shares are not recorded. Audio is sent to the transcription provider. Members with access can open the audio recording, transcript and summary.',
+    'Everyone sees when audio is recorded. Cameras and screen shares are not recorded. After the call, microphone audio is sent to the transcription provider. Members with access can open the recording, transcript and summary.',
   startCaptureBodyRecordingOnly:
     'Everyone sees when audio is recorded. Cameras and screen shares are not recorded. Members with access can play the audio in your workspace.',
   startCaptureBodyTranscriptionOnly:
-    'Everyone in the call sees the transcription status. Audio is sent to the transcription provider. No audio or video is stored. Members with access can open the transcript and summary in your workspace.',
+    'Everyone sees when audio is collected. Microphone audio is kept temporarily and sent to the transcription provider after the call. Members with access can open the transcript and summary, but no recording is saved for playback.',
   startCaptureFailed: 'Recording couldn’t be started. Try again.',
   startTranscription: 'Start transcription',
   startTranscriptionTitle: 'Start transcription?',
@@ -102,11 +102,11 @@ export default {
   stopTranscription: 'Stop transcription',
   stopTranscriptionTitle: 'Stop transcription?',
   stopTranscriptionBody:
-    'Transcription will stop for everyone until you resume. Any transcript created so far is kept.',
+    'Audio collection stops for everyone until you resume. Audio collected so far will be transcribed after the call.',
   stopTranscriptionFailed: 'Transcription couldn’t be stopped. Try again.',
   resumeTranscription: 'Resume transcription',
   startingTranscription: 'Starting transcription…',
-  transcribing: 'Transcribing',
+  transcribing: 'Capturing audio for transcription',
   transcriptionStopped: 'Transcription stopped',
   transcriptionUnknown: 'Transcription unconfirmed',
   startingRecording: 'Starting recording…',
@@ -114,7 +114,7 @@ export default {
   captureAction: '{{status}}, {{action}}',
   captureUnavailable: 'This call can’t be recorded or transcribed.',
   transcriptionNotice:
-    'Transcription is off until someone in the call starts it. Everyone sees when it’s on. No audio or video is stored.',
+    'Transcription is off until someone starts it. Everyone sees when microphone audio is collected for transcription after the call.',
   captureNotice:
     'Audio recording is off until someone starts it. Everyone sees when it’s on. Video and screen shares are not recorded.',
 };

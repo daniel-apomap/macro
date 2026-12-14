@@ -24,11 +24,10 @@ storing transcripts is `crates/comms/call`. Check: `python -m unittest` here, af
 - The workflows are generated: change `deploy_transcription_agent.rs` in
   `xtask_workflows` (`LK_VERSION`, `LK_SHA256`), then `cargo x workflows`.
 
-`transcriber.py` runs an STT-only LiveKit agent and posts finalized segments
-to the private DSS call API. Keep the existing hosted AssemblyAI path as the
-default. `CALL_TRANSCRIPTION_PROVIDER=mistral` uses `mistral_speech.py`, a
-direct Voxtral plugin, with the LiveKit worker's local Silero model and no
-session recording or voice embeddings. Never fall back to hosted inference.
+Keep hosted AssemblyAI as the default. `CALL_TRANSCRIPTION_PROVIDER=mistral`
+captures authorized mics locally (`microphones.py`). Only `mistral_speech.py`
+may send closed files after DSS confirms archival. No realtime fallback,
+voice embeddings or provider-visible participant IDs. Drain before rollout.
 
 Use the [self-hosted transcription component](../../infra/k8s/self-host/meetings/transcription/README.md)
 for the lean worker image, secret injection and network policy. Run

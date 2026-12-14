@@ -45,6 +45,7 @@ warnings.filterwarnings(
 if TYPE_CHECKING:
     from resemblyzer import VoiceEncoder
 
+import microphones
 import mistral_speech
 
 load_dotenv()
@@ -167,24 +168,15 @@ class Transcriber(Agent):
         channel_id: str,
         http_client: httpx.AsyncClient,
         voice_encoder: VoiceEncoder | None = None,
-        speech_recognizer: stt_pkg.STT | None = None,
     ):
-        if speech_recognizer is None:
-            if TRANSCRIPTION_PROVIDER == "mistral":
-                raise ValueError("Mistral call transcription needs a direct speech recognizer")
-            # Do not constrain the language: the hosted model follows speakers
-            # who switch languages mid-call.
-            speech_recognizer = inference.STT(
-                "assemblyai/assemblyai-stt-3-7-realtime-agent",
-                extra_kwargs={
-                    # ms of silence before the model must end a turn, even
-                    # without terminal punctuation. Through LiveKit this
-                    # model's default is shorter than AssemblyAI's API
-                    # default of 1000, so short pauses end turns and split
-                    # hesitant speakers mid-sentence.
-                    "max_turn_silence": 1000,
-                },
-            )
+        if TRANSCRIPTION_PROVIDER != "assemblyai":
+            raise ValueError("Live speech recognition is disabled for private calls")
+        # Leave language detection to the hosted model. A full second of
+        # silence avoids splitting hesitant speakers mid-sentence.
+        speech_recognizer = inference.STT(
+            "assemblyai/assemblyai-stt-3-7-realtime-agent",
+            extra_kwargs={"max_turn_silence": 1000},
+        )
         super().__init__(
             instructions="Transcribe user speech.",
             stt=speech_recognizer,
@@ -193,7 +185,6 @@ class Transcriber(Agent):
         self.channel_id = channel_id
         self.http_client = http_client
         self.voice_encoder = voice_encoder
-        self._direct_stt = speech_recognizer if TRANSCRIPTION_PROVIDER == "mistral" else None
         # Rolling buffer of recent audio frames keyed off this participant's
         # stream. Used to compute a speaker-embedding on turn completion.
         # `_audio_sample_rate` and `_audio_num_channels` are captured from
@@ -245,8 +236,6 @@ class Transcriber(Agent):
 
     async def on_exit(self) -> None:
         self.session.off("user_state_changed", self._on_user_state_changed)
-        if self._direct_stt is not None:
-            await self._direct_stt.aclose()
 
     def _on_user_state_changed(self, ev: UserStateChangedEvent) -> None:
         # For "speaking", created_at is VAD's speech start, back-dated by
@@ -559,7 +548,6 @@ class MultiUserTranscriber:
         self._sessions: dict[str, AgentSession] = {}
         self._starting: set[str] = set()
         self._tasks: set[asyncio.Task] = set()
-        self.failed = False
 
     def start(self):
         self.ctx.room.on("participant_connected", self.on_participant_connected)
@@ -592,9 +580,6 @@ class MultiUserTranscriber:
                     self._schedule_close(session)
             except Exception:
                 logger.error("failed to start transcription session")
-                if TRANSCRIPTION_PROVIDER == "mistral":
-                    self.failed = True
-                    self.ctx.shutdown(reason="transcription session failed")
             finally:
                 self._starting.discard(identity)
                 self._tasks.discard(t)
@@ -616,18 +601,7 @@ class MultiUserTranscriber:
 
     async def _start_session(self, participant: rtc.RemoteParticipant) -> AgentSession:
         vad = self.ctx.proc.userdata["vad"]
-        speech_recognizer = None
-        if TRANSCRIPTION_PROVIDER == "mistral":
-            speech_recognizer = mistral_speech.create_stt(vad)
-            session = AgentSession(turn_handling={"turn_detection": "stt"})
-
-            @session.on("error")
-            def on_error(event):
-                if not event.error.recoverable:
-                    self.failed = True
-                    self.ctx.shutdown(reason="transcription unavailable")
-        else:
-            session = AgentSession(vad=vad)
+        session = AgentSession(vad=vad)
 
         await session.start(
             agent=Transcriber(
@@ -635,7 +609,6 @@ class MultiUserTranscriber:
                 channel_id=self.ctx.room.name,
                 http_client=self.http_client,
                 voice_encoder=self.ctx.proc.userdata.get("voice_encoder"),
-                speech_recognizer=speech_recognizer,
             ),
             room=self.ctx.room,
             room_options=room_io.RoomOptions(
@@ -645,82 +618,48 @@ class MultiUserTranscriber:
                 audio_output=False,
                 participant_identity=participant.identity,
             ),
-            record=TRANSCRIPTION_PROVIDER == "assemblyai" and not self._sessions,
+            record=not self._sessions,
         )
         return session
 
     async def _close_session(self, session: AgentSession):
-        if TRANSCRIPTION_PROVIDER == "assemblyai":
-            await session.drain()
+        await session.drain()
         await session.aclose()
 
 
-async def report_capture(http_client: httpx.AsyncClient, room: str, status: str) -> bool:
-    try:
-        response = await http_client.post(
-            f"{MACRO_API_URL}/call/{room}/transcript/status",
-            json=status,
-            headers={"x-macro-internal-call": INTERNAL_CALL_SECRET},
-        )
-        return response.status_code == 204
-    except httpx.HTTPError:
-        logger.warning("could not report private transcription status")
-        return False
-
-
 async def entrypoint(ctx: JobContext):
+    if TRANSCRIPTION_PROVIDER == "mistral":
+        return await microphones.capture(ctx)
+
     http_client = httpx.AsyncClient()
     transcriber = MultiUserTranscriber(ctx, http_client)
-    private = TRANSCRIPTION_PROVIDER == "mistral"
-    started = False
 
     async def shutdown():
         try:
-            if started:
-                await transcriber.aclose()
-                if private:
-                    await report_capture(
-                        http_client, ctx.room.name, "failed" if transcriber.failed else "finished"
-                    )
+            await transcriber.aclose()
         finally:
             await http_client.aclose()
 
     ctx.add_shutdown_callback(shutdown)
-    if private and not await report_capture(http_client, ctx.job.room.name, "ready"):
-        logger.warning("transcription refused without an unclaimed organizer opt-in")
-        ctx.shutdown(reason="transcription not authorized")
-        return
-
-    if not private:
-        transcriber.start()
-        started = True
-    try:
-        await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
-    except Exception:
-        if private:
-            await report_capture(http_client, ctx.job.room.name, "failed")
-        raise
-
-    if private:
-        transcriber.start()
-        started = True
+    transcriber.start()
+    await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
     for participant in ctx.room.remote_participants.values():
         transcriber.on_participant_connected(participant)
 
 
 def prewarm(proc: JobProcess):
-    proc.userdata["vad"] = silero.VAD.load()
     # Load the Resemblyzer encoder once per worker process so per-turn
     # embedding doesn't pay the model-load cost on the hot path.
     if TRANSCRIPTION_PROVIDER == "assemblyai":
         from resemblyzer import VoiceEncoder
 
+        proc.userdata["vad"] = silero.VAD.load()
         proc.userdata["voice_encoder"] = VoiceEncoder()
 
 
 if __name__ == "__main__":
     if TRANSCRIPTION_PROVIDER == "mistral":
-        mistral_speech.check_environment()
+        mistral_speech.check_environment(capture=True)
 
     cli.run_app(
         WorkerOptions(

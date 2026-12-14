@@ -10,7 +10,10 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
-      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      volumes:
+        - name: microphone-files
+          emptyDir: {sizeLimit: 2Gi}
       containers:
         - name: transcriber
           image: registry.invalid/workspace-call-transcriber:candidate
@@ -24,10 +27,27 @@ spec:
               valueFrom: {secretKeyRef: {name: workspace-livekit-auth, key: api-secret}}
             - name: INTERNAL_CALL_SECRET
               valueFrom: {secretKeyRef: {name: workspace-call-transcription, key: internal-call-secret}}
-            - name: MISTRAL_API_KEY
-              valueFrom: {secretKeyRef: {name: workspace-call-transcription, key: mistral-api-key}}
+            - {name: CALL_AUDIO_SPOOL, value: /audio}
+          volumeMounts: [{name: microphone-files, mountPath: /audio}]
           readinessProbe: {httpGet: {path: /, port: 8081}}
           resources:
-            requests: {cpu: 250m, memory: 512Mi}
-            limits: {cpu: "2", memory: 2Gi}
+            requests: {cpu: 200m, memory: 384Mi, ephemeral-storage: 256Mi}
+            limits: {cpu: "2", memory: 2Gi, ephemeral-storage: 2304Mi}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+        # A LiveKit job exits at disconnect. Keep file delivery outside its
+        # shutdown timeout, and the Mistral key out of the microphone process.
+        - name: post-call
+          image: registry.invalid/workspace-call-transcriber:candidate
+          command: ["python", "mistral_speech.py"]
+          env:
+            - {name: CALL_AUDIO_SPOOL, value: /audio}
+            - {name: MACRO_API_URL, value: "http://workspace-storage:8080"}
+            - name: INTERNAL_CALL_SECRET
+              valueFrom: {secretKeyRef: {name: workspace-call-transcription, key: internal-call-secret}}
+            - name: MISTRAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-call-transcription, key: mistral-api-key}}
+          volumeMounts: [{name: microphone-files, mountPath: /audio}]
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 384Mi, ephemeral-storage: 128Mi}
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}

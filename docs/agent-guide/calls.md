@@ -11,8 +11,10 @@ require sign-in and current membership for the roster and join. The base
 profile does not record, transcribe or summarize calls. If the installation
 makes recording or transcription available, the verified, connected initiator
 or a current workspace owner or admin in the call can start it from the control
-bar. With transcription alone, **Start transcription** explains that audio goes
-to the transcription provider and no audio or video is stored. Joining does not
+bar. With transcription alone, **Start transcription** explains that microphone
+audio is held temporarily, sent after hangup, and not saved for playback.
+The transcript and then the summary appear after the call. Summaries follow
+the main language of the transcript, not the interface language. Joining does not
 start either feature. The waiting room, control bar and phone chip distinguish
 a pending or unconfirmed start from **Transcribing** or **Recording**. Everyone,
 including guests, sees the status. Authorized participants can confirm a stop
@@ -22,6 +24,10 @@ is enabled, an authorized member plays or downloads it on the workspace
 origin. The meeting link alone cannot open a saved recording. Transcripts
 and summaries are kept. The call and chat remain. Calendar
 scheduling is off in this profile.
+
+The browser requests up to 1080p at 30 fps (3 Mbps) and 96 kbps for audio.
+Device capabilities and connection quality can lower the actual resolution
+or bitrate. Camera video is not included in private recordings.
 
 Blur and uploaded backgrounds run in the browser. The self-hosted web bundle
 serves both the MediaPipe runtime and its model from the workspace origin; no

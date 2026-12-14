@@ -97,11 +97,11 @@ export default {
   startRecording: 'Tonaufnahme starten',
   startCaptureTitle: 'Tonaufnahme starten?',
   startCaptureBody:
-    'Alle sehen, wenn der Ton aufgenommen wird. Kamerabilder und Bildschirmfreigaben werden nicht aufgezeichnet. Der Ton wird an den Transkriptionsdienst gesendet. Mitglieder mit Zugriff können die Tonaufnahme, das Transkript und die Zusammenfassung öffnen.',
+    'Alle sehen, wenn der Ton aufgenommen wird. Kamerabilder und Bildschirmfreigaben werden nicht aufgezeichnet. Nach dem Anruf wird der Mikrofonton an den Transkriptionsdienst gesendet. Mitglieder mit Zugriff können die Aufnahme, das Transkript und die Zusammenfassung öffnen.',
   startCaptureBodyRecordingOnly:
     'Alle sehen, wenn der Ton aufgenommen wird. Kamerabilder und Bildschirmfreigaben werden nicht aufgezeichnet. Mitglieder mit Zugriff können die Tonaufnahme im Arbeitsbereich abspielen.',
   startCaptureBodyTranscriptionOnly:
-    'Alle im Anruf sehen den Status der Transkription. Der Ton wird an den Transkriptionsdienst gesendet. Ton und Video werden nicht gespeichert. Mitglieder mit Zugriff können das Transkript und die Zusammenfassung in Ihrem Arbeitsbereich öffnen.',
+    'Alle sehen, wenn der Mikrofonton erfasst wird. Er wird vorübergehend gespeichert und nach dem Anruf an den Transkriptionsdienst gesendet. Mitglieder mit Zugriff können das Transkript und die Zusammenfassung öffnen. Es bleibt keine abspielbare Aufnahme.',
   startCaptureFailed:
     'Die Aufzeichnung konnte nicht gestartet werden. Versuchen Sie es erneut.',
   startTranscription: 'Transkription starten',
@@ -111,12 +111,12 @@ export default {
   stopTranscription: 'Transkription beenden',
   stopTranscriptionTitle: 'Transkription beenden?',
   stopTranscriptionBody:
-    'Die Transkription endet für alle, bis Sie sie fortsetzen. Das bisherige Transkript bleibt erhalten.',
+    'Die Tonerfassung endet für alle, bis Sie sie fortsetzen. Der bisher erfasste Ton wird nach dem Anruf transkribiert.',
   stopTranscriptionFailed:
     'Die Transkription konnte nicht beendet werden. Versuchen Sie es erneut.',
   resumeTranscription: 'Transkription fortsetzen',
   startingTranscription: 'Transkription startet…',
-  transcribing: 'Transkription läuft',
+  transcribing: 'Tonerfassung für Transkription',
   transcriptionStopped: 'Transkription beendet',
   transcriptionUnknown: 'Transkription unbestätigt',
   startingRecording: 'Aufzeichnung startet…',
@@ -125,7 +125,7 @@ export default {
   captureUnavailable:
     'Dieser Anruf kann nicht aufgezeichnet oder transkribiert werden.',
   transcriptionNotice:
-    'Die Transkription ist aus, bis jemand im Anruf sie startet. Alle sehen, wenn sie läuft. Ton und Video werden nicht gespeichert.',
+    'Die Transkription ist aus, bis jemand sie startet. Alle sehen, wenn der Mikrofonton für die Transkription nach dem Anruf erfasst wird.',
   captureNotice:
     'Die Tonaufnahme ist aus, bis jemand sie startet. Alle sehen, wenn sie läuft. Video und Bildschirmfreigaben werden nicht aufgezeichnet.',
 };

@@ -1,9 +1,15 @@
 import asyncio
+import json
 import os
+import tempfile
 import unittest
+import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import Mock, AsyncMock, MagicMock, patch, sentinel
 
+import httpx
+import microphones
 import mistral_speech
 import transcriber
 from livekit.agents import StopResponse, UserStateChangedEvent, llm, stt
@@ -197,18 +203,14 @@ class DiarizedSpeakerTest(unittest.TestCase):
 
 class PrivateTranscriberConfigurationTest(unittest.TestCase):
     def test_auto_does_not_pin_a_language(self):
-        with (
-            patch.dict(os.environ, {"CALL_TRANSCRIPTION_LANGUAGE": "auto"}),
-            patch.object(mistral_speech.mistralai, "STT") as create,
-        ):
-            mistral_speech.create_stt(sentinel.vad)
-        self.assertNotIn("language", create.call_args.kwargs)
+        with patch.dict(os.environ, {"CALL_TRANSCRIPTION_LANGUAGE": "auto"}):
+            self.assertIsNone(mistral_speech.language())
 
     def test_invalid_language_fails_before_connecting(self):
         for value in ("", "de-DE", "123", "dé"):
             with patch.dict(os.environ, {"CALL_TRANSCRIPTION_LANGUAGE": value}):
                 with self.assertRaisesRegex(ValueError, "CALL_TRANSCRIPTION_LANGUAGE"):
-                    mistral_speech.create_stt(sentinel.vad)
+                    mistral_speech.language()
 
     def test_mistral_requires_a_direct_provider_key(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -217,7 +219,7 @@ class PrivateTranscriberConfigurationTest(unittest.TestCase):
 
     def test_selected_mistral_never_falls_back_to_hosted_inference(self):
         with patch.object(transcriber, "TRANSCRIPTION_PROVIDER", "mistral"):
-            with self.assertRaisesRegex(ValueError, "direct speech recognizer"):
+            with self.assertRaisesRegex(ValueError, "Live speech recognition is disabled"):
                 transcriber.Transcriber(
                     participant_identity="participant-id",
                     channel_id="channel-id",
@@ -226,33 +228,15 @@ class PrivateTranscriberConfigurationTest(unittest.TestCase):
 
 
 class TranscriberSessionTest(unittest.IsolatedAsyncioTestCase):
-    async def test_speaker_exit_removes_callback_and_closes_private_recognizer(self):
-        session = Mock()
-        recognizer = Mock(aclose=AsyncMock())
-        with (
-            patch.object(transcriber, "TRANSCRIPTION_PROVIDER", "mistral"),
-            patch.object(transcriber.Agent, "__init__", return_value=None),
-            patch.object(transcriber.Transcriber, "session", session),
-        ):
-            speaker = transcriber.Transcriber(
-                participant_identity="synthetic-speaker",
-                channel_id="disposable-room",
-                http_client=sentinel.http_client,
-                speech_recognizer=recognizer,
-            )
-            await speaker.on_enter()
-            await speaker.on_exit()
-        session.off.assert_called_once_with(*session.on.call_args.args)
-        recognizer.aclose.assert_awaited_once()
-
     async def test_private_worker_cannot_open_an_audio_session_without_authorization(self):
         context = Mock()
         context.connect = AsyncMock()
-        context.job.room.name = "disposable-room"
+        context.job.room.name = str(uuid.uuid4())
         client = Mock(aclose=AsyncMock(), post=AsyncMock(return_value=Mock(status_code=403)))
 
         with (
             patch.object(transcriber, "TRANSCRIPTION_PROVIDER", "mistral"),
+            patch.dict(os.environ, {"MACRO_API_URL": "http://storage", "INTERNAL_CALL_SECRET": "test"}),
             patch.object(transcriber.httpx, "AsyncClient", return_value=client),
             patch.object(transcriber.MultiUserTranscriber, "start") as start,
         ):
@@ -264,33 +248,57 @@ class TranscriberSessionTest(unittest.IsolatedAsyncioTestCase):
         await context.add_shutdown_callback.call_args.args[0]()
         client.aclose.assert_awaited_once()
 
-    async def test_mistral_session_uses_voxtral_and_disables_session_recording(self):
-        ctx = Mock()
-        ctx.proc.userdata = {"vad": sentinel.vad}
-        ctx.room.name = "disposable-room"
-        worker = transcriber.MultiUserTranscriber(ctx, sentinel.http_client)
-        participant = Mock(identity="disposable-participant")
-        session = Mock(start=AsyncMock())
+    async def test_only_archived_calls_upload_voice_and_keep_speaker_clocks_on_retry(self):
+        requests = []
+        deliveries = []
+        archive = 409
 
-        with (
-            patch.object(transcriber, "TRANSCRIPTION_PROVIDER", "mistral"),
-            patch.dict(os.environ, {"CALL_TRANSCRIPTION_LANGUAGE": "de"}),
-            patch.object(mistral_speech.mistralai, "STT", return_value=sentinel.voxtral) as voxtral,
-            patch.object(transcriber.inference, "STT", side_effect=AssertionError("hosted fallback")),
-            patch.object(transcriber, "AgentSession", return_value=session) as create_session,
-            patch.object(transcriber.Agent, "__init__", return_value=None) as agent,
-        ):
-            await worker._start_session(participant)
+        def respond(request):
+            if request.url.host == "storage":
+                message = json.loads(request.content)
+                if message == "check_archive":
+                    return httpx.Response(archive)
+                deliveries.append(message["complete"])
+                return httpx.Response(503 if len(deliveries) == 1 else 204)
+            self.assertEqual(str(request.url), "https://api.mistral.ai/v1/audio/transcriptions")
+            self.assertIn(b"voxtral-small-transcribe-3-0", request.content)
+            self.assertIn(b"RIFF", request.content)
+            self.assertNotIn(b"private-member", request.content)
+            self.assertNotIn("x-macro-internal-call", request.headers)
+            requests.append(request)
+            return httpx.Response(200, json={
+                "segments": [{"start": 0.1, "end": 0.9, "text": " Hallo."}]
+            })
 
-        create_session.assert_called_once_with(turn_handling={"turn_detection": "stt"})
-        voxtral.assert_called_once_with(
-            model="voxtral-mini-transcribe-realtime-3-0", vad=sentinel.vad,
-            language="de", target_streaming_delay_ms=800,
-        )
-        agent.assert_called_once_with(
-            instructions="Transcribe user speech.", stt=sentinel.voxtral
-        )
-        self.assertIs(session.start.call_args.kwargs["record"], False)
+        env = {"MACRO_API_URL": "http://storage", "INTERNAL_CALL_SECRET": "test", "MISTRAL_API_KEY": "test"}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env):
+            directory = Path(tmp) / str(uuid.uuid4())
+            at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+            for name, speaker, offsets in [
+                ("a", "private-member-1", [1, 11]), ("b", "private-member-2", [6])
+            ]:
+                stretch = directory / name
+                stretch.mkdir(parents=True)
+                mic = microphones.Microphone(stretch, speaker)
+                for offset in offsets:
+                    mic.write(bytes(32000), at + timedelta(seconds=offset))
+                mic.close()
+            async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+                self.assertFalse(await mistral_speech.finish_room(client, directory))
+                archive = 410
+                self.assertTrue(await mistral_speech.finish_room(client, directory))
+                self.assertFalse(requests)
+                archive = 204
+                with self.assertRaisesRegex(ValueError, "delivery failed"):
+                    await mistral_speech.finish_room(client, directory)
+                self.assertTrue(await mistral_speech.finish_room(client, directory))
+        self.assertEqual(len(requests), 3)
+        self.assertEqual(deliveries[0], deliveries[1])
+        self.assertEqual([x["speakerId"] for x in deliveries[0]], [
+            "private-member-1", "private-member-2", "private-member-1"
+        ])
+        self.assertEqual([datetime.fromisoformat(x["startedAt"]) - at for x in deliveries[0]],
+                         [timedelta(seconds=t) for t in (0.1, 5.1, 10.1)])
 
 
 if __name__ == "__main__":

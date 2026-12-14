@@ -1,7 +1,6 @@
 # Keep the hosted AssemblyAI worker on its qualified LiveKit version.
 python-dotenv
 livekit-agents[silero]==1.5.7
-livekit-plugins-mistralai==1.5.7
 httpx
 resemblyzer==0.1.4
 setuptools==80.10.2  # resemblyzer's webrtcvad dependency imports pkg_resources

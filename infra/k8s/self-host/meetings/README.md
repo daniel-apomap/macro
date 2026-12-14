@@ -91,7 +91,7 @@ switching traffic.
 
 - [`recording/`](recording/README.md): LiveKit Egress to the installation's
   object store; no AI provider.
-- [`transcription/`](transcription/README.md): live audio to Mistral Voxtral.
+- [`transcription/`](transcription/README.md): microphone files to Voxtral Small Transcribe 3 after hangup.
 - [`summaries/`](summaries/README.md): transcript text to Mistral through the
   [agents](../agents/README.md) model settings.
 
