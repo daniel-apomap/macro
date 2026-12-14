@@ -50,11 +50,13 @@ OpenSearch mode is unchanged.
   not a global relevance sort. Follow `next_cursor` even after an empty page
   (workspace Search shows **More Results**), and reuse a cursor only with the
   same query and filters. `/search/simple` has no cursor.
-- Mail pages inspect 64 threads across at most 32 inboxes. Each thread
+- Each mail window inspects 64 threads across at most 32 inboxes. Each thread
   contributes at most one hit from its latest 32 messages by internal date,
   with up to 2,048 subject and 16,384 body characters per message. A
-  content search includes the subject. Single-page callers only see that
-  first window. Restart pre-upgrade searches with no cursor. Mail search
+  content search includes the subject. Mail-only requests skip empty
+  windows until a match or four windows (256 threads), checking mailbox
+  access again on every read. Mixed searches inspect one window. Use
+  `next_cursor` for older mail. Restart pre-upgrade searches with no cursor. Mail search
   reads PostgreSQL directly and does not acknowledge `email_search_event`.
 - Company search keeps `(last_interaction DESC, id DESC)` across pages,
   inspects up to 256 companies and returns 503 rather than an incomplete

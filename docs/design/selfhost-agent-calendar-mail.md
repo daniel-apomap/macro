@@ -100,8 +100,9 @@ separate service the fork does not run.
 
 NameSearch and ContentSearch call unified search with the caller's identity.
 [PostgreSQL mail search](../../crates/search/search_service/SELF_HOST_SEARCH.md)
-checks mailbox access on each request. The tools request important mail and
-only the first page. An empty result does not rule out older correspondence.
+checks mailbox access on each read. The tools request important mail and
+only the first page. Mail-only searches can cross empty windows up to 256
+threads. An empty result does not rule out older correspondence.
 
 ## Not covered
 

@@ -354,13 +354,18 @@ pub(crate) trait SearchSource: Send + Sync {
 
 pub(crate) struct PostgresSearch<S>(pub S);
 
+// NameSearch and ContentSearch don't page through empty windows. For a
+// mail-only request, try up to 256 threads without holding a snapshot
+// between windows or multiplying the cost of the other search sources.
+const MAIL_WINDOWS_PER_PAGE: usize = 4;
+
 impl<S: SearchSource> PostgresSearch<S> {
     #[tracing::instrument(skip_all, fields(search.terms = query.text.terms.len() as i64), err)]
     pub(crate) async fn search(
         &self,
         viewer: &MacroUserId<Lowercase<'_>>,
         mut query: SearchQuery,
-        position: Position,
+        mut position: Position,
         limit: usize,
     ) -> Result<SearchPage, PostgresSearchError> {
         if query.is_empty() || limit == 0 {
@@ -377,11 +382,30 @@ impl<S: SearchSource> PostgresSearch<S> {
             }
         }
 
+        let mail_only = query.mail.is_some() && query.filters.is_empty() && query.threads.is_none();
+        let windows = if mail_only { MAIL_WINDOWS_PER_PAGE } else { 1 };
+        for _ in 1..windows {
+            let page = self.read_page(viewer, &query, position, limit).await?;
+            match page.next {
+                Some(next) if page.hits.is_empty() => position = next,
+                _ => return Ok(page),
+            }
+        }
+        self.read_page(viewer, &query, position, limit).await
+    }
+
+    async fn read_page(
+        &self,
+        viewer: &MacroUserId<Lowercase<'_>>,
+        query: &SearchQuery,
+        position: Position,
+        limit: usize,
+    ) -> Result<SearchPage, PostgresSearchError> {
         let window = self
             .0
             .window(
                 viewer,
-                &query,
+                query,
                 position.starts,
                 position.within.map(|window| window.bounds),
             )

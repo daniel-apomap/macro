@@ -471,12 +471,26 @@ async fn mail_rechecks_link_authority_and_omits_sign_in_codes(pool: PgPool) -> a
             .is_empty()
     );
     assert_eq!(page(&ctx, "/", &request, OWNER).await?.results.len(), 2);
-    // Simulate a later sync. The first window no longer has a hit, but
-    // the cursor still reaches the older mail without an indexing job.
+    // A mail-only tool call still sees old mail past an empty recent window.
     sqlx::query!(
         r#"INSERT INTO email_threads (id, link_id, updated_at, is_signal)
            SELECT gen_random_uuid(), $1, now() + n * interval '1 minute', true
            FROM generate_series(1,64) n"#,
+        hit.extra.link_id
+    )
+    .execute(&pool)
+    .await?;
+    agent["filters"]["email_filters"]["link_ids"] = json!([hit.extra.link_id]);
+    assert_eq!(page(&ctx, "/", &agent, OWNER).await?.results.len(), 1);
+    agent["search_on"] = json!("content");
+    assert_eq!(page(&ctx, "/", &agent, OWNER).await?.results.len(), 2);
+    assert!(page(&ctx, "/", &agent, VIEWER).await?.results.is_empty());
+
+    // Stop at the fixed budget. The cursor must still reach older mail.
+    sqlx::query!(
+        r#"INSERT INTO email_threads (id, link_id, updated_at, is_signal)
+           SELECT gen_random_uuid(), $1, now() + n * interval '1 minute', true
+           FROM generate_series(65,256) n"#,
         hit.extra.link_id
     )
     .execute(&pool)
