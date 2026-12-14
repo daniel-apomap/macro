@@ -212,6 +212,8 @@ async function uploadWithProgress(
     return uploadFolderZip(file, name, options, progress, handleUploadError);
   }
 
+  const privateDrive = import.meta.env.MODE === 'selfhost';
+  const user = privateDrive ? cachedUserId() : undefined;
   let source: UploadSource;
   try {
     source = await resolveUploadSource(file, progress?.preparing);
@@ -259,7 +261,6 @@ async function uploadWithProgress(
 
   // Hosted Word uploads submit a job to the storage WebSocket. The private
   // PUT publishes both the original and its preview before returning success.
-  const privateDrive = import.meta.env.MODE === 'selfhost';
   const usesHostedDocxJob = fileTypeOrExtension === 'docx' && !privateDrive;
   let jobId: string | undefined;
   let docxProcessingPromise: Promise<boolean | undefined> | undefined;
@@ -277,7 +278,11 @@ async function uploadWithProgress(
       docxProcessingPromise = processingPromise;
   }
 
-  // Create document
+  // Hashing can outlive the session that supplied the file, including bytes
+  // read from a private mailbox. Never reserve it in the next user's Drive.
+  if (privateDrive && cachedUserId() !== user) {
+    throw new Error('Account changed while preparing upload');
+  }
   const newfile = await storageServiceClient.createDocument({
     sha,
     documentName: file.name,

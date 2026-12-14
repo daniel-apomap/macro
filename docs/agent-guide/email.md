@@ -578,6 +578,14 @@ button joined to the filename that saves the file without opening it. Images
 and videos keep their previews and get the same chip. Cloud-reference chips
 stay open-only.
 
+On `selfhost`, clicking a supported filename saves a copy to **My Files**
+with the same permissions as a [Drive upload](files.md) and opens it in
+the viewer. The browser asks Mail for access on every click. The same
+thread view reuses a completed copy for that login. Reopening the thread
+after a reload can create another copy. Unsupported formats and files known
+to exceed 25 MiB download instead. Use the download button to save the
+original without making a Drive copy.
+
 Imported Outlook attachments keep their provider identity, including inline
 images. Cloud-reference attachment chips open the original Outlook message.
 Forwarding a message with cloud references shows a notice to share those links

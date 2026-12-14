@@ -114,9 +114,14 @@ forms by name, the first 500 A to Z, since search indexes neither. **Shared with
 row shared through a channel (`#name`), a team, or a DM; a direct share has no
 label.
 
-An email attachment's Drive copy goes to the Trash within about a minute once
-its email is gone (the message deleted at the provider, a draft sent or
-discarded, or the inbox disconnected or removed), unless its owner moved it
+On `selfhost`, [opening an attachment in Mail](email.md) makes a normal
+upload in **My Files**. It is independent of the email and stays there
+if the message is deleted.
+
+On hosted deployments, an email attachment's Drive copy goes to the Trash
+within about a minute once its email is gone (the message deleted at the
+provider, a draft sent or discarded, or the inbox disconnected or removed),
+unless its owner moved it
 into a folder, shared it, renamed it, edited it or commented on it. Opening it
 does not keep it. It never shows up in
 **My Files** on its own, and it expires from the Trash like any other file.

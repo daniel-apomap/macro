@@ -9,6 +9,10 @@ import { type Span, Telemetry } from '@macro-inc/observability';
 import { emailAttachmentDownloadSource } from '@queries/email/attachment-download';
 import { getEmailAttachmentDocument } from '@queries/email/integration';
 import {
+  createPrivateAttachmentCopy,
+  privateAttachmentType,
+} from '@queries/email/private-attachment';
+import {
   discardPrefetchedDocumentFile,
   prefetchDocumentFile,
 } from '@queries/storage/binary-document';
@@ -36,52 +40,54 @@ export async function downloadEmailAttachment(attachment: EmailAttachment) {
 /** Viewers that load the file's bytes before showing it, so a head start helps. */
 const PREFETCHED_VIEWERS: readonly AttachmentViewer[] = ['image', 'pdf'];
 
-/** Finds or makes the attachment's Drive copy, timed as its own phase. */
-function findDriveCopy(attachmentId: string, parent: Span) {
-  return parent.span('email.attachment.document', async (span) => {
-    span.setAttr('email.attachment_id', attachmentId);
-    const response = await getEmailAttachmentDocument(attachmentId);
-    if (response.isErr()) span.error('Attachment document unavailable');
-    return response;
-  });
-}
-
 export function createEmailAttachmentOpener() {
   const { openWithSplit } = useSplitLayout();
+  const privateCopy = createPrivateAttachmentCopy();
 
   // The viewer's code loads while the Drive copy is found (or made), and the
   // file starts loading as soon as the copy's id returns, so neither waits
   // for the split to open.
   const openInViewer = async (
-    attachmentId: string,
+    attachment: EmailAttachment,
+    privateType: string | undefined,
     blockName: AttachmentViewer,
     span: Span
   ) => {
     fireAndForget(preloadFileViewer(blockName), 'email-attachment');
-    const response = await findDriveCopy(attachmentId, span);
+    const response = await span.span(
+      'email.attachment.document',
+      async (phase) => {
+        phase.setAttr('email.attachment_id', attachment.db_id);
+        const copy = privateType
+          ? await privateCopy(attachment, privateType, phase)
+          : (await getEmailAttachmentDocument(attachment.db_id)).map(
+              (document) => document.document_id
+            );
+        if (copy.isErr()) phase.error('Attachment document unavailable');
+        return copy;
+      }
+    );
     if (response.isErr()) {
       span.error('Attachment unavailable');
       toast.failure('Attachment unavailable', {
         subtext: 'Please try again',
       });
       return Telemetry.error(
-        new Error(
-          'Failed to get or create attachment document id: ' + response.error
-        )
+        new Error('Failed to get or create attachment document id')
       );
     }
-    const { document_id } = response.value;
+    const documentId = response.value;
 
     if (PREFETCHED_VIEWERS.includes(blockName))
-      prefetchDocumentFile(document_id, span);
+      prefetchDocumentFile(documentId, span);
 
     const opened = openWithSplit(
-      { type: blockName, id: document_id },
+      { type: blockName, id: documentId },
       { preferNewSplit: true }
     );
     // A split already showing the file is focused, not loaded again.
     if (opened.status === 'reused' || opened.status === 'unavailable')
-      discardPrefetchedDocumentFile(document_id);
+      discardPrefetchedDocumentFile(documentId);
   };
 
   const openAttachment = async (attachment: EmailAttachment) => {
@@ -91,14 +97,22 @@ export function createEmailAttachmentOpener() {
     }
     const dbId = attachment.db_id;
     if (!dbId) return;
-    // Macro has no viewer for a calendar file (a message that shows its
-    // event opens that instead), so a Drive copy would only say "No preview
-    // available"; save the file instead of filing it into Drive.
-    if (isCalendarFile(attachment.filename, attachment.mime_type)) {
+    const selfHosted = import.meta.env.MODE === 'selfhost';
+    const privateType = selfHosted
+      ? privateAttachmentType(attachment)
+      : undefined;
+    // Calendar files without a rendered event and formats outside private
+    // Drive's upload contract can still be saved directly from Mail.
+    if (
+      isCalendarFile(attachment.filename, attachment.mime_type) ||
+      (selfHosted && !privateType)
+    ) {
       await downloadEmailAttachment(attachment);
       return;
     }
-    const blockName = attachmentBlockName(attachment);
+    const blockName = privateType
+      ? fileTypeToBlockName(privateType)
+      : attachmentBlockName(attachment);
     // From the click to the opened viewer's paint: the navigation it commits
     // and the view it mounts join this interaction.
     const interaction = beginInteraction('email.attachment.open', {
@@ -108,7 +122,7 @@ export function createEmailAttachmentOpener() {
       },
     });
     try {
-      await openInViewer(dbId, blockName, interaction.span);
+      await openInViewer(attachment, privateType, blockName, interaction.span);
     } finally {
       interaction.end();
     }

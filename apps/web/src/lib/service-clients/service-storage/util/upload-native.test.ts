@@ -201,6 +201,19 @@ describe('self-hosted batch uploads', () => {
     await Promise.all([first, next]);
     expect(mocks.createDocument).toHaveBeenCalledTimes(1);
   });
+
+  it('does not reserve a file if its owner changes during hashing', async () => {
+    mocks.hashFile.mockImplementationOnce(async () => {
+      mocks.userInfo.mockReturnValue({ id: 'second-user' });
+      return 'cd'.repeat(32);
+    });
+
+    await expect(upload(new File(['pdf'], 'report.pdf'))).rejects.toThrow(
+      'Account changed'
+    );
+    expect(mocks.createDocument).not.toHaveBeenCalled();
+    expect(mocks.browserPut).not.toHaveBeenCalled();
+  });
 });
 
 describe('native shared document upload', () => {

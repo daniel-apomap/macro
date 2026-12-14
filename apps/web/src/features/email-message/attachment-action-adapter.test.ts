@@ -1,6 +1,10 @@
+import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
+import { createHash, webcrypto } from 'node:crypto';
+import { authKeys } from '@queries/auth/keys';
+import { queryClient } from '@queries/client';
 import { ok } from 'neverthrow';
 import { createRoot } from 'solid-js';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createEmailAttachmentOpener,
   downloadEmailAttachment,
@@ -52,6 +56,156 @@ afterEach(() => {
 });
 
 const opener = () => createRoot(() => createEmailAttachmentOpener());
+
+describe('self-hosted attachment opens', () => {
+  const attachment = {
+    db_id: 'mail-file',
+    filename: 'Report.PDF',
+    mime_type: 'application/octet-stream',
+  };
+  const url = `${location.origin}/email/selfhost/files/report?e=1&s=test`;
+  const upload = `${location.origin}/dss/documents/copy/private-upload?ticket=test`;
+  const reservation = {
+    data: {
+      documentMetadata: { documentId: 'copy', documentVersionId: 1 },
+      fileType: 'pdf',
+      contentType: 'application/pdf',
+      presignedUrl: upload,
+    },
+  };
+  const bytes = new Uint8Array([37, 80, 68, 70, 45, 0, 255]);
+
+  beforeEach(() => {
+    vi.stubEnv('MODE', 'selfhost');
+    // jsdom's File lacks arrayBuffer(), which the Drive uploader hashes.
+    vi.stubGlobal('Blob', NodeBlob);
+    vi.stubGlobal('File', NodeFile);
+    vi.stubGlobal('crypto', webcrypto);
+    // The upload preprocessor initializes its image worker pool for all files.
+    vi.stubGlobal('Worker', class {});
+    queryClient.setQueryData(authKeys.userInfo.queryKey, {
+      id: 'reader',
+      authenticated: true,
+    });
+    mocks.getDownloadUrl.mockResolvedValue(url);
+  });
+  afterEach(() => {
+    queryClient.clear();
+    vi.unstubAllEnvs();
+  });
+
+  it('uploads the original bytes once and opens the ready Drive copy, never the mail id', async () => {
+    const sent: Blob[] = [];
+    const checksums: (string | null)[] = [];
+    const reservations: unknown[] = [];
+    const ready = Promise.withResolvers<Response>();
+    const checking = Promise.withResolvers<void>();
+    vi.stubGlobal(
+      'fetch',
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === url) return new Response(bytes);
+        if (path.endsWith('/documents') && typeof init?.body === 'string') {
+          reservations.push(JSON.parse(init.body));
+          return Response.json(reservation);
+        }
+        if (
+          path === upload &&
+          init?.method === 'PUT' &&
+          init.body instanceof Blob
+        ) {
+          sent.push(init.body);
+          checksums.push(
+            new Headers(init.headers).get('x-amz-checksum-sha256')
+          );
+          return new Response(null, { status: 204 });
+        }
+        if (path.includes('/documents/copy/location_v3?')) {
+          checking.resolve();
+          return ready.promise;
+        }
+        throw new Error('Unexpected request');
+      }
+    );
+    const open = opener();
+    const opening = open(attachment);
+    await Promise.race([checking.promise, opening]);
+    expect(mocks.openWithSplit).not.toHaveBeenCalled();
+    ready.resolve(Response.json({ content: { state: 'ready' } }));
+    await opening;
+    await open(attachment);
+
+    const digest = createHash('sha256').update(bytes).digest();
+    expect(reservations).toEqual([
+      {
+        documentName: 'Report.PDF',
+        fileType: 'pdf',
+        sha: digest.toString('hex'),
+      },
+    ]);
+    expect(checksums).toEqual([digest.toString('base64')]);
+    expect(sent).toHaveLength(1);
+    expect(new Uint8Array(await sent[0].arrayBuffer())).toEqual(bytes);
+    expect(mocks.getDocument).not.toHaveBeenCalled();
+    expect(mocks.openWithSplit).toHaveBeenCalledTimes(2);
+    expect(mocks.openWithSplit).toHaveBeenLastCalledWith(
+      { type: 'pdf', id: 'copy' },
+      { preferNewSplit: true }
+    );
+    mocks.getDownloadUrl.mockRejectedValueOnce(new Error('Forbidden'));
+    await open(attachment);
+    expect(mocks.openWithSplit).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels a failed private PUT and permits a fresh attempt', async () => {
+    const open = opener();
+    const request = vi.mocked(fetch);
+    request
+      .mockResolvedValueOnce(new Response(bytes))
+      .mockResolvedValueOnce(Response.json(reservation))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    await open(attachment);
+    expect(request).toHaveBeenLastCalledWith(new URL(upload), {
+      method: 'DELETE',
+    });
+    await open(attachment);
+    expect(request).toHaveBeenLastCalledWith(url, expect.anything());
+    expect(mocks.openWithSplit).not.toHaveBeenCalled();
+    expect(mocks.prefetchDocumentFile).not.toHaveBeenCalled();
+  });
+
+  it('refuses other origins and discards bytes received after switching users', async () => {
+    const open = opener();
+    mocks.getDownloadUrl.mockResolvedValueOnce(
+      'https://other.invalid/email/selfhost/files/file'
+    );
+    await open(attachment);
+    expect(fetch).not.toHaveBeenCalled();
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      queryClient.setQueryData(authKeys.userInfo.queryKey, {
+        id: 'other',
+        authenticated: true,
+      });
+      return new Response(bytes);
+    });
+    await open(attachment);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(mocks.openWithSplit).not.toHaveBeenCalled();
+    expect(mocks.getDocument).not.toHaveBeenCalled();
+  });
+
+  it('downloads unsupported files without reserving a Drive copy', async () => {
+    await opener()({ db_id: 'archive', filename: 'Backup.zip' });
+    expect(mocks.downloadFile).toHaveBeenCalledWith(
+      expect.any(Blob),
+      'Backup.zip'
+    );
+    expect(mocks.openWithSplit).not.toHaveBeenCalled();
+    expect(mocks.getDocument).not.toHaveBeenCalled();
+  });
+});
 
 it('saves a calendar file without filing it into Drive', async () => {
   await opener()({

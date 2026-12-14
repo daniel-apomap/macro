@@ -437,8 +437,10 @@ open the full trace.
   Its `email.attachment.document` phase is the request for the attachment's
   Drive copy; the email service's `email.attachment.document` span under it
   says whether the copy was made (`attachment.document_created`) and times the
-  provider download and the store. The file's prefetch phases follow, then the
-  `navigation` and view.
+  provider download and the store. On `selfhost` the browser instead asks
+  Mail for access and times `email.attachment.private_download` and
+  `email.attachment.private_upload` unless it reuses a copy.
+  The file's prefetch phases follow, then the `navigation` and view.
 
 Traces belong to a sampling class (`apps/web/src/observability/sampling.ts`):
 `perf` is kept for 5% of production users and every user in dev, local builds

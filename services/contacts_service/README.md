@@ -5,11 +5,34 @@ A service for adding and querying contacts
 
 `contacts_backfill` (`src/bin/contacts_backfill.rs`, logic in
 `crates/comms/contacts/core/src/backfill.rs`) fills `contact_list_members`
-(`interacted`) and `contact_inbox_members` (`gmail`, `outlook`) from what the
+(`interacted`) and `contact_inbox_members` (`gmail`, `outlook`, `imap`) from what the
 database already records, and audits the legacy `contacts_connections` graph.
 It reads `DATABASE_URL`, writes a JSON report to `--report`, and logs
 progress to stdout.
 Running it against a hosted database is a separate, approved operation.
+
+### Self-hosted IMAP history
+
+Do not run the inbox pass to reconstruct historical employee contacts.
+Both `backfill` and `backfill --only inbox` scan every inbox owner.
+`--contact-page-size` limits a single read, not the run, and `--after`
+does not apply to inboxes.
+
+The [inbox pass](../../crates/comms/contacts/outbound/src/repository/backfill/inbox_contact_page.sql)
+matches a legacy edge to an address in the owner's `email_contacts`.
+[Account deletion](../../crates/comms/contacts/outbound/src/repository/lists/delete_user_lists.sql)
+removes the list row but leaves that evidence in other people's inboxes.
+A deleted profile and an external correspondent who never had an account
+can therefore look identical. Neither a dry run nor a conflict check can
+tell a missed insert from a deliberate removal.
+
+A safe replay needs deletion history that covers the replay window. It
+must also check the current employee authorization and mailbox generation
+at write time. The [inbox insert](../../crates/comms/contacts/outbound/src/repository/lists/record_inbox_contacts.sql)
+checks that the link exists, but a revoked or disconnecting link can still
+exist until cleanup finishes.
+
+### Directory backfill commands
 
 ```bash
 cargo run -p contacts_service --bin contacts_backfill -- --report audit.json audit
