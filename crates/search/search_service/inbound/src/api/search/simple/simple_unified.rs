@@ -738,7 +738,8 @@ pub async fn handler<
 ) -> Result<Json<SimpleSearchResponse>, SearchError> {
     let user = &authorization.authorization.user;
     if ctx.opensearch_client.is_none() {
-        let page = postgres::search(&ctx, user, query_params, req).await?;
+        // The simple tools route never receives projected private upload text.
+        let page = postgres::search(&ctx, user, query_params, req, None).await?;
         return Ok(Json(page.into_simple()));
     }
 

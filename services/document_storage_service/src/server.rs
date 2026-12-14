@@ -795,11 +795,33 @@ async fn run_server() -> anyhow::Result<()> {
         OwnedEntityRegistrar::new(OwnerGrantPolicy::new(PgBotsRepo::new(db.clone())));
     let document_repo = PgDocumentRepo::new(db.clone(), owned_entity_registrar.clone());
     let pdf_repo = config.dss_private_pdf_reads.then(|| document_repo.clone());
+    let private_drive_search_store = match config.dss_private_drive_search_backend {
+        crate::config::PrivateDriveSearchBackend::Disabled => None,
+        crate::config::PrivateDriveSearchBackend::Postgres => {
+            let endpoint = private_s3_endpoint
+                .as_deref()
+                .context("missing private object endpoint")?;
+            Some(search_service_inbound::PrivateDriveSearchStore {
+                origin: reqwest::Url::parse(endpoint)?
+                    .origin()
+                    .ascii_serialization(),
+                bucket: config.document_storage_bucket.to_string(),
+            })
+        }
+    };
     let private_file_uploads = crate::workspace::private_uploads(
         &config,
         private_drive_converter_origin.as_ref(),
         &document_repo,
         &entity_access_service,
+        private_drive_search_store
+            .as_ref()
+            .map(|store| crate::workspace::DriveIndexing {
+                store,
+                pool: &db,
+                tracker: &consumer_tracker,
+                cancellation: consumer_cancellation_token.clone(),
+            }),
     )
     .await?;
     let cloudfront_config = CloudFrontConfig {
@@ -1116,9 +1138,15 @@ async fn run_server() -> anyhow::Result<()> {
         config::CallRecordingS3Secret::new(),
     ) {
         (Some(bucket), Some(region), Some(access_key), Some(secret)) => {
+            let endpoint = macro_aws_config::s3_endpoint();
+            anyhow::ensure!(
+                !config.dss_call_organizer_capture
+                    || endpoint.as_deref().is_some_and(|url| url.starts_with("https://")),
+                "private voice recording requires an HTTPS object storage endpoint"
+            );
             tracing::info!(bucket = bucket.as_ref(), "call recording enabled");
             Some(call_core::models::EgressS3Config {
-                endpoint: macro_aws_config::s3_endpoint(),
+                endpoint,
                 bucket: bucket.as_ref().to_string(),
                 region: region.as_ref().to_string(),
                 access_key: access_key.as_ref().to_string(),
@@ -2385,11 +2413,7 @@ async fn run_server() -> anyhow::Result<()> {
     .with_notices(Arc::new(crm_outbound::record_merge::SharingNotices(
         notification_ingress_service.clone(),
     )));
-    let merge_service = Arc::new(if config.dss_workspace_crm_merge {
-        merge_service.with_record_type(crm_core::record_merge::MergeRecordType::Company)
-    } else {
-        merge_service
-    });
+    let merge_service = Arc::new(merge_service);
 
     // Tells a member when an admin stops their mailbox sharing.
     let removal_service = Arc::new(
@@ -3541,6 +3565,7 @@ async fn run_server() -> anyhow::Result<()> {
         },
         task_dependency_repository,
         opensearch_client,
+        private_drive_search_store,
         passwords_state,
         passwords_agent_state,
         agent_approvals_state,

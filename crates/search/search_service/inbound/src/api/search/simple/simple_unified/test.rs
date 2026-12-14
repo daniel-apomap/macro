@@ -501,6 +501,7 @@ pub(in crate::api::search) fn unreachable_state(
         channel_names: std::sync::Arc::new(UnreachableChannelNames(Some(acquire_timeout))),
         opensearch_client: Some(index.clone()),
         primary_db: pool.clone(),
+        private_drive_search_store: None,
         postgres_channel_find: false,
         entity_access_service: std::sync::Arc::new(NoOpEntityAccessService),
         authorization_state: macro_authorization_inbound::MacroAuthorizationState::new(

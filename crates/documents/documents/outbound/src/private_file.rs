@@ -18,6 +18,7 @@ use documents_core::{
         MAX_PREVIEW_BYTES, PrivateFileType, PrivateOfficeConverter, PrivateUploadError,
         PrivateUploadObjects, RemovePrivateObjectVersion, WrittenVersion,
     },
+    private_search_text::ReadPrivateSearchPdf,
 };
 
 const S3_DEADLINE: Duration = Duration::from_secs(8);
@@ -112,6 +113,78 @@ impl RemovePrivateObjectVersion for S3PrivateUploadObjects {
             }
             Err(_) => anyhow::bail!("private object version deletion failed"),
         }
+    }
+}
+
+impl ReadPrivateSearchPdf for S3PrivateUploadObjects {
+    #[tracing::instrument(
+        name = "private_drive.get_search_source",
+        skip_all,
+        err(level = "debug")
+    )]
+    async fn read_exact(
+        &self,
+        object: &WrittenVersion,
+        limit: usize,
+    ) -> anyhow::Result<Option<Bytes>> {
+        ensure!(
+            !object.version_id.is_empty() && object.version_id != "null",
+            "private search requires an exact object version"
+        );
+        tokio::time::timeout(S3_DEADLINE, async {
+            let result = self
+                .client
+                .get_object()
+                .bucket(&self.bucket)
+                .key(&object.key)
+                .version_id(&object.version_id)
+                .send()
+                .await;
+            let mut response = match result {
+                Ok(response) => response,
+                Err(error)
+                    if error.as_service_error().is_some_and(|error| {
+                        matches!(error.code(), Some("NoSuchKey" | "NoSuchVersion"))
+                    }) =>
+                {
+                    return Ok(None);
+                }
+                Err(_) => anyhow::bail!("private search object read failed"),
+            };
+            ensure!(
+                response.version_id() == Some(object.version_id.as_str()),
+                "private search object version did not match"
+            );
+            if response.content_type() != Some(PDF_MEDIA_TYPE)
+                || response.content_encoding().is_some()
+            {
+                return Ok(None);
+            }
+            let Some(length) = response
+                .content_length()
+                .and_then(|size| usize::try_from(size).ok())
+                .filter(|size| (1..=limit).contains(size))
+            else {
+                return Ok(None);
+            };
+            let mut body = BytesMut::with_capacity(length);
+            while let Some(chunk) = response.body.next().await {
+                let chunk =
+                    chunk.map_err(|_| anyhow::anyhow!("private search object stream failed"))?;
+                ensure!(
+                    chunk.len() <= length - body.len(),
+                    "private search object exceeded its length"
+                );
+                body.extend_from_slice(&chunk);
+            }
+            ensure!(
+                body.len() == length,
+                "private search object length did not match"
+            );
+            Ok(Some(body.freeze()))
+        })
+        .await
+        .context("private search object read timed out")?
     }
 }
 

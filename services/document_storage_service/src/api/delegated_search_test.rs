@@ -254,6 +254,7 @@ fn state(
 ) -> SearchHandlerState<TestPgSearchAdapters> {
     SearchHandlerState {
         postgres_channel_find: false,
+        private_drive_search_store: None,
         db: readonly_pool::ReadOnlyPool(pool.clone()),
         primary_db: pool.clone(),
         channel_names: std::sync::Arc::new(channels_outbound::channel_name::PgChannelNames::new(

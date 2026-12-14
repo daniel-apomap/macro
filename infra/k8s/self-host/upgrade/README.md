@@ -88,6 +88,10 @@ additional `agents/mail` policies, checked with `--drafts`. Use `--offboard`
 for the operator job's mail and meeting paths and `--enrichment` for the
 worker connection to the isolated preview service.
 
+For direct media, an active transcriber or recorder needs the same public
+relay address as LiveKit. The render check rejects a missing relay policy,
+an unpatched address or wrong transport even when recording is disabled.
+
 Pass `--render /path/to/render.yaml` for the effective Kustomize output
 and `--bundle` to run `just bundle selfhost` with the pilot switches after
 the dependencies and WASM are built. The policy checker requires explicit

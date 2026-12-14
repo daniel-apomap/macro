@@ -1215,6 +1215,8 @@ pub(crate) struct ApiContext {
         properties_outbound::task_dependency_state::PgTaskDependencyStateRepository,
     /// `None` means PostgreSQL search was selected at startup.
     pub opensearch_client: Option<Arc<OpensearchClient>>,
+    #[from_ref(skip)]
+    pub private_drive_search_store: Option<search_service_inbound::PrivateDriveSearchStore>,
     pub authorization_state: MacroAuthorizationState<AuthorizationService>,
     pub jwt_validation_args: JwtValidationArgs,
     pub config: Arc<Config>,
@@ -1308,6 +1310,7 @@ impl From<&ApiContext> for SearchHandlerState<DssSearchAdapters> {
                 as Arc<dyn ChannelNames<Err = sqlx::Error>>,
             opensearch_client: ctx.opensearch_client.clone(),
             primary_db: ctx.db.clone(),
+            private_drive_search_store: ctx.private_drive_search_store.clone(),
             postgres_channel_find: matches!(
                 ctx.config.dss_search_backend,
                 crate::config::SearchBackend::PostgresWithChannelFind

@@ -27,7 +27,8 @@ buckets, their credential, or their network policy.
    type and revision, and must name the exact version when compensating.
 
 `enable_drive_object_version_reads` adds only `s3:GetObjectVersion` on the
-same keys. No current feature reads by recorded version.
+same keys. [Private Drive search](../../../self-host/storage-api/drive-files/processing/README.md#search-indexing)
+requires it to index the exact published PDF or Office preview.
 
 ### If the state lock fails
 

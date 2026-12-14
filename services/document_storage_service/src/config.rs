@@ -23,6 +23,14 @@ pub enum SearchBackend {
     PostgresWithChannelFind,
 }
 
+/// Persisting private upload text requires a separate database and object-store grant.
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PrivateDriveSearchBackend {
+    Disabled,
+    Postgres,
+}
+
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DbPoolProfile {
@@ -354,6 +362,10 @@ pub struct Config {
     #[macro_config_default(false)]
     pub dss_private_drive_text_enabled: bool,
 
+    /// Storage for private Drive search text. On-demand extraction alone never persists it.
+    #[macro_config_default(PrivateDriveSearchBackend::Disabled)]
+    pub dss_private_drive_search_backend: PrivateDriveSearchBackend,
+
     /// Whether calendar events participate in search. Off by default so a
     /// deployed environment can carry the code before its calendar index has
     /// been created and backfilled — with this false, calendar events are
@@ -474,6 +486,19 @@ impl Config {
 
     /// Validate either private upload profile before creating its adapters.
     pub fn private_drive_converter_origin(&self) -> anyhow::Result<Option<reqwest::Url>> {
+        if matches!(
+            self.dss_private_drive_search_backend,
+            PrivateDriveSearchBackend::Postgres
+        ) {
+            anyhow::ensure!(
+                matches!(
+                    self.dss_search_backend,
+                    SearchBackend::Postgres | SearchBackend::PostgresWithChannelFind
+                ) && self.dss_private_drive_text_enabled
+                    && self.dss_private_drive_converter_origin.is_some(),
+                "private Drive indexing requires PostgreSQL search and private Drive text processing"
+            );
+        }
         anyhow::ensure!(
             !self.private_drive_uploads_enabled()
                 || (self.dss_private_pdf_reads && !self.dss_sqs_consumers_enabled),

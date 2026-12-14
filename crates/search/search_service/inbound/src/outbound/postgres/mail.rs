@@ -1,4 +1,4 @@
-//! Read synced mail without a second index or a queue consumer.
+//! Read synced mail through mailbox-scoped indexes, without a queue consumer.
 
 use macro_user_id::{lowercased::Lowercase, user_id::MacroUserId};
 use sqlx::PgConnection;
@@ -25,6 +25,9 @@ pub(super) async fn read_mail(
         MessageStart::Before(key) => Some(key),
         MessageStart::Done => return Ok(()),
     };
+    let pattern = text.mail_pattern();
+    let fields = serde_json::json!(&filter.fields);
+    let hidden_senders = email_types::sign_in_email::SIGN_IN_SENDERS.map(str::to_owned);
     let rows = sqlx::query_file!(
         "src/outbound/postgres/mail.sql",
         viewer.as_ref(),
@@ -38,6 +41,12 @@ pub(super) async fn read_mail(
         filter.read,
         text.bodies,
         filter.done,
+        pattern,
+        &text.terms,
+        &text.excluded_terms,
+        text.case_sensitive,
+        fields,
+        &hidden_senders[..],
     )
     .fetch_all(tx)
     .await
@@ -52,7 +61,6 @@ pub(super) async fn read_mail(
             .zip(row.bound_time)
             .map(|(id, created_at)| MessageKey { id, created_at });
     }
-    let mut matched = std::collections::HashSet::new();
     for row in rows {
         let (
             Some(id),
@@ -72,9 +80,6 @@ pub(super) async fn read_mail(
         else {
             continue;
         };
-        if matched.contains(&id) {
-            continue;
-        }
         let message = MailMessage {
             message_id,
             link_id,
@@ -88,12 +93,10 @@ pub(super) async fn read_mail(
             is_important: row.is_signal.unwrap_or_default(),
         };
         let name = row.subject.unwrap_or_default();
-        let Some(body_excerpt) =
-            message.matches(text, &name, row.body.as_deref().unwrap_or_default())
-        else {
+        if message.is_sign_in(&name) {
             continue;
-        };
-        matched.insert(id);
+        }
+        let body_excerpt = row.body.filter(|_| !text.name_matches(&name).0);
         window.items.push(ScannedItem {
             item: Item {
                 id,

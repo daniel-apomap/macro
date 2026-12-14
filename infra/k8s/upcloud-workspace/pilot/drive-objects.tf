@@ -6,7 +6,7 @@ variable "enable_drive_object_storage" {
 }
 
 variable "enable_drive_object_version_reads" {
-  description = "Let DSS read exact Drive object versions. No current feature needs it."
+  description = "Let DSS read exact Drive object versions for optional private upload search."
   type        = bool
   default     = false
   nullable    = false

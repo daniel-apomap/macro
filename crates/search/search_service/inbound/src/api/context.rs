@@ -20,6 +20,8 @@ pub struct SearchHandlerState<Adapters: SearchAdapters> {
     /// Primary database for PostgreSQL search, where committed revocations
     /// are visible.
     pub primary_db: sqlx::PgPool,
+    /// Set only for an installation with version-pinned private Drive indexing.
+    pub private_drive_search_store: Option<crate::PrivateDriveSearchStore>,
     /// Whether the PostgreSQL installation opts into bounded exact channel Find.
     pub postgres_channel_find: bool,
     /// Resolves the caller's team membership to mint CRM capability receipts.
@@ -58,9 +60,11 @@ impl<Adapters: SearchAdapters> SearchHandlerState<Adapters> {
     /// Assemble PostgreSQL search on the primary.
     pub(crate) fn postgres_search(
         &self,
+        drive: Option<&crate::PrivateDriveSearchStore>,
     ) -> crate::domain::postgres::PostgresSearch<crate::outbound::postgres::PgSearchSource> {
         crate::domain::postgres::PostgresSearch(crate::outbound::postgres::PgSearchSource {
             pool: self.primary_db.clone(),
+            drive: drive.cloned(),
         })
     }
 

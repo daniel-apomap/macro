@@ -162,7 +162,16 @@ impl PrivateUploadPublication for Publication {
         }
     }
 
-    async fn mark_ready(&mut self) -> anyhow::Result<()> {
+    async fn mark_ready(
+        &mut self,
+        original: &WrittenVersion,
+        preview: Option<&WrittenVersion>,
+    ) -> anyhow::Result<()> {
+        assert_eq!(original.version_id, "our-version");
+        if let Some(preview) = preview {
+            assert_ne!(original.key, preview.key);
+            assert_eq!(preview.version_id, "our-version");
+        }
         self.publish = true;
         Ok(())
     }

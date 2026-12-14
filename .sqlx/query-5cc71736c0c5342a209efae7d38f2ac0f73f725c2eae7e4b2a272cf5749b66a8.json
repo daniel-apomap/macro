@@ -1,0 +1,152 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Same link authority as fetch_search_inboxes_for_macro_id, in the same\n-- primary snapshot as the messages. Request filters can only narrow it.\nWITH authorized AS MATERIALIZED (\n    (SELECT id FROM email_links WHERE macro_id = $1 LIMIT 33)\n    UNION\n    (SELECT link_id FROM macro_user_links WHERE primary_macro_id = $1 LIMIT 33)\n), scope AS MATERIALIZED (\n    SELECT count(*) > 32 AS overflow FROM authorized\n), inboxes AS MATERIALIZED (\n    SELECT l.id, l.macro_id\n    FROM authorized a\n    JOIN email_links l ON l.id = a.id\n    WHERE l.deleting_at IS NULL AND l.disconnect_requested_at IS NULL\n      AND (cardinality($2::uuid[]) = 0 OR l.id = ANY($2))\n      AND NOT (SELECT overflow FROM scope)\n), candidates AS MATERIALIZED (\n    -- Rare terms jump directly to historical threads. Don't sort a whole\n    -- mailbox for a common term: overflow uses the chronological cursor.\n    SELECT l.id AS link_id, hits.thread_id\n    FROM inboxes l\n    CROSS JOIN LATERAL (\n        SELECT m.thread_id FROM email_messages m\n        WHERE m.link_id = l.id AND m.subject ILIKE $12::text\n        UNION ALL\n        SELECT m.thread_id FROM email_messages m\n        WHERE $10 AND m.link_id = l.id AND coalesce(m.body_text, m.snippet) ILIKE $12\n        UNION ALL\n        SELECT m.thread_id FROM email_contacts c\n        CROSS JOIN LATERAL (\n            SELECT thread_id FROM email_messages\n            WHERE from_contact_id = c.id AND link_id = l.id OFFSET 0\n        ) m\n        WHERE $10 AND c.link_id = l.id\n          AND (coalesce(c.name, '') || ' ' || c.email_address) ILIKE $12\n        LIMIT 257\n    ) hits\n    WHERE $12 IS NOT NULL\n    LIMIT 257\n), mode AS MATERIALIZED (\n    SELECT $12 IS NOT NULL AND count(*) <= 256 AS sparse FROM candidates\n), ids AS MATERIALIZED (\n    SELECT DISTINCT link_id, thread_id FROM candidates WHERE (SELECT sparse FROM mode)\n    UNION ALL\n    SELECT l.id, t.id FROM inboxes l\n    CROSS JOIN LATERAL (\n        SELECT t.id\n        FROM email_threads t\n        WHERE t.link_id = l.id\n          AND (COALESCE(t.latest_non_spam_message_ts, t.updated_at), t.id)\n              < (COALESCE($3::timestamptz, 'infinity'), $4::uuid)\n          AND (COALESCE(t.latest_non_spam_message_ts, t.updated_at), t.id)\n              >= (COALESCE($5::timestamptz, '-infinity'), $6::uuid)\n        ORDER BY COALESCE(t.latest_non_spam_message_ts, t.updated_at) DESC, t.id DESC\n        LIMIT 65\n    ) t\n    WHERE NOT (SELECT sparse FROM mode)\n), threads AS MATERIALIZED (\n    SELECT t.*, l.macro_id\n    FROM ids i JOIN inboxes l ON l.id = i.link_id\n    CROSS JOIN LATERAL (\n        SELECT t.id, t.link_id, t.created_at, t.is_signal, t.is_read,\n               t.has_received_mail, t.inbox_visible, t.project_id,\n               COALESCE(t.latest_non_spam_message_ts, t.updated_at) AS stamp\n        FROM email_threads t\n        WHERE t.id = i.thread_id AND t.link_id = l.id OFFSET 0\n    ) t\n    WHERE (t.stamp,t.id) < (COALESCE($3, 'infinity'), $4)\n      AND (t.stamp,t.id) >= (COALESCE($5, '-infinity'), $6)\n    ORDER BY t.stamp DESC, t.id DESC\n    LIMIT 65\n), page AS MATERIALIZED (\n    SELECT * FROM threads ORDER BY stamp DESC, id DESC LIMIT 64\n), boundary AS (\n    SELECT (SELECT overflow FROM scope) AS overflow,\n           (SELECT count(*) > 64 FROM threads) AS more,\n           (SELECT stamp FROM page ORDER BY stamp, id LIMIT 1) AS stamp,\n           (SELECT id FROM page ORDER BY stamp, id LIMIT 1) AS id\n)\nSELECT b.overflow AS \"overflow!\", b.more AS \"more!\", b.stamp AS \"bound_time?\",\n       b.id AS \"bound_id?\", hit.*\nFROM boundary b\nLEFT JOIN LATERAL (\n    SELECT DISTINCT ON (t.id) t.id AS \"thread_id?\", t.link_id AS \"link_id?\", t.macro_id AS \"owner?\",\n           t.created_at AS \"created_at?\", t.stamp AS \"stamp?\", t.is_signal AS \"is_signal?\",\n           t.is_read AS \"is_read?\", t.has_received_mail AS \"has_received_mail?\",\n           t.inbox_visible AS \"inbox_visible?\", m.id AS \"message_id?\",\n           m.sent_at AS \"sent_at?\", m.is_draft AS \"is_draft?\",\n           left(m.subject, 2048) AS \"subject?\", c.email_address::text AS \"sender?\",\n           c.name::text AS \"sender_name?\",\n           CASE WHEN $10 THEN substr(content.raw, greatest(1, strpos(content.folded, ($13::text[])[1]) - 80), 320) END AS \"body?\"\n    FROM page t\n    CROSS JOIN LATERAL (\n        SELECT id, subject, body_text, snippet, from_contact_id, sent_at, is_draft, internal_date_ts\n        FROM email_messages\n        WHERE thread_id = t.id AND link_id = t.link_id\n          AND (NOT ($16::jsonb ? 'sent_after') OR sent_at >= ($16->>'sent_after')::timestamptz)\n          AND (NOT ($16 ? 'sent_before') OR sent_at < ($16->>'sent_before')::timestamptz)\n        OFFSET 0\n    ) m\n    CROSS JOIN LATERAL (\n        SELECT is_present, in_trash, in_junk\n        FROM email_message_mailbox_facts WHERE id = m.id OFFSET 0\n    ) f\n    LEFT JOIN LATERAL (\n        SELECT email_address, name FROM email_contacts\n        WHERE id = m.from_contact_id AND link_id = t.link_id OFFSET 0\n    ) c ON true\n    CROSS JOIN LATERAL (\n        SELECT coalesce(c.name, '') || ' ' || coalesce(c.email_address, '') AS sender\n    ) who\n    CROSS JOIN LATERAL (\n        SELECT coalesce(m.subject,'') || CASE WHEN $10 THEN\n               E'\\n' || who.sender || E'\\n' || coalesce(m.body_text,m.snippet,'') ELSE '' END AS raw\n        OFFSET 0\n    ) full_text\n    CROSS JOIN LATERAL (\n        SELECT full_text.raw, CASE WHEN $15::boolean THEN full_text.raw ELSE lower(full_text.raw) END AS folded\n        OFFSET 0\n    ) content\n    WHERE f.is_present AND NOT f.in_trash AND NOT f.in_junk\n      AND lower(btrim(coalesce(m.subject,''))) <> 'workspace sign-in code'\n      AND lower(btrim(coalesce(c.email_address,''))) <> ALL($17::text[])\n      AND (cardinality($7::uuid[]) = 0 OR t.id = ANY($7))\n      AND ($8::boolean IS NULL OR t.is_signal = $8)\n      AND ($9::boolean IS NULL OR t.is_read = $9)\n      AND ($11::boolean IS NULL OR (NOT t.inbox_visible AND t.has_received_mail) = $11)\n      AND (NOT ($16 ? 'project_ids') OR ($16->'project_ids') ? t.project_id)\n      AND (NOT ($16 ? 'has_attachment') OR ($16->>'has_attachment')::boolean = EXISTS (\n          SELECT 1 FROM email_messages a WHERE a.link_id=t.link_id AND a.thread_id=t.id AND a.has_attachments))\n      AND NOT EXISTS (SELECT FROM unnest($13::text[]) word WHERE strpos(content.folded,word)=0)\n      AND NOT EXISTS (SELECT FROM unnest($14::text[]) word WHERE strpos(content.folded,word)>0)\n      AND (NOT ($16 ? 'senders') OR EXISTS (\n          SELECT FROM jsonb_array_elements_text($16->'senders') addr WHERE lower(c.email_address)=lower(addr)))\n      AND NOT EXISTS (\n          SELECT FROM unnest(ARRAY['recipients','cc','bcc']) part\n          WHERE $16 ? part AND NOT EXISTS (\n              SELECT FROM email_message_recipients r JOIN email_contacts rc ON rc.id=r.contact_id\n              WHERE r.message_id=m.id AND rc.link_id=t.link_id\n                AND (part='recipients' OR r.recipient_type::text=upper(part))\n                AND EXISTS (SELECT FROM jsonb_array_elements_text($16->part) addr\n                            WHERE lower(addr)=lower(rc.email_address))))\n      AND NOT EXISTS (\n          SELECT FROM jsonb_to_recordset($16->'text_matches') q(part text, text text, exclude boolean)\n          WHERE coalesce(q.exclude, false) = CASE q.part\n            WHEN 'any' THEN strpos(content.folded,CASE WHEN $15 THEN q.text ELSE lower(q.text) END)>0\n            WHEN 'subject' THEN strpos(CASE WHEN $15 THEN coalesce(m.subject,'') ELSE lower(coalesce(m.subject,'')) END,\n                                       CASE WHEN $15 THEN q.text ELSE lower(q.text) END)>0\n            WHEN 'from' THEN strpos(CASE WHEN $15 THEN who.sender ELSE lower(who.sender) END,\n                                    CASE WHEN $15 THEN q.text ELSE lower(q.text) END)>0\n            ELSE EXISTS (\n                SELECT FROM email_message_recipients r JOIN email_contacts rc ON rc.id=r.contact_id\n                WHERE r.message_id=m.id AND rc.link_id=t.link_id\n                  AND (q.part='to' OR r.recipient_type::text=upper(q.part))\n                  AND strpos(CASE WHEN $15 THEN coalesce(r.name,rc.name,'') || ' ' || rc.email_address\n                                  ELSE lower(coalesce(r.name,rc.name,'') || ' ' || rc.email_address) END,\n                             CASE WHEN $15 THEN q.text ELSE lower(q.text) END)>0)\n            END)\n      AND CASE WHEN $16 ?| ARRAY['include_labels','exclude_labels','label_names'] THEN (\n          WITH labels AS MATERIALIZED (\n              SELECT lower(l.name) AS name FROM email_messages lm\n              CROSS JOIN LATERAL (\n                  SELECT label_id FROM email_effective_message_labels WHERE message_id=lm.id OFFSET 0\n              ) el JOIN email_labels l ON l.id=el.label_id AND l.link_id=t.link_id\n              WHERE lm.link_id=t.link_id AND lm.thread_id=t.id\n          )\n          SELECT (NOT ($16 ? 'include_labels') OR EXISTS (\n                    SELECT FROM jsonb_array_elements_text($16->'include_labels') x JOIN labels ON name=lower(x)))\n             AND NOT EXISTS (SELECT FROM jsonb_array_elements_text($16->'exclude_labels') x JOIN labels ON name=lower(x))\n             AND NOT EXISTS (SELECT FROM jsonb_to_recordset($16->'label_names') q(name text, exclude boolean)\n                             WHERE coalesce(q.exclude, false) = EXISTS (SELECT FROM labels l WHERE l.name=lower(q.name)))\n      ) ELSE true END\n    ORDER BY t.id, m.internal_date_ts DESC, m.id DESC\n) hit ON true\nORDER BY hit.\"stamp?\" DESC, hit.\"thread_id?\" DESC,\n         hit.\"sent_at?\" DESC NULLS LAST, hit.\"message_id?\" DESC\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "overflow!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 1,
+        "name": "more!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "bound_time?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "bound_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "thread_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "link_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "owner?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "stamp?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "is_signal?",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 10,
+        "name": "is_read?",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 11,
+        "name": "has_received_mail?",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 12,
+        "name": "inbox_visible?",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 13,
+        "name": "message_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 14,
+        "name": "sent_at?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 15,
+        "name": "is_draft?",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 16,
+        "name": "subject?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 17,
+        "name": "sender?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 18,
+        "name": "sender_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 19,
+        "name": "body?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "UuidArray",
+        "Timestamptz",
+        "Uuid",
+        "Timestamptz",
+        "Uuid",
+        "UuidArray",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Text",
+        "TextArray",
+        "TextArray",
+        "Bool",
+        "Jsonb",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "5cc71736c0c5342a209efae7d38f2ac0f73f725c2eae7e4b2a272cf5749b66a8"
+}

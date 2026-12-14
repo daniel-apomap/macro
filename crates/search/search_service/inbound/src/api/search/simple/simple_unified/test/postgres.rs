@@ -62,6 +62,122 @@ fn names(page: &UnifiedSearchResponse) -> Vec<&str> {
 
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(
+        path = "../../../../../../fixtures",
+        scripts("document_titles", "private_drive_search_text")
+    )
+)]
+async fn private_upload_hits_require_a_live_grant_session_and_revision(
+    pool: PgPool,
+) -> anyhow::Result<()> {
+    use axum::http::HeaderMap;
+    use macro_authorization_core::models::CredentialOrigin;
+
+    async fn search(
+        ctx: &SearchHandlerState<TestSearchAdapters>,
+        viewer: &str,
+        headers: &HeaderMap,
+        query: &str,
+    ) -> anyhow::Result<UnifiedSearchResponse> {
+        let mut user = caller(CredentialOrigin::Session);
+        user.macro_user_id = macro_user_id::user_id::MacroUserIdStr::try_from(viewer.to_owned())?;
+        user.user_context.user_id = viewer.to_owned();
+        let req = serde_json::from_value(json!({
+            "query": query, "search_on": "name_content", "match_type": "partial",
+            "filters": { "document_filters": { "is_email_attachment": false } }
+        }))?;
+        Ok(super::super::postgres::search_unified(ctx, &user, no_paging(), req, headers).await?)
+    }
+
+    let mut ctx = unreachable_state(one_at_a_time());
+    ctx.primary_db = pool.clone();
+    ctx.opensearch_client = None;
+    let headers = HeaderMap::new();
+    let term = "fixturetoken";
+    assert!(
+        search(&ctx, OWNER, &headers, term)
+            .await?
+            .results
+            .is_empty()
+    );
+    ctx.private_drive_search_store = Some(crate::PrivateDriveSearchStore {
+        origin: "https://objects.example.test".into(),
+        bucket: "fixture".into(),
+    });
+    let hits = search(&ctx, OWNER, &headers, term).await?;
+    assert_eq!(
+        names(&hits),
+        ["Fixture PDF", "Fixture DOCX", "Fixture PPTX"]
+    );
+    for hit in hits.results {
+        let UnifiedSearchResponseItem::Document(doc) = hit else {
+            panic!("expected a document");
+        };
+        let result = &doc.extra.document_search_results[0];
+        assert!(result.raw_content.is_none());
+        assert!(result.highlight.content[0].contains(term));
+    }
+    let mut program = HeaderMap::new();
+    program.insert("x-macro-code-execution", "1".parse()?);
+    assert!(
+        search(&ctx, OWNER, &program, term)
+            .await?
+            .results
+            .is_empty()
+    );
+    assert!(
+        search(&ctx, VIEWER, &headers, term)
+            .await?
+            .results
+            .is_empty()
+    );
+
+    let pdf = "f1000000-0000-0000-0000-000000000001";
+    sqlx::query!(
+        "INSERT INTO entity_access (entity_id, entity_type, source_id, source_type, access_level)
+         VALUES ($1, 'document', $2, 'user', 'view')",
+        uuid::Uuid::parse_str(pdf)?,
+        VIEWER,
+    )
+    .execute(&pool)
+    .await?;
+    assert_eq!(
+        names(&search(&ctx, VIEWER, &headers, term).await?),
+        ["Fixture PDF"]
+    );
+    sqlx::query!("DELETE FROM entity_access WHERE source_id = $1", VIEWER)
+        .execute(&pool)
+        .await?;
+    assert!(
+        search(&ctx, VIEWER, &headers, term)
+            .await?
+            .results
+            .is_empty()
+    );
+
+    sqlx::query!(
+        r#"INSERT INTO "DocumentInstance" ("documentId", sha) VALUES ($1, 'replacement')"#,
+        pdf,
+    )
+    .execute(&pool)
+    .await?;
+    sqlx::query!(
+        "UPDATE private_drive_file_versions SET preview_version = 'new' WHERE file_type = 'docx'"
+    )
+    .execute(&pool)
+    .await?;
+    assert_eq!(
+        names(&search(&ctx, OWNER, &headers, term).await?),
+        ["Fixture PPTX"]
+    );
+    // Neither stale body can exclude its otherwise matching title.
+    let titles = search(&ctx, OWNER, &headers, "fixture -fixturetoken").await?;
+    assert_eq!(names(&titles), ["Fixture PDF", "Fixture DOCX"]);
+    Ok(())
+}
+
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../../../../../../fixtures", scripts("document_titles"))
 )]
 async fn title_search_uses_live_grants_on_both_routes(pool: PgPool) -> anyhow::Result<()> {
@@ -431,6 +547,36 @@ async fn mail_rechecks_link_authority_and_omits_sign_in_codes(pool: PgPool) -> a
     );
     assert!(!String::from_utf8_lossy(&body).contains("private-code"));
 
+    // The only matching message is more than 32 replies and 16 KiB back.
+    let mut scoped = request.clone();
+    for (query, expected) in [
+        ("type:email historic-reference", 1),
+        ("type:email cc:buyer@example.test invoice", 1),
+        ("type:email to:buyer@example.test invoice", 1),
+        ("type:email bcc:buyer@example.test invoice", 0),
+        ("type:email label:purchases invoice", 1),
+        ("type:email -label:purchases invoice", 1),
+        ("type:email label:other invoice", 0),
+        ("type:email before:2022/01/01 invoice", 1),
+        ("type:email after:2022/01/01 invoice", 0),
+        ("type:email subject:receipt", 1),
+        ("type:email private-code", 0),
+    ] {
+        scoped["query"] = json!(query);
+        assert_eq!(
+            page(&ctx, "/", &scoped, VIEWER).await?.results.len(),
+            expected,
+            "{query}"
+        );
+        assert!(page(&ctx, "/", &scoped, OUTSIDER).await?.results.is_empty());
+    }
+    scoped["query"] = request["query"].clone();
+    scoped["filters"]["email_filters"]["project_ids"] =
+        json!(["a1000000-0000-0000-0000-000000000001"]);
+    assert_eq!(page(&ctx, "/", &scoped, VIEWER).await?.results.len(), 1);
+    scoped["filters"]["email_filters"]["project_ids"] = json!([Uuid::from_u128(123)]);
+    assert!(page(&ctx, "/", &scoped, VIEWER).await?.results.is_empty());
+
     // The agent's ContentSearch supplies an include list and an optional
     // resolved inbox, not a type: operator. NameSearch must not match bodies.
     let filters = search_types::unified::entity_filters_from_include(
@@ -486,7 +632,7 @@ async fn mail_rechecks_link_authority_and_omits_sign_in_codes(pool: PgPool) -> a
     assert_eq!(page(&ctx, "/", &agent, OWNER).await?.results.len(), 2);
     assert!(page(&ctx, "/", &agent, VIEWER).await?.results.is_empty());
 
-    // Stop at the fixed budget. The cursor must still reach older mail.
+    // Selective terms use the index even beyond the former four-window budget.
     sqlx::query!(
         r#"INSERT INTO email_threads (id, link_id, updated_at, is_signal)
            SELECT gen_random_uuid(), $1, now() + n * interval '1 minute', true
@@ -495,10 +641,8 @@ async fn mail_rechecks_link_authority_and_omits_sign_in_codes(pool: PgPool) -> a
     )
     .execute(&pool)
     .await?;
-    let recent = page(&ctx, "/", &request, OWNER).await?;
-    assert!(recent.results.is_empty());
-    let older = format!("/?cursor={}", recent.next_cursor.expect("older threads"));
-    assert_eq!(page(&ctx, &older, &request, OWNER).await?.results.len(), 2);
+    assert_eq!(page(&ctx, "/", &request, OWNER).await?.results.len(), 2);
+    assert_eq!(page(&ctx, "/", &agent, OWNER).await?.results.len(), 2);
     sqlx::query!(
         r#"INSERT INTO email_messages (id, thread_id, link_id, subject, mailbox_state)
            SELECT gen_random_uuid(), id, link_id, 'Invoice received', '{}'::jsonb
@@ -507,7 +651,7 @@ async fn mail_rechecks_link_authority_and_omits_sign_in_codes(pool: PgPool) -> a
     )
     .execute(&pool)
     .await?;
-    assert_eq!(page(&ctx, "/", &request, OWNER).await?.results.len(), 1);
+    assert_eq!(page(&ctx, "/", &request, OWNER).await?.results.len(), 3);
     sqlx::query!(
         "UPDATE email_links SET deleting_at = now() WHERE macro_id = $1",
         OWNER
@@ -534,7 +678,7 @@ async fn postgres_rejects_unsupported_requests_without_reading() -> anyhow::Resu
             .status(),
         StatusCode::BAD_REQUEST
     );
-    request["query"] = json!("type:email label:private road");
+    request["query"] = json!("type:email in:shared road");
     assert_eq!(
         post(&ctx, "/", &request, Some(VIEWER)).await?.status(),
         StatusCode::NOT_IMPLEMENTED

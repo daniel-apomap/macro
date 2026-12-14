@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Pin the primary-key lookup before inspecting the lease deadline. Otherwise\n-- an UPDATE can range over every store's pending index to finish one row.\nWITH locked AS MATERIALIZED (\n    SELECT document_id, lease_id, next_attempt_at\n    FROM private_drive_search_text\n    WHERE document_id = $1\n    FOR NO KEY UPDATE SKIP LOCKED\n), lease AS MATERIALIZED (\n    SELECT document_id,\n           EXISTS (SELECT 1 FROM private_drive_search_source(document_id, true)) AS current\n    FROM locked\n    WHERE lease_id = $2 AND next_attempt_at > now()\n)\nUPDATE private_drive_search_text p\nSET lease_id = NULL,\n    next_attempt_at = CASE WHEN $3::boolean AND lease.current\n        THEN now() + make_interval(secs => least(900, 5 * (1 << least(p.attempt, 8)::int)))\n        ELSE NULL END,\n    body = CASE WHEN NOT $3 AND lease.current THEN $4::text ELSE NULL END\nFROM lease\nWHERE p.document_id = lease.document_id\nRETURNING CASE\n    WHEN p.body IS NOT NULL THEN 'indexed'\n    WHEN p.next_attempt_at IS NOT NULL THEN 'retry'\n    WHEN lease.current THEN 'no_text'\n    ELSE 'stale'\nEND AS \"outcome!\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "outcome!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7e465b0b7f52866c016e43b1d5d9da1d0367e5b556db0d56e95e3a9229078eae"
+}

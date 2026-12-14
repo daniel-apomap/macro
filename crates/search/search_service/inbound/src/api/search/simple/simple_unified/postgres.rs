@@ -13,7 +13,7 @@ use crate::domain::postgres::{
     PropertyFilters, SearchPage, SearchQuery, SearchText, ThreadFilter,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use item_filters::{TagFilterMode, ast::document::resolve_file_types};
+use item_filters::{EmailFilters, TagFilterMode, ast::document::resolve_file_types};
 use macro_authorization_core::models::MacroUserAuthentication;
 use macro_user_id::user_id::MacroUserIdStr;
 use macro_user_id::{lowercased::Lowercase, user_id::MacroUserId};
@@ -48,7 +48,7 @@ const MAX_QUERY_BYTES: usize = 512;
 const MAX_FILTER_VALUES: usize = 100;
 const MAX_PROPERTY_CONDITIONS: usize = 16;
 const MAX_TAG_IDS: usize = 32;
-const CURSOR_PREFIX: &str = "pg-search-v3:";
+const CURSOR_PREFIX: &str = "pg-search-v4:";
 
 pub(in crate::api::search) struct PostgresSearchPage {
     page: SearchPage,
@@ -60,11 +60,16 @@ pub(in crate::api::search) async fn search_unified<Adapters: SearchAdapters>(
     user: &MacroUserAuthentication,
     paging: SearchPaginationParams,
     req: UnifiedSearchRequest,
+    headers: &axum::http::HeaderMap,
 ) -> Result<UnifiedSearchResponse, SearchError> {
     if company::requested(&req) {
         return company::search(ctx, user, paging, req).await;
     }
-    Ok(search(ctx, user, paging, req).await?.into_unified())
+    let drive = ctx.private_drive_search_store.as_ref().filter(|_| {
+        user.is_human_session()
+            && !macro_authorization_inbound::is_program_run(user.attribution(), headers)
+    });
+    Ok(search(ctx, user, paging, req, drive).await?.into_unified())
 }
 
 #[tracing::instrument(
@@ -88,6 +93,7 @@ pub(in crate::api::search) async fn search<Adapters: SearchAdapters>(
     user: &MacroUserAuthentication,
     paging: SearchPaginationParams,
     req: UnifiedSearchRequest,
+    drive: Option<&crate::PrivateDriveSearchStore>,
 ) -> Result<PostgresSearchPage, SearchError> {
     let limit = page_size(&paging)?;
     let position = match paging.cursor {
@@ -109,7 +115,7 @@ pub(in crate::api::search) async fn search<Adapters: SearchAdapters>(
     }
     let _turn = take_search_turn(&ctx.search_lanes, search_caller(user)).await?;
     let page = ctx
-        .postgres_search()
+        .postgres_search(drive)
         .search(viewer, query, position, limit as usize)
         .await
         .map_err(|error| match error {
@@ -195,7 +201,7 @@ fn search_query(req: UnifiedSearchRequest, viewer: &str) -> Result<SearchQuery, 
         clock,
         viewer,
     )?;
-    if read.email_query.is_some() || !read.typed.names().is_empty() {
+    if !read.typed.names_reaching(&filters).is_empty() {
         return Err(SearchError::UnsupportedInPostgres(
             "a typed search operator is unavailable",
         ));
@@ -221,16 +227,45 @@ fn search_query(req: UnifiedSearchRequest, viewer: &str) -> Result<SearchQuery, 
                 || filters.should_include_agent_sessions);
     let mail = if filters.should_include_emails && properties.tag_ids.is_empty() {
         let mut email = filters.email_filters;
+        check_filter_lengths(&[
+            &email.senders,
+            &email.recipients,
+            &email.cc,
+            &email.bcc,
+            &email.include_labels,
+            &email.exclude_labels,
+        ])?;
+        if email.label_names.len() > MAX_FILTER_VALUES {
+            return Err(SearchError::InvalidPostgresFilter);
+        }
+        let fields = EmailFilters {
+            project_ids: project_ids(&std::mem::take(&mut email.project_ids))?,
+            senders: std::mem::take(&mut email.senders),
+            recipients: std::mem::take(&mut email.recipients),
+            cc: std::mem::take(&mut email.cc),
+            bcc: std::mem::take(&mut email.bcc),
+            include_labels: std::mem::take(&mut email.include_labels),
+            exclude_labels: std::mem::take(&mut email.exclude_labels),
+            text_matches: std::mem::take(&mut email.text_matches),
+            label_names: std::mem::take(&mut email.label_names),
+            sent_after: email.sent_after.take(),
+            sent_before: email.sent_before.take(),
+            has_attachment: email.has_attachment.take(),
+            ..Default::default()
+        };
         let scope = MailFilter {
             links: filter_ids(&std::mem::take(&mut email.link_ids))?,
             threads: filter_ids(&std::mem::take(&mut email.email_thread_ids))?,
             important: email.importance.take(),
             read: email.is_read.take(),
             done: email.done.take(),
+            fields,
         };
-        // Mixed Drive requests also ask for folder-scoped email. Never
-        // substitute an unrestricted inbox for an unsupported scope.
-        if email != Default::default() || read.from_me.is_some() || read.conditions.names_senders {
+        // Never substitute an unrestricted inbox for an unsupported scope.
+        if email != Default::default()
+            || read.from_me.is_some()
+            || !read.conditions.mail_from.is_empty()
+        {
             if !other_source {
                 return Err(SearchError::UnsupportedInPostgres(
                     "unsupported email scope",
@@ -256,7 +291,11 @@ fn search_query(req: UnifiedSearchRequest, viewer: &str) -> Result<SearchQuery, 
             "the request has no supported search source",
         ));
     }
-    if read.terms.is_empty() {
+    if read.terms.is_empty()
+        && (mail.is_none()
+            || other_source
+            || (read.email_query.is_none() && !read.conditions.names_senders))
+    {
         return Err(SearchError::OperatorsNeedAWord);
     }
 

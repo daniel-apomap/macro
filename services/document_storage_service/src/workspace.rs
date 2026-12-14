@@ -4,11 +4,16 @@ use std::sync::Arc;
 use anyhow::Context;
 use bots_outbound::pg_bots_repo::PgBotsRepo;
 use documents_core::private_file::PrivateFileUploadService;
+use documents_core::private_search_text::PrivateSearchTextWorker;
 use documents_inbound::axum_router::private_file::PrivateFileRoutes;
 use documents_outbound::{
     pg_document_repo::PgDocumentRepo,
+    pg_private_search_text::{PgPrivateSearchText, PrivateFileStore},
     private_file::{HttpPrivateOfficeConverter, S3PrivateUploadObjects},
+    private_text::HttpPrivateTextExtractor,
 };
+use search_service_inbound::PrivateDriveSearchStore;
+use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{api::context::EntityAccessService, config::Config};
 
@@ -61,11 +66,19 @@ pub(super) fn task_detection(
     )))
 }
 
+pub(super) struct DriveIndexing<'a> {
+    pub store: &'a PrivateDriveSearchStore,
+    pub pool: &'a sqlx::PgPool,
+    pub tracker: &'a TaskTracker,
+    pub cancellation: CancellationToken,
+}
+
 pub(super) async fn private_uploads(
     config: &Config,
     converter: Option<&reqwest::Url>,
     repo: &PgDocumentRepo<PgBotsRepo>,
     access: &Arc<EntityAccessService>,
+    indexing: Option<DriveIndexing<'_>>,
 ) -> anyhow::Result<Option<Arc<PrivateFileRoutes>>> {
     if !config.private_drive_uploads_enabled() {
         return Ok(None);
@@ -82,13 +95,33 @@ pub(super) async fn private_uploads(
         key.len() >= 32,
         "private Drive requires a 32-byte document permission key"
     );
+    let objects = S3PrivateUploadObjects::connect(
+        macro_aws_config::s3_client().await,
+        config.document_storage_bucket.to_string(),
+    )
+    .await?;
+    let mut publisher = repo.clone();
+    if let Some(indexing) = indexing {
+        let store = PrivateFileStore {
+            origin: indexing.store.origin.clone(),
+            bucket: indexing.store.bucket.clone(),
+        };
+        publisher = publisher.with_private_search_text(store.clone());
+        let worker = PrivateSearchTextWorker::new(
+            PgPrivateSearchText::new(indexing.pool.clone(), store),
+            objects.clone(),
+            HttpPrivateTextExtractor::new(converter.context("missing private search parser")?)?,
+        );
+        indexing
+            .tracker
+            .spawn(crate::service::private_search_text::run(
+                worker,
+                indexing.cancellation,
+            ));
+    }
     let uploads = PrivateFileUploadService::new(
-        repo.clone(),
-        S3PrivateUploadObjects::connect(
-            macro_aws_config::s3_client().await,
-            config.document_storage_bucket.to_string(),
-        )
-        .await?,
+        publisher,
+        objects,
         converter.map(HttpPrivateOfficeConverter::new).transpose()?,
         access.clone(),
     );

@@ -37,7 +37,8 @@ def check_mail_search(run, commit):
         PREPARE mail_search AS {query};
         EXECUTE mail_search('macro|reader@example.test', '{{}}', NULL,
             'ffffffff-ffff-ffff-ffff-ffffffffffff', NULL,
-            '00000000-0000-0000-0000-000000000000', '{{}}', NULL, NULL, true, NULL);
+            '00000000-0000-0000-0000-000000000000', '{{}}', NULL, NULL, true, NULL,
+            '%invoice%', '{{invoice}}', '{{}}', false, '{{}}', '{{}}');
         ROLLBACK;
     """)
     print("PASS: mail search runs with the search column grants.")

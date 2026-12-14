@@ -48,6 +48,91 @@ fn test_repo(pool: Pool<Postgres>) -> TestRepo {
     )
 }
 
+#[cfg(feature = "document_create")]
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn private_publication_pins_the_preview_and_rechecks_it_before_indexing(
+    pool: Pool<Postgres>,
+) -> anyhow::Result<()> {
+    use crate::pg_private_search_text::{PgPrivateSearchText, PrivateFileStore};
+    use anyhow::Context;
+    use documents_core::{
+        private_file::{
+            PrivateFileType, PrivateUploadPublication, PrivateUploadRepo, UploadIntent,
+            WrittenVersion,
+        },
+        private_search_text::{PrivateSearchTextQueue, SearchTextOutcome},
+    };
+
+    let id = uuid::Uuid::now_v7();
+    let key = id.to_string();
+    sqlx::query!(
+        r#"INSERT INTO "Document" (id, name, owner, "fileType", uploaded, "contentState", "contentLocation")
+           VALUES ($1, 'Slides', 'macro|owner@example.com', 'pptx', false, 'pending', 'converted_pdf')"#,
+        key,
+    )
+    .execute(&pool)
+    .await?;
+    let version = sqlx::query_scalar!(
+        r#"INSERT INTO "DocumentInstance" ("documentId", sha) VALUES ($1, repeat('a', 64)) RETURNING id"#,
+        key,
+    )
+    .fetch_one(&pool)
+    .await?;
+    let store = PrivateFileStore {
+        origin: "https://objects.example.test".into(),
+        bucket: "fixture".into(),
+    };
+    let repo = test_repo(pool.clone()).with_private_search_text(store.clone());
+    let queue = PgPrivateSearchText::new(pool.clone(), store);
+    let document = repo.get_basic_document(&key).await?;
+    let intent = UploadIntent {
+        document_id: id,
+        version,
+        sha: "a".repeat(64),
+        kind: PrivateFileType::Pptx,
+    };
+    let original = WrittenVersion {
+        key: s3_key::build_cloud_storage_bucket_document_key(&document.owner, &key, version),
+        version_id: "original-v1".into(),
+    };
+    let preview = WrittenVersion {
+        key: s3_key::build_docx_to_pdf_converted_document_key(&document.owner, &key),
+        version_id: "preview-v1".into(),
+    };
+    let mut publication = repo
+        .lock_publication(&document, &intent)
+        .await?
+        .context("publication")?;
+    publication.mark_ready(&original, Some(&preview)).await?;
+    assert!(queue.claim().await?.is_none());
+    publication.commit().await?;
+
+    let job = queue.claim().await?.context("published upload")?;
+    let source = job.source.as_ref().context("ready presentation")?;
+    assert_eq!(source.object.key, preview.key);
+    assert_eq!(source.object.version_id, preview.version_id);
+    assert!(source.sha.is_none());
+    assert!(queue.claim().await?.is_none());
+
+    sqlx::query!(
+        "UPDATE private_drive_file_versions SET preview_version = 'preview-v2' WHERE document_id = $1",
+        key,
+    )
+    .execute(&pool)
+    .await?;
+    queue
+        .finish(&job, SearchTextOutcome::Indexed("obsolete"))
+        .await?;
+    let body = sqlx::query_scalar!(
+        "SELECT body FROM private_drive_search_text WHERE document_id = $1",
+        key
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert!(body.is_none());
+    Ok(())
+}
+
 #[derive(Clone)]
 struct SponsoredByTeam(uuid::Uuid);
 

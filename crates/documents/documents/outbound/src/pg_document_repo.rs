@@ -49,6 +49,8 @@ fn map_sqlx_error(error: sqlx::Error) -> DocumentError {
 pub struct PgDocumentRepo<B> {
     pool: PgPool,
     registrar: OwnedEntityRegistrar<B>,
+    #[cfg(feature = "document_create")]
+    private_search_store: Option<crate::pg_private_search_text::PrivateFileStore>,
 }
 
 impl<B: BotFacts + 'static> PgDocumentRepo<B> {
@@ -57,7 +59,12 @@ impl<B: BotFacts + 'static> PgDocumentRepo<B> {
     /// Created and copied documents register their owner grants through
     /// `registrar`.
     pub fn new(pool: PgPool, registrar: OwnedEntityRegistrar<B>) -> Self {
-        Self { pool, registrar }
+        Self {
+            pool,
+            registrar,
+            #[cfg(feature = "document_create")]
+            private_search_store: None,
+        }
     }
 
     /// File a UUID document as its recorded human owner. The caller has

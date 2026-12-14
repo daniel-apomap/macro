@@ -5,3 +5,5 @@ pub mod api;
 // client): its use cases and their Postgres reads, private to this crate.
 mod domain;
 mod outbound;
+
+pub use outbound::postgres::PrivateDriveSearchStore;

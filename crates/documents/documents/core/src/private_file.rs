@@ -145,8 +145,12 @@ pub enum PrivateUploadError {
 pub trait PrivateUploadPublication: Send {
     /// The persisted lifecycle state under the lock.
     fn state(&self) -> DocumentContentState;
-    /// Write readiness. Do not commit yet.
-    fn mark_ready(&mut self) -> impl Future<Output = anyhow::Result<()>> + Send;
+    /// Write readiness and any search receipt for these exact versions. Do not commit yet.
+    fn mark_ready(
+        &mut self,
+        original: &WrittenVersion,
+        preview: Option<&WrittenVersion>,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send;
     /// Trash a pending upload using the canonical document lifecycle.
     fn trash(&mut self) -> impl Future<Output = anyhow::Result<()>> + Send;
     /// Commit the write. On an indeterminate outcome, do not delete objects.
@@ -327,7 +331,7 @@ impl<
             // still names the same live folder.
             self.check_folder(document, owner).await?;
             locked
-                .mark_ready()
+                .mark_ready(&original, preview.as_ref())
                 .await
                 .map_err(|_| PrivateUploadError::Unavailable)
         }

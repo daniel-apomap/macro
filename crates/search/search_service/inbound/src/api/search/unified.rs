@@ -50,12 +50,13 @@ pub async fn handler<
 >(
     State(ctx): State<SearchHandlerState<Adapters>>,
     authorization: MacroAuthorizationExtractor<Adapters::Authorization, UserOrInternal>,
+    headers: axum::http::HeaderMap,
     extract::Query(query_params): extract::Query<SearchPaginationParams>,
     extract::Json(req): extract::Json<UnifiedSearchRequest>,
 ) -> Result<Json<UnifiedSearchResponse>, SearchError> {
     let user = &authorization.authorization.user;
     if ctx.opensearch_client.is_none() {
-        return postgres::search_unified(&ctx, user, query_params, req)
+        return postgres::search_unified(&ctx, user, query_params, req, &headers)
             .await
             .map(Json);
     }

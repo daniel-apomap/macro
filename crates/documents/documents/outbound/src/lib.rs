@@ -27,6 +27,8 @@ pub mod markdown_init;
 #[cfg(feature = "document_create_adapters")]
 pub mod mention_tracker;
 pub mod pg_document_repo;
+#[cfg(feature = "document_create")]
+pub mod pg_private_search_text;
 pub mod pg_released_attachments;
 /// Private Drive file and conversion adapters.
 #[cfg(feature = "document_create_adapters")]

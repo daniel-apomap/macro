@@ -63,6 +63,8 @@ pub mod permission_token;
 /// Upload publication for the private Drive file transport.
 #[cfg(feature = "document_create")]
 pub mod private_file;
+#[cfg(feature = "document_create")]
+pub mod private_search_text;
 pub mod raster_image;
 pub mod response;
 /// A skill's one-line routing description.
