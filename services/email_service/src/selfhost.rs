@@ -138,6 +138,129 @@ mod test {
         matchers::{method, path, query_param},
     };
 
+    #[sqlx::test(
+        migrator = "macro_db_migrator::MACRO_DB_MIGRATIONS",
+        fixtures(
+            path = "../../../crates/email/email/fixtures",
+            scripts("email_crm_selected")
+        )
+    )]
+    async fn workspace_enrichment_requires_eligible_sent_mail_and_retries_bad_previews(
+        pool: sqlx::PgPool,
+    ) -> anyhow::Result<()> {
+        use crate::composition::workers::{CrmMetadataResolver, CrmServiceType};
+        use crm_core::{companies_repo::CompaniesRepository, service::CrmService};
+        use crm_outbound::companies_repo::CompaniesRepositoryImpl;
+        use std::sync::Arc;
+        use uuid::Uuid;
+
+        let team = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0001);
+        let member = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0011);
+        let owner = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0012);
+        // Both mailboxes have a copy. The member's selection is empty; the
+        // owner shares all mail. Use a domain outside the reserved .example TLD.
+        let address = "other@peer.example.com";
+        sqlx::query!(
+            "UPDATE email_contacts SET email_address = $1 WHERE email_address = 'other@peer.example'",
+            address
+        )
+        .execute(&pool)
+        .await?;
+        let server = MockServer::start().await;
+        let CrmHomepage::Workspace { client, .. } = CrmHomepage::workspace("http://preview:8080")?
+        else {
+            panic!("expected preview client")
+        };
+        let homepage = CrmHomepage::Workspace {
+            client,
+            endpoint: url::Url::parse(&format!("{}/unfurl", server.uri()))?,
+        };
+        let repo = CompaniesRepositoryImpl::new(pool);
+        let service =
+            CrmServiceType::new(repo.clone(), CrmMetadataResolver::new(Arc::new(homepage)));
+        let at = chrono::Utc::now();
+        service
+            .populate_contact(
+                &team,
+                &member,
+                "member@example.com",
+                address,
+                None,
+                at,
+                at,
+                true,
+            )
+            .await?;
+        assert!(
+            server
+                .received_requests()
+                .await
+                .expect("recorded")
+                .is_empty()
+        );
+        assert!(
+            repo.lookup_domain_metadata("peer.example.com")
+                .await?
+                .is_none()
+        );
+
+        let url = "https://peer.example.com";
+        Mock::given(method("GET"))
+            .and(path("/unfurl"))
+            .and(query_param("url", url))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "url":"https://wrong.example.com", "title":"Wrong company"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        service
+            .populate_contact(
+                &team,
+                &owner,
+                "owner@example.com",
+                address,
+                None,
+                at,
+                at,
+                true,
+            )
+            .await?;
+        assert_eq!(server.received_requests().await.expect("recorded").len(), 1);
+        let pending = repo
+            .get_company_by_domain_for_team(&team, "peer.example.com", false)
+            .await?
+            .expect("company survives an invalid preview");
+        assert!(pending.name.is_none());
+
+        server.reset().await;
+        Mock::given(method("GET"))
+            .and(path("/unfurl"))
+            .and(query_param("url", url))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "url":url, "title":"  Example  ", "description":"Example description",
+                "favicon_url":"https://peer.example.com/icon.png"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        assert_eq!(service.enrich_pending_domains().await?, 1);
+        assert_eq!(service.enrich_pending_domains().await?, 0);
+        let enriched = repo
+            .get_company_for_team(&team, &pending.company.id, false, true)
+            .await?
+            .expect("same company after retry");
+        assert_eq!(enriched.name.as_deref(), Some("Example"));
+        assert_eq!(enriched.description.as_deref(), Some("Example description"));
+        assert_eq!(
+            enriched.icon_url.as_deref(),
+            Some("https://peer.example.com/icon.png")
+        );
+        assert_eq!(enriched.contacts.len(), 1);
+        assert_eq!(enriched.contacts[0].email.as_deref(), Some(address));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn workspace_previews_forward_only_the_company_homepage() -> anyhow::Result<()> {
         for invalid in [

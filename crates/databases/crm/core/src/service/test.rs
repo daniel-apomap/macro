@@ -206,7 +206,7 @@ impl CompaniesRepository for StubRepo {
         _first_at: DateTime<Utc>,
         _last_at: DateTime<Utc>,
         _is_sent: bool,
-    ) -> Result<(), CrmError> {
+    ) -> Result<bool, CrmError> {
         unimplemented!()
     }
 

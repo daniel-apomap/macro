@@ -1,6 +1,7 @@
 """Exercise the feature locations in Nginx with observable upstreams."""
 
 import http.client
+import json
 import os
 from pathlib import Path
 import socket
@@ -400,6 +401,30 @@ class PilotFeatureProfilesProxyTest(DataWorkflowsGateway):
         ROOT / "crm-email-policy" / "data-workflows-crm-email-policy.routes",
         ROOT.parent / "tasks-projects" / "features" / "data-workflows-task-features.routes",
     )
+
+    def test_contact_merge_preserves_the_review_and_sharing_choice(self):
+        review = {
+            "recordType": "contact",
+            "survivorId": ID,
+            "sourceIds": ["00000000-0000-4000-8000-000000000002"],
+        }
+        commit = {
+            **review,
+            "revision": "reviewed",
+            "requestKey": "00000000-0000-4000-8000-000000000003",
+            "sharingRules": "stop",
+        }
+        for suffix, payload in (("/preview", review), ("", commit)):
+            path = "/dss/crm/merges" + suffix
+            body = json.dumps(payload).encode()
+            self.auth.status = 403
+            self.assertEqual(self.request("POST", path, body=body), 403)
+            self.assertFalse(self.storage.seen)
+            self.auth.status = 204
+            self.assertEqual(self.request("POST", path, body=body), 200)
+            self.assertEqual(self.auth.seen[-1][1], "/check")
+            self.assertEqual(self.auth.seen[-1][2]["Origin"], ORIGIN)
+            self.assertEqual(self.storage.seen.pop()[3], body)
 
     def test_exact_profile_pairs_use_live_session_verifiers(self):
         for method, path in (

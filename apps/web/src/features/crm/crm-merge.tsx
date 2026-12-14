@@ -21,10 +21,6 @@ import {
 
 type TypedCandidate = MergeCandidate & { recordType: MergeRecordType };
 
-function mergeKindAvailable(kind: MergeRecordType) {
-  return import.meta.env.MODE !== 'selfhost' || kind === 'company';
-}
-
 function candidate(entity: EntityData): TypedCandidate | undefined {
   if (entity.type === 'crm_company' && !entity.hidden)
     return {
@@ -58,7 +54,6 @@ export function mergeCandidates(
   );
   if (
     recordType === undefined ||
-    !mergeKindAvailable(recordType) ||
     records.length !== entities.length ||
     records.length > MAX_MERGE_SOURCES + 1
   )
@@ -167,7 +162,7 @@ export function openMerge(
   selection: MergeSelection,
   options: MergeOpenOptions = {}
 ) {
-  if (!crmAccessAllowed() || !mergeKindAvailable(selection.recordType)) return;
+  if (!crmAccessAllowed()) return;
   lock().acquire();
   setMergeRequest({ ...selection, ...options });
   setMergeOpen(true);

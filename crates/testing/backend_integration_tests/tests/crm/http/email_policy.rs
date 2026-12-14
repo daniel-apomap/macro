@@ -84,14 +84,20 @@ impl JwtValidator for Credential {
     }
 }
 fn app(pool: &PgPool, rollout: Arc<AtomicBool>) -> Router {
+    let service = CrmServiceImpl::new(
+        CompaniesRepositoryImpl::new(pool.clone()),
+        NoOpCompanyMetadataResolver,
+    )
+    .with_selective_email_gate(Arc::new(Rollout(rollout)));
+    policy_app(pool, service)
+}
+
+fn policy_app(
+    pool: &PgPool,
+    service: CrmServiceImpl<CompaniesRepositoryImpl, NoOpCompanyMetadataResolver>,
+) -> Router {
     let state = CrmRouterState {
-        service: Arc::new(
-            CrmServiceImpl::new(
-                CompaniesRepositoryImpl::new(pool.clone()),
-                NoOpCompanyMetadataResolver,
-            )
-            .with_selective_email_gate(Arc::new(Rollout(rollout))),
-        ),
+        service: Arc::new(service),
         stage_service: Arc::new(()),
         entity_access_service: Arc::new(EntityAccessServiceImpl::new(PgAccessRepository::new(
             pool.clone(),
@@ -352,6 +358,139 @@ async fn direct_agent_activation_validation_flag_refusal_and_private_withdrawal(
         repo.email_consent(team, OWNER).await?.mailbox_link_id,
         Some(link)
     );
+    Ok(())
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn selected_history_stops_at_withdrawal_even_for_a_page_already_read(
+    pool: PgPool,
+) -> anyhow::Result<()> {
+    use crate::company_test_fixtures::{email_thread_allowed, insert_interaction};
+    use crm_core::{
+        companies_repo::CompaniesRepository,
+        email_policy_work::{
+            EmailHistoryAuthority, EmailPolicyWorkRequest, EmailPolicyWorkService,
+        },
+    };
+
+    let (team, link, repo) = setup(&pool).await?;
+    let first = "2026-01-01T00:00:00Z".parse::<chrono::DateTime<chrono::Utc>>()?;
+    let last = first + chrono::Duration::days(2);
+    let address = "selected@sample.example.com";
+    let sent = insert_interaction(&pool, link, address, first, true).await?;
+    let reply = insert_interaction(&pool, link, address, last, false).await?;
+    let other = insert_interaction(&pool, link, "other@sample.example.com", last, true).await?;
+    assert!(!email_thread_allowed(&pool, team, sent).await?);
+
+    let authoring = app(&pool, Arc::new(AtomicBool::new(true)));
+    let token = request(&authoring, "owner", "/policy", None).await.1["token"].clone();
+    let grant = json!({
+        "if_policy":token, "request_id":Uuid::now_v7(),
+        "change":{"action":"replace_rules","rules":{
+            "schema_version":1,"include":[{"kind":"address","address":address}]
+        }}
+    });
+    let (status, active) = request(&authoring, "owner", "/policy", Some(grant)).await;
+    assert_eq!(status, StatusCode::OK, "{active}");
+    assert!(email_thread_allowed(&pool, team, sent).await?);
+    assert!(email_thread_allowed(&pool, team, reply).await?);
+    assert!(!email_thread_allowed(&pool, team, other).await?);
+
+    // Use the grant's actual outbox identity, not a separately scheduled job.
+    let outbox = &metadata(&pool, team).await?["outbox"];
+    let job = EmailPolicyWorkRequest {
+        team_id: serde_json::from_value(outbox["team_id"].clone())?,
+        user_id: serde_json::from_value(outbox["user_id"].clone())?,
+        link_id: serde_json::from_value(outbox["link_id"].clone())?,
+        work_id: serde_json::from_value(outbox["work_id"].clone())?,
+        generation: serde_json::from_value(outbox.clone())?,
+    };
+    let worker = CrmServiceImpl::new(repo.clone(), NoOpCompanyMetadataResolver);
+    let page = worker.history_page(&job).await?.expect("sent pass");
+    assert!(!page.cursor.received_pass);
+    for contact in &page.contacts {
+        worker
+            .populate_history_contact(
+                team,
+                link,
+                &page.mailbox.email_address,
+                &contact.address,
+                contact.name.as_deref(),
+                EmailHistoryAuthority::Policy(job.generation),
+                true,
+            )
+            .await?;
+    }
+    worker.finish_history_page(&job, &page).await?;
+    let next = worker.history_page(&job).await?.expect("received pass");
+    assert!(next.cursor.received_pass);
+    let contact = repo
+        .get_contact_by_email_for_team(&team, address, false)
+        .await?
+        .expect("pre-existing correspondence populated the contact");
+    assert_eq!(
+        (contact.first_interaction, contact.last_interaction),
+        (first, last)
+    );
+    let company = contact.company_id.expect("sent mail created the company");
+    assert_eq!(
+        repo.list_contacts_for_company(&team, &company, false)
+            .await?
+            .len(),
+        1
+    );
+
+    // Rolling back to the basic profile must still allow the owner to stop sharing.
+    let basic = policy_app(&pool, worker.clone().with_email_policy_withdrawal_only());
+    let view = request(&basic, "owner", "/policy", None).await.1;
+    assert_eq!(view["authoring_available"], false);
+    let stop = json!({
+        "if_policy":view["token"], "request_id":Uuid::now_v7(), "change":{"action":"withdraw"}
+    });
+    let (status, stopped) = request(&basic, "owner", "/policy", Some(stop.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{stopped}");
+    assert_eq!(stopped["enabled"], false);
+    assert_eq!(
+        request(&basic, "owner", "/policy", Some(stop)).await.1["replayed"],
+        true
+    );
+    let stale = json!({
+        "if_policy":view["token"], "request_id":Uuid::now_v7(), "change":{"action":"enable_all"}
+    });
+    assert_eq!(
+        request(&authoring, "owner", "/policy", Some(stale)).await.0,
+        StatusCode::CONFLICT
+    );
+    let later =
+        insert_interaction(&pool, link, address, last + chrono::Duration::days(1), true).await?;
+    for thread in [sent, reply, other, later] {
+        assert!(!email_thread_allowed(&pool, team, thread).await?);
+    }
+    worker
+        .populate_history_contact(
+            team,
+            link,
+            &next.mailbox.email_address,
+            address,
+            None,
+            EmailHistoryAuthority::Policy(job.generation),
+            false,
+        )
+        .await?;
+    worker.finish_history_page(&job, &next).await?;
+    assert!(worker.history_page(&job).await?.is_none());
+    let state = metadata(&pool, team).await?;
+    assert!(state["work"].is_null() && state["outbox"].is_null());
+    let retained = repo
+        .list_contacts_for_company(&team, &company, false)
+        .await?;
+    assert_eq!(retained.len(), 1);
+    assert_eq!(retained[0].id, contact.id);
+    assert_eq!(retained[0].last_interaction, last);
+    let history = request(&basic, "owner", "/history", None).await.1;
+    assert_eq!(history["events"].as_array().expect("audit trail").len(), 2);
+    assert_eq!(history["events"][0]["entry"]["action"], "withdrawn");
+    assert_eq!(history["events"][1]["entry"]["action"], "rules_activated");
     Ok(())
 }
 

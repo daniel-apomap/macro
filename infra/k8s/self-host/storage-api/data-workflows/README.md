@@ -26,7 +26,7 @@ Add these after `data-workflows`:
 | Component | Adds |
 | --- | --- |
 | `access-requests` | `DSS_IN_APP_ACCESS_REQUEST_DELIVERY=true` and the encoded-recipient path rule for Database direct grants. Requires private in-app notifications and the connection gateway. |
-| [`crm-merge`](crm-merge/README.md) | Company merge routes and switch. |
+| [`crm-merge`](crm-merge/README.md) | Shared company and contact merge routes and switch. |
 | [`crm-email-policy`](crm-email-policy/README.md) | One's own initialized email policy: inspect and withdraw. |
 | [`crm-email-workers`](crm-email-workers/README.md) | Replaces `crm-email-policy` when mail workers are installed. Adds owner rule editing and previews. |
 | [`form-layout`](form-layout/README.md) | Collaborative form authoring in the room service. |
@@ -39,6 +39,6 @@ The access-request dispatcher consumes the existing PostgreSQL outbox for
 backlog with the installation owner; never mark old events delivered.
 Removing the component stops the dispatcher but keeps grants and events.
 
-The CRM routes do not open contact archive or merge, email contribution,
-provider import or company enrichment; no route makes a mailbox send, fetch
-or share mail.
+The base CRM routes do not open contact archive or merge, email contribution,
+provider import or company enrichment. Installing merge does not enable
+the email contribution editor or grant mailbox consent.

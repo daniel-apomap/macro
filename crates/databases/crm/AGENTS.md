@@ -49,4 +49,4 @@ CRM records and pipelines. Use the narrowest `lookup`, `search` or `email_discov
 
 ## Self-hosted profile
 
-The self-hosted gate limits record merge to companies; preserve the private own-policy profile for email sharing.
+The self-hosted merge gate covers companies and contacts. Keep the same CRM access, admin role and email-sharing checks for both.

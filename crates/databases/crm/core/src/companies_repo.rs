@@ -197,8 +197,8 @@ pub trait CompaniesRepository:
     /// the first non-NULL value. Existing company/contact records are preserved
     /// when consent or exclusions change.
     ///
-    /// `domain` and `email` are normalized to lowercase. The caller admits work
-    /// before metadata enrichment; this repository rechecks before persistence.
+    /// Returns true only if this transaction created a pending directory row
+    /// from eligible sent mail. Resolve it after releasing the locks.
     #[allow(clippy::too_many_arguments)]
     fn populate_contact(
         &self,
@@ -210,7 +210,7 @@ pub trait CompaniesRepository:
         first_at: DateTime<Utc>,
         last_at: DateTime<Utc>,
         is_sent: bool,
-    ) -> impl Future<Output = Result<(), CrmError>> + Send;
+    ) -> impl Future<Output = Result<bool, CrmError>> + Send;
 
     /// Files a personal-provider address (gmail.com etc.), preserving an existing
     /// manual company choice, the counterpart of [`populate_contact`] for

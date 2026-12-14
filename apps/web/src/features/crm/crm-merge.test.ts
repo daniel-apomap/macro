@@ -47,12 +47,18 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllEnvs());
 
-it('offers only company merge in the self-hosted application', () => {
+it('opens standalone people merges as well as company merges in selfhost', () => {
   vi.stubEnv('MODE', 'selfhost');
   expect(mergeCandidates([company('a'), company('b')])?.recordType).toBe(
     'company'
   );
-  expect(mergeCandidates([person('a'), person('b')])).toBeUndefined();
+  const people = mergeCandidates([person('a'), person('b')]);
+  expect(people?.recordType).toBe('contact');
+  if (!people) throw new Error('Expected a contact selection');
+  openMerge(people);
+  expect(recordMerge.open()).toBe(true);
+  expect(recordMerge.request()?.records).toEqual(people.records);
+  expect(mergeCandidates([company('a'), person('b')])).toBeUndefined();
 });
 
 it('offers a merge only for companies, all live, at most eleven', () => {

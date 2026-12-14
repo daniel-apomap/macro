@@ -115,16 +115,10 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
     /// the user's, the call is a no-op: intra-company correspondence
     /// would just fill the team's CRM with the team itself.
     ///
-    /// Before the populate transaction, this method ensures
-    /// `crm_domain_directory` has an entry for the email's domain — if
-    /// not, it invokes the
-    /// [`crate::company_metadata_resolver::CompanyMetadataResolver`]
-    /// and inserts the result (which may be all-NULL when the provider
-    /// knows nothing about the domain — that's the negative cache), or a
-    /// pending entry for [`CrmServiceImpl::enrich_pending_domains`] when
-    /// the resolver is unavailable. The directory write is its own
-    /// transaction so the populate tx never holds locks across an HTTP
-    /// fetch.
+    /// New companies commit a pending directory entry with the contact.
+    /// Resolve it after commit so a queued hint alone cannot trigger an HTTP
+    /// fetch. Interrupted or failed lookups remain pending for
+    /// [`CrmServiceImpl::enrich_pending_domains`].
     ///
     /// The historical range/direction on the job are compatibility hints.
     /// Persistence derives the interaction range from currently eligible stored
@@ -1016,29 +1010,17 @@ where
             }
         };
 
-        // Ensure `crm_domain_directory` has an entry for this domain
-        // before the populate tx — the populate tx no longer carries any
-        // name metadata of its own, and we don't want to hold its
-        // advisory lock across an HTTP fetch. The directory upsert is
-        // its own transaction, idempotent under concurrent populates
-        // for the same domain (first-write-wins via the unique index
-        // on `LOWER(domain)`).
-        //
-        // Skip the resolve when `is_sent=false`: a received-direction
-        // populate never inserts a new `crm_companies` row, so we don't
-        // need to seed metadata. If the domain is already tracked the
-        // directory entry was written when its first sent message
-        // populated; if it isn't tracked, this call will no-op in the
-        // repo anyway.
-        if is_sent {
-            self.ensure_domain_directory_entry(domain).await?;
-        }
-
-        self.companies_repository
+        let pending = self
+            .companies_repository
             .populate_contact(
                 team_id, link_id, domain, email, name, first_at, last_at, is_sent,
             )
-            .await
+            .await?;
+        if pending {
+            self.resolve_pending_domain(&domain.to_ascii_lowercase())
+                .await;
+        }
+        Ok(())
     }
 
     /// Creates a new CrmServiceImpl
@@ -1128,21 +1110,7 @@ where
 
         let mut resolved = 0;
         for domain in &domains {
-            let DomainResolution::Resolved(metadata) = self.metadata_resolver.resolve(domain).await
-            else {
-                continue;
-            };
-            // One failed write leaves that entry pending for a later
-            // attempt; it must not drop the rest of the batch.
-            if self
-                .companies_repository
-                .upsert_domain_metadata(domain, &metadata)
-                .await
-                .inspect_err(|error| {
-                    tracing::warn!(?error, domain, "failed to store enriched domain metadata")
-                })
-                .is_ok()
-            {
+            if self.resolve_pending_domain(domain).await {
                 resolved += 1;
             }
         }
@@ -1151,6 +1119,25 @@ where
         span.record("claimed", domains.len());
         span.record("resolved", resolved);
         Ok(domains.len())
+    }
+
+    // The pending row survives a failed write. Don't replay a committed contact
+    // or drop the rest of a batch, and keep imported domains out of logs.
+    async fn resolve_pending_domain(&self, domain: &str) -> bool {
+        let DomainResolution::Resolved(metadata) = self.metadata_resolver.resolve(domain).await
+        else {
+            return false;
+        };
+        self.companies_repository
+            .upsert_domain_metadata(domain, &metadata)
+            .await
+            .inspect_err(|_| {
+                tracing::warn!(
+                    error.kind = "storage",
+                    "failed to store enriched domain metadata"
+                )
+            })
+            .is_ok()
     }
 
     /// Ensures `crm_domain_directory` has an entry for `domain`: resolves

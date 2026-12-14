@@ -65,6 +65,7 @@ impl EmailHistoryPopulationRepository for CompaniesRepositoryImpl {
         } else {
             self.populate_company_contact(&team, &link, domain, email, name, Some(authority))
                 .await
+                .map(|_| ())
         };
         result.map_err(super::super::lock_timeout_as_contended)
     }

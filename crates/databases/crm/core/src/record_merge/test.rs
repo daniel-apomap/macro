@@ -721,12 +721,15 @@ mod service {
         async fn commit(
             &self,
             scope: &MergeScope,
-            _: &MergeCommand,
+            command: &MergeCommand,
         ) -> Result<MergeCommitted, MergeError> {
             assert_eq!(scope.actor.as_ref(), USER);
             self.calls.lock().unwrap().push("commit");
             Ok(MergeCommitted {
-                outcome: outcome(),
+                outcome: MergeOutcome {
+                    record_type: command.targets.record_type(),
+                    ..outcome()
+                },
                 replayed: self.replayed,
                 changed_properties: vec![ChangedEntityProperty {
                     entity_property_id: Uuid::from_u128(5),
@@ -917,12 +920,19 @@ mod service {
     }
 
     #[tokio::test]
-    async fn company_only_profile_refuses_contact_preview_and_commit_before_storage()
-    -> anyhow::Result<()> {
-        let repo = Arc::new(Repo::default());
+    async fn contact_preview_and_commit_require_the_same_gate_and_role() -> anyhow::Result<()> {
+        let repo = Arc::new(Repo {
+            preview: Some(MergePreview {
+                record_type: MergeRecordType::Contact,
+                ..reviewed(Uuid::from_u128(10), Uuid::from_u128(11))
+            }),
+            ..Repo::default()
+        });
         let effects = Arc::new(Effects::default());
-        let service = service(&repo, true, &effects).with_record_type(MergeRecordType::Company);
-        let access = receipt(TeamRole::Owner);
+        let off = service(&repo, false, &effects);
+        let on = service(&repo, true, &effects);
+        let owner = receipt(TeamRole::Owner);
+        let member = receipt(TeamRole::Member);
         let contact = MergeCommand {
             targets: MergeTargets::new(
                 MergeRecordType::Contact,
@@ -932,15 +942,28 @@ mod service {
             ..command()
         };
         assert!(matches!(
-            service.preview(&access, &contact.targets, &[]).await,
+            off.preview(&owner, &contact.targets, &[]).await,
             Err(MergeError::Unavailable)
         ));
         assert!(matches!(
-            service.commit(&access, &contact).await,
+            off.commit(&owner, &contact).await,
             Err(MergeError::Unavailable)
         ));
+        assert!(matches!(
+            on.preview(&member, &contact.targets, &[]).await,
+            Err(MergeError::PermissionRequired)
+        ));
+        assert!(matches!(
+            on.commit(&member, &contact).await,
+            Err(MergeError::PermissionRequired)
+        ));
         assert!(repo.calls.lock().expect("fixture calls").is_empty());
-        assert_eq!(service.commit(&access, &command()).await?, outcome());
+        let review = on.preview(&owner, &contact.targets, &[]).await?;
+        assert_eq!(review.record_type, MergeRecordType::Contact);
+        assert_eq!(
+            on.commit(&owner, &contact).await?.record_type,
+            MergeRecordType::Contact
+        );
         Ok(())
     }
 

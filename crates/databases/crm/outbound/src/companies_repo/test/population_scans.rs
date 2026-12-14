@@ -248,7 +248,7 @@ async fn lost_hints_recover_sent_history_before_unknown_company_admission(
 }
 
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
-async fn lost_hints_never_promote_received_or_excluded_mail_to_sent(
+async fn lost_or_stale_sent_hints_never_enrich_received_or_excluded_mail(
     pool: PgPool,
 ) -> anyhow::Result<()> {
     use crm_core::{
@@ -296,6 +296,23 @@ async fn lost_hints_never_promote_received_or_excluded_mail_to_sent(
                 "owner@example.com",
                 CONTACT,
                 None,
+            ),
+        )
+        .await?;
+        assert_eq!(scans, 1);
+        // A live request can still carry a sent hint from a private thread.
+        // It must not disclose the domain before checking the actual messages.
+        let scans = scans_during(
+            &gate,
+            service.populate_contact(
+                &team,
+                &link,
+                "owner@example.com",
+                CONTACT,
+                None,
+                at,
+                at,
+                true,
             ),
         )
         .await?;

@@ -2494,6 +2494,61 @@ async fn a_contact_merge_retry_returns_the_first_result_and_a_changed_review_is_
 }
 
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn keeping_a_merged_contacts_rule_does_not_restore_withdrawn_mail(
+    pool: PgPool,
+) -> anyhow::Result<()> {
+    use crate::company_test_fixtures::email_thread_allowed;
+    use crm_core::email_policy_api::EmailPolicyActor;
+    use crm_core::email_privacy::{EmailPrivacyChange, EmailPrivacyRepository};
+
+    let world = World::new(pool.clone()).await;
+    let stays = world
+        .contact(None, None, &["primary@sample.example.com"], 1)
+        .await;
+    let address = "second@sample.example.com";
+    let merged = world.contact(None, None, &[address], 1).await;
+    world
+        .sharer(&EmailRuleSet {
+            schema_version: 1,
+            include: vec![EmailInclusionRule::Contact { contact_id: merged }],
+        })
+        .await;
+    let repo = CompaniesRepositoryImpl::new(pool.clone());
+    let link = repo
+        .email_consent(world.team, SHARER)
+        .await?
+        .mailbox_link_id
+        .expect("connected mailbox");
+    let thread = insert_interaction(&pool, link, address, chrono::Utc::now(), true).await?;
+    assert!(email_thread_allowed(&pool, world.team, thread).await?);
+    repo.change_email_privacy(
+        world.team,
+        SHARER,
+        &EmailPolicyActor::member(),
+        EmailPrivacyChange::SetConsent {
+            enabled: false,
+            link_id: None,
+        },
+    )
+    .await?;
+    assert!(!email_thread_allowed(&pool, world.team, thread).await?);
+
+    world
+        .merge(&contact_targets(stays, &[merged]), SharingRulesChoice::Keep)
+        .await?;
+    let (_, rules) = world.active_rules().await;
+    assert_eq!(
+        rules.include,
+        vec![EmailInclusionRule::Address {
+            address: address.into()
+        }]
+    );
+    assert!(!repo.email_consent(world.team, SHARER).await?.enabled);
+    assert!(!email_thread_allowed(&pool, world.team, thread).await?);
+    Ok(())
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn stopping_sharing_removes_a_contact_rule_without_pointing_it_at_the_survivor(pool: PgPool) {
     let world = World::new(pool.clone()).await;
     let stays = world

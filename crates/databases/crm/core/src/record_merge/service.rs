@@ -150,7 +150,6 @@ pub trait RecordMerges: Send + Sync + 'static {
 pub struct RecordMergeService<R> {
     repository: R,
     gate: Option<Arc<dyn MergeGate>>,
-    allowed_kind: Option<MergeRecordType>,
     effects: Option<Arc<dyn MergeEffects>>,
     pipelines: Option<Arc<dyn MergePipelineAccess>>,
     references: Option<Arc<dyn MergeReferenceAccess>>,
@@ -163,7 +162,6 @@ impl<R: RecordMergeRepository> RecordMergeService<R> {
         Self {
             repository,
             gate: None,
-            allowed_kind: None,
             effects: None,
             pipelines: None,
             references: None,
@@ -174,12 +172,6 @@ impl<R: RecordMergeRepository> RecordMergeService<R> {
     /// Attach the rollout gate.
     pub fn with_gate(mut self, gate: Arc<dyn MergeGate>) -> Self {
         self.gate = Some(gate);
-        self
-    }
-
-    /// Limit both review and commit to the kind the installation supports.
-    pub fn with_record_type(mut self, kind: MergeRecordType) -> Self {
-        self.allowed_kind = Some(kind);
         self
     }
 
@@ -255,11 +247,7 @@ impl<R: RecordMergeRepository> RecordMergeService<R> {
     async fn scope(
         &self,
         access: &CrmTeamReceipt<MemberTeamRole>,
-        kind: MergeRecordType,
     ) -> Result<MergeScope, MergeError> {
-        if self.allowed_kind.is_some_and(|allowed| allowed != kind) {
-            return Err(MergeError::Unavailable);
-        }
         // A team-scoped agent acts for no one, so it can't hold the role.
         let actor = access
             .receipt()
@@ -303,7 +291,7 @@ impl<R: RecordMergeRepository> RecordMerges for RecordMergeService<R> {
         targets: &MergeTargets,
         keep_people: &[Uuid],
     ) -> Result<MergePreview, MergeError> {
-        let scope = self.scope(access, targets.record_type()).await?;
+        let scope = self.scope(access).await?;
         let mut preview = self
             .repository
             .preview(&scope, targets, keep_people)
@@ -420,7 +408,7 @@ impl<R: RecordMergeRepository> RecordMerges for RecordMergeService<R> {
                 "only a company merge merges people with it".into(),
             ));
         }
-        let scope = self.scope(access, command.targets.record_type()).await?;
+        let scope = self.scope(access).await?;
         let committed = self.repository.commit(&scope, command).await?;
         let span = tracing::Span::current();
         span.record(

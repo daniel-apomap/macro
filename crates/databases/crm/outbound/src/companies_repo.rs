@@ -140,7 +140,26 @@ impl CompaniesRepositoryImpl {
         self
     }
 
+    async fn queue_pending_domain<'e>(
+        executor: impl sqlx::PgExecutor<'e>,
+        domain: &str,
+    ) -> Result<bool, CrmError> {
+        let inserted = sqlx::query!(
+            r#"
+            INSERT INTO crm_domain_directory (domain)
+            VALUES ($1)
+            ON CONFLICT (LOWER(domain)) DO NOTHING
+            "#,
+            domain.to_ascii_lowercase(),
+        )
+        .execute(executor)
+        .await
+        .map_err(|e| CrmError::StorageLayerError(e.into()))?;
+        Ok(inserted.rows_affected() == 1)
+    }
+
     /// The transaction behind `populate_contact`, after its no-op precheck.
+    /// Returns whether it inserted a pending directory entry.
     async fn populate_company_contact(
         &self,
         team_id: &uuid::Uuid,
@@ -149,7 +168,7 @@ impl CompaniesRepositoryImpl {
         normalized_email: &str,
         name: Option<&str>,
         authority: Option<crm_core::email_policy_work::EmailHistoryAuthority>,
-    ) -> Result<(), CrmError> {
+    ) -> Result<bool, CrmError> {
         let normalized_domain = normalized_domain.to_owned();
         let normalized_email = normalized_email.to_owned();
         let mut tx = self.begin_population().await?;
@@ -163,7 +182,7 @@ impl CompaniesRepositoryImpl {
         if !Self::team_exists(&mut tx, team_id).await?
             || Self::domain_blocked(&mut tx, team_id, &normalized_domain).await?
         {
-            return Ok(());
+            return Ok(false);
         }
         // Recompute from currently eligible messages, rather than trusting a
         // queued job's participants, dates, direction, or former consent.
@@ -179,7 +198,7 @@ impl CompaniesRepositoryImpl {
             )
             .await?
         else {
-            return Ok(());
+            return Ok(false);
         };
 
         // Serialize on (team, lower(domain)): the unique constraint on
@@ -240,10 +259,10 @@ impl CompaniesRepositoryImpl {
                 Self::merge_company_interactions(&mut tx, &company_id, first_at, last_at, is_sent)
                     .await?;
             }
-            return tx
-                .commit()
+            tx.commit()
                 .await
-                .map_err(|e| CrmError::StorageLayerError(e.into()));
+                .map_err(|e| CrmError::StorageLayerError(e.into()))?;
+            return Ok(false);
         }
 
         // Track the company's current hidden state alongside its id so
@@ -258,7 +277,7 @@ impl CompaniesRepositoryImpl {
                 tx.commit()
                     .await
                     .map_err(|e| CrmError::StorageLayerError(e.into()))?;
-                return Ok(());
+                return Ok(false);
             }
             None => {
                 // Seed interaction columns from the eligible stored messages.
@@ -298,6 +317,12 @@ impl CompaniesRepositoryImpl {
             }
         };
 
+        // Live jobs have only hints until this transaction verifies sent mail.
+        // Historical jobs already checked eligibility before resolving.
+        let pending = authority.is_none()
+            && is_sent
+            && Self::queue_pending_domain(&mut *tx, &normalized_domain).await?;
+
         // Company population has already run. Keep a sole manual holder's
         // identity and company choice when its primary address matches.
         if let [holder] = holders.as_slice()
@@ -319,10 +344,10 @@ impl CompaniesRepositoryImpl {
             {
                 Self::record_contact_source(&mut tx, holder.id, link_id).await?;
             }
-            return tx
-                .commit()
+            tx.commit()
                 .await
-                .map_err(|e| CrmError::StorageLayerError(e.into()));
+                .map_err(|e| CrmError::StorageLayerError(e.into()))?;
+            return Ok(pending);
         }
 
         // First non-NULL name wins (COALESCE preserves existing).
@@ -366,7 +391,7 @@ impl CompaniesRepositoryImpl {
             .await
             .map_err(|e| CrmError::StorageLayerError(e.into()))?;
 
-        Ok(())
+        Ok(pending)
     }
 
     /// Refresh the contact that already holds `normalized_email` from one
@@ -1396,7 +1421,7 @@ impl CompaniesRepository for CompaniesRepositoryImpl {
         first_at: DateTime<Utc>,
         last_at: DateTime<Utc>,
         is_sent: bool,
-    ) -> Result<(), CrmError> {
+    ) -> Result<bool, CrmError> {
         let normalized_domain = domain.to_ascii_lowercase();
         let normalized_email = email.to_ascii_lowercase();
 
@@ -1414,7 +1439,7 @@ impl CompaniesRepository for CompaniesRepositoryImpl {
             .await?;
         tracing::Span::current().record("skipped", skipped);
         if skipped {
-            return Ok(());
+            return Ok(false);
         }
 
         self.populate_company_contact(
@@ -2233,18 +2258,7 @@ impl CompaniesRepository for CompaniesRepositoryImpl {
     // The domain stays out of the span: it can come from an imported record.
     #[tracing::instrument(skip_all, err)]
     async fn insert_pending_domain(&self, domain: &str) -> Result<(), CrmError> {
-        sqlx::query!(
-            r#"
-            INSERT INTO crm_domain_directory (domain)
-            VALUES ($1)
-            ON CONFLICT (LOWER(domain)) DO NOTHING
-            "#,
-            domain.to_ascii_lowercase(),
-        )
-        .execute(&self.pool)
-        .await
-        .map_err(|e| CrmError::StorageLayerError(e.into()))?;
-
+        Self::queue_pending_domain(&self.pool, domain).await?;
         Ok(())
     }
 
