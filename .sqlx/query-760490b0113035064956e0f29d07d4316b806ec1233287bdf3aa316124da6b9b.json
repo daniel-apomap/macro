@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workspace_call_polls\n                   (id, call_id, room_name, question, options, multiple_choice, anonymous, created_by)\n               SELECT $1::uuid, $2::uuid, $3::text, $4::text, $5::text[], $6::bool, $7::bool, $8::text\n               WHERE (SELECT count(*) FROM workspace_call_polls WHERE call_id = $2) < $9\n               ON CONFLICT (id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "TextArray",
+        "Bool",
+        "Bool",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "760490b0113035064956e0f29d07d4316b806ec1233287bdf3aa316124da6b9b"
+}

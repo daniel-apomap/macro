@@ -26,6 +26,11 @@ LiveKit calls. Keep start/join/leave policy in `core/src/`.
   on their own task; a failed resume rolls back and announces `resumeFailed`.
 - Record columns describe part 0; later stretches are
   `call_recording_parts`, so readers without `?part=` keep working.
+- Polls (`core/src/polls.rs`, `workspace_call_polls`) belong to the room
+  they were asked in: ballots need that room's live `calls` row and an open
+  poll, checked again in the vote's insert. Organizers and admins of the
+  organizer's workspace (`leads_call`, shared with capture) ask, end and see
+  tallies; poll announcements are bare LiveKit data notices.
 - A call's discussion is fixed in `call_entities.discussion` at creation
   (`docs/design/call-chat-in-channel.md`).
 - Decline stops ringing on every device through shared call state. Bot

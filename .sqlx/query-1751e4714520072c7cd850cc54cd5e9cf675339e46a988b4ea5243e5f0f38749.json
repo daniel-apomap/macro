@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workspace_call_poll_votes (poll_id, guest_id, guest_name, choices)\n                       SELECT p.id, $4::uuid, $5::text, $6::smallint[]\n                       FROM workspace_call_polls p\n                       JOIN calls c ON c.id = p.call_id AND c.room_name = p.room_name\n                       WHERE p.id = $1 AND p.call_id = $2 AND p.room_name = $3\n                         AND p.closed_at IS NULL\n                       FOR SHARE OF p\n                       ON CONFLICT (poll_id, guest_id) WHERE guest_id IS NOT NULL\n                       DO UPDATE SET choices = EXCLUDED.choices,\n                                     guest_name = EXCLUDED.guest_name,\n                                     voted_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Int2Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1751e4714520072c7cd850cc54cd5e9cf675339e46a988b4ea5243e5f0f38749"
+}

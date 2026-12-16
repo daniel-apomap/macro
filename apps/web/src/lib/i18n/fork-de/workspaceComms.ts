@@ -128,4 +128,46 @@ export default {
     'Die Transkription ist aus, bis jemand sie startet. Alle sehen, wenn der Mikrofonton für die Transkription nach dem Anruf erfasst wird.',
   captureNotice:
     'Die Tonaufnahme ist aus, bis jemand sie startet. Alle sehen, wenn sie läuft. Video und Bildschirmfreigaben werden nicht aufgezeichnet.',
+  polls: 'Umfragen',
+  newPoll: 'Neue Umfrage',
+  pollQuestion: 'Frage',
+  pollQuestionPlaceholder: 'Was möchten Sie fragen?',
+  pollAnswers: 'Antworten',
+  pollAnswer: 'Antwort {{number}}',
+  addPollAnswer: 'Antwort hinzufügen',
+  removePollAnswer: 'Antwort {{number}} entfernen',
+  pollDuplicateAnswers: 'Jede Antwort muss sich unterscheiden.',
+  pollMultipleAnswers: 'Mehrfachauswahl',
+  pollOneAnswer: 'Eine Antwort',
+  pollAnonymous: 'Anonym',
+  pollAnonymousHint:
+    'Sie sehen, wie oft jede Antwort gewählt wurde, aber nicht von wem.',
+  startPoll: 'Umfrage starten',
+  endPoll: 'Umfrage beenden',
+  pollOpen: 'Offen',
+  pollEnded: 'Beendet',
+  pollVoted: {
+    one: '{{count}} Person hat abgestimmt',
+    other: '{{count}} Personen haben abgestimmt',
+  },
+  pollNamedNote: 'Die organisierende Person und Admins sehen Ihre Antwort',
+  pollAnonymousNote:
+    'Anonym: Die organisierende Person und Admins sehen nur die Summen',
+  pollClosedNote: 'Die Abstimmung ist beendet',
+  pollShowVoters: 'Abstimmende anzeigen',
+  pollHideVoters: 'Abstimmende ausblenden',
+  pollVoters: 'Abstimmende',
+  pollNoVotes: 'Noch keine Stimmen',
+  pollGuestVoter: '{{name}} (Gast)',
+  pollsLoading: 'Umfragen werden geladen …',
+  pollsUnavailable: 'Die Umfragen konnten nicht geladen werden.',
+  pollsEmpty: 'Noch keine Umfragen',
+  pollsEmptyManager:
+    'Stellen Sie allen im Anruf eine Frage. Nur die organisierende Person und Admins sehen die Stimmen.',
+  pollVoteFailed:
+    'Ihre Stimme wurde nicht gespeichert. Versuchen Sie es erneut.',
+  pollEndFailed:
+    'Die Umfrage konnte nicht beendet werden. Versuchen Sie es erneut.',
+  pollCreateFailed:
+    'Die Umfrage konnte nicht gestartet werden. Versuchen Sie es erneut.',
 };

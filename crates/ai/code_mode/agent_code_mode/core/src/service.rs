@@ -342,7 +342,8 @@ pub fn covered_by_code_sdk(name: &str, user_tool: bool) -> bool {
                 | "ManageChannelParticipants"
                 // macro.channels.dm() and macro.channels.private().
                 | "OpenDirectMessage"
-                | "ReadCallRecord"
+                // Keep ReadCallRecord discoverable: the SDK's transcript
+                // does not include organizer-only poll results.
                 | "UpdateCallRecord"
                 | "DeleteCallRecord"
                 | "ListCalendars"

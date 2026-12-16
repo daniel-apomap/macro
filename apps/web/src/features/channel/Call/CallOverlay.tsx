@@ -43,6 +43,7 @@ import {
 import { CallParticipantsList } from './CallParticipantsList';
 import { CallChatPanel } from './chat/components/CallChatPanel';
 import { CallMoreMenu } from './components/CallMoreMenu';
+import { CallPollsPanel } from './components/CallPollsPanel';
 import { CallReactionLayer } from './components/CallReactionLayer';
 import { CallReactionMenu } from './components/CallReactionMenu';
 import { CallWaveform } from './components/CallWaveform';
@@ -57,6 +58,7 @@ import { createCallFullscreen } from './primitives/call-fullscreen';
 import { createCallHotkeys } from './primitives/call-hotkeys';
 import { createCallCapture } from './primitives/create-call-capture';
 import { createCallPanel } from './primitives/create-call-panel';
+import { createCallPolls } from './primitives/create-call-polls';
 import { createCallReactions } from './primitives/create-call-reactions';
 import { createRecordingChangeConfirm } from './primitives/create-call-recording';
 import { createCallStage } from './primitives/create-call-stage';
@@ -86,6 +88,8 @@ export function CallOverlay(props: {
   accessMode?: 'guest' | 'member';
   /** Guest capture status uses the same standalone invitation as their setup. */
   guestMeetingLink?: string;
+  /** A guest's call credential, which their poll reads and votes present. */
+  guestCredential?: string;
   /** The host's discussion for this call. */
   discussion?: {
     /** Names the panel's discussion tab. */
@@ -202,6 +206,20 @@ export function CallOverlay(props: {
     () => isMobile() || widePanel()
   );
   const panelOpen = () => panel.state.open;
+  const polls = createCallPolls({
+    callId: callCtx.activeCallId,
+    room: callCtx.room,
+    access: () => {
+      if (props.accessMode !== 'guest') return { kind: 'member' };
+      const token = props.guestCredential;
+      return token ? { kind: 'guest', token } : undefined;
+    },
+    // A new poll shows itself unless the viewer has the panel open, where
+    // the Polls tab counts it instead.
+    onUnansweredPoll: () => {
+      if (!panelOpen()) panel.open(false, 'polls');
+    },
+  });
   const panelMounted = () => panel.state.mounted;
   const selectedTab = () => panel.state.tab;
   const focusChatOnOpen = () => panel.state.focusOnOpen;
@@ -281,7 +299,12 @@ export function CallOverlay(props: {
       >
         <ChatIcon class="size-5 mobile:size-6" />
       </Show>
-      <Show when={!panelOpen() && props.discussion?.hasUpdates()}>
+      <Show
+        when={
+          !panelOpen() &&
+          (props.discussion?.hasUpdates() || polls.unanswered() > 0)
+        }
+      >
         <span
           aria-hidden="true"
           class="absolute top-[15%] right-[15%] size-1.5 translate-x-1/2 -translate-y-1/2 rounded-full bg-accent"
@@ -293,7 +316,12 @@ export function CallOverlay(props: {
   const participants = () =>
     Array.from(callCtx.remoteParticipants().values()).filter((p) => !p.isAgent);
 
-  const activeTab = () => (canChat() ? selectedTab() : 'participants');
+  const activeTab = () => {
+    const tab = selectedTab();
+    if (tab === 'chat' && !canChat()) return 'participants';
+    if (tab === 'polls' && !polls.available()) return 'participants';
+    return tab;
+  };
 
   const isLocalSpeaking = () => callCtx.isLocalSpeaking();
 
@@ -1007,6 +1035,41 @@ export function CallOverlay(props: {
               onTabChange={setSelectedTab}
               chatAvailable={canChat()}
               participantCount={participants().length + 1}
+              pollsAvailable={polls.available()}
+              unansweredPolls={polls.unanswered()}
+              polls={
+                <CallPollsPanel
+                  polls={polls.polls()}
+                  canManage={polls.canManage()}
+                  loading={polls.loading()}
+                  failed={polls.failed()}
+                  pending={polls.pending()}
+                  onVote={(pollId, choices) =>
+                    fireAndForget(
+                      polls.vote(pollId, choices).then((saved) => {
+                        if (!saved)
+                          toast.failure(t('workspaceComms.pollVoteFailed'));
+                      }),
+                      'call-poll-vote'
+                    )
+                  }
+                  onEnd={(pollId) =>
+                    fireAndForget(
+                      polls.close(pollId).then((ended) => {
+                        if (!ended)
+                          toast.failure(t('workspaceComms.pollEndFailed'));
+                      }),
+                      'call-poll-end'
+                    )
+                  }
+                  onCreate={async (poll) => {
+                    const created = await polls.create(poll);
+                    if (!created)
+                      toast.failure(t('workspaceComms.pollCreateFailed'));
+                    return created;
+                  }}
+                />
+              }
               participants={
                 <CallParticipantsList
                   localName={props.localName}

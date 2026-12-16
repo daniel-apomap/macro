@@ -14,6 +14,7 @@ use {
 };
 
 use super::CallToolContext;
+use super::call_polls::{CallPollResult, poll_results};
 
 /// A single transcript segment.
 ///
@@ -58,6 +59,10 @@ pub struct ReadCallRecordResponse {
     /// Transcript segments in chronological order. Use `diarized_speaker_id`
     /// alongside `speaker_id` before attributing speech to a person.
     pub transcript: Vec<TranscriptSegment>,
+    /// Polls asked during the call with their results, newest first. Only
+    /// the call's organizer and workspace admins receive them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub polls: Vec<CallPollResult>,
 }
 
 /// Tool: fetch a single call record's transcript.
@@ -69,7 +74,7 @@ pub struct ReadCallRecordResponse {
 #[serde(rename_all = "camelCase")]
 #[schemars(
     title = "ReadCallRecord",
-    description = "Retrieve the transcript for a specific call record. Use ListEntities with includeTypes: [\"call\"] first to find the callId. Only the transcript is returned — other metadata (participants, duration, etc.) is already available from ListEntities. In transcript segments, speakerId is the associated user/track, not guaranteed speaker identity; use diarizedSpeakerId to distinguish actual voices, and treat different diarizedSpeakerIds as potentially different speakers even if speakerId is the caller/\"you\"."
+    description = "Read a call's summary, transcript and poll results. Use this tool for live and past call polls, including calls without a transcript. Only organizers and authorized workspace admins see results. Anonymous polls show totals only. Use ListEntities with includeTypes: [\"call\"] to find the callId. In transcript segments, speakerId is the associated user/track, not guaranteed speaker identity; use diarizedSpeakerId to distinguish actual voices, and treat different diarizedSpeakerIds as potentially different speakers even if speakerId is the caller/\"you\"."
 )]
 pub struct ReadCallRecord {
     #[schemars(description = "The id of the call whose transcript you want to retrieve.")]
@@ -77,7 +82,7 @@ pub struct ReadCallRecord {
 }
 
 impl ToolAnnotated for ReadCallRecord {
-    const ANNOTATIONS: ToolAnnotations = ToolAnnotations::read_only("Read call transcript");
+    const ANNOTATIONS: ToolAnnotations = ToolAnnotations::read_only("Read call transcript and polls");
 }
 
 #[async_trait]
@@ -110,6 +115,19 @@ where
                 internal_error: e.into(),
             })?;
 
+        // A poll read that fails leaves the transcript usable.
+        let polls = match service_context
+            .service
+            .call_poll_results(receipt.clone())
+            .await
+        {
+            Ok(polls) => poll_results(polls),
+            Err(error) => {
+                tracing::warn!(?error, "could not read the call's polls");
+                Vec::new()
+            }
+        };
+
         let record = service_context
             .service
             .get_call_record(receipt)
@@ -135,6 +153,7 @@ where
             call_id: record.call_id,
             transcript,
             summary: record.summary,
+            polls,
         })
     }
 }

@@ -6,7 +6,8 @@ With the [meetings profile](../../infra/k8s/self-host/meetings/README.md)
 installed, calls run in upstream storage as described below: Quick Calls,
 channel calls, call history, rename, team sharing, the invite picker, in-call
 chat, and guests on standalone links. Guests enter a name, use audio, video
-and screen sharing, and read and send in the call's chat. Channel-call links
+and screen sharing, read and send in the call's chat, and vote in
+[polls](#polls-in-calls). Channel-call links
 require sign-in and current membership for the roster and join. The base
 profile does not record, transcribe or summarize calls. If the installation
 makes recording or transcription available, the verified, connected initiator
@@ -887,6 +888,40 @@ and macOS shows its prompt; the user reopens Macro after allowing it. A refused
 or failed capture shows its reason under the call controls. Browsers
 and older desktop builds keep the browser's own picker. Verify on a Mac by
 sharing a display and a window, stopping, and cancelling the picker.
+
+### Polls in calls
+
+Every call has a **Polls** tab in its panel, beside Chat and Participants, for
+signed-in participants and for guests on standalone links. The call's
+organizer (whoever started it) and owners or admins of the organizer's
+workspace run polls: while connected, **New poll** asks a question with 2 to 10
+answers, optionally **Multiple answers** and **Anonymous**, and **End poll**
+stops voting. Everyone connected votes by pressing an answer and may change
+it until the poll ends; with multiple answers each press adds or removes one.
+Voters never see tallies. Only those who run polls see the counts and, unless
+the poll is anonymous, who chose what (guests by the name they joined under)
+via **Show voters**. Voters see whether the poll is anonymous before they
+vote.
+
+A newly opened poll that the viewer hasn't answered opens the panel on the
+Polls tab, on phones as the panel drawer. If the panel is already open, the
+tab counts unanswered polls instead. The server announces each change to the room as a bare
+LiveKit data message (`macro.call.poll.v1`, sent by the server, never a
+participant), and clients read the polls again through their own access; a
+30-second read catches up after a missed message. A poll belongs to the call
+session it was asked in: when the call ends its polls end, and a resumed
+meeting does not reopen them. Afterward the saved call shows **Polls** with
+the results below the summary for the organizer and admins only; others see
+no section. The Macro agent's `ReadCallRecord` returns the same results
+(questions, answers, counts and, unless anonymous, voters) to the organizer
+and admins only; agents never ask, end or vote in polls. Native iOS and
+Android call drawers don't show polls.
+
+Check with an organizer, an admin of their workspace, a member and a guest
+in one standalone call: only the first two see **New poll**, counts and
+voters; the member and guest see their own answer marked and can change it.
+After **End poll** or hangup, voting is refused, and the saved call shows the
+results to the organizer and admin only.
 
 ### Call recording settings
 

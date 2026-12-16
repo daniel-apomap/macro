@@ -4234,3 +4234,70 @@ async fn call_share_permissions_cover_live_imported_and_missing_calls(
     );
     Ok(())
 }
+
+#[sqlx::test(
+    fixtures(path = "../../../fixtures", scripts("call_repo")),
+    migrator = "MACRO_DB_MIGRATIONS"
+)]
+async fn poll_ballots_change_until_the_poll_closes_and_never_outside_its_session(
+    pool: Pool<Postgres>,
+) -> anyhow::Result<()> {
+    use call_core::polls::{NewCallPoll, PollBallots, PollVoter};
+
+    let repo = repo(pool);
+    let new_poll = |room: &str| NewCallPoll {
+        id: Uuid::now_v7(),
+        question: format!("Which date works in {room}?"),
+        options: vec!["Monday".into(), "Tuesday".into()],
+        multiple_choice: false,
+        anonymous: false,
+    };
+    let poll = new_poll(CALL1_ROOM);
+    assert!(repo.create_call_poll(CALL1, CALL1_ROOM, USER_A.as_ref(), &poll).await?);
+    assert!(!repo.create_call_poll(CALL1, CALL1_ROOM, USER_A.as_ref(), &poll).await?);
+
+    let member = PollVoter::User(USER_B.to_string());
+    let guest = PollVoter::Guest {
+        id: GuestId::generate(),
+        name: "Kim".into(),
+    };
+    for (voter, choices) in [(&member, [0]), (&member, [1]), (&guest, [1])] {
+        assert!(
+            repo.record_call_poll_vote(CALL1, poll.id, CALL1_ROOM, voter, &choices)
+                .await?
+        );
+    }
+
+    // A poll asked in an earlier session of the call takes no ballots in the
+    // live one, whichever room the caller names.
+    let earlier = new_poll("an-earlier-room");
+    assert!(
+        repo.create_call_poll(CALL1, "an-earlier-room", USER_A.as_ref(), &earlier)
+            .await?
+    );
+    for room in ["an-earlier-room", CALL1_ROOM] {
+        assert!(
+            !repo
+                .record_call_poll_vote(CALL1, earlier.id, room, &member, &[0])
+                .await?
+        );
+    }
+
+    let polls = repo.list_call_polls(CALL1, PollBallots::All).await?;
+    let asked = polls.iter().find(|stored| stored.id == poll.id).unwrap();
+    assert_eq!(asked.votes.len(), 2);
+    assert!(asked.votes.iter().all(|vote| vote.choices == [1]));
+    let own = repo.list_call_polls(CALL1, PollBallots::Of(&guest)).await?;
+    let guest_view = own.iter().find(|stored| stored.id == poll.id).unwrap();
+    assert_eq!(guest_view.votes.len(), 1);
+    assert_eq!(guest_view.votes[0].voter, guest);
+
+    assert!(repo.close_call_poll(CALL1, poll.id).await?);
+    assert!(!repo.close_call_poll(CALL1, poll.id).await?);
+    assert!(
+        !repo
+            .record_call_poll_vote(CALL1, poll.id, CALL1_ROOM, &member, &[0])
+            .await?
+    );
+    Ok(())
+}

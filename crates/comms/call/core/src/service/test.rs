@@ -36,6 +36,7 @@ mod meeting_invites;
 mod meeting_participants;
 mod meeting_startup;
 mod orphan_rooms;
+mod polls;
 mod recording;
 
 use crate::meetings::GuestId;
@@ -292,6 +293,14 @@ impl CallRtcClient for MockRtcClient {
         _consent_required: bool,
     ) -> anyhow::Result<()> {
         unreachable!("announce_recording_resumed not exercised by these tests")
+    }
+
+    async fn announce_poll_change(
+        &self,
+        _room_name: &str,
+        _change: crate::polls::CallPollChange,
+    ) -> anyhow::Result<()> {
+        Ok(())
     }
 }
 

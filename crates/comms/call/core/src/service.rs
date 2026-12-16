@@ -9,6 +9,7 @@ mod guest_chat;
 mod meeting_invites;
 mod meetings;
 mod orphan_rooms;
+mod polls;
 mod reconcile;
 mod recording;
 
@@ -854,6 +855,51 @@ impl<
     B: MacroEventBroker + Clone,
 > CallService for CallServiceImpl<R, C, Cn, E, N, S, Sm, V, Vr, B>
 {
+    async fn call_polls<'a>(
+        &self,
+        call_id: Uuid,
+        caller: crate::polls::PollCaller<'a>,
+    ) -> Result<crate::polls::CallPolls, CallError> {
+        self.list_polls(call_id, caller).await
+    }
+
+    async fn create_call_poll<'a>(
+        &self,
+        call_id: Uuid,
+        actor: MacroUserIdStr<'a>,
+        human_session: bool,
+        poll: crate::polls::NewCallPoll,
+    ) -> Result<crate::polls::CallPolls, CallError> {
+        self.ask_poll(call_id, actor, human_session, poll).await
+    }
+
+    async fn close_call_poll<'a>(
+        &self,
+        call_id: Uuid,
+        poll_id: Uuid,
+        actor: MacroUserIdStr<'a>,
+        human_session: bool,
+    ) -> Result<crate::polls::CallPolls, CallError> {
+        self.end_poll(call_id, poll_id, actor, human_session).await
+    }
+
+    async fn vote_in_call_poll<'a>(
+        &self,
+        call_id: Uuid,
+        poll_id: Uuid,
+        caller: crate::polls::PollCaller<'a>,
+        vote: crate::polls::CallPollVote,
+    ) -> Result<crate::polls::CallPolls, CallError> {
+        self.cast_vote(call_id, poll_id, caller, vote).await
+    }
+
+    async fn call_poll_results(
+        &self,
+        receipt: EntityAccessReceipt<ViewAccessLevel>,
+    ) -> Result<crate::polls::CallPolls, CallError> {
+        self.poll_results(receipt).await
+    }
+
     async fn call_capture_status<'a>(
         &self,
         call_id: Uuid,
@@ -3356,6 +3402,39 @@ impl CallSummarizer for NoopCallSummarizer {
             "NoopCallSummarizer::generate_custom_speakers invoked; it exists only as a type placeholder when the optional summarizer is None"
         )
     }
+}
+
+/// Whether `actor` leads the call `created_by` started: its owner, or an
+/// owner or admin of the owner's workspace. Someone without a workspace
+/// leads no call.
+async fn leads_call<E: EntityAccessService>(
+    access: &E,
+    created_by: &str,
+    actor: &MacroUserIdStr<'_>,
+) -> Result<bool, CallError> {
+    let Some(team) = access
+        .get_user_team(actor)
+        .await
+        .map_err(|error| CallError::Internal(error.into()))?
+    else {
+        return Ok(false);
+    };
+    if created_by == actor.as_ref() {
+        return Ok(true);
+    }
+    if !matches!(
+        team.role,
+        entity_access_core::models::TeamRole::Owner | entity_access_core::models::TeamRole::Admin
+    ) {
+        return Ok(false);
+    }
+    let initiator = MacroUserIdStr::parse_from_str(created_by)
+        .map_err(|error| CallError::Internal(error.into()))?;
+    Ok(access
+        .get_user_team(&initiator)
+        .await
+        .map_err(|error| CallError::Internal(error.into()))?
+        .is_some_and(|initiator_team| initiator_team.team_id == team.team_id))
 }
 
 /// The record a call receipt authorizes, at the receipt's access level, with

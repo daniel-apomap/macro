@@ -11,6 +11,7 @@
 mod test;
 
 mod capture;
+mod polls;
 /// Meeting invitation HTTP endpoints.
 pub mod meetings;
 
@@ -164,6 +165,9 @@ impl<S, Svc, Auth> FromRef<CallRouterState<S, Svc, Auth>> for MacroAuthorization
 /// - `GET|PUT /settings` — the caller's recording settings for calls they own
 /// - `POST /record/{call_id}/recording/stop` — the owner stops a live call's recording
 /// - `POST /record/{call_id}/recording/resume` — the owner resumes a live call's stopped recording
+/// - `GET|POST /record/{call_id}/polls` — a connected participant reads, a manager asks, polls
+/// - `POST /record/{call_id}/polls/{poll_id}/close|vote` — a manager closes, a participant votes
+/// - `GET /record/{call_id}/polls/results` — a manager's results on the call record
 pub fn call_router<S, Svc, Auth, T>(state: CallRouterState<S, Svc, Auth>) -> Router<T>
 where
     S: CallService,
@@ -272,6 +276,22 @@ where
             post(capture::stop::<S, Svc, Auth>),
         )
         .route(
+            "/record/{call_id}/polls",
+            get(polls::list::<S, Svc, Auth>).post(polls::create::<S, Svc, Auth>),
+        )
+        .route(
+            "/record/{call_id}/polls/results",
+            get(polls::results::<S, Svc, Auth>),
+        )
+        .route(
+            "/record/{call_id}/polls/{poll_id}/close",
+            post(polls::close::<S, Svc, Auth>),
+        )
+        .route(
+            "/record/{call_id}/polls/{poll_id}/vote",
+            post(polls::vote::<S, Svc, Auth>),
+        )
+        .route(
             "/record/{call_id}/recording/stop",
             post(stop_recording::stop_recording_handler::<S, Svc, Auth>),
         )
@@ -329,6 +349,8 @@ impl<S: CallService> WebhookRouterState<S> {
 /// - `GET /join/{token}` — public capability lookup (per-IP rate limited)
 /// - `POST /join/{token}` — public guest join (per-IP rate limited)
 /// - `POST /join/{token}/leave` — RTC-token-authorized leave (per-IP rate limited)
+/// - `GET /guest/{call_id}/polls`, `POST /guest/{call_id}/polls/{poll_id}/vote` — a guest's
+///   polls, authorized by their RTC token (per-IP rate limited)
 /// - `POST /webhook` — signed LiveKit events
 /// - `GET /ring-status/{call_id}` — status authorized by the VoIP-delivered RTC token
 /// - `POST /ring-status/{call_id}/decline` — decline authorized by the same token
@@ -353,6 +375,16 @@ where
             rate_limiter.clone(),
             capture::limit_guest_status::<R>,
         ));
+    let guest_polls = Router::new()
+        .route("/guest/{call_id}/polls", get(polls::guest_list::<S>))
+        .route(
+            "/guest/{call_id}/polls/{poll_id}/vote",
+            post(polls::guest_vote::<S>),
+        )
+        .route_layer(axum::middleware::from_fn_with_state(
+            rate_limiter.clone(),
+            polls::limit_guests::<R>,
+        ));
     Router::new()
         .route(
             "/join/{token}",
@@ -367,6 +399,7 @@ where
         ))
         .merge(preview)
         .merge(guest_capture)
+        .merge(guest_polls)
         .route("/webhook", post(webhook_handler::<S>))
         .route("/ring-status/{call_id}", get(ring_status_handler::<S>))
         .route(

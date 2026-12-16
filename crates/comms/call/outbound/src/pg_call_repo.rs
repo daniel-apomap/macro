@@ -5,6 +5,7 @@ mod edit;
 mod imported;
 mod lifecycle;
 mod meetings;
+mod polls;
 mod preparations;
 mod property_clauses;
 mod recording;
@@ -279,6 +280,41 @@ impl CallRepository for PgCallRepo {
         call_id: Uuid,
     ) -> Result<Option<CaptureAttempt>, Self::Err> {
         self.capture_attempt(call_id).await
+    }
+
+    async fn list_call_polls<'a>(
+        &self,
+        call_id: Uuid,
+        ballots: call_core::polls::PollBallots<'a>,
+    ) -> Result<Vec<call_core::polls::StoredCallPoll>, Self::Err> {
+        self.read_call_polls(call_id, ballots).await
+    }
+
+    async fn create_call_poll(
+        &self,
+        call_id: Uuid,
+        room_name: &str,
+        created_by: &str,
+        poll: &call_core::polls::NewCallPoll,
+    ) -> Result<bool, Self::Err> {
+        self.insert_call_poll(call_id, room_name, created_by, poll)
+            .await
+    }
+
+    async fn close_call_poll(&self, call_id: Uuid, poll_id: Uuid) -> Result<bool, Self::Err> {
+        self.mark_call_poll_closed(call_id, poll_id).await
+    }
+
+    async fn record_call_poll_vote(
+        &self,
+        call_id: Uuid,
+        poll_id: Uuid,
+        room_name: &str,
+        voter: &call_core::polls::PollVoter,
+        choices: &[u16],
+    ) -> Result<bool, Self::Err> {
+        self.upsert_call_poll_vote(call_id, poll_id, room_name, voter, choices)
+            .await
     }
 
     async fn claim_capture(

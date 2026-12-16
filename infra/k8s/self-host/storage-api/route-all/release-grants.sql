@@ -22,6 +22,12 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     public.call_recording_settings
 TO :"storage_role";
 
+-- Calls: polls asked during a live call and their ballots.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.workspace_call_poll_votes,
+    public.workspace_call_polls
+TO :"storage_role";
+
 -- Calendar reads in DSS: calendar_events joins the CalDAV inbox state in its
 -- owned-inbox and occurrence queries. Read only, and never the CalDAV
 -- password columns (password_ciphertext, key_id).

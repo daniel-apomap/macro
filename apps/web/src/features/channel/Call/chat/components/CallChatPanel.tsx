@@ -13,7 +13,7 @@ import {
   Show,
 } from 'solid-js';
 
-export type CallPanelTab = 'chat' | 'participants';
+export type CallPanelTab = 'chat' | 'participants' | 'polls';
 
 /** Keep the desktop panel attached while its reserved column changes size. */
 export function CallChatPanel(props: {
@@ -26,6 +26,11 @@ export function CallChatPanel(props: {
   chatAvailable: boolean;
   participantCount: number;
   participants: JSX.Element;
+  /** Whether the call offers polls to this viewer. */
+  pollsAvailable: boolean;
+  /** Open polls this viewer has not answered. */
+  unansweredPolls: number;
+  polls: JSX.Element;
   children: JSX.Element;
   sidebarMount?: HTMLElement;
   overlayMount?: HTMLElement;
@@ -144,6 +149,18 @@ export function CallChatPanel(props: {
                   ? props.participantCount.toLocaleString(formatLocale())
                   : undefined,
               },
+              ...(props.pollsAvailable
+                ? [
+                    {
+                      value: 'polls' as const,
+                      label: t('workspaceComms.polls'),
+                      count:
+                        props.unansweredPolls > 0
+                          ? props.unansweredPolls.toLocaleString(formatLocale())
+                          : undefined,
+                    },
+                  ]
+                : []),
             ]}
           />
           <Show when={!isMobile()}>
@@ -179,6 +196,17 @@ export function CallChatPanel(props: {
           )}
         >
           {props.participants}
+        </section>
+        <section
+          aria-label={t('workspaceComms.polls')}
+          hidden={props.activeTab !== 'polls'}
+          inert={props.activeTab !== 'polls'}
+          class={cn(
+            'flex min-h-0 flex-1 flex-col',
+            props.activeTab !== 'polls' && 'hidden'
+          )}
+        >
+          {props.polls}
         </section>
       </div>
     </MobileDrawer>

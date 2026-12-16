@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, room_name, question, options, multiple_choice, anonymous,\n                      created_at, closed_at\n               FROM workspace_call_polls\n               WHERE call_id = $1\n               ORDER BY created_at DESC, id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "room_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "question",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "options",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 4,
+        "name": "multiple_choice",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "anonymous",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "closed_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "657da447ed9fee97c62707103608aee42ffcf149f503b3afff0b517ab42431bb"
+}

@@ -235,6 +235,9 @@ export function MeetingRouteContent(props: {
             guestMeetingLink={
               authenticated() === false ? props.shareToken : undefined
             }
+            guestCredential={
+              authenticated() === false ? credentials()?.token : undefined
+            }
             footerLeading={copyButton}
             showChat={
               authenticated() === true ||

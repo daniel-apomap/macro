@@ -386,6 +386,14 @@ impl CallRtcClient for RecordingRtc {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+
+    async fn announce_poll_change(
+        &self,
+        _room_name: &str,
+        _change: call_core::polls::CallPollChange,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 struct Harness {

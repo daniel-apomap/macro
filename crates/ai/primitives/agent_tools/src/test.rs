@@ -250,6 +250,13 @@ fn direct_tool_hosts_log_and_read_time() {
 /// Code mode hides direct tools whose work the SDK does, while other
 /// hosts keep them.
 #[test]
+fn code_mode_keeps_the_call_reader_for_poll_results() {
+    let tools = tools_for_agent_code_mode();
+    assert!(tools.toolset.tools.contains_key("ReadCallRecord"));
+    assert!(tools.deferred.iter().any(|tool| tool.name == "ReadCallRecord"));
+}
+
+#[test]
 fn code_mode_hides_tools_the_sdk_covers() {
     let code_mode = tools_for_agent_code_mode();
     let direct = tools_for(AiHost::AgentSession);

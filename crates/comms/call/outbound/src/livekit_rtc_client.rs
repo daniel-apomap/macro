@@ -14,7 +14,7 @@ use futures::future;
 use livekit_api::access_token::{AccessToken, TokenVerifier, VideoGrants};
 use livekit_api::services::agent_dispatch::AgentDispatchClient;
 use livekit_api::services::egress::{EgressClient, EgressOutput, RoomCompositeOptions, encoding};
-use livekit_api::services::room::{CreateRoomOptions, RoomClient};
+use livekit_api::services::room::{CreateRoomOptions, RoomClient, SendDataOptions};
 use livekit_api::services::{ServiceError, TwirpError, TwirpErrorCode};
 use livekit_api::webhooks::WebhookReceiver;
 use livekit_protocol::{
@@ -31,9 +31,12 @@ use call_core::models::{
     CallError, CallWebhookEvent, EgressS3Config, LiveCallParticipant, LiveCallTrack,
     LiveParticipantKind, LiveTrackSource, RtcRoom, VerifiedRingToken, VoipPushPayloadRequest,
 };
+use call_core::polls::CallPollChange;
 use call_core::ports::CallRtcClient;
 
 const VOIP_TOKEN_MINT_CONCURRENCY: usize = 16;
+/// Data topic of poll changes; the web app listens for it from the server.
+const CALL_POLL_TOPIC: &str = "macro.call.poll.v1";
 
 /// LiveKit implementation of [`CallRtcClient`].
 pub struct LivekitRtcClient {
@@ -44,6 +47,8 @@ pub struct LivekitRtcClient {
     token_verifier: TokenVerifier,
     api_key: String,
     api_secret: String,
+    /// The server's HTTP API address, for clients made per request.
+    http_url: String,
     /// If set, the named agent is dispatched to each new room for transcription.
     transcription_agent_name: Option<String>,
 }
@@ -85,6 +90,7 @@ impl LivekitRtcClient {
             api_key,
             api_secret,
             transcription_agent_name,
+            http_url,
         }
     }
 }
@@ -628,6 +634,30 @@ impl CallRtcClient for LivekitRtcClient {
         )
     }
 
+    #[tracing::instrument(err, skip(self))]
+    async fn announce_poll_change(
+        &self,
+        room_name: &str,
+        change: CallPollChange,
+    ) -> anyhow::Result<()> {
+        let options = SendDataOptions {
+            kind: livekit_protocol::data_packet::Kind::Reliable,
+            topic: Some(CALL_POLL_TOPIC.to_string()),
+            ..Default::default()
+        };
+        // The client's `send_data` future holds a thread-local RNG across an
+        // await, so it is not `Send`: run it on a blocking thread instead.
+        let client = RoomClient::with_api_key(&self.http_url, &self.api_key, &self.api_secret);
+        let room = room_name.to_string();
+        let data = poll_change_message(change).into_bytes();
+        let runtime = tokio::runtime::Handle::current();
+        let sent = tokio::task::spawn_blocking(move || {
+            runtime.block_on(client.send_data(&room, data, options))
+        })
+        .await?;
+        ignore_not_found(sent)
+    }
+
     fn verify_access_token(&self, token: &str) -> anyhow::Result<VerifiedRingToken> {
         let claims = self
             .token_verifier
@@ -757,6 +787,18 @@ fn recording_resumed_room_metadata(consent_required: bool) -> String {
         "recordingStopped": false,
         "consentRequired": consent_required,
     })
+    .to_string()
+}
+
+/// The data message that tells a room's clients which polls to read again.
+/// It names a poll at most, never its question, answers or ballots.
+fn poll_change_message(change: CallPollChange) -> String {
+    match change {
+        CallPollChange::Polls => serde_json::json!({ "version": 1, "change": "polls" }),
+        CallPollChange::Votes(poll_id) => {
+            serde_json::json!({ "version": 1, "change": "votes", "pollId": poll_id })
+        }
+    }
     .to_string()
 }
 

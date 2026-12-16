@@ -53,7 +53,7 @@ The [call client](../../../../crates/comms/call/outbound/src/livekit_rtc_client.
 issues six-hour join tokens. A holder can rejoin with a valid token. LiveKit
 can refresh tokens for connected clients, so six hours is not a disconnect
 deadline. Revoking a link in **Manage call links** stops future admission
-only. Guests get audio, video, screen sharing and the call's chat, nothing
+only. Guests get audio, video, screen sharing, chat and live polls, nothing
 else. Only these DSS routes are public
 ([`storage/meeting-calls.conf`](storage/meeting-calls.conf)); the gateway
 forwards only the `Authorization` bearer and its client address:
@@ -64,6 +64,8 @@ forwards only the `Authorization` bearer and its client address:
 | `GET /dss/call/join/{token}/participants` | Setup screen roster |
 | `POST /dss/call/join/{token}/leave` | Leave, authorized by the RTC token |
 | `/dss/call/guest-chat/{call_id}/…` | Guest chat, authorized by the RTC token |
+| `GET /dss/call/guest/{call_id}/polls` | Read polls with the connected guest's RTC token |
+| `POST /dss/call/guest/{call_id}/polls/{poll_id}/vote` | Submit or change that guest's ballot |
 
 DSS applies upstream's per-address limits in Dragonfly. Behind another proxy,
 set the gateway's trusted real-IP addresses first.

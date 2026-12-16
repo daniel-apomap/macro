@@ -37,6 +37,7 @@ import { CallRecordingMobileActions } from './CallRecordingMobileActions';
 import { CallRecordingMobilePlayback } from './CallRecordingMobilePlayback';
 import { CallRecordingParts } from './CallRecordingParts';
 import { CallRecordingPinnedPlayer } from './CallRecordingPinnedPlayer';
+import { CallRecordingPolls } from './CallRecordingPolls';
 import { useRecordingPartPosition } from './CallRecordingRoot';
 import { CallRecordingSummarySection } from './CallRecordingSummary';
 import { CallRecordingTitle } from './CallRecordingTitle';
@@ -308,6 +309,10 @@ export function CallRecordingBody(props: {
                                     <CallRecordingSummarySection
                                       record={props.record}
                                       hideHeading={!wideTranscript()}
+                                    />
+                                    <CallRecordingPolls
+                                      callId={props.callId}
+                                      live={record().isActive}
                                     />
                                     <Show when={!isMobile()}>
                                       <CallRecordingChat

@@ -116,6 +116,42 @@ pub trait CallRepository: Send + Sync + 'static {
         segments: &[super::capture::FinalSegment],
     ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
 
+    /// The call's polls, newest first, with the ballots `ballots` selects.
+    fn list_call_polls<'a>(
+        &self,
+        call_id: Uuid,
+        ballots: super::polls::PollBallots<'a>,
+    ) -> impl Future<Output = Result<Vec<super::polls::StoredCallPoll>, Self::Err>> + Send;
+
+    /// Ask a poll in the call's live session `room_name`. False when nothing
+    /// was added: the id exists already, or the call holds the most polls
+    /// it keeps.
+    fn create_call_poll(
+        &self,
+        call_id: Uuid,
+        room_name: &str,
+        created_by: &str,
+        poll: &super::polls::NewCallPoll,
+    ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
+
+    /// Close one of the call's open polls; false if it was not open.
+    fn close_call_poll(
+        &self,
+        call_id: Uuid,
+        poll_id: Uuid,
+    ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
+
+    /// Record or replace a ballot while the poll is open and its session
+    /// `room_name` is the call's live one; false otherwise.
+    fn record_call_poll_vote(
+        &self,
+        call_id: Uuid,
+        poll_id: Uuid,
+        room_name: &str,
+        voter: &super::polls::PollVoter,
+        choices: &[u16],
+    ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
+
     /// Whether this account may enter this live call as a participant.
     fn can_join_call(
         &self,
@@ -1111,11 +1147,59 @@ pub trait CallRtcClient: Send + Sync + 'static {
         room_name: &str,
         consent_required: bool,
     ) -> impl Future<Output = anyhow::Result<()>> + Send;
+
+    /// Tell everyone connected to a room to refresh its polls. The message
+    /// carries no poll content; clients read it through their own access.
+    fn announce_poll_change(
+        &self,
+        room_name: &str,
+        change: super::polls::CallPollChange,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
 /// Service interface for call operations.
 #[cfg_attr(any(test, feature = "test-utils"), mockall::automock)]
 pub trait CallService: Send + Sync + 'static {
+    /// The live call's polls as the caller may see them.
+    fn call_polls<'a>(
+        &self,
+        call_id: Uuid,
+        caller: super::polls::PollCaller<'a>,
+    ) -> impl Future<Output = Result<super::polls::CallPolls, CallError>> + Send;
+
+    /// Ask a poll in the live call; only its managers, while connected.
+    fn create_call_poll<'a>(
+        &self,
+        call_id: Uuid,
+        actor: MacroUserIdStr<'a>,
+        human_session: bool,
+        poll: super::polls::NewCallPoll,
+    ) -> impl Future<Output = Result<super::polls::CallPolls, CallError>> + Send;
+
+    /// Stop a poll accepting votes; only its call's managers, while connected.
+    fn close_call_poll<'a>(
+        &self,
+        call_id: Uuid,
+        poll_id: Uuid,
+        actor: MacroUserIdStr<'a>,
+        human_session: bool,
+    ) -> impl Future<Output = Result<super::polls::CallPolls, CallError>> + Send;
+
+    /// Record or change the caller's ballot in an open poll of the live call.
+    fn vote_in_call_poll<'a>(
+        &self,
+        call_id: Uuid,
+        poll_id: Uuid,
+        caller: super::polls::PollCaller<'a>,
+        vote: super::polls::CallPollVote,
+    ) -> impl Future<Output = Result<super::polls::CallPolls, CallError>> + Send;
+
+    /// A call's poll results for its managers, during and after the call.
+    fn call_poll_results(
+        &self,
+        receipt: EntityAccessReceipt<ViewAccessLevel>,
+    ) -> impl Future<Output = Result<super::polls::CallPolls, CallError>> + Send;
+
     /// Read private capture state through call admission.
     fn call_capture_status<'a>(
         &self,

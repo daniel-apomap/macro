@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.poll_id, v.user_id, v.guest_id, v.guest_name, v.choices\n                       FROM workspace_call_poll_votes v\n                       JOIN workspace_call_polls p ON p.id = v.poll_id\n                       WHERE p.call_id = $1 AND v.guest_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "poll_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "guest_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "guest_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "choices",
+        "type_info": "Int2Array"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "a33137120e18a84d3c07d7f9ccd13026494a1996059550766f3ad5bb499007e9"
+}

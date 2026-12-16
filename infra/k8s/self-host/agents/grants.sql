@@ -45,6 +45,12 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     public.task_catalog_bindings
 TO :"agents_role";
 GRANT SELECT ON TABLE public.task_catalog_binding_backfill TO :"agents_role";
+-- Calls: ReadCallRecord returns poll results to the call's organizer and
+-- workspace admins. Agents read polls; they never ask, end or vote in them.
+GRANT SELECT ON TABLE
+    public.workspace_call_poll_votes,
+    public.workspace_call_polls
+TO :"agents_role";
 GRANT SELECT ON TABLE
     public.connector_connections,
     public.connector_grants,

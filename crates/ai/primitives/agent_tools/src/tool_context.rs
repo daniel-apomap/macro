@@ -1268,6 +1268,14 @@ impl CallRtcClient for NoOpCallRtcClient {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+
+    async fn announce_poll_change(
+        &self,
+        _room_name: &str,
+        _change: call_core::polls::CallPollChange,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 /// No-op notification ingress used by the call tool context — reads never

@@ -5,7 +5,6 @@ use crate::capture::{
     CaptureAttempt, CaptureSelection, CaptureState, CaptureStatus, TranscriberStatus,
 };
 use crate::models::ResumedCallRecording;
-use entity_access_core::models::TeamRole;
 use recording::RecordingChange;
 use tracing::Instrument;
 
@@ -651,27 +650,8 @@ async fn actor_may_capture<R: CallRepository, E: EntityAccessService>(
     call: &Call,
     actor: &MacroUserIdStr<'_>,
 ) -> Result<bool, CallError> {
-    let Some(team) = access
-        .get_user_team(actor)
-        .await
-        .map_err(|error| CallError::Internal(error.into()))?
-    else {
+    if !leads_call(access, &call.created_by, actor).await? {
         return Ok(false);
-    };
-    if call.created_by != actor.as_ref() {
-        if !matches!(team.role, TeamRole::Owner | TeamRole::Admin) {
-            return Ok(false);
-        }
-        let initiator = MacroUserIdStr::parse_from_str(&call.created_by)
-            .map_err(|error| CallError::Internal(error.into()))?;
-        if !access
-            .get_user_team(&initiator)
-            .await
-            .map_err(|error| CallError::Internal(error.into()))?
-            .is_some_and(|initiator_team| initiator_team.team_id == team.team_id)
-        {
-            return Ok(false);
-        }
     }
     repo.capture_participant_is_verified(call.id, actor.as_ref())
         .await

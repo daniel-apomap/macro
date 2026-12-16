@@ -384,3 +384,20 @@ fn a_stopped_room_says_whether_a_failed_resume_stopped_it() {
         serde_json::json!({ "recordingStopped": true, "resumeFailed": true })
     );
 }
+
+#[test]
+fn a_poll_change_names_at_most_the_poll_whose_votes_changed() {
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&poll_change_message(CallPollChange::Polls))
+            .unwrap(),
+        serde_json::json!({ "version": 1, "change": "polls" })
+    );
+    let poll_id = uuid::Uuid::from_u128(7);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&poll_change_message(CallPollChange::Votes(
+            poll_id
+        )))
+        .unwrap(),
+        serde_json::json!({ "version": 1, "change": "votes", "pollId": poll_id })
+    );
+}
