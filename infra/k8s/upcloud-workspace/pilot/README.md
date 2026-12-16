@@ -39,6 +39,13 @@ The cluster, not Git, records what is deployed.
 - The namespace denies all ingress and egress by default
   ([`cluster/isolation.yaml`](cluster/isolation.yaml)); every new pod needs
   explicit policies, including DNS.
+
+The pilot opts into KLIPY for the chat GIF picker. In the overlay's
+`default.conf` CSP, allow `https://api.klipy.com` and `https://static.klipy.com`
+in `connect-src` for searches and GIF downloads, and only `https://static.klipy.com`
+in `img-src` for previews. Keep the base gateway same-origin. Searches go
+directly from the browser to KLIPY. Selected GIFs are uploaded to workspace
+storage. To disable external requests, remove those sources and roll the gateway.
 - Each service has its own non-owner MacroDB login. The database is private:
   reach it only from a pod in the namespace with a matching egress policy.
 - Kafka's recovery archive lives in the separate versioned
