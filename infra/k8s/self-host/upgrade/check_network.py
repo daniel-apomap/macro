@@ -32,7 +32,7 @@ def permits(policies, direction, app, peer, port):
     return False
 
 
-def missing_paths(objects, *, drafts=False, offboard=False, enrichment=False):
+def missing_paths(objects, *, drafts=False, offboard=False, enrichment=False, chat_images=False):
     policies = [doc["spec"] for doc in objects if doc and doc.get("kind") == "NetworkPolicy"]
     paths = [
         ("gateway", "email", 8080),
@@ -49,6 +49,8 @@ def missing_paths(objects, *, drafts=False, offboard=False, enrichment=False):
         paths.extend([("offboard", "email", 8080), ("offboard", "livekit", 7880)])
     if enrichment:
         paths.append(("email-workers", "unfurl", 8080))
+    if chat_images:
+        paths.append(("agents", "static-files", 8080))
     for source, target, port in paths:
         client, server = "workspace-" + source, "workspace-" + target
         for direction, app, peer in (("egress", client, server), ("ingress", server, client)):

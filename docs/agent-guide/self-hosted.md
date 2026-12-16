@@ -232,6 +232,11 @@ fast and smart tier models. Routines follow the same policy; only scheduled
 and manual runs fire. With `MISTRAL_WEB_SEARCH` set, `WebSearch` runs on
 Mistral's built-in search for every model; `WebFetch` is refused.
 
+When you attach an image in AI chat, the agent reads it with the session
+owner's permissions and sends a resized copy to the model. It checks access
+again on later turns. If an earlier image is no longer available, the model
+gets a notice in its place and you can continue the conversation.
+
 With the agents [mail and calendar subcomponents](../../infra/k8s/self-host/agents/README.md#mail-and-calendar),
 the agent reads, drafts and sends mail from the employee's own inbox, reads
 and changes their calendar, checks team availability, and creates booking

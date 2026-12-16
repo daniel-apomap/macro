@@ -62,6 +62,7 @@ flowchart LR
   GW -->|"/agent-harness/, /cognition/, /scheduled-action/"| AG["workspace-agents (upstream agent harness)"]
   AG --> M[(Mistral API)]
   GW -->|/static-file/| SFS["workspace-static-files (upstream SFS)"]
+  AG -->|"Chat images as the session owner"| SFS
   GW -->|/email/| MAIL["workspace-email (upstream email service, IMAP only)"]
   MAIL --> PG & OBJ
   MAIL -->|IMAP, SMTP| PROV((EU mail providers))

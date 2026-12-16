@@ -114,7 +114,7 @@ use agent_inmem_core::engine::TurnEngine;
 use agent_inmem_inbound::rig_engine::RigTurnEngine;
 use agent_inmem_outbound::acp_mcp::AcpMcpConnector;
 use agent_inmem_outbound::egress_mcp::EgressMcpClient;
-use agent_inmem_outbound::local_attachments::StaticFileAttachmentTurnEngine;
+use agent_inmem_outbound::local_attachments::{PrivateImages, StaticFileAttachmentTurnEngine};
 use agent_inmem_outbound::log_frames::LogFrameSource;
 use agent_inmem_outbound::manager::InMemAgentManager;
 use agent_inmem_outbound::tool_catalog::McpToolCatalog;
@@ -1196,22 +1196,35 @@ pub async fn run() -> anyhow::Result<()> {
     // making local URLs reachable, this supplies the MIME type Gemini requires
     // and decodes formats that providers cannot consume directly.
     let public_base = StaticFilePublicUrl::new()?.parse_url()?;
-    let cdn_base = match (&config.environment, macro_aws_config::LocalAwsUrl::new()) {
-        (Environment::Local, Some(local_aws)) => format!(
-            "{}/{}",
-            local_aws.as_ref().trim_end_matches('/'),
-            config::StaticStorageBucket::new()?.as_ref(),
-        ),
-        _ => public_base.as_str().trim_end_matches('/').to_owned(),
+    let inmem_model_engine: Arc<dyn TurnEngine> = if agent_loop::self_hosted::strict_routing() {
+        let files = static_file_service_client::StaticFileServiceClient::with_timeout(
+            config.internal_api_key.clone(),
+            StaticFileServiceUrl::new()?.to_string(),
+            std::time::Duration::from_secs(10),
+        );
+        Arc::new(StaticFileAttachmentTurnEngine::new(
+            inmem_model_engine,
+            public_base,
+            PrivateImages(files),
+        )?)
+    } else {
+        let cdn_base = match (&config.environment, macro_aws_config::LocalAwsUrl::new()) {
+            (Environment::Local, Some(local_aws)) => format!(
+                "{}/{}",
+                local_aws.as_ref().trim_end_matches('/'),
+                config::StaticStorageBucket::new()?.as_ref(),
+            ),
+            _ => public_base.as_str().trim_end_matches('/').to_owned(),
+        };
+        let attachments = static_file_inbound::attachment::StaticFileAttachmentService::new(
+            Arc::new(static_file_outbound::CdnStaticFileRepo::new(cdn_base)),
+        );
+        Arc::new(StaticFileAttachmentTurnEngine::new(
+            inmem_model_engine,
+            public_base,
+            attachments,
+        )?)
     };
-    let attachments = static_file_inbound::attachment::StaticFileAttachmentService::new(Arc::new(
-        static_file_outbound::CdnStaticFileRepo::new(cdn_base),
-    ));
-    let inmem_model_engine: Arc<dyn TurnEngine> = Arc::new(StaticFileAttachmentTurnEngine::new(
-        inmem_model_engine,
-        public_base,
-        attachments,
-    )?);
     // Cold attaches (fresh spawns and post-restart resumes) rebuild
     // their model context from the same log every frame lands in.
     let frames = Arc::new(LogFrameSource::new(session_repo.clone()));

@@ -1,8 +1,8 @@
 //! Normalize Macro static-file images before invoking a remote model.
 //!
 //! Normalized inline images carry a MIME type and work even with private URLs. This
-//! adapter resolves only the configured static-file route through its owning
-//! attachment service; other URLs retain their ordinary provider behavior.
+//! adapter resolves only the configured static-file route. Other URLs retain
+//! their ordinary provider behavior.
 
 use std::sync::Arc;
 
@@ -11,9 +11,11 @@ use attachment::image::ImageData;
 use attachment::{AttachmentContent, AttachmentPart, AttachmentService, Attachments};
 use entity_kind::EntityType;
 use futures::future::BoxFuture;
+use macro_user_id::user_id::MacroUserIdStr;
 use macro_uuid::Uuid;
 use model_owner::Owner;
 use non_empty::NonEmpty;
+use static_file_service_client::StaticFileServiceClient;
 use tokio::sync::mpsc;
 use tracing::Instrument as _;
 use url::Url;
@@ -25,8 +27,8 @@ mod test;
 
 /// A turn engine with Macro static-file images normalized and inlined.
 ///
-/// The composition root supplies the browser-facing base URL and an attachment
-/// service that can read the files internally. Resolution covers the whole
+/// The composition root supplies the browser-facing base URL and a reader
+/// that can read the files internally. Resolution covers the whole
 /// conversation, including prompts replayed after a process restart.
 pub struct StaticFileAttachmentTurnEngine<S> {
     inner: Arc<dyn TurnEngine>,
@@ -67,7 +69,7 @@ impl<S> StaticFileAttachmentTurnEngine<S> {
     }
 }
 
-impl<S: AttachmentService> TurnEngine for StaticFileAttachmentTurnEngine<S> {
+impl<S: ImageReader> TurnEngine for StaticFileAttachmentTurnEngine<S> {
     fn supported_models(&self) -> &[&str] {
         self.inner.supported_models()
     }
@@ -138,15 +140,19 @@ impl<S> StaticFileImageResolver<S> {
     }
 }
 
-impl<S: AttachmentService> StaticFileImageResolver<S> {
+impl<S: ImageReader> StaticFileImageResolver<S> {
     async fn resolve_request(&self, request: &mut TurnRequest) -> anyhow::Result<()> {
-        for message in &mut request.messages {
+        // The last message is the current prompt. A missing historical upload
+        // must not prevent the user from continuing with a new prompt.
+        let count = request.messages.len();
+        for (index, message) in request.messages.iter_mut().enumerate() {
             let Some(attachments) = message.attachments.take() else {
                 continue;
             };
             let mut contents = attachments.into_parts().into_inner();
             for content in contents.iter_mut().flatten() {
-                self.resolve_content(&request.owner, content).await?;
+                self.resolve_content(&request.owner, content, index + 1 < count)
+                    .await?;
             }
             message.attachments = Some(Attachments::new(
                 NonEmpty::new(contents).expect("resolving images preserves attachment count"),
@@ -159,20 +165,33 @@ impl<S: AttachmentService> StaticFileImageResolver<S> {
         &'a self,
         owner: &'a Owner,
         content: &'a mut AttachmentContent<'static>,
+        historical: bool,
     ) -> BoxFuture<'a, anyhow::Result<()>> {
         Box::pin(async move {
             for index in 0..content.content.len() {
-                match content.content.get_mut(index).expect("index is in bounds") {
-                    AttachmentPart::Image(image) => {
-                        if let ImageData::StaticUrl(uri) = image
-                            && let Some(file_id) = self.file_id(uri)
-                        {
-                            *image = self.resolve_image(owner, file_id).await?;
-                        }
+                let part = content.content.get_mut(index).expect("index is in bounds");
+                match part {
+                    AttachmentPart::Image(ImageData::StaticUrl(uri)) => {
+                        let Some(file_id) = self.file_id(uri) else {
+                            continue;
+                        };
+                        let user = owner.as_user().ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "static-file image attachments require a user session owner"
+                            )
+                        })?;
+                        *part = match self.service.read_image(user, file_id).await {
+                            Ok(image) => AttachmentPart::Image(image),
+                            Err(_) if historical => AttachmentPart::Content(
+                                "An earlier attached image is unavailable. Ask for it again if needed."
+                                    .to_owned(),
+                            ),
+                            Err(error) => return Err(error),
+                        };
                     }
                     AttachmentPart::Child(child) => {
                         if let Ok(child) = child.as_mut() {
-                            self.resolve_content(owner, child).await?;
+                            self.resolve_content(owner, child, historical).await?;
                         }
                     }
                     _ => {}
@@ -181,15 +200,46 @@ impl<S: AttachmentService> StaticFileImageResolver<S> {
             Ok(())
         })
     }
+}
 
-    async fn resolve_image(&self, owner: &Owner, file_id: Uuid) -> anyhow::Result<ImageData> {
-        let user = owner.as_user().ok_or_else(|| {
-            anyhow::anyhow!("static-file image attachments require a user session owner")
-        })?;
+trait ImageReader: Send + Sync + 'static {
+    fn read_image(
+        &self,
+        user: &MacroUserIdStr<'_>,
+        file_id: Uuid,
+    ) -> impl Future<Output = anyhow::Result<ImageData>> + Send;
+}
+
+/// Private workspace uploads require the acting user on the file GET itself.
+/// The public URL identifies the upload but is not a download credential.
+pub struct PrivateImages(pub StaticFileServiceClient);
+
+impl ImageReader for PrivateImages {
+    #[tracing::instrument(name = "agent.read_private_image", skip_all, fields(%file_id), err)]
+    async fn read_image(
+        &self,
+        user: &MacroUserIdStr<'_>,
+        file_id: Uuid,
+    ) -> anyhow::Result<ImageData> {
+        // Same ceiling as the private static file service's MAX_UPLOAD_BYTES.
+        const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
+        let bytes = self
+            .0
+            .read_file_bounded_as(&file_id.to_string(), user.as_ref(), MAX_UPLOAD_BYTES)
+            .await?;
+        tokio::task::spawn_blocking(move || ImageData::try_from_bytes(bytes.to_vec())).await?
+    }
+}
+
+impl<S: AttachmentService> ImageReader for S {
+    async fn read_image(
+        &self,
+        user: &MacroUserIdStr<'_>,
+        file_id: Uuid,
+    ) -> anyhow::Result<ImageData> {
         let entity = EntityType::StaticFile.with_entity_string(file_id.to_string());
         let entities = [&entity];
         let resolved = self
-            .service
             .resolve_attachments(
                 user.clone(),
                 NonEmpty::new(entities.as_slice()).expect("one image reference"),

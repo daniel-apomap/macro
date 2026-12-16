@@ -35,12 +35,34 @@ impl StaticFileServiceClient {
     /// buffering more than that.
     #[tracing::instrument(skip(self), err)]
     pub async fn read_file_bounded(&self, file_id: &str, max_bytes: usize) -> Result<bytes::Bytes> {
-        let full_url = format!("{}/file/{}", self.url, file_id);
-        let mut response = self.client.get(&full_url).send().await?;
+        let request = self.client.get(format!("{}/file/{}", self.url, file_id));
+        Self::bounded_bytes(request, max_bytes).await
+    }
+
+    /// Fetch private bytes under the acting user's current file permissions.
+    #[tracing::instrument(skip_all, fields(%file_id), err)]
+    pub async fn read_file_bounded_as(
+        &self,
+        file_id: &str,
+        actor_id: &str,
+        max_bytes: usize,
+    ) -> Result<bytes::Bytes> {
+        let mut headers = reqwest::header::HeaderMap::new();
+        macro_tower_layers::inject_trace_headers(&mut headers);
+        let request = self
+            .client
+            .get(format!("{}/file/{}", self.url, file_id))
+            .headers(headers)
+            .header(crate::INTERNAL_MACRO_USER_ID_HEADER, actor_id);
+        Self::bounded_bytes(request, max_bytes).await
+    }
+
+    async fn bounded_bytes(
+        request: reqwest::RequestBuilder,
+        max_bytes: usize,
+    ) -> Result<bytes::Bytes> {
+        let mut response = request.send().await.map_err(reqwest::Error::without_url)?;
         let status_code = response.status();
-        if status_code == reqwest::StatusCode::NOT_FOUND {
-            anyhow::bail!("File not found: {}", file_id);
-        }
         if !status_code.is_success() {
             anyhow::bail!("HTTP {}", status_code);
         }
@@ -51,7 +73,11 @@ impl StaticFileServiceClient {
             anyhow::bail!("file is larger than {max_bytes} bytes");
         }
         let mut body = bytes::BytesMut::new();
-        while let Some(chunk) = response.chunk().await? {
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(reqwest::Error::without_url)?
+        {
             if body.len() + chunk.len() > max_bytes {
                 anyhow::bail!("file is larger than {max_bytes} bytes");
             }

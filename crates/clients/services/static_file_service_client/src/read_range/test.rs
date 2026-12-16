@@ -8,6 +8,45 @@ fn client(server: &MockServer) -> StaticFileServiceClient {
     StaticFileServiceClient::new("key".into(), server.uri())
 }
 
+#[tokio::test]
+async fn private_bytes_require_the_actor_and_respect_the_size_bound() {
+    let server = MockServer::start().await;
+    let actor = "macro|viewer@example.com";
+    Mock::given(method("GET"))
+        .and(path("/file/f"))
+        .and(header("x-internal-auth-key", "key"))
+        .and(header("x-internal-macro-user-id", actor))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(FILE))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let files = client(&server);
+    let bytes = files
+        .read_file_bounded_as("f", actor, FILE.len())
+        .await
+        .unwrap();
+    assert_eq!(bytes.as_ref(), FILE);
+    assert!(files.read_file_bounded_as("f", actor, 3).await.is_err());
+    assert!(files.read_file_bounded("f", FILE.len()).await.is_err());
+}
+
+#[tokio::test]
+async fn private_reads_do_not_follow_redirects() {
+    let server = MockServer::start().await;
+    let target = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(302).insert_header("location", target.uri()))
+        .mount(&server)
+        .await;
+    assert!(
+        client(&server)
+            .read_file_bounded_as("f", "macro|viewer@example.com", 100)
+            .await
+            .is_err()
+    );
+    assert!(target.received_requests().await.unwrap().is_empty());
+}
+
 #[test]
 fn content_range_names_the_whole_length() {
     assert_eq!(content_range_total("bytes 0-9/20"), Some(20));

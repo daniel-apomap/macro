@@ -8,10 +8,13 @@ use entity_kind::Entity;
 use macro_user_id::user_id::MacroUserIdStr;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
+use wiremock::matchers::{header, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
 
 const BASE: &str = "https://local.example.test:8443/static-file";
+const OWNER: &str = "macro|test@example.com";
 const FILE_ID: &str = "00000000-0000-4000-8000-000000000001";
 const ONE_BY_ONE_PNG: &[u8] = &[
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
@@ -151,7 +154,7 @@ fn request(messages: Vec<ChatMessage>) -> TurnRequest {
         purpose: agent_inmem_core::engine::TurnPurpose::Conversation,
         session_id: agent_session_core::model::AgentSessionId::new(),
         awaiting: std::sync::Arc::default(),
-        owner: Owner::from_principal_str("macro|test@macro.com").expect("user"),
+        owner: Owner::from_principal_str(OWNER).expect("user"),
         model: "test-model".to_owned(),
         reasoning_effort: agent_loop::ReasoningEffort::default(),
         speed: agent_loop::ModelSpeed::Standard,
@@ -170,6 +173,65 @@ fn attachment(message: &ChatMessage) -> &AttachmentContent<'static> {
     message.attachments.as_ref().expect("attachments").parts()[0]
         .as_ref()
         .expect("resolved content")
+}
+
+#[tokio::test]
+async fn private_images_are_rechecked_on_replay_and_revocation_does_not_block_chat() {
+    let files = MockServer::start().await;
+    let inner = Arc::new(Engine::default());
+    let engine = StaticFileAttachmentTurnEngine::new(
+        inner.clone(),
+        Url::parse(BASE).unwrap(),
+        PrivateImages(StaticFileServiceClient::new("key".into(), files.uri())),
+    )
+    .unwrap();
+    let id = "00000000-0000-7000-8000-000000000001";
+    let uri = format!("{BASE}/file/{id}");
+    Mock::given(method("GET"))
+        .and(path(format!("/file/{id}")))
+        .and(header("x-internal-auth-key", "key"))
+        .and(header("x-internal-macro-user-id", OWNER))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(ONE_BY_ONE_PNG))
+        .expect(2)
+        .up_to_n_times(2)
+        .mount(&files)
+        .await;
+
+    // The third read gets a 404, as when the owner loses access.
+    for turn in 0..3 {
+        let mut messages = vec![message(&uri)];
+        if turn > 0 {
+            messages.push(ChatMessage {
+                content: ChatMessageContent::Text("continue".to_owned()),
+                role: Role::User,
+                attachments: None,
+            });
+        }
+        let mut stream = engine.run_turn(request(messages));
+        assert!(matches!(
+            stream.recv().await,
+            Some(Ok(StreamPart::Content(_)))
+        ));
+    }
+
+    // The same missing file in a new prompt must not be silently ignored.
+    let mut stream = engine.run_turn(request(vec![message(&uri)]));
+    assert!(matches!(stream.recv().await, Some(Err(_))));
+    assert_eq!(files.received_requests().await.unwrap().len(), 4);
+    let requests = inner.requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    for turn in &requests[..2] {
+        assert!(matches!(
+            &attachment(&turn.messages[0]).content[1],
+            AttachmentPart::Image(ImageData::Base64(_))
+        ));
+    }
+    let replay = &requests[2].messages;
+    assert!(matches!(
+        &attachment(&replay[0]).content[1],
+        AttachmentPart::Content(_)
+    ));
+    assert_eq!(replay[1].content.message_text(), "continue");
 }
 
 #[tokio::test]
@@ -198,7 +260,7 @@ async fn historical_images_are_inlined_and_original_content_is_preserved() {
     assert_eq!(requests[0].messages[1].content.message_text(), "try again");
     assert_eq!(
         *state.calls.lock().expect("calls lock"),
-        vec![("macro|test@macro.com".to_owned(), FILE_ID.to_owned())]
+        vec![(OWNER.to_owned(), FILE_ID.to_owned())]
     );
 }
 

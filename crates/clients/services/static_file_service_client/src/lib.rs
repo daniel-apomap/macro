@@ -41,7 +41,12 @@ impl StaticFileServiceClient {
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert(INTERNAL_ACCESS_HEADER, internal_auth_key.parse().unwrap());
 
-        let client = builder.default_headers(headers).build().unwrap();
+        // Never forward service credentials or an acting user's identity to a redirect.
+        let client = builder
+            .redirect(reqwest::redirect::Policy::none())
+            .default_headers(headers)
+            .build()
+            .unwrap();
 
         Self { url, client }
     }

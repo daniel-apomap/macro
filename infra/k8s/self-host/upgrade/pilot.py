@@ -72,7 +72,8 @@ def pilot_flags(objects):
     workers = deployments["workspace-email-workers"]["template"]["spec"]["containers"]
     previews = [e.get("value") for c in workers if c["name"] == "workers"
                 for e in c.get("env", []) if e["name"] == "OVERRIDE_UNFURL_SERVICE_URL"]
-    errors = list(missing_paths(objects, drafts=True, offboard=True, enrichment=bool(previews)))
+    errors = list(missing_paths(objects, drafts=True, offboard=True, enrichment=bool(previews),
+                                chat_images=True))
     if previews:
         if previews != ["http://workspace-unfurl:8080"] or "workspace-unfurl" not in deployments:
             raise SystemExit("Mail enrichment requires the local workspace-unfurl service")
@@ -90,6 +91,9 @@ def pilot_flags(objects):
         errors.append("pilot-database-egress must select workspace-offboard")
     for app, container, name, value in [
         ("workspace-agents", "harness", "MODEL_PROVIDERS", "mistral"),
+        ("workspace-agents", "harness", "OVERRIDE_STATIC_FILE_PUBLIC_URL", "$(ISSUER)/static-file"),
+        ("workspace-agents", "harness", "OVERRIDE_STATIC_FILE_SERVICE_URL",
+         "http://workspace-static-files:8080"),
         ("workspace-email", "api", "WORKSPACE_DRAFT_REPLY", "true"),
         ("workspace-email", "api", "OVERRIDE_AGENT_HARNESS_SERVICE_URL",
          "http://workspace-agents:8101/agent-harness"),

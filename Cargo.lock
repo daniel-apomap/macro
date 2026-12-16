@@ -1610,6 +1610,7 @@ dependencies = [
  "skills_core",
  "sqlx",
  "sse-stream",
+ "static_file_service_client",
  "thiserror 2.0.18",
  "tokio",
  "tokio-util",
@@ -1617,6 +1618,7 @@ dependencies = [
  "trigger_context",
  "url",
  "uuid",
+ "wiremock",
  "workspace-hack",
 ]
 

@@ -14,7 +14,8 @@ adds the database policy and registry pull Secret.
 
 1. **Components.** Use it with `storage-api`, `storage-api/browser-graphql`,
    `storage-api/browser-graphql/websocket` (live replies), `storage-api/route-all`,
-   `storage-api/sync`, `storage-deps` and `connections`. DSS delivers chat
+   `storage-api/sync`, `storage-deps`, `connections` and
+   [static files](../static-files/README.md). DSS delivers chat
    log entries to authorized viewers over the workspace GraphQL socket.
 2. **Fork changes in the image.** Upstream's binary cannot start here without
    them: `CONNECTION_REGISTRY=redis` (no DynamoDB connection table),
@@ -95,6 +96,16 @@ policy's effort for the model, if one is set: a routine run or draft at its
 routine effort, else at the default effort; Mistral receives
 `reasoning_effort` only with a value that model takes. Internal titles, summaries and classifiers use
 `MODEL_TIER_FAST` and `MODEL_TIER_SMART`.
+
+## Chat images
+
+The browser stores an upload reference under `$(ISSUER)/static-file/file/{id}`.
+The harness matches that exact route using `OVERRIDE_STATIC_FILE_PUBLIC_URL`
+and reads the bytes from `OVERRIDE_STATIC_FILE_SERVICE_URL` with the internal
+key and the session owner's identity. The file service checks current access
+on each read. The model receives an inline WebP, not a credential. Do not
+make the gateway's file routes public. Install the network policies and both
+URL settings with the harness image. No data migration is needed.
 
 ## Mail and calendar
 
@@ -208,7 +219,7 @@ the key, the MCP transport headers and the public `Host`, never a cookie;
 host. The harness refuses delegated account-manager keys.
 
 Ingress to 8101 comes only from the gateway and DSS. Egress reaches
-Dragonfly, Kafka, DSS, the connection gateway, the room service's private
+Dragonfly, Kafka, DSS, static files on TCP 8080, the connection gateway, the room service's private
 sync and Lexical ports, DNS and `api.mistral.ai:443` (plus the mail and
 calendar services with the subcomponents above).
 

@@ -16,6 +16,18 @@ SYNC = CHECK.with_name("sync-upstream.sh")
 
 
 class UpgradeCheck(unittest.TestCase):
+    def test_chat_images_require_the_private_file_service_in_both_directions(self):
+        root = CHECK.parents[1]
+        policies = [doc for component in ("mail", "agents", "static-files")
+                    for doc in yaml.safe_load_all((root / component / "network.yaml").read_text())]
+        self.assertEqual(list(missing_paths(policies, chat_images=True)), [])
+        for direction, app in [("ingress", "workspace-static-files"), ("egress", "workspace-agents")]:
+            remaining = [doc for doc in policies
+                         if not (direction in doc["spec"] and
+                                 doc["spec"]["podSelector"].get("matchLabels", {}).get("app") == app)]
+            self.assertIn(f"workspace-agents to workspace-static-files TCP/8080: missing explicit {direction}",
+                          list(missing_paths(remaining, chat_images=True)))
+
     def test_transcription_without_video_still_needs_the_advertised_media_ports(self):
         direct = CHECK.parents[2] / "upcloud-workspace/pilot/direct-media"
         component = yaml.safe_load((direct / "kustomization.yaml").read_text())

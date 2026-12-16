@@ -69,6 +69,9 @@ spec:
               valueFrom: {secretKeyRef: {name: workspace-auth-config, key: WORKSPACE_JWT_AUDIENCE}}
             # Browser links and the preview origin check; a canonical https origin.
             - {name: OVERRIDE_APP_SERVICE_URL, value: "$(ISSUER)"}
+            # Match browser upload references, then read the file as the session owner.
+            - {name: OVERRIDE_STATIC_FILE_PUBLIC_URL, value: "$(ISSUER)/static-file"}
+            - {name: OVERRIDE_STATIC_FILE_SERVICE_URL, value: "http://workspace-static-files:8080"}
 
             # This login's own MacroDB DSN and keys only the harness holds.
             - name: DATABASE_URL
@@ -161,8 +164,6 @@ spec:
             - {name: OVERRIDE_SEARCH_PROCESSING_SERVICE_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_CONNECTION_GATEWAY_WEBSOCKET_URL, value: "ws://127.0.0.1:1"}
             - {name: OVERRIDE_NOTIFICATION_SERVICE_URL, value: "http://127.0.0.1:1"}
-            - {name: OVERRIDE_STATIC_FILE_SERVICE_URL, value: "http://127.0.0.1:1"}
-            - {name: OVERRIDE_STATIC_FILE_PUBLIC_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_API_GATEWAY_URL, value: "http://127.0.0.1:1"}
             # In-process only: the in-memory agent calls the egress service directly.
             - {name: OVERRIDE_AGENT_HARNESS_EGRESS_URL, value: "http://127.0.0.1:1"}
