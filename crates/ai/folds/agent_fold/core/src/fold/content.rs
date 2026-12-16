@@ -1,6 +1,6 @@
 //! Prose and reasoning chunks, and adding parts to the agent message.
 
-use crate::model::{Author, FoldedMessage, MessagePart};
+use crate::model::{Author, FoldedMessage, MessagePart, TurnId};
 use non_empty::NonEmpty;
 
 use super::state::{Changed, FoldState, ToolPath};
@@ -166,6 +166,16 @@ impl FoldState {
         if self.turn.is_none() {
             self.begin_turn_without_prompt();
         }
+        if let Some(turn) = &mut self.turn
+            && turn.split_before_next_part
+        {
+            // Only the transcript position changes. The same runtime request
+            // still owns the response, including any pending cancellation.
+            turn.id = TurnId(self.turns_opened);
+            self.turns_opened += 1;
+            turn.agent = None;
+            turn.split_before_next_part = false;
+        }
         let turn = self.turn.as_ref()?;
         let turn_id = turn.id;
         let agent = turn.agent;
@@ -201,7 +211,11 @@ impl FoldState {
     /// The open turn's agent message: where it sits in [`State::messages`],
     /// and its parts. `None` until the agent has produced a part.
     pub(super) fn agent_parts_mut(&mut self) -> Option<(usize, &mut NonEmpty<Vec<MessagePart>>)> {
-        let message = self.turn.as_ref()?.agent?;
+        let turn = self.turn.as_ref()?;
+        if turn.split_before_next_part {
+            return None;
+        }
+        let message = turn.agent?;
         Some((message, &mut self.messages[message].parts))
     }
 }

@@ -180,6 +180,8 @@ pub(super) struct Turn {
     /// A stop was issued against this turn and no stop reason has arrived.
     /// Reads as [`TurnState::Stopping`].
     pub(super) stop_requested: bool,
+    /// A model control separates subsequent output from the current reply.
+    pub(super) split_before_next_part: bool,
     /// The `session/prompt` request whose response will close this turn.
     ///
     /// `None` for a turn opened without one - see

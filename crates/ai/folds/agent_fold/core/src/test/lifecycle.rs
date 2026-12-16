@@ -177,6 +177,58 @@ fn a_turn_our_prompt_opened_ends_naming_that_action() {
 }
 
 #[test]
+fn model_selection_before_the_prompt_response_does_not_strand_the_queue() {
+    let action = "01a08989-2892-7311-9c01-3dd1efda7880";
+    for cancelled in [true, false] {
+        let mut log = opened();
+        log.push(prompt(json!(action), "look around"));
+        log.push(update("agent_message_chunk", "Checking."));
+        if cancelled {
+            log.push(frame(
+                "to_runtime",
+                json!({"method":"session/cancel","params":{"sessionId":"s"}}),
+            ));
+        }
+        for (id, option, value) in [(2, "model", "opus"), (3, "reasoning_effort", "high")] {
+            let mut change = frame(
+                "to_runtime",
+                json!({"id":id,"method":"session/set_config_option",
+                       "params":{"sessionId":"s","configId":option,"value":value}}),
+            );
+            change.user_id = Some(
+                macro_user_id::user_id::MacroUserIdStr::parse_from_str("macro|user@example.com")
+                    .unwrap(),
+            );
+            log.extend([change, result(json!(id))]);
+        }
+        let (mut machine, signals) = signals_of(&log);
+        assert!(signals.is_empty());
+        assert_eq!(machine.inner().stop_requested(), cancelled);
+        let reason = if cancelled { "cancelled" } else { "end_turn" };
+        let response = frame(
+            "to_server",
+            json!({"id":action,"result":{"stopReason":reason}}),
+        );
+        let ended = lifecycle_only(machine.push(response.clone()).signals);
+        let expected = if cancelled {
+            StopReason::Cancelled
+        } else {
+            StopReason::EndTurn
+        };
+        assert!(
+            matches!(
+                ended.as_slice(),
+                [TurnSignal::TurnEnded { action_id: Some(id), stop, .. }]
+                    if id.as_uuid().to_string() == action
+                        && *stop == expected
+            ),
+            "{ended:#?}"
+        );
+        assert!(machine.push(response).signals.is_empty());
+    }
+}
+
+#[test]
 fn a_question_is_raised_then_cleared_before_the_turn_ends() {
     let log = parse_log(ELICITATION_CLAUDE_SINGLE_SELECT);
     let (_, signals) = signals_of(&log);

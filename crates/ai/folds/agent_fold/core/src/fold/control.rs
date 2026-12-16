@@ -77,12 +77,14 @@ impl FoldState {
         if matches!(control, Control::SetModel { .. }) && user_id.is_none() {
             return None;
         }
-        if matches!(control, Control::SetModel { .. }) && self.turn.is_some() {
-            // Nothing to stamp: the runtime has not ended the turn. Dropping
-            // it is enough for the next agent part to open a new one after
-            // this line. In-flight tool patches still find their parts by
-            // session-wide tool id.
-            let _ = self.close_turn(None, None);
+        if matches!(control, Control::SetModel { .. })
+            && let Some(turn) = &mut self.turn
+        {
+            // Split the display only if more output arrives. The next frame
+            // may instead be the prompt's cancellation or completion, which
+            // must still close the original reply and release the queue.
+            turn.split_before_next_part = true;
+            turn.plan_position = None;
         }
         let id = TurnId(self.turns_opened);
         self.turns_opened += 1;
