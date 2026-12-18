@@ -504,6 +504,7 @@ async fn run_server() -> anyhow::Result<()> {
     }
     // The agent API checks a newly selected MCP app against the connectors
     // catalog, the same check the ConfigureAgent tool makes.
+    let workspace_admins = agent_tools::workspace_admins();
     let bots_service = BotServiceImpl::new(
         bots_repo,
         macro_event_broker.clone(),
@@ -512,6 +513,7 @@ async fn run_server() -> anyhow::Result<()> {
             hosted_runtimes_outbound::pg::PgComputerAgents::new(db.clone()),
         ),
     )
+    .with_workspace_admins(workspace_admins)
     .with_mcp_apps(agent_tools::ConnectorsAppCatalog::new(
         connectors
             .as_ref()
@@ -534,7 +536,8 @@ async fn run_server() -> anyhow::Result<()> {
     let harnesses_service = harnesses_core::service::HarnessServiceImpl::new(
         PgHarnessRepo::new(db.clone()),
         hosted_runtimes_outbound::pg::PgComputerAgents::new(db.clone()),
-    );
+    )
+    .with_workspace_admins(workspace_admins);
 
     let opensearch_client = if let Some(search) = opensearch_config {
         let client = OpensearchClient::new(

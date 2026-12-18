@@ -21,7 +21,8 @@ export default {
   employeeMembershipChanged: 'Employee membership changed',
   employeeChanged: 'Employee changed',
   employeeInvalidRole: 'Invalid employee role or access',
-  employeeAdminOwnerOnly: 'Only the owner can create an admin',
+  roleLockedSelf: "You can't change your own role",
+  adminOnly: 'Only admins can change this.',
   employeeExists: 'Employee already exists',
   employeeLoginUnfinished:
     'The employee was created but login setup did not finish. Retry, or use Mail and calendar on their roster row.',
@@ -134,7 +135,7 @@ export default {
     'Move a personal tag into the team set or merge it into an existing team tag.',
   crmMergeLabel: 'Merge CRM records',
   crmMergeDescription:
-    'Allow team admins and owners with CRM access to merge duplicate companies or contacts.',
+    'Allow admins with CRM access to merge duplicate companies or contacts.',
   modelsDescription:
     'Choose which models employees can use with the AI agent, and which one new chats start with.',
   modelsLoading: 'Loading AI models…',
@@ -172,7 +173,7 @@ export default {
   modelsSaving: 'Saving…',
   modelsSaved: 'Saved. Employees see the change within a minute.',
   modelsSaveNeedsModel: 'Enable at least one model to save.',
-  modelsSaveForbidden: 'Only team owners and admins can change this.',
+  modelsSaveForbidden: 'Only admins can change this.',
   modelsSaveFailed: "Couldn't save the AI models. Try again.",
   modelsSaveMissingAllowed: 'Expected at least one allowed model',
   modelsSaveUnknownModel: 'Unknown AI model',

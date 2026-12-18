@@ -892,6 +892,29 @@ impl HarnessRepo for PgHarnessRepo {
         Ok(owns_team)
     }
 
+    async fn user_can_administer_team(
+        &self,
+        caller: MacroUserIdStr<'static>,
+        team_id: Uuid,
+    ) -> Result<bool, Self::Err> {
+        sqlx::query_scalar!(
+            r#"
+            SELECT EXISTS (
+                SELECT 1
+                FROM team_user
+                WHERE user_id = $1
+                  AND team_id = $2
+                  AND team_role IN ('admin'::team_role, 'owner'::team_role)
+            ) AS "can_administer!"
+            "#,
+            caller.as_ref(),
+            team_id,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .context("failed to check team administration permission")
+    }
+
     async fn list_bound_agents(
         &self,
         harness_id: HarnessId,

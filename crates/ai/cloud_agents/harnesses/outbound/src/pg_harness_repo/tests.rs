@@ -1477,6 +1477,23 @@ async fn a_computer_harness_belongs_to_its_team_not_its_buyer(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
+    assert!(
+        repo.user_can_administer_team(user(ADMIN_ID), team_id)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !repo
+            .user_can_administer_team(user(MEMBER_ID), team_id)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !repo
+            .user_can_administer_team(user(ADMIN_ID), Uuid::new_v4())
+            .await
+            .unwrap()
+    );
     let computer_id = ComputerId::new_from_uuid(Uuid::new_v4());
     let harness = hosted_harness(team_id, computer_id);
     let harness_id = harness.id;

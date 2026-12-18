@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 import { getMigrations } from 'better-auth/db/migration';
 import pg from 'pg';
 import { isSessionCheckPath, sessionCheckHeader } from './access-session.mjs';
+import { agentDirectory } from './agent-directory.mjs';
 import { authOptions, workspaceAuth } from './auth.mjs';
 import { calendarService } from './calendar-connection.mjs';
 import {
@@ -57,7 +58,6 @@ if (!operator && !['serve', 'migrate', 'enroll'].includes(mode))
 const authDb = databasePool('BETTER_AUTH_DATABASE_URL');
 let macroDb;
 let settingsDb;
-let server;
 try {
   if (mode === 'migrate') {
     // Only the operator runs migrations, never the web process on startup.
@@ -154,15 +154,28 @@ try {
         deliverEmployeeInvitation: (to, message) =>
           deliverEmployeeInvitation(relay, from, to, message),
       });
-      server = http.createServer(
-        { requestTimeout: 10000, maxHeaderSize: 16384 },
+      const directory = process.env.WORKSPACE_DIRECTORY_ISSUER
+        ? agentDirectory({
+            reader: macroDb,
+            origin,
+            issuer: required('WORKSPACE_DIRECTORY_ISSUER'),
+            publicKey: required('WORKSPACE_DIRECTORY_PUBLIC_KEY'),
+          })
+        : undefined;
+      const options = { requestTimeout: 10000, maxHeaderSize: 16384 };
+      const listen = (handler, isDirectory) => http.createServer(
+        options,
         async (req, res) => {
           try {
+            if (isDirectory && (req.headersDistinct.authorization?.length !== 1 || req.headers.cookie)) {
+              res.writeHead(401, { 'cache-control': 'no-store' }).end();
+              return;
+            }
             let length = 0;
             const parts = [];
             for await (const chunk of req) {
               length += chunk.length;
-              if (length > 8192) {
+              if (length > (isDirectory ? 65536 : 8192)) {
                 res.writeHead(413).end();
                 return;
               }
@@ -182,7 +195,7 @@ try {
               if (req.headers[name]) headers.set(name, req.headers[name]);
             }
             const sessionCheck =
-              req.method === 'GET' && isSessionCheckPath(req.url);
+              !isDirectory && req.method === 'GET' && isSessionCheckPath(req.url);
             if (sessionCheck) {
               if (length) {
                 res.writeHead(401, { 'cache-control': 'no-store' }).end();
@@ -195,14 +208,14 @@ try {
             // In gateway mode NetworkPolicy restricts traffic to the gateway.
             // Browser requests need its verified client IP for rate limiting.
             let peer = req.socket.remoteAddress;
-            if (behindGateway && req.url !== '/health' && !sessionCheck) {
+            if (!isDirectory && behindGateway && req.url !== '/health' && !sessionCheck) {
               peer = req.headers['x-real-ip'];
               if (typeof peer !== 'string' || !isIP(peer)) {
                 res.writeHead(400).end();
                 return;
               }
             }
-            const result = await handle(
+            const result = await handler(
               new Request(origin + req.url, {
                 method: req.method,
                 headers,
@@ -222,11 +235,20 @@ try {
           }
         },
       );
-      server.listen(8080, '0.0.0.0');
+      // Separate listener so SDK tokens cannot reach browser or operator routes.
+      const server = listen(handle, false);
+      const privateServer = directory && listen(directory, true);
       await new Promise((resolve, reject) => {
         server.once('error', reject);
-        process.once('SIGTERM', () => server.close(resolve));
-        process.once('SIGINT', () => server.close(resolve));
+        privateServer?.once('error', reject);
+        privateServer?.listen(8082, '0.0.0.0');
+        server.listen(8080, '0.0.0.0');
+        process.once('SIGTERM', resolve);
+        process.once('SIGINT', resolve);
+      }).finally(async () => {
+        await Promise.all([server, privateServer].filter(Boolean).map(
+          (listener) => new Promise((resolve) => listener.close(resolve)),
+        ));
       });
       relay.close();
     }

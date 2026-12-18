@@ -87,6 +87,8 @@ export function TeamGeneral(props: { team: TeamSummary }) {
   const { teamQuery, isOwner, isAdminOrOwner } = useTeamViewer(
     () => props.team
   );
+  const selfHosted = import.meta.env.MODE === 'selfhost';
+  const canRename = selfHosted ? isAdminOrOwner : isOwner;
 
   const patchTeamMutation = usePatchTeamMutation();
   const deleteTeamMutation = useDeleteTeamMutation();
@@ -242,7 +244,7 @@ export function TeamGeneral(props: { team: TeamSummary }) {
       <SettingsPage
         title={t('settingsNav.groupTeam')}
         actions={
-          <Show when={isOwner()}>
+          <Show when={!selfHosted && isOwner()}>
             <Button
               variant="danger"
               size="sm"
@@ -265,11 +267,15 @@ export function TeamGeneral(props: { team: TeamSummary }) {
               hideDescriptionOnMobile
             >
               <Show
-                when={isOwner()}
+                when={canRename()}
                 fallback={
                   <ReadOnlyField
                     value={props.team.name}
-                    tooltip={t('teamSettings.nameLocked')}
+                    tooltip={
+                      selfHosted
+                        ? t('workspaceAdmin.adminOnly')
+                        : t('teamSettings.nameLocked')
+                    }
                   />
                 }
               >
@@ -312,11 +318,15 @@ export function TeamGeneral(props: { team: TeamSummary }) {
               hideDescriptionOnMobile
             >
               <Show
-                when={isOwner()}
+                when={canRename()}
                 fallback={
                   <ReadOnlyField
                     value={props.team.slug}
-                    tooltip={t('teamSettings.slugLocked')}
+                    tooltip={
+                      selfHosted
+                        ? t('workspaceAdmin.adminOnly')
+                        : t('teamSettings.slugLocked')
+                    }
                   />
                 }
               >

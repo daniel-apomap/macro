@@ -153,8 +153,9 @@ export function useIsAdminOfTeammate(): (memberUserId: string) => boolean {
   };
 }
 
-/** Reactive boolean: true iff the current user owns the current team. */
+/** Self-hosted admins share team management; hosted ownership stays distinct. */
 export function useIsTeamOwner(): Accessor<boolean> {
+  if (import.meta.env.MODE === 'selfhost') return useIsTeamAdmin();
   const userId = useUserId();
   const teamQuery = useCurrentTeamQuery();
   return () => {

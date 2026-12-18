@@ -55,12 +55,12 @@ export default {
   blockingDomains: 'Blocking domains…',
   searchCreators: 'Search creators...',
   accessDenied: "You don't have access to CRM",
-  accessDeniedHelp: 'Ask a team admin or owner to restore your access.',
+  accessDeniedHelp: 'Ask a team admin to restore your access.',
   accessCheckFailed: "Couldn't check your CRM access.",
   listLoadFailed: "Couldn't load this list.",
   listReloadHelp: 'Please try again to reload this view.',
   tryAgain: 'Try again',
-  memberAccessAlways: 'Owners and admins always have CRM access.',
+  memberAccessAlways: 'Admins always have CRM access.',
   memberAccessFor: 'CRM access for {{name}}',
   memberAccess: 'CRM access',
   memberAccessOff: 'No CRM access',
@@ -643,7 +643,7 @@ export default {
     'We couldn’t confirm the merge into {{name}}. If they’re still listed separately, merge them again.',
   mergeStaleClosed:
     'Something changed since the review. Start the merge again.',
-  mergeRefusePermission: 'Only team admins and owners can merge companies.',
+  mergeRefusePermission: 'Only team admins can merge companies.',
   mergeRefuseUnavailable:
     'Merging companies isn’t available for your team yet.',
   mergeRefuseMissing: 'One of these companies no longer exists.',
@@ -690,7 +690,7 @@ export default {
     'Someone under another company with a work address, or no address, can’t change company in a merge. Merge their companies first, or keep someone filed under theirs.',
   mergeDifferentCompaniesPerson: '{{name}} in {{company}}',
   mergePeopleBlockedTitle: 'These people can’t be merged yet',
-  mergePeopleRefusePermission: 'Only team admins and owners can merge people.',
+  mergePeopleRefusePermission: 'Only team admins can merge people.',
   mergePeopleRefuseUnavailable:
     'Merging people isn’t available for your team yet.',
   mergePeopleRefuseMissing: 'One of these people no longer exists.',

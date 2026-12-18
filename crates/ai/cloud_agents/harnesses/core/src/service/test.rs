@@ -86,6 +86,7 @@ struct FakeRepo {
     delete_result: bool,
     user_has_team: bool,
     user_owns_team: bool,
+    user_is_admin: bool,
     hosted_upsert: HostedPairingUpsert,
     calls: Arc<Mutex<Calls>>,
 }
@@ -104,6 +105,7 @@ impl Default for FakeRepo {
             delete_result: false,
             user_has_team: false,
             user_owns_team: false,
+            user_is_admin: false,
             hosted_upsert: HostedPairingUpsert::Created,
             calls: Arc::default(),
         }
@@ -353,6 +355,14 @@ impl HarnessRepo for FakeRepo {
         _team_id: Uuid,
     ) -> Result<bool, Self::Err> {
         Ok(self.user_owns_team)
+    }
+
+    async fn user_can_administer_team(
+        &self,
+        _caller: MacroUserIdStr<'static>,
+        _team_id: Uuid,
+    ) -> Result<bool, Self::Err> {
+        Ok(self.user_owns_team || self.user_is_admin)
     }
 
     async fn list_bound_agents(
@@ -854,6 +864,32 @@ fn shared_with_team() -> Harness {
     Harness {
         shared_team_ids: vec![TEAM_ID],
         ..harness(user_owner(OWNER_ID))
+    }
+}
+
+#[tokio::test]
+async fn workspace_admins_can_retire_shared_runtimes_but_not_private_ones() {
+    for (workspace, admin, shared, allowed) in [
+        (false, true, true, false),
+        (true, false, true, false),
+        (true, true, false, false),
+        (true, true, true, true),
+    ] {
+        let repo = FakeRepo {
+            harness: Some(if shared {
+                shared_with_team()
+            } else {
+                harness(user_owner(OWNER_ID))
+            }),
+            user_is_admin: admin,
+            delete_result: true,
+            ..FakeRepo::default()
+        };
+        let result = service(repo)
+            .with_workspace_admins(workspace)
+            .delete_harness(caller(MEMBER_ID), HarnessId::TEST_A)
+            .await;
+        assert_eq!(result.is_ok(), allowed);
     }
 }
 

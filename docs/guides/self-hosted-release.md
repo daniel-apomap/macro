@@ -21,6 +21,12 @@ into the fork is in the [upgrade runbook](../../infra/k8s/self-host/upgrade/READ
 
 ## Build
 
+For unified workspace admins, migrate through `workspace_admin_handoff` and
+rerun `services/workspace-auth/grants.sql`. Roll out auth with the private
+agent directory listener and policies before DSS, agents and the web app.
+Verify **Mail and calendar** on an admin's own row and the acting user's
+profile and teammate search from an agent session.
+
 For the Employees CRM controls, apply the `workspace_invite_crm_access`
 migration and rerun `services/workspace-auth/grants.sql` before replacing
 auth pods. Finish the auth rollout before enabling the new client: old auth

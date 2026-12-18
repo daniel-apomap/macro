@@ -27,6 +27,7 @@ spec:
             - {name: REDIS_URI, value: "redis://workspace-dragonfly:6379"}
             - {name: DSS_DB_POOL_PROFILE, value: pilot}
             - {name: DSS_FRESH_ACCESS_MEMBERSHIPS, value: "true"}
+            - {name: WORKSPACE_UNIFIED_ADMINS, value: "true"}
             - {name: DSS_SEARCH_BACKEND, value: postgres}
             - {name: DSS_SQS_CONSUMERS_ENABLED, value: "false"}
             - {name: DSS_CALL_SUMMARIZER, value: disabled}

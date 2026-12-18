@@ -8,6 +8,19 @@ tokens cannot authorize these routes. The operator bootstraps the first login
 and finishes pending offboarding. This service is for a dedicated self-host MacroDB,
 not a database shared with the hosted auth service.
 
+## Workspace roles
+
+The roster reports `member` or `admin`. The technical `owner_id` and its
+matching `owner` membership stay in MacroDB for compatibility. They grant
+no additional workspace privileges. Before demoting, removing or offboarding
+that admin, `workspace_employees.take_ownership` transfers both fields to
+the acting admin under the team lock. The transaction rolls the transfer
+back if the requested operation fails. Nobody can demote, remove or
+offboard themselves, so the last admin cannot be lost through the app.
+
+Apply `20261218114509_workspace_admin_handoff.sql` and rerun `grants.sql`
+before updating auth. Do not grant the service direct `team.owner_id` writes.
+
 ## Private gateway session check
 
 `GET /_workspace/session/check` is for internal gateway subrequests only. It
@@ -53,15 +66,15 @@ repeats this check with the original `Origin` and JWT while connected.
 | `GET /auth/permissions`, `GET /auth/permissions/me` | Read the permission catalog and the caller's assigned permissions, respectively. |
 | `GET /auth/team`, `GET /auth/team/user` | Return the caller's current team and roster, or their team list. No team returns 204 or `[]`, respectively. The team roster contains the existing membership IDs, roles, seat plans and effective CRM access. It does not read billing schedules. |
 | `POST /auth/team` | Allow a designated, signed-in operator to create the first team. Accept `{ "name": "Example Team", "allow_domain_join": false }` and return the existing `Team` shape. Domain join stays off even if onboarding submits `true`. |
-| `PATCH /auth/team` | Owners change name, slug and roles (`member` or `admin` only). Owners and admins change team language and the link default (`TEAM` or `null`). Role batches are atomic, can only target current eligible human teammates and cannot change ownership. |
-| `DELETE /auth/team/remove/{user_id}` | A current owner or admin of the caller's unbilled team removes a human teammate. The caller and the owner cannot be removed. Returns 204 once the membership, seat count, pending invite to that address and team-channel access have changed together. |
-| `POST /auth/team/invite`, `GET /auth/team/invites`, `DELETE /auth/team/invite/{id}` | Owners and admins send, list or cancel an invitation for their current team. Send and list accept an optional `team_id` to reject a stale team selection. |
+| `PATCH /auth/team` | Admins change name, slug, roles (`member` or `admin` only), team language and the link default (`TEAM` or `null`). Role batches are atomic and can only target current eligible human teammates. |
+| `DELETE /auth/team/remove/{user_id}` | An admin of the caller's unbilled team removes another human teammate. Returns 204 once the membership, seat count, pending invite to that address and team-channel access have changed together. |
+| `POST /auth/team/invite`, `GET /auth/team/invites`, `DELETE /auth/team/invite/{id}` | Admins send, list or cancel an invitation for their current team. Send and list accept an optional `team_id` to reject a stale team selection. |
 | `GET /auth/team/user/invites`, `GET` / `DELETE /auth/team/join/{id}` | The signed-in invited primary address lists, accepts or declines its own invitations. Accept adds `member` to the team and its auto-join channels, increments the seat count and consumes the invite in one transaction. |
-| `POST /auth/workspace/employees`, `POST /auth/workspace/employees/retry-login` | Owners and admins of the caller's current unbilled team create an employee or finish their pending login, then email them an invitation. The 200 body carries `invitation: "sent"` or `"failed"`; a failed invitation never undoes the employee. See [Invitation behavior](#invitation-behavior). |
-| `POST /auth/workspace/employees/invitation` | Send `{"teamId":"…","email":"…"}` to email a current human teammate their sign-in invitation again. Owners reach any teammate, admins ordinary members. Returns 409 until the employee has a login, 429 within a minute of the last invitation to that employee and 502 if the relay refuses it. |
+| `POST /auth/workspace/employees`, `POST /auth/workspace/employees/retry-login` | Admins of the caller's current unbilled team create an employee or finish their pending login, then email them an invitation. The 200 body carries `invitation: "sent"` or `"failed"`; a failed invitation never undoes the employee. See [Invitation behavior](#invitation-behavior). |
+| `POST /auth/workspace/employees/invitation` | Admins send `{"teamId":"…","email":"…"}` to email a current human teammate their sign-in invitation again. Returns 409 until the employee has a login, 429 within a minute of the last invitation to that employee and 502 if the relay refuses it. |
 | `POST /auth/workspace/employees/offboard` | Send `{"teamId":"…","email":"…"}` with the exact primary address. A 200 response has `cleanupPending: false`. A 202 has `cleanupPending: true`: the block and removal committed but an operator must finish cleanup. See [Employee offboarding](#employee-offboarding). |
-| `GET` / `PUT /auth/workspace/features` | Any signed-in member reads the workspace's web feature flag values as `{"flags":{"enable-gantt":true}}`; a key without a value is absent. Owners and admins of the caller's current team send `{"flags":{"enable-gantt":false,"enable-recent-view":null}}`, where `null` returns a key to the web build's value. Both answer with all current values. See [Workspace features](#workspace-features). |
-| `GET` / `PUT /auth/workspace/ai-models` | Any signed-in member reads the workspace's AI model policy as `{"allowed":["mistral/mistral-5-flash"],"default":"mistral/mistral-5-flash","defaultEfforts":{"mistral/mistral-5-flash":"low"},"routineEfforts":{}}`, or `{"allowed":[],"default":null,"defaultEfforts":{},"routineEfforts":{}}` before anyone has chosen. Owners and admins of the caller's current team replace it by sending the same four fields. Both answer with the current policy. See [AI models](#ai-models). |
+| `GET` / `PUT /auth/workspace/features` | Any signed-in member reads the workspace's web feature flag values as `{"flags":{"enable-gantt":true}}`; a key without a value is absent. Admins of the caller's current team send `{"flags":{"enable-gantt":false,"enable-recent-view":null}}`, where `null` returns a key to the web build's value. Both answer with all current values. See [Workspace features](#workspace-features). |
+| `GET` / `PUT /auth/workspace/ai-models` | Any signed-in member reads the workspace's AI model policy as `{"allowed":["mistral/mistral-5-flash"],"default":"mistral/mistral-5-flash","defaultEfforts":{"mistral/mistral-5-flash":"low"},"routineEfforts":{}}`, or `{"allowed":[],"default":null,"defaultEfforts":{},"routineEfforts":{}}` before anyone has chosen. Admins of the caller's current team replace it by sending the same four fields. Both answer with the current policy. See [AI models](#ai-models). |
 
 These routes reject browser writes without the configured `Origin`. Team
 authorization comes from current `team_user` and `team.owner_id` rows, not
@@ -106,9 +119,9 @@ that row or reset `closed`, including when restoring a backup.
 
 ## Invitation behavior
 
-**Create employee** is separate from an invitation. A current owner or admin
+**Create employee** is separate from an invitation. A current admin
 of the unbilled company team enters a verified work address, names, and CRM
-choice. Only an owner can create another admin. The guarded database function
+choice. Any admin can create another admin. The guarded database function
 creates new identities only; it cannot rebind an existing account or alias.
 Membership, seats, auto-join channels, and the provisioning receipt commit in
 one MacroDB transaction. Better Auth enrollment uses that exact new subject.
@@ -194,8 +207,8 @@ The self-hosted roster invitation accepts an optional boolean `crm_access`
 on each address. New invitations default to false. A resend without a choice
 keeps the saved choice. Acceptance creates the ordinary membership with that
 permission in the same transaction. Existing memberships are not backfilled.
-Afterward, owners and admins can patch `member_crm_access` on its own for a
-current ordinary human teammate. Owners and admins always have CRM access.
+Afterward, admins can patch `member_crm_access` on its own for a
+current ordinary human teammate. Admins always have CRM access.
 This permission does not change email contribution or independent shares.
 
 - Invitation sends and acceptance work only on existing unbilled teams. The
@@ -239,8 +252,8 @@ It does not block the enrolled account or end its Better Auth sessions. Choose
 
 ## Employee offboarding
 
-The owner can offboard an admin or ordinary member. Admins can offboard
-ordinary members only. No self, owner, agent, included seat, alias or other
+Admins can offboard another admin or an ordinary member.
+No self, agent, included seat, alias or other
 team is eligible. A base address with a separate plus-address profile needs
 operator review because blocking it affects both. Use the operator command
 for an employee already removed from the roster.
@@ -322,7 +335,7 @@ and drafts, and a model left out there takes its `defaultEfforts` entry. Each
 effort must be one of the model's `efforts` in the catalog. A write replaces
 all four fields.
 The policy is one row in `workspace_ai.model_policy`, stored with the admin's
-`macro_user` ID. Until an owner or admin saves it there is no row, the routes
+`macro_user` ID. Until an admin saves it there is no row, the routes
 return no models and the chat agent refuses to run. Responses list models in
 catalog order. Stored ids the catalog no longer lists are not returned, a
 dropped default reads as `null`, and an effort for a model no longer allowed,

@@ -26,6 +26,7 @@ spec:
           imagePullPolicy: Always
           env:
             - {name: PORT, value: "8101"}
+            - {name: WORKSPACE_UNIFIED_ADMINS, value: "true"}
             - {name: ENVIRONMENT, value: prod}
             - {name: KAFKA_TRANSPORT, value: plaintext}
             - {name: KAFKA_BROKERS, value: "workspace-kafka:9092"}
@@ -156,10 +157,13 @@ spec:
             - {name: MAX_REPO_SIZE_BYTES, value: "524288000"}
             - {name: PUSHES_PER_MINUTE, value: "30"}
 
+            # Only directory reads are served on this private listener.
+            - {name: OVERRIDE_AUTH_SERVICE_URL, value: "http://workspace-agent-directory:8082"}
+            - {name: OVERRIDE_CONTACTS_SERVICE_URL, value: "http://workspace-agent-directory:8082"}
+
             # Keep unported integrations off the network even if a client is constructed.
             - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
             - {name: AWS_ENDPOINT_URL, value: "http://127.0.0.1:1"}
-            - {name: OVERRIDE_AUTH_SERVICE_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_CONVERT_SERVICE_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_SEARCH_PROCESSING_SERVICE_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_CONNECTION_GATEWAY_WEBSOCKET_URL, value: "ws://127.0.0.1:1"}
@@ -181,7 +185,6 @@ spec:
             - {name: OVERRIDE_COGNITION_PUBLIC_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_CONNECT_API_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_UNFURL_SERVICE_URL, value: "http://127.0.0.1:1"}
-            - {name: OVERRIDE_CONTACTS_SERVICE_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_EMAIL_SERVICE_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_CALENDAR_SERVICE_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_AGENT_GIT_SERVICE_URL, value: "http://127.0.0.1:1"}

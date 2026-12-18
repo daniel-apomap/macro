@@ -18,7 +18,7 @@ import {
 import { transaction } from './macrodb.mjs';
 import { enroll, finishEmployeeOffboard, primaryProfile, profileKey } from './profile.mjs';
 import { employeeInvitation, invitationLanguage } from './smtp.mjs';
-import { employeeCalendarLink, lockAdminTeam } from './team.mjs';
+import { employeeCalendarLink, handOffOwner, lockAdminTeam } from './team.mjs';
 
 // Bounds memory if many targets are invited within one interval.
 const maxTrackedInvitations = 1000;
@@ -120,24 +120,25 @@ function name(value) {
 async function admin(ctx, db, id) {
   if (typeof id !== 'string' || !uuidPattern.test(id))
     throw new RequestError(400, 'Invalid team');
-  const { team, role } = await lockAdminTeam(db, ctx.profile, id);
+  const { team } = await lockAdminTeam(db, ctx.profile, id);
   requireUnbilledTeam(team);
-  return role;
+  return team;
 }
 
-async function editableMember(db, teamId, email, actorRole) {
+async function editableMember(ctx, db, teamId, email) {
+  const team = await admin(ctx, db, teamId);
   const {
     rows: [member],
   } = await db.query(
-    `SELECT human.subject, member.team_role AS role
+    `SELECT human.subject
      FROM team_user member
      CROSS JOIN LATERAL (SELECT m.id AS subject ${primaryProfile} AND u.id = member.user_id) human
      WHERE member.user_id = $1 AND member.team_id = $2 FOR SHARE OF member`,
     [`macro|${email}`, teamId]
   );
-  if (!member || (actorRole !== 'owner' && member.role !== 'member'))
+  if (!member)
     throw new RequestError(403, 'Cannot manage this employee');
-  return member;
+  return { subject: member.subject, team };
 }
 
 async function saved(db, email, teamId) {
@@ -161,8 +162,8 @@ export async function offboardEmployee(ctx) {
   let job;
   try {
     job = await transaction(ctx.writer, async (db) => {
-      const role = await admin(ctx, db, teamId);
-      await editableMember(db, teamId, email, role);
+      const { team } = await editableMember(ctx, db, teamId, email);
+      await handOffOwner(db, ctx.profile, team, id);
       // Removal cascades to the sealed connection. Capture its link first,
       // but never keep the transaction open across a service request.
       const linkId = ctx.calendar ? await employeeCalendarLink(db, teamId, id) : undefined;
@@ -199,8 +200,7 @@ export async function employeeSettings(ctx) {
   const body = await jsonObject(ctx.req, ['teamId', 'email']);
   const email = normalizedAddress(body.email);
   const { row, linkId } = await transaction(ctx.writer, async (db) => {
-    const role = await admin(ctx, db, body.teamId);
-    await editableMember(db, body.teamId, email, role);
+    await editableMember(ctx, db, body.teamId, email);
     const row = await saved(db, email, body.teamId);
     // Without a calendar service there is no calendar status to look up.
     const linkId =
@@ -243,8 +243,7 @@ export async function updateConnection(ctx) {
   const body = await jsonObject(ctx.req, ['teamId', 'email', 'connection']);
   const email = normalizedAddress(body.email);
   const settings = connectionSettings(body.connection);
-  const authorize = async (db) =>
-    editableMember(db, body.teamId, email, await admin(ctx, db, body.teamId));
+  const authorize = (db) => editableMember(ctx, db, body.teamId, email);
   const { subject } = await transaction(ctx.writer, authorize);
   // Verification may resolve the calendar URL, so seal afterwards.
   await ctx.verifyConnection(settings, email);
@@ -300,9 +299,7 @@ export async function createEmployee(ctx) {
   )
     throw new RequestError(400, 'Invalid employee role or access');
   const authorize = async (db) => {
-    const role = await admin(ctx, db, body.teamId);
-    if (body.role === 'admin' && role !== 'owner')
-      throw new RequestError(403, 'Only the owner can create an admin');
+    await admin(ctx, db, body.teamId);
     const row = await saved(db, email, body.teamId);
     if (row && row.creation_id !== body.requestId)
       throw new RequestError(409, 'Employee already exists');
@@ -406,8 +403,7 @@ export async function createEmployee(ctx) {
 // Returns whether this call finished a pending enrollment.
 async function finishLogin(ctx, email, teamId, subject) {
   return transaction(ctx.writer, async (db) => {
-    const role = await admin(ctx, db, teamId);
-    const member = await editableMember(db, teamId, email, role);
+    const member = await editableMember(ctx, db, teamId, email);
     const account = await saved(db, email, teamId);
     if (
       account?.subject !== subject ||
@@ -428,8 +424,8 @@ async function finishLogin(ctx, email, teamId, subject) {
 export async function retryLogin(ctx) {
   const body = await jsonObject(ctx.req, ['teamId', 'email']);
   const email = normalizedAddress(body.email);
-  const { subject } = await transaction(ctx.writer, async (db) =>
-    editableMember(db, body.teamId, email, await admin(ctx, db, body.teamId))
+  const { subject } = await transaction(ctx.writer, (db) =>
+    editableMember(ctx, db, body.teamId, email)
   );
   // Creation could not invite before the login existed; invite once it does.
   if (!(await finishLogin(ctx, email, body.teamId, subject)))
@@ -454,8 +450,8 @@ async function inviteAfterSetup(ctx, teamId, email) {
 export async function resendInvitation(ctx) {
   const body = await jsonObject(ctx.req, ['teamId', 'email']);
   const email = normalizedAddress(body.email);
-  const { subject } = await transaction(ctx.writer, async (db) =>
-    editableMember(db, body.teamId, email, await admin(ctx, db, body.teamId))
+  const { subject } = await transaction(ctx.writer, (db) =>
+    editableMember(ctx, db, body.teamId, email)
   );
   if (!(await hasLogin(ctx.authDb, subject, email)))
     throw new RequestError(409, 'Finish workspace login setup first');

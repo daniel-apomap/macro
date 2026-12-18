@@ -122,8 +122,8 @@ or rate limits see one client.
 
 ## Members
 
-Use the operator procedure below for the first owner. Once the company team
-exists, owners and admins can use **Employees → Create employee** for new
+Use the operator procedure below for the first admin. Once the company team
+exists, admins can use **Employees → Create employee** for new
 logins; it emails each employee a sign-in invitation through
 `WORKSPACE_SMTP_URL`. See [employee setup](../../../services/workspace-auth/README.md#invitation-behavior)
 for the optional EU mailbox connection key and network policy.

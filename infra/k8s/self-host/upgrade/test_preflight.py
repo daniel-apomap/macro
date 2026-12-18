@@ -16,6 +16,15 @@ SYNC = CHECK.with_name("sync-upstream.sh")
 
 
 class UpgradeCheck(unittest.TestCase):
+    def test_agent_directory_is_not_the_browser_auth_listener(self):
+        root = CHECK.parents[1]
+        policies = [doc for path in ("mail/network.yaml", "agents/network.yaml", "agents/directory.yaml")
+                    for doc in yaml.safe_load_all((root / path).read_text())]
+        self.assertEqual(list(missing_paths(policies, agent_directory=True)), [])
+        specs = [doc["spec"] for doc in policies if doc["kind"] == "NetworkPolicy"]
+        self.assertFalse(permits(specs, "egress", "workspace-agents", "workspace-auth", 8080))
+        self.assertFalse(permits(specs, "ingress", "workspace-auth", "workspace-gateway", 8082))
+
     def test_chat_images_require_the_private_file_service_in_both_directions(self):
         root = CHECK.parents[1]
         policies = [doc for component in ("mail", "agents", "static-files")

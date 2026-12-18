@@ -6,10 +6,26 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 resources:
   - harness.yaml
+  - directory.yaml
   - network.yaml
   - mistral-egress.yaml
 patches:
   - path: storage.yaml
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-auth}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: auth
+                ports: [{name: directory, containerPort: 8082}]
+                env:
+                  - name: WORKSPACE_DIRECTORY_ISSUER
+                    valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
+                  - name: WORKSPACE_DIRECTORY_PUBLIC_KEY
+                    valueFrom: {secretKeyRef: {name: workspace-storage-secrets, key: MACRO_API_TOKEN_PUBLIC_KEY}}
 configMapGenerator:
   - name: workspace-gateway-nginx
     behavior: merge

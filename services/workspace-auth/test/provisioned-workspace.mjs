@@ -151,6 +151,7 @@ export async function workspace(t, {
   await db.query(readFileSync(new URL('20261208120000_rejoin_removed_employee.sql', migrations), 'utf8'));
   await db.query(readFileSync(new URL('20261214152702_workspace_employee_offboarding.sql', migrations), 'utf8'));
   await db.query(readFileSync(new URL('20261214152850_workspace_plus_address_guard.sql', migrations), 'utf8'));
+  await db.query(readFileSync(new URL('20261218114509_workspace_admin_handoff.sql', migrations), 'utf8'));
   function provision(file = 'grants.sql') {
     const cliUrl = new URL(url);
     const password =

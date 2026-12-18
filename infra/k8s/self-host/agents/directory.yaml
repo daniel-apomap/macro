@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata: {name: workspace-agent-directory}
+spec:
+  selector: {app: workspace-auth}
+  ports: [{name: directory, port: 8082, targetPort: directory}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-auth-agent-directory}
+spec:
+  podSelector: {matchLabels: {app: workspace-auth}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-agents}}}]
+      ports: [{protocol: TCP, port: 8082}]

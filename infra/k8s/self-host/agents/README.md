@@ -10,6 +10,23 @@ settings, and default-deny policies with a Cilium FQDN rule for
 `api.mistral.ai`. The [pilot component](../../upcloud-workspace/pilot/agents/)
 adds the database policy and registry pull Secret.
 
+## Workspace people and profiles
+
+The component patches `workspace-auth` to serve the SDK's `auth` and
+`contacts` reads on `workspace-agent-directory:8082`. Only the harness
+can reach this listener. Never proxy it at the gateway. It verifies
+the harness's RS256 token with the same issuer and public key as DSS.
+The browser listener still requires the live browser session.
+
+`macro.users.me()`, names, pictures, `search()` and `teammates()` use
+the current verified workspace directory. Other teams, deactivated users
+and external address books are not available. No account or team writes
+are exposed. Roll out the new auth image before switching the harness.
+
+`WORKSPACE_UNIFIED_ADMINS=true` on DSS and the harness lets admins
+manage shared team runtimes and team bots. It grants no access to
+private resources. Leave it unset for hosted role checks.
+
 ## Prerequisites
 
 1. **Components.** Use it with `storage-api`, `storage-api/browser-graphql`,

@@ -102,7 +102,7 @@ test('concurrent creation and replay keep one unbilled owner and the first team 
   assert.deepEqual(roster.team, created);
   assert.deepEqual(
     roster.members.map(({ user_id, role }) => [user_id, role]),
-    [[operator.id, 'owner']]
+    [[operator.id, 'admin']]
   );
   assert.deepEqual(
     (
@@ -377,7 +377,7 @@ test('removal requires a current scoped admin and revokes only the target team g
   assert.equal((await remove(browser(), member)).status, 401);
   assert.equal((await remove(member, admin)).status, 403);
   assert.equal((await remove(admin, otherMember)).status, 404);
-  assert.equal((await remove(admin, owner)).status, 403);
+  assert.equal((await remove(owner, owner)).status, 403);
   assert.equal((await remove(admin, admin)).status, 403);
   assert.equal((await remove(admin, agent)).status, 404);
   assert.equal((await remove(admin, member, { origin: null })).status, 403);

@@ -17,17 +17,18 @@ Agents setup, the new agent's **Where it runs** and Machines leave it out, and
 the browser never asks for its connection.
 
 The first team is the company workspace, not a department. The designated
-operator creates it once. Employees join that team; neither the owner nor a
+operator creates it once. Employees join that team; neither an admin nor a
 member can create or switch to a second team. Use projects and channels to
 organize work within the company.
 
-On the desktop rail, owners and admins can open **Employees** for the same
+On the desktop rail, admins can open **Employees** for the same
 roster as **Settings → Team → Members**. Choose **Create employee** to set up
 a new workspace login and team membership for a verified work address. CRM
 access is off for new ordinary employees unless selected. The optional
 provider section verifies and saves credentials for an existing Zoho EU
 mailbox and writable calendar. You can also choose **Set up later**.
-Open **Mail and calendar** on the employee's row to see a saved connection,
+Admins can also open **Mail and calendar** on their own row. Open it on
+any employee's row to see a saved connection,
 including an older mailbox.org connection. To replace it, select **Zoho
 Mail (EU)** and enter the new app password. This changes the connection;
 it does not create a mailbox or copy data between providers.
@@ -48,12 +49,12 @@ sign-in link, their sign-in address and a note that they sign in with an
 emailed one-time code. If that email fails, the employee still exists and a
 warning offers **Resend invitation**; the same action is in the member's ⋯
 menu, at most once a minute per employee. Use the member's menu or
-**Settings → CRM** to change CRM access later. Owners and admins always have
+**Settings → CRM** to change CRM access later. Admins always have
 access.
 
 For a departing employee, use **Offboard employee** in their row menu and
-confirm the address. Owners can offboard members and admins. Admins can
-offboard ordinary members only. **Remove** alone leaves the login intact.
+confirm the address. An admin can offboard another admin or a member.
+You cannot demote, remove or offboard yourself. **Remove** alone leaves the login intact.
 Offboarding blocks sign-in, removes the membership, revokes sessions and
 personal API keys, cancels standalone meeting links and disconnects managed
 mail and calendar. Files and messages stay. Revoke external provider access
@@ -144,7 +145,7 @@ Flags without an `env` name keep their code defaults.
 ## Workspace feature flags
 
 **Settings → Team → Features** (`/app/settings/features`) lets the team's
-owners and admins turn some remote flags on or off for the whole workspace.
+admins turn some remote flags on or off for the whole workspace.
 Only a `selfhost` build shows it; phones open it from the settings sheet.
 **Reset** returns a flag to the build's value, and a reload applies a change.
 
@@ -180,7 +181,7 @@ editors, in-app tours and time tracking stay out.
 
 **Merge CRM records** controls duplicate companies and standalone contacts
 together. With the [CRM merge component](../../infra/k8s/self-host/storage-api/data-workflows/crm-merge/README.md)
-installed and the switch on, a team admin or owner with CRM access can
+installed and the switch on, a team admin with CRM access can
 select duplicates in **People** and choose **Merge**, or long-press one
 person on a phone and choose **Merge with…**. Review the survivor and any
 sharing changes before confirming. Turning the switch off does not undo a merge.
@@ -188,7 +189,7 @@ sharing changes before confirming. Turning the switch off does not undo a merge.
 ## AI models
 
 **Settings → Team → AI models** (`/app/settings/ai-models`) lets the team's
-owners and admins choose which models employees can use with the AI agent,
+admins choose which models employees can use with the AI agent,
 which one new chats start with, and the reasoning effort each model runs at.
 Only a `selfhost` build shows it. **New chats start on** lists only checked
 models; **Save** stays disabled until one is checked. Until a policy is

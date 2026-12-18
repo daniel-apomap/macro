@@ -220,6 +220,7 @@ pub fn build_bot_tool_context(
                     hosted_runtimes_outbound::pg::PgComputerAgents::new(pool.clone()),
                 ),
             )
+            .with_workspace_admins(workspace_admins())
             .with_mcp_apps(crate::mcp_app_catalog::ConnectorsAppCatalog::new(
                 connectors,
             )),
@@ -229,6 +230,11 @@ pub fn build_bot_tool_context(
             .trim_end_matches('/')
             .to_string(),
     }
+}
+
+/// Self-hosted agent tools and the REST service use the same team policy.
+pub fn workspace_admins() -> bool {
+    macro_env_var::maybe_read_env("WORKSPACE_UNIFIED_ADMINS").as_deref() == Some("true")
 }
 
 /// Type alias for the send-capable email service implementation used by user

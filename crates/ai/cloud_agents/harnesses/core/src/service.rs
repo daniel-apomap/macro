@@ -77,13 +77,24 @@ fn validated_name(name: &str) -> Result<String, HarnessError> {
 pub struct HarnessServiceImpl<R, TeamAgents> {
     repo: R,
     team_agents: TeamAgents,
+    workspace_admins: bool,
 }
 
 impl<R, TeamAgents> HarnessServiceImpl<R, TeamAgents> {
     /// Create a harness service over the repository and the computers'
     /// agent teammates.
     pub fn new(repo: R, team_agents: TeamAgents) -> Self {
-        Self { repo, team_agents }
+        Self {
+            repo,
+            team_agents,
+            workspace_admins: false,
+        }
+    }
+
+    /// Allow self-hosted team admins to retire shared runtimes.
+    pub fn with_workspace_admins(mut self, enabled: bool) -> Self {
+        self.workspace_admins = enabled;
+        self
     }
 }
 
@@ -160,12 +171,14 @@ where
         // A team's owner can take a machine the whole team runs on out of
         // service; only the runtime's own owner decides who else may use it.
         for team_id in &harness.shared_team_ids {
-            if self
-                .repo
-                .user_owns_team(caller.clone(), *team_id)
-                .await
-                .map_err(Into::into)?
-            {
+            let allowed = if self.workspace_admins {
+                self.repo
+                    .user_can_administer_team(caller.clone(), *team_id)
+                    .await
+            } else {
+                self.repo.user_owns_team(caller.clone(), *team_id).await
+            };
+            if allowed.map_err(Into::into)? {
                 return Ok(());
             }
         }

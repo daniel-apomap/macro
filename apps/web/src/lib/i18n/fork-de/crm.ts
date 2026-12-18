@@ -83,12 +83,12 @@ export default {
   searchCreators: 'Nach Erstellern suchen…',
   accessDenied: 'Sie haben keinen Zugriff auf das CRM',
   accessDeniedHelp:
-    'Bitten Sie einen Team-Admin oder Team-Inhaber, Ihren Zugriff wiederherzustellen.',
+    'Bitten Sie einen Team-Admin, Ihren Zugriff wiederherzustellen.',
   accessCheckFailed: 'Ihr CRM-Zugriff konnte nicht geprüft werden.',
   listLoadFailed: 'Diese Liste konnte nicht geladen werden.',
   listReloadHelp: 'Versuchen Sie erneut, diese Ansicht zu laden.',
   tryAgain: 'Erneut versuchen',
-  memberAccessAlways: 'Inhaber und Admins haben immer Zugriff auf das CRM.',
+  memberAccessAlways: 'Admins haben immer Zugriff auf das CRM.',
   memberAccessFor: 'CRM-Zugriff für {{name}}',
   memberAccess: 'CRM-Zugriff',
   memberAccessOff: 'Kein CRM-Zugriff',
@@ -584,8 +584,7 @@ export default {
     'Die Zusammenführung mit „{{name}}“ konnte nicht bestätigt werden. Wenn die Einträge weiterhin getrennt angezeigt werden, führen Sie sie erneut zusammen.',
   mergeStaleClosed:
     'Seit der Prüfung hat sich etwas geändert. Starten Sie die Zusammenführung erneut.',
-  mergeRefusePermission:
-    'Nur Team-Admins und Team-Inhaber können Unternehmen zusammenführen.',
+  mergeRefusePermission: 'Nur Team-Admins können Unternehmen zusammenführen.',
   mergeRefuseUnavailable:
     'Ihr Team kann noch keine Unternehmen zusammenführen.',
   mergeRefuseMissing: 'Eines dieser Unternehmen existiert nicht mehr.',
@@ -642,7 +641,7 @@ export default {
   mergePeopleBlockedTitle:
     'Diese Personen können noch nicht zusammengeführt werden',
   mergePeopleRefusePermission:
-    'Nur Team-Admins und Team-Inhaber können Personen zusammenführen.',
+    'Nur Team-Admins können Personen zusammenführen.',
   mergePeopleRefuseUnavailable:
     'Ihr Team kann noch keine Personen zusammenführen.',
   mergePeopleRefuseMissing: 'Eine dieser Personen existiert nicht mehr.',

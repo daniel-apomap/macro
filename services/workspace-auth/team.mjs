@@ -78,7 +78,7 @@ export async function getTeam({ reader, profile }) {
       const access = [];
       for (const { crm_access, ...member } of rows) {
         access.push([member.user_id, crm_access]);
-        members.push(member);
+        members.push({ ...member, role: isAdmin(member.role) ? 'admin' : member.role });
       }
       return [
         200,
@@ -140,6 +140,24 @@ export async function lockAdminTeam(db, profile, expectedId) {
   return { team, role };
 }
 
+// Call only under lockAdminTeam. Self-removal and self-demotion are
+// forbidden, so the actor is always a surviving, verified administrator.
+export async function handOffOwner(db, profile, team, targetId) {
+  if (targetId !== team.owner_id) return;
+  if (targetId === profile.id)
+    throw new RequestError(403, 'Cannot remove yourself');
+  try {
+    await db.query(
+      'SELECT workspace_employees.take_ownership($1,$2,$3,$4,$5)',
+      [...profileKey(profile), team.id, targetId],
+    );
+  } catch (error) {
+    if (error.code === 'WA409' || error.code === 'WA403')
+      throw new RequestError(409, 'Team ownership changed');
+    throw error;
+  }
+}
+
 export async function removeTeamMember({
   writer,
   profile,
@@ -167,6 +185,8 @@ export async function removeTeamMember({
   if (!current) throw new RequestError(403, 'Cannot remove this team member');
   try {
     await transaction(writer, async (db) => {
+      const { team } = await lockAdminTeam(db, profile, current.team.id);
+      await handOffOwner(db, profile, team, userId);
       // An admin-saved connection belongs to this team. Find its calendar
       // first: the removal cascades to the saved row. The calendar service
       // forgets the password before the removal commits, so a failure keeps
@@ -291,7 +311,7 @@ export async function patchTeam({ req, writer, profile }) {
   }
 
   return transaction(writer, async (db) => {
-    const { team, role } = await lockAdminTeam(db, profile);
+    const { team } = await lockAdminTeam(db, profile);
     if (crm) {
       const { rowCount } = await db.query(
         `UPDATE team_user member SET crm_access = $3
@@ -306,14 +326,14 @@ export async function patchTeam({ req, writer, profile }) {
           'CRM access can only be changed for a current ordinary member',
         );
     }
-    if (
-      (name !== undefined || slug !== undefined || roles.size) &&
-      role !== 'owner'
-    ) {
-      throw new RequestError(
-        403,
-        'Team owner required for name, slug or role changes',
-      );
+    if (roles.get(profile.id) === 'member')
+      throw new RequestError(409, 'Cannot demote yourself');
+    // Saving a batch can repeat an unchanged admin role, including the
+    // technical owner's. Do not overwrite that binding with 'admin'.
+    if (roles.get(team.owner_id) === 'admin') roles.delete(team.owner_id);
+    if (roles.get(team.owner_id) === 'member') {
+      roles.delete(profile.id);
+      await handOffOwner(db, profile, team, team.owner_id);
     }
     if (roles.size) {
       const result = await db.query(

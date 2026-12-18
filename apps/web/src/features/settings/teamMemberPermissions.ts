@@ -25,19 +25,3 @@ export function canRemoveTeamMember(
     targetMember.role !== TeamRole.owner
   );
 }
-
-/**
- * The self-hosted invitation resend and offboarding actions share the
- * employee management boundary, which is stricter than team removal.
- */
-export function canManageOtherEmployee(
-  actingUserId: string | undefined,
-  actingRole: TeamRole | undefined,
-  targetMember: TeamMember
-): boolean {
-  return (
-    canRemoveTeamMember(actingUserId, actingRole, targetMember) &&
-    (targetMember.role === TeamRole.member ||
-      (actingRole === TeamRole.owner && targetMember.role === TeamRole.admin))
-  );
-}

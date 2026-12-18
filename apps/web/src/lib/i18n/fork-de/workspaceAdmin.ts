@@ -23,7 +23,8 @@ export default {
     'Die Teammitgliedschaft der Person hat sich geändert',
   employeeChanged: 'Die Daten der Person wurden zwischenzeitlich geändert',
   employeeInvalidRole: 'Ungültige Rolle oder ungültiger Zugriff',
-  employeeAdminOwnerOnly: 'Nur der Team-Inhaber kann Administratoren anlegen',
+  roleLockedSelf: 'Sie können Ihre eigene Rolle nicht ändern',
+  adminOnly: 'Nur Admins können diese Einstellung ändern.',
   employeeExists: 'Diese Person ist bereits angelegt',
   employeeLoginUnfinished:
     'Die Person wurde angelegt, aber die Einrichtung der Anmeldung wurde nicht abgeschlossen. Versuchen Sie es erneut oder öffnen Sie „Postfach und Kalender“ in der Zeile der Person.',
@@ -149,7 +150,7 @@ export default {
     'Ein persönliches Tag zu den Team-Tags verschieben oder mit einem vorhandenen Team-Tag zusammenführen.',
   crmMergeLabel: 'CRM-Einträge zusammenführen',
   crmMergeDescription:
-    'Team-Admins und -Inhabern mit CRM-Zugriff erlauben, doppelte Unternehmens- oder Kontakteinträge zusammenzuführen.',
+    'Admins mit CRM-Zugriff erlauben, doppelte Unternehmens- oder Kontakteinträge zusammenzuführen.',
   modelsDescription:
     'Legen Sie fest, welche Modelle Beschäftigte mit dem KI-Agenten verwenden können und welches Modell für neue Chats voreingestellt ist.',
   modelsLoading: 'KI-Modelle werden geladen …',
@@ -191,8 +192,7 @@ export default {
     'Gespeichert. Die Änderung gilt innerhalb einer Minute für alle Beschäftigten.',
   modelsSaveNeedsModel:
     'Aktivieren Sie mindestens ein Modell, bevor Sie speichern.',
-  modelsSaveForbidden:
-    'Nur Team-Inhaber und Admins können diese Einstellung ändern.',
+  modelsSaveForbidden: 'Nur Admins können diese Einstellung ändern.',
   modelsSaveFailed:
     'Die KI-Modelle konnten nicht gespeichert werden. Versuchen Sie es erneut.',
   modelsSaveMissingAllowed: 'Geben Sie mindestens ein Modell frei.',

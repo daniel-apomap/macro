@@ -6,7 +6,7 @@ import { match } from 'ts-pattern';
 import type { CloneBrainAgent } from '../../primitives/clone-brain';
 
 /** Why the viewer can't change a member's role. */
-export type RoleLock = 'owner' | 'not-owner';
+export type RoleLock = 'owner' | 'not-owner' | 'self';
 
 /** Why the viewer can't remove a member. */
 export type RemovalLock = 'owner' | 'self';
@@ -101,6 +101,7 @@ export function roleName(role: TeamRole): string {
 
 export function roleLockReason(lock: RoleLock): string {
   return match(lock)
+    .with('self', () => t('workspaceAdmin.roleLockedSelf'))
     .with('owner', () => t('teamMembers.roleLockedOwner'))
     .with('not-owner', () => t('teamMembers.roleLockedNotOwner'))
     .exhaustive();

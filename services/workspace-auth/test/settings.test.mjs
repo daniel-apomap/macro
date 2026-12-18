@@ -1,9 +1,89 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { exportSPKI, generateKeyPair, SignJWT } from 'jose';
+import { agentDirectory } from '../agent-directory.mjs';
 import { calendarService } from '../calendar-connection.mjs';
 import { offboard, retryOffboards } from '../profile.mjs';
-import { addPrimary, origin, workspace } from './provisioned-workspace.mjs';
+import { addPrimary, origin, workspace, workspaceTeam } from './provisioned-workspace.mjs';
+
+test('agent directory binds SDK reads to the live user and team, never browser settings', async (t) => {
+  const { db, reader, member, admin, owner, enrollPerson, addTeam } = await workspaceTeam(t);
+  const outside = await enrollPerson('outside@example.test');
+  await addTeam(outside);
+  await db.query(
+    `INSERT INTO macro_user_info (macro_user_id, first_name) VALUES ($1,'Teammate'),($2,'Teammate')`,
+    [admin.subject, outside.subject],
+  );
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const issuer = 'test-harness';
+  const read = agentDirectory({ reader, origin, issuer, publicKey: await exportSPKI(publicKey) });
+  const sign = (claims = {}) => new SignJWT({
+    macro_user_id: member.id,
+    fusion_user_id: member.subject,
+    agent_id: randomUUID(),
+    ...claims,
+  }).setProtectedHeader({ alg: 'RS256', kid: 'macro' })
+    .setIssuer(issuer).setExpirationTime('60s').sign(privateKey);
+  const token = await sign();
+  const request = (path, body, credential = token) => read(new Request(origin + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  }));
+  assert.equal((await request('/user/me', undefined, 'invalid')).status, 401);
+  assert.equal((await request('/user/me', undefined, await sign({ fusion_user_id: admin.subject }))).status, 401);
+  assert.equal((await request('/user/me', undefined, await sign({ agent_scope: 'unknown' }))).status, 403);
+  assert.equal((await request('/user/me', undefined, await sign({ artifact_id: randomUUID() }))).status, 403);
+  assert.equal((await request('/auth/workspace/employees', {})).status, 404);
+  assert.equal((await request('/user/me', {})).status, 404);
+  assert.equal((await (await request('/user/me')).json()).user_id, member.id);
+  const search = async () => (await (await request('/contacts/search?query=team')).json()).people;
+  assert.deepEqual((await search()).map((p) => p.userId), [admin.id]);
+  const names = await request('/user/get_names_with_email', {
+    user_ids: [admin.id, outside.id],
+  }, await sign({ agent_scope: 'dry_run' }));
+  assert.deepEqual((await names.json()).names.map((p) => p.id), [admin.id]);
+  const list = '/contacts/lists/teammates/members?limit=1';
+  const first = await (await request(list)).json();
+  const next = await (await request(`${list}&cursor=${first.nextCursor}`)).json();
+  assert.deepEqual([...first.members, ...next.members], [admin.id, owner.id]);
+  assert.equal(next.nextCursor, null);
+  await db.query('INSERT INTO "BlockedEmail" VALUES ($1)', [admin.email]);
+  assert.deepEqual(await search(), []);
+  await db.query('DELETE FROM team_user WHERE user_id=$1', [member.id]);
+  assert.equal((await request('/contacts/search?query=team')).status, 403);
+  await db.query('UPDATE "User" SET "deactivatedAt"=now() WHERE id=$1', [member.id]);
+  assert.equal((await request('/user/me')).status, 401);
+});
+
+test('an admin can create another admin and concurrent demotions cannot remove both', async (t) => {
+  const { db, owner, admin } = await workspaceTeam(t, {
+    employees: { credentialKey: randomBytes(32).toString('base64') },
+  });
+  const { team } = await (await admin.request('/auth/team')).json();
+  const created = await admin.request('/auth/workspace/employees', 'POST', {
+    teamId: team.id,
+    requestId: randomUUID(),
+    email: 'new-admin@example.test',
+    firstName: 'New',
+    lastName: 'Admin',
+    role: 'admin',
+    crmAccess: false,
+  });
+  assert.equal(created.status, 200);
+  const demote = (actor, target) => actor.request('/auth/team', 'PATCH', {
+    user_role_updates: [{ team_user_id: target.id, role: 'member' }],
+  });
+  const results = await Promise.all([demote(owner, admin), demote(admin, owner)]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [204, 403]);
+  const { rows } = await db.query(
+    `SELECT user_id,team_role FROM team_user WHERE team_role IN ('admin','owner')`,
+  );
+  assert.equal(rows.length, 2);
+  assert.ok(rows.some((m) => m.team_role === 'admin' && m.user_id === 'macro|new-admin@example.test'));
+  assert.ok(rows.some((m) => m.team_role === 'owner'));
+});
 
 test('account name writes the current primary profile and preserves omitted fields', async (t) => {
   const { enrollPerson } = await workspace(t);
@@ -234,7 +314,7 @@ test('employee offboarding enforces the browser, live team and database boundari
   assert.equal((await admin.request(path, 'POST', { ...body, subject: member.subject })).status, 400);
   assert.equal((await admin.request(path, 'POST', { ...body, teamId: other })).status, 409);
   for (const [actor, target] of [[member, admin], [admin, admin], [owner, owner],
-    [admin, owner], [admin, peer], [admin, outsider]]) {
+    [admin, outsider]]) {
     assert.equal((await actor.request(path, 'POST', { teamId, email: target.email })).status, 403);
   }
   for (const role of [reader, writer]) {
@@ -248,7 +328,7 @@ test('employee offboarding enforces the browser, live team and database boundari
   const sql = 'SELECT * FROM workspace_employees.offboard($1,$2,$3,$4,$5)';
   const args = [admin.id, admin.subject, admin.email, teamId, peer.email];
   await assert.rejects(reader.query(sql, args), { code: '42501' });
-  await assert.rejects(writer.query(sql, args), { code: 'WA403' });
+  await assert.rejects(writer.query(sql, [member.id, member.subject, member.email, teamId, peer.email]), { code: 'WA403' });
   await assert.rejects(writer.query(
     "SELECT workspace_employees.revoke_offboard($1,'keys')", [randomUUID()],
   ), { code: 'WA409' });
@@ -537,7 +617,45 @@ test('team reads return no content for no team and scope roster and permissions 
   ]);
 });
 
-test('team patch rechecks live roles and applies owner changes or a role batch atomically', async (t) => {
+test('admin handoff and role changes commit together and leave a live admin', async (t) => {
+  const { db, reader, writer, owner, admin, member } = await workspaceTeam(t);
+  const { team, members } = await (await admin.request('/auth/team')).json();
+  assert.equal(members.filter((m) => m.role === 'admin').length, 2);
+  const handoff = 'SELECT workspace_employees.take_ownership($1,$2,$3,$4,$5)';
+  const args = [admin.id, admin.subject, admin.email, team.id, owner.id];
+  await assert.rejects(reader.query(handoff, args), { code: '42501' });
+  await assert.rejects(writer.query(handoff, [member.id, member.subject, member.email, team.id, owner.id]), { code: 'WA403' });
+  await assert.rejects(writer.query('UPDATE team SET owner_id=$1', [admin.id]), { code: '42501' });
+
+  const demote = (actor, ...ids) => actor.request('/auth/team', 'PATCH', {
+    user_role_updates: ids.map((team_user_id) => ({ team_user_id, role: 'member' })),
+  });
+  assert.equal((await demote(admin, owner.id, 'macro|absent@example.test')).status, 409);
+  assert.equal((await demote(admin, owner.id, admin.id)).status, 409);
+  assert.equal((await db.query('SELECT owner_id FROM team')).rows[0].owner_id, owner.id);
+  assert.equal((await demote(admin, owner.id)).status, 204);
+  assert.equal((await demote(owner, admin.id)).status, 403);
+  assert.equal((await demote(admin, admin.id)).status, 409);
+  assert.equal((await db.query('SELECT owner_id FROM team')).rows[0].owner_id, admin.id);
+  assert.equal((await admin.request('/auth/team')).status, 200);
+});
+
+test('removing or offboarding the technical owner transfers the binding to the acting admin', async (t) => {
+  for (const offboarding of [false, true]) {
+    const { db, owner, admin } = await workspaceTeam(t);
+    const { team } = await (await admin.request('/auth/team')).json();
+    const result = offboarding
+      ? await admin.request('/auth/workspace/employees/offboard', 'POST', { teamId: team.id, email: owner.email })
+      : await admin.request(`/auth/team/remove/${encodeURIComponent(owner.id)}`, 'DELETE');
+    assert.equal(result.status, offboarding ? 200 : 204);
+    const roster = await (await admin.request('/auth/team')).json();
+    assert.equal(roster.team.owner_id, admin.id);
+    assert.equal(roster.members.some((m) => m.user_id === owner.id), false);
+    assert.equal((await db.query(`SELECT user_id FROM team_user WHERE team_role='owner'`)).rows[0].user_id, admin.id);
+  }
+});
+
+test('team patch rechecks live roles and applies admin changes or a role batch atomically', async (t) => {
   const { addTeam, enrollPerson, db } = await workspace(t);
   const owner = await enrollPerson('patch-owner@example.test');
   const admin = await enrollPerson('patch-admin@example.test');
@@ -550,7 +668,7 @@ test('team patch rechecks live roles and applies owner changes or a role batch a
   await addTeam(other);
   const patch = (user, body) => user.request('/auth/team', 'PATCH', body);
   assert.equal((await patch(member, { language: 'fr' })).status, 403);
-  assert.equal((await patch(admin, { name: 'Not owner' })).status, 403);
+  assert.equal((await patch(admin, { name: 'Renamed' })).status, 204);
   assert.equal(
     (await patch(admin, { language: 'fr', default_link_share: null })).status,
     204,
@@ -588,7 +706,7 @@ test('team patch rechecks live roles and applies owner changes or a role batch a
     400,
   );
   const unchanged = await (await member.request('/auth/team')).json();
-  assert.equal(unchanged.team.name, 'Test team');
+  assert.equal(unchanged.team.name, 'Renamed');
   assert.equal(
     unchanged.members.find((row) => row.user_id === member.id).role,
     'member',
@@ -1100,15 +1218,15 @@ test('a saved employee connection registers, reports and removes the calendar of
   const { addTeam, enrollPerson, db } = provisioned;
   const owner = await enrollPerson('calendar-owner@example.test');
   const employee = await enrollPerson('calendar-employee@example.test');
-  const teamId = await addTeam(owner, [[employee, 'member']]);
+  const teamId = await addTeam(owner, [[employee, 'admin']]);
   const settings = () =>
-    owner.request('/auth/workspace/employees/settings', 'POST', {
+    employee.request('/auth/workspace/employees/settings', 'POST', {
       teamId,
       email: employee.email,
     });
   assert.equal((await (await settings()).json()).calendarStatus, null);
 
-  const saved = await owner.request(
+  const saved = await employee.request(
     '/auth/workspace/employees/connection',
     'PUT',
     {
@@ -1343,7 +1461,7 @@ test('only an admin who manages the employee can resend the invitation, once a m
       email,
     });
 
-  // Members, other teams, admins targeting admins and non-teammates are
+  // Members, other teams and non-teammates are
   // refused before anything is sent.
   assert.equal((await resend(member, employee.email)).status, 403);
   assert.equal((await resend(outsider, employee.email)).status, 409);
@@ -1351,7 +1469,6 @@ test('only an admin who manages the employee can resend the invitation, once a m
     (await resend(outsider, employee.email, otherTeam)).status,
     403,
   );
-  assert.equal((await resend(admin, otherAdmin.email)).status, 403);
   assert.equal((await resend(admin, outsider.email)).status, 403);
   assert.equal((await resend(admin, 'not-a-teammate@example.test')).status, 403);
   assert.equal((await resend(admin, 'not an address')).status, 400);
@@ -1430,4 +1547,5 @@ test('only an admin who manages the employee can resend the invitation, once a m
   await db.query('DELETE FROM team_user WHERE user_id = $1', [member.id]);
   assert.equal((await resend(owner, member.email)).status, 403);
   assert.equal(sent.length, 4);
+  assert.equal((await resend(admin, otherAdmin.email)).status, 200);
 });

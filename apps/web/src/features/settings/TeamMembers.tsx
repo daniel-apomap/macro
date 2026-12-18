@@ -88,7 +88,6 @@ import { InviteToTeamDialog, useTeamViewer } from './Team';
 import { CopyTeamInviteLinkButton } from './TeamInviteLinkSection';
 import {
   canInviteToTeam,
-  canManageOtherEmployee,
   canRemoveTeamMember,
   isTeamAdminOrOwner,
 } from './teamMemberPermissions';
@@ -175,7 +174,6 @@ export function TeamMemberRoster(props: {
   remove: { pending: boolean; run: (member: TeamMember) => Promise<void> };
   /** Self-hosted: opens a member's administrator-managed mail and calendar. */
   connection?: {
-    canEdit: (member: TeamMember) => boolean;
     open: (member: TeamMember) => void;
   };
   /** Self-hosted only, for other human employees this viewer manages. */
@@ -217,6 +215,10 @@ export function TeamMemberRoster(props: {
   };
 
   const roleLockOf = (member: TeamMember): RoleLock | undefined => {
+    if (import.meta.env.MODE === 'selfhost') {
+      if (member.user_id === props.viewerId) return 'self';
+      return isAdminOrOwner() ? undefined : 'not-owner';
+    }
     if (member.role === TeamRole.owner) return 'owner';
     return props.isOwner ? undefined : 'not-owner';
   };
@@ -279,7 +281,7 @@ export function TeamMemberRoster(props: {
             summary={memberSummary(member())}
             menu={
               <Show when={isAdminOrOwner()}>
-                <Show when={props.connection?.canEdit(member())}>
+                <Show when={props.connection}>
                   <Button
                     size="sm"
                     variant="ghost"
@@ -490,8 +492,6 @@ export function TeamMembers(props: { team: TeamSummary }) {
 
   const canCreateEmployees = () =>
     import.meta.env.MODE === 'selfhost' && isAdminOrOwner();
-  const canEditEmployeeConnection = (role: TeamRole) =>
-    canCreateEmployees() && (isOwner() || role === TeamRole.member);
   // Whose invitation is being resent; the server also limits each employee
   // to one a minute.
   const [resendingInvitation, setResendingInvitation] = createSignal<string>();
@@ -767,8 +767,6 @@ export function TeamMembers(props: { team: TeamSummary }) {
                   connection={
                     canCreateEmployees()
                       ? {
-                          canEdit: (member) =>
-                            canEditEmployeeConnection(member.role),
                           open: (member) => {
                             const id = tryMacroId(member.user_id);
                             if (id)
@@ -786,7 +784,7 @@ export function TeamMembers(props: { team: TeamSummary }) {
                               !!id &&
                               !isPlaceholderAddress(macroIdToEmail(id)) &&
                               !isAgentAccount(id) &&
-                              canManageOtherEmployee(
+                              canRemoveTeamMember(
                                 userId(),
                                 currentUserRole(),
                                 member
@@ -981,7 +979,6 @@ export function TeamMembers(props: { team: TeamSummary }) {
         {(target) => (
           <EmployeeDialog
             teamId={props.team.id}
-            owner={isOwner()}
             email={target.email}
             onClose={() => setEmployeeDialog(undefined)}
             onSaved={() =>

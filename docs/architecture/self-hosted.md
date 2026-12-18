@@ -28,8 +28,9 @@ The installation's owner decided these; do not reopen them.
   not in `authentication_service`. Never add Google, Microsoft or other
   external sign-in.
 - **UI:** keep the upstream views. Employee administration is the self-hosted
-  exception: reuse the single company team's roster and roles. Only owners and
-  admins configure employee mailbox and calendar connections; do not make
+  exception: reuse the single company team's roster. Admin and member are
+  the two workspace roles. Only admins configure mailbox and calendar
+  connections, including their own; do not make
   employees connect their own accounts. Workspace-auth enrolls new employees and
   stores verified EU provider credentials in `workspace_employees`. With the
   [mail component](../../infra/k8s/self-host/mail/README.md) the email service

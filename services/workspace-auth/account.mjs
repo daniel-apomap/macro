@@ -177,13 +177,39 @@ function directory(field, query, render) {
   };
 }
 
-export const getNames = directory(
-  'user_ids',
-  `SELECT visible.id, NULLIF(info.first_name, 'N/A') AS first_name,
+const nameFields = `SELECT visible.id, NULLIF(info.first_name, 'N/A') AS first_name,
           NULLIF(info.last_name, 'N/A') AS last_name, FALSE AS is_agent
-   FROM visible LEFT JOIN macro_user_info info ON info.macro_user_id = visible.subject`,
-  (names) => ({ names }),
-);
+   FROM visible LEFT JOIN macro_user_info info ON info.macro_user_id = visible.subject`;
+
+export const getNames = directory('user_ids', nameFields, (names) => ({ names }));
+
+// Use the browser directory's visibility checks, including verified primary
+// addresses and active membership. Never search the global user table.
+export async function teamDirectory(reader, profile) {
+  return transaction(
+    reader,
+    async (db) => {
+      await assertPrimary(db, profile);
+      const current = await currentTeam(db, profile.id);
+      if (!current) throw new RequestError(403, 'Current team required');
+      const { team } = current;
+      const { rows } = await db.query(
+        'SELECT user_id FROM team_user WHERE team_id = $1 LIMIT 501',
+        [team.id],
+      );
+      if (rows.length > 500)
+        throw new RequestError(422, 'Team roster exceeds the supported size');
+      const result = await db.query(`${visibleProfiles} ${nameFields}`, [
+        rows.map(({ user_id }) => user_id),
+        profile.id,
+        team.id,
+        team.owner_id,
+      ]);
+      return result.rows;
+    },
+    { readOnly: true },
+  );
+}
 
 export const getPictures = directory(
   'user_id_list',

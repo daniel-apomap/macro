@@ -68,6 +68,8 @@ GRANT EXECUTE ON FUNCTION workspace_auth.create_first_team(UUID, TEXT, TEXT, UUI
 GRANT EXECUTE ON FUNCTION workspace_auth.remove_team_member(TEXT, UUID, TEXT, UUID, TEXT)
   TO :"settings_role";
 GRANT USAGE ON SCHEMA workspace_employees TO :"settings_role";
+GRANT EXECUTE ON FUNCTION workspace_employees.take_ownership(text,uuid,text,uuid,text)
+  TO :"settings_role";
 GRANT EXECUTE ON FUNCTION workspace_employees.create_profile(uuid,uuid,uuid,text,text,text)
   TO :"settings_role";
 GRANT EXECUTE ON FUNCTION workspace_employees.removed_profile(text) TO :"settings_role";

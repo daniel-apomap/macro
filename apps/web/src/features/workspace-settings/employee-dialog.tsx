@@ -108,10 +108,6 @@ const SERVER_ERRORS = new Map<string, MessageKey>([
   ['Employee membership changed', 'workspaceAdmin.employeeMembershipChanged'],
   ['Employee changed', 'workspaceAdmin.employeeChanged'],
   ['Invalid employee role or access', 'workspaceAdmin.employeeInvalidRole'],
-  [
-    'Only the owner can create an admin',
-    'workspaceAdmin.employeeAdminOwnerOnly',
-  ],
   ['Employee already exists', 'workspaceAdmin.employeeExists'],
   [
     'The employee was created but login setup did not finish. Retry, or use Mail and calendar on their roster row.',
@@ -338,7 +334,6 @@ function Field(props: ParentProps<{ label: string; hint?: JSX.Element }>) {
 export function EmployeeDialog(props: {
   teamId: string;
   email?: string;
-  owner: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -496,7 +491,7 @@ export function EmployeeDialog(props: {
 
   const roles = () => [
     { id: 'member', name: t('teamMembers.member') },
-    ...(props.owner ? [{ id: 'admin', name: t('teamMembers.admin') }] : []),
+    { id: 'admin', name: t('teamMembers.admin') },
   ];
 
   return (

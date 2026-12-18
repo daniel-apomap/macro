@@ -1395,6 +1395,16 @@ async fn team_admins_can_delete_agents_but_not_other_team_bots(pool: PgPool) -> 
 
     let admin_delete = service.delete_bot(user_id(TEAM_ADMIN), owner_bot.id).await;
     assert!(matches!(admin_delete, Err(BotError::Unauthorized)));
+    let workspace = service.clone().with_workspace_admins(true);
+    assert!(matches!(
+        workspace
+            .delete_bot(user_id(TEAM_MEMBER), owner_bot.id)
+            .await,
+        Err(BotError::Unauthorized)
+    ));
+    workspace
+        .delete_bot(user_id(TEAM_ADMIN), owner_bot.id)
+        .await?;
 
     let mut member_agent_request = create_agent_req("member-team-agent", AgentChannelScope::All);
     member_agent_request.team_id = Some(team_id);

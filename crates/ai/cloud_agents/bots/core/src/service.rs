@@ -40,6 +40,7 @@ pub struct BotServiceImpl<R, B, T, C = UncheckedMcpApps> {
     event_broker: B,
     team_agents: T,
     mcp_apps: C,
+    workspace_admins: bool,
 }
 
 /// Accepts every MCP app slug without asking Pipedream.
@@ -57,6 +58,12 @@ impl McpAppCatalog for UncheckedMcpApps {
 }
 
 impl<R, B, T, C> BotServiceImpl<R, B, T, C> {
+    /// Self-hosted teams have no privileged owner above their admins.
+    pub fn with_workspace_admins(mut self, enabled: bool) -> Self {
+        self.workspace_admins = enabled;
+        self
+    }
+
     /// Swap the MCP app directory this service consults.
     pub fn with_mcp_apps<D>(self, mcp_apps: D) -> BotServiceImpl<R, B, T, D> {
         BotServiceImpl {
@@ -64,6 +71,7 @@ impl<R, B, T, C> BotServiceImpl<R, B, T, C> {
             event_broker: self.event_broker,
             team_agents: self.team_agents,
             mcp_apps,
+            workspace_admins: self.workspace_admins,
         }
     }
 }
@@ -77,6 +85,7 @@ impl<R, B, T> BotServiceImpl<R, B, T, UncheckedMcpApps> {
             event_broker,
             team_agents,
             mcp_apps: UncheckedMcpApps,
+            workspace_admins: false,
         }
     }
 }
@@ -856,7 +865,7 @@ where
         if let Some(BotOwner::Team { team_id }) = &bot.owner
             && bot.created_by.as_deref() != Some(caller.as_ref())
         {
-            let allowed = if bot.has_agent {
+            let allowed = if bot.has_agent || self.workspace_admins {
                 self.repo
                     .user_can_administer_team(caller.clone(), *team_id)
                     .await
