@@ -20,7 +20,7 @@ spec:
             - name: DSS_TASK_EMBEDDING_KEY
               valueFrom: {secretKeyRef: {name: workspace-ai-provider, key: MISTRAL_API_KEY}}
             - {name: MODEL_TIER_FAST, value: mistral/deepseek-v4-1-flash-1017}
-            - {name: MODEL_TIER_SMART, value: mistral/mistral-large-4-0}
+            - {name: MODEL_TIER_SMART, value: mistral/mistral-5-flash}
             # The channel bot's WebSearch, as in harness.yaml.
             - {name: MISTRAL_WEB_SEARCH, value: premium}
             - {name: MISTRAL_WEB_SEARCH_MODEL, value: mistral-medium-latest}
