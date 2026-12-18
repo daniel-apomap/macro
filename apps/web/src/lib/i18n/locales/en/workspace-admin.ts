@@ -183,11 +183,12 @@ export default {
   modelsSaveSettingsUnavailable: 'Workspace settings unavailable',
   modelsSaveSessionUnavailable: 'Session unavailable',
   modelsSaveNoSession: 'No workspace session',
-  mistralLargeDescription:
-    "Mistral's largest model. Reasons before it answers; best for complex, multi-step work.",
+  mistralFlashDescription:
+    'For multi-step tasks such as comparing documents and planning edits.',
   deepSeekFlashDescription:
     'Fast and inexpensive; answers without a reasoning step. Good for everyday questions.',
-  glmFlashDescription: 'Fast model that reasons briefly before it answers.',
+  mistralNanoDescription:
+    'For short tasks such as rewriting text and extracting facts.',
   calendarStatusSyncing: 'Calendar is syncing…',
   calendarStatusReady: 'Calendar synced',
   calendarStatusReadyAt: 'Calendar synced {{time}}',

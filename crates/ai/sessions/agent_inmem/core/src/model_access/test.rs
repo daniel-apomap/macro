@@ -148,13 +148,17 @@ fn an_agents_key_replaces_the_plan_with_its_providers_models() {
 
 #[test]
 fn a_workspace_offers_only_its_enabled_models_whatever_the_agents_key() {
-    let large = "mistral/mistral-large-4-0";
-    let flash = "mistral/deepseek-v4-1-flash-1017";
-    let glm = "mistral/zai-glm-5-3-flash";
-    let supported = [large, flash, glm];
-    assert!(WorkspaceModels::new(vec![large.to_owned()], flash.to_owned()).is_none());
+    let flash = "mistral/mistral-5-flash";
+    let deepseek = "mistral/deepseek-v4-1-flash-1017";
+    let nano = "mistral/mistral-5-nano";
+    let supported = [flash, deepseek, nano];
+    assert!(WorkspaceModels::new(vec![flash.to_owned()], deepseek.to_owned()).is_none());
     let workspace = ModelAccess::Workspace(Arc::new(
-        WorkspaceModels::new(vec![large.to_owned(), flash.to_owned()], flash.to_owned()).unwrap(),
+        WorkspaceModels::new(
+            vec![flash.to_owned(), deepseek.to_owned()],
+            deepseek.to_owned(),
+        )
+        .unwrap(),
     ));
 
     let session = SessionModels::new(
@@ -162,13 +166,13 @@ fn a_workspace_offers_only_its_enabled_models_whatever_the_agents_key() {
         Some(agent_api_keys_core::ModelProvider::Anthropic),
     );
     assert_eq!(session.agent_key(), None);
-    assert_eq!(session.models(&supported), [large, flash]);
-    assert!(!session.allows(glm));
+    assert_eq!(session.models(&supported), [flash, deepseek]);
+    assert!(!session.allows(nano));
     assert!(!session.allows("anthropic/claude-sonnet-5-5"));
-    assert_eq!(session.default_model(large, &supported), large);
+    assert_eq!(session.default_model(flash, &supported), flash);
     assert_eq!(
         session.default_model("anthropic/claude-sonnet-5-5", &supported),
-        flash,
+        deepseek,
         "a session opened on a model the workspace did not enable starts on its default"
     );
     assert!(matches!(session.refusal(), ModelAccessError::NotEnabled));
@@ -180,82 +184,85 @@ fn a_workspace_offers_only_its_enabled_models_whatever_the_agents_key() {
 
 #[test]
 fn a_workspace_default_effort_applies_only_while_the_session_chose_none() {
-    let large = "mistral/mistral-large-4-0";
-    let flash = "mistral/deepseek-v4-1-flash-1017";
-    let glm = "mistral/zai-glm-5-3-flash";
-    let models = WorkspaceModels::new(vec![large.to_owned(), flash.to_owned()], large.to_owned())
-        .unwrap()
-        .with_default_efforts([
-            (large.to_owned(), ReasoningEffort::Low),
-            // GLM is not enabled and DeepSeek takes no `medium`: both ignored.
-            (glm.to_owned(), ReasoningEffort::Max),
-            (flash.to_owned(), ReasoningEffort::Medium),
-        ]);
+    let flash = "mistral/mistral-5-flash";
+    let deepseek = "mistral/deepseek-v4-1-flash-1017";
+    let nano = "mistral/mistral-5-nano";
+    let models = WorkspaceModels::new(
+        vec![flash.to_owned(), deepseek.to_owned()],
+        flash.to_owned(),
+    )
+    .unwrap()
+    .with_default_efforts([
+        (flash.to_owned(), ReasoningEffort::Low),
+        // Nano is not enabled and DeepSeek takes no `medium`: both ignored.
+        (nano.to_owned(), ReasoningEffort::Max),
+        (deepseek.to_owned(), ReasoningEffort::Medium),
+    ]);
     let session = SessionModels::new(ModelAccess::Workspace(Arc::new(models)), None);
 
     assert_eq!(
-        session.effort(large, ReasoningEffort::Default, false),
+        session.effort(flash, ReasoningEffort::Default, false),
         ReasoningEffort::Low
     );
     assert_eq!(
-        session.effort(large, ReasoningEffort::High, false),
+        session.effort(flash, ReasoningEffort::High, false),
         ReasoningEffort::High,
         "the chat's own choice wins"
     );
     assert_eq!(
-        session.effort(flash, ReasoningEffort::Default, false),
+        session.effort(deepseek, ReasoningEffort::Default, false),
         ReasoningEffort::Default
     );
     assert_eq!(
-        session.effort(glm, ReasoningEffort::Default, false),
+        session.effort(nano, ReasoningEffort::Default, false),
         ReasoningEffort::Default
     );
     assert_eq!(
-        SessionModels::new(ModelAccess::Paid, None).effort(large, ReasoningEffort::Default, true),
+        SessionModels::new(ModelAccess::Paid, None).effort(flash, ReasoningEffort::Default, true),
         ReasoningEffort::Default
     );
 }
 
 #[test]
 fn routine_turns_prefer_the_routine_effort_then_the_default_effort() {
-    let large = "mistral/mistral-large-4-0";
-    let flash = "mistral/deepseek-v4-1-flash-1017";
-    let glm = "mistral/zai-glm-5-3-flash";
-    let allowed = vec![large.to_owned(), flash.to_owned(), glm.to_owned()];
-    let models = WorkspaceModels::new(allowed, large.to_owned())
+    let flash = "mistral/mistral-5-flash";
+    let deepseek = "mistral/deepseek-v4-1-flash-1017";
+    let nano = "mistral/mistral-5-nano";
+    let allowed = vec![flash.to_owned(), deepseek.to_owned(), nano.to_owned()];
+    let models = WorkspaceModels::new(allowed, flash.to_owned())
         .unwrap()
         .with_default_efforts([
-            (large.to_owned(), ReasoningEffort::Low),
-            (flash.to_owned(), ReasoningEffort::High),
+            (flash.to_owned(), ReasoningEffort::Low),
+            (deepseek.to_owned(), ReasoningEffort::High),
         ])
         .with_routine_efforts([
-            (large.to_owned(), ReasoningEffort::Medium),
-            // GLM takes no `medium`: ignored, so GLM stays on its provider's.
-            (glm.to_owned(), ReasoningEffort::Medium),
+            (flash.to_owned(), ReasoningEffort::Max),
+            // Nano takes no `medium`: ignored, so Nano stays on its provider's.
+            (nano.to_owned(), ReasoningEffort::Medium),
         ]);
     let session = SessionModels::new(ModelAccess::Workspace(Arc::new(models)), None);
 
     // A chat's own choice wins over both workspace efforts.
     assert_eq!(
-        session.effort(large, ReasoningEffort::High, true),
+        session.effort(flash, ReasoningEffort::High, true),
         ReasoningEffort::High
     );
     // A routine takes its routine effort, else the default effort.
     assert_eq!(
-        session.effort(large, ReasoningEffort::Default, true),
-        ReasoningEffort::Medium
+        session.effort(flash, ReasoningEffort::Default, true),
+        ReasoningEffort::Max
     );
     assert_eq!(
-        session.effort(flash, ReasoningEffort::Default, true),
+        session.effort(deepseek, ReasoningEffort::Default, true),
         ReasoningEffort::High
     );
     assert_eq!(
-        session.effort(glm, ReasoningEffort::Default, true),
+        session.effort(nano, ReasoningEffort::Default, true),
         ReasoningEffort::Default
     );
     // Any other session ignores the routine effort.
     assert_eq!(
-        session.effort(large, ReasoningEffort::Default, false),
+        session.effort(flash, ReasoningEffort::Default, false),
         ReasoningEffort::Low
     );
 }

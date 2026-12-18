@@ -120,7 +120,7 @@ async fn premium_search_sends_its_tool_and_bills_its_calls() {
     Mock::given(method("POST"))
         .and(path("/conversations"))
         .and(body_json(json!({
-            "model": "mistral-large-4-0",
+            "model": "mistral-5-flash",
             "instructions": "You are a web search engine. Always search the web with your search tool before answering, and never answer from memory. Answer in a few short, factual sentences and cite every page you use.",
             "inputs": "Search the web for: macro\nCite at most 3 different pages.",
             "tools": [{"type": "web_search_premium"}],
@@ -138,7 +138,7 @@ async fn premium_search_sends_its_tool_and_bills_its_calls() {
     let client = MistralSearchClient::new(
         SearchTool::Premium,
         "mistral-test",
-        "mistral/mistral-large-4-0",
+        "mistral/mistral-5-flash",
         &server.uri(),
     );
 

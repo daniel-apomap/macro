@@ -182,6 +182,19 @@ tokens. `WebFetch` is refused. An unknown value, or the setting without
 `MISTRAL_API_KEY`, fails startup
 ([design](../../../../docs/design/selfhost-mistral-websearch.md)).
 
+## Switching to Mistral 5 Flash and Nano
+
+The catalog does not grant access. If the current default is retiring,
+choose DeepSeek V4.1 Flash before rollout if approved. Otherwise the agent
+will stop until an admin saves a new default. Check `MODEL_TIER_SMART`,
+`MODEL_TIER_FAST`, `MISTRAL_WEB_SEARCH_MODEL` and any editing overrides
+for retired IDs in the private overlay.
+
+Roll out workspace-auth, the harness, DSS, the web app and the editing
+worker together. In **Settings → AI models**, enable the approved models,
+select the default and save. Review saved agents and routines. Both new
+models accept low, high and max, not medium. No database migration is needed.
+
 ## Upgrading after Muse Ember 1.1 retirement
 
 The self-hosted router now builds only Mistral. The policy readers ignore

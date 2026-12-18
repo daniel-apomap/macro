@@ -16,7 +16,7 @@ vi.mock('./sandbox', () => ({ runInSandbox: vi.fn() }));
 const MISTRAL_ENV = {
   MISTRAL_API_KEY: 'mistral-key',
   MISTRAL_API_BASE_URL: '',
-  MISTRAL_MODEL_SMART: 'mistral-large-4-0',
+  MISTRAL_MODEL_SMART: 'mistral-5-flash',
   MISTRAL_MODEL_FAST: 'deepseek-v4-1-flash-1017',
 };
 
@@ -27,7 +27,7 @@ const UPSTREAM_ENV: Env = {
   GOOGLE_GENERATIVE_AI_API_KEY: '',
   MISTRAL_API_KEY: '',
   MISTRAL_API_BASE_URL: '',
-  MISTRAL_MODEL_SMART: 'mistral-large-4-0',
+  MISTRAL_MODEL_SMART: 'mistral-5-flash',
   MISTRAL_MODEL_FAST: 'deepseek-v4-1-flash-1017',
   SYNC_WS_BASE: 'wss://sync.test',
   TRACE_ADMIN_KEY: '',
@@ -108,7 +108,7 @@ describe('mistralChain', () => {
     ]);
 
     expect(chain.map((model) => `${model.provider}:${model.modelId}`)).toEqual([
-      'mistral.chat:mistral-large-4-0',
+      'mistral.chat:mistral-5-flash',
     ]);
   });
 
@@ -141,7 +141,7 @@ describe('mistralChain', () => {
           id: 'cmpl-1',
           object: 'chat.completion',
           created: 1,
-          model: 'mistral-large-4-0',
+          model: 'mistral-5-flash',
           choices: [
             {
               index: 0,
@@ -223,7 +223,7 @@ describe('mistralChain', () => {
       'tool_choice',
       'tools',
     ]);
-    expect(body.model).toBe('mistral-large-4-0');
+    expect(body.model).toBe('mistral-5-flash');
     expect(body.tool_choice).toBe('any');
     expect(body.messages).toEqual([
       { role: 'user', content: [{ type: 'text', text: 'Edit the canvas.' }] },
@@ -297,13 +297,13 @@ describe('buildModels', () => {
     );
 
     expect(modelIds(models.supervised?.supervisor)).toEqual([
-      'mistral.chat:mistral-large-4-0',
+      'mistral.chat:mistral-5-flash',
     ]);
     expect(modelIds(models.supervised?.interpret)).toEqual([
-      'mistral.chat:mistral-large-4-0',
+      'mistral.chat:mistral-5-flash',
     ]);
     expect(modelIds(models.supervised?.coding())).toEqual([
-      'mistral.chat:mistral-large-4-0',
+      'mistral.chat:mistral-5-flash',
       'mistral.chat:deepseek-v4-1-flash-1017',
     ]);
   });
@@ -324,7 +324,7 @@ describe('getEnv', () => {
     expect(env.ANTHROPIC_API_KEY).toBe('');
     expect(env.CEREBRAS_API_KEY).toBe('');
     expect(env.OPENAI_API_KEY).toBe('');
-    expect(env.MISTRAL_MODEL_SMART).toBe('mistral-large-4-0');
+    expect(env.MISTRAL_MODEL_SMART).toBe('mistral-5-flash');
     expect(env.MISTRAL_MODEL_FAST).toBe('deepseek-v4-1-flash-1017');
   });
 });

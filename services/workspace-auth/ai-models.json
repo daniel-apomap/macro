@@ -1,11 +1,11 @@
 [
   {
-    "id": "mistral/mistral-large-4-0",
-    "label": "Mistral Large 4",
-    "description": "Mistral's largest model. Reasons before it answers; best for complex, multi-step work.",
+    "id": "mistral/mistral-5-flash",
+    "label": "Mistral 5 Flash",
+    "description": "For multi-step tasks such as comparing documents and planning edits.",
     "contextWindow": 1048576,
     "supportsImages": true,
-    "efforts": ["low", "medium", "high"]
+    "efforts": ["low", "high", "max"]
   },
   {
     "id": "mistral/deepseek-v4-1-flash-1017",
@@ -16,9 +16,9 @@
     "efforts": ["none", "low", "high", "xhigh", "max"]
   },
   {
-    "id": "mistral/zai-glm-5-3-flash",
-    "label": "GLM 5.3 Flash",
-    "description": "Fast model that reasons briefly before it answers.",
+    "id": "mistral/mistral-5-nano",
+    "label": "Mistral 5 Nano",
+    "description": "For short tasks such as rewriting text and extracting facts.",
     "contextWindow": 1048576,
     "supportsImages": true,
     "efforts": ["low", "high", "max"]

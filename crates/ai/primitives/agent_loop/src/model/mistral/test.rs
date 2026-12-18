@@ -16,7 +16,7 @@ fn shaped_body(body: Value) -> Value {
 #[test]
 fn requests_keep_only_the_fields_mistral_accepts() {
     let shaped = shaped_body(json!({
-        "model": "mistral-large-4-0",
+        "model": "mistral-5-flash",
         "messages": [
             {"role": "system", "content": "Be brief.", "name": "macro"},
             {"role": "user", "name": "someone", "content": [
@@ -43,7 +43,7 @@ fn requests_keep_only_the_fields_mistral_accepts() {
     assert_eq!(
         shaped,
         json!({
-            "model": "mistral-large-4-0",
+            "model": "mistral-5-flash",
             "messages": [
                 {"role": "system", "content": "Be brief."},
                 {"role": "user", "content": [
@@ -73,8 +73,8 @@ fn an_effort_is_sent_only_to_a_model_that_takes_it() {
             .cloned()
     };
 
-    assert_eq!(effort("mistral-large-4-0", "medium"), Some(json!("medium")));
-    assert_eq!(effort("zai-glm-5-3-flash", "max"), Some(json!("max")));
+    assert_eq!(effort("mistral-5-flash", "high"), Some(json!("high")));
+    assert_eq!(effort("mistral-5-nano", "max"), Some(json!("max")));
     assert_eq!(
         effort("deepseek-v4-1-flash-1017", "none"),
         Some(json!("none"))
@@ -84,11 +84,11 @@ fn an_effort_is_sent_only_to_a_model_that_takes_it() {
         Some(json!("xhigh"))
     );
     // Values the live API refused for that model, and ones Macro never sends.
-    assert_eq!(effort("mistral-large-4-0", "none"), None);
-    assert_eq!(effort("mistral-large-4-0", "max"), None);
-    assert_eq!(effort("zai-glm-5-3-flash", "medium"), None);
+    assert_eq!(effort("mistral-5-flash", "none"), None);
+    assert_eq!(effort("mistral-5-flash", "medium"), None);
+    assert_eq!(effort("mistral-5-nano", "medium"), None);
     assert_eq!(effort("deepseek-v4-1-flash-1017", "medium"), None);
-    assert_eq!(effort("mistral-large-4-0", "default"), None);
+    assert_eq!(effort("mistral-5-flash", "default"), None);
     assert_eq!(effort("mistral-small-unlisted", "high"), None);
 }
 
@@ -107,7 +107,7 @@ fn a_body_that_is_not_a_json_object_is_sent_unchanged() {
 #[test]
 fn reasoning_responses_keep_only_their_text() {
     let body = json!({
-        "id": "r1", "object": "chat.completion", "created": 1, "model": "mistral-large-4-0",
+        "id": "r1", "object": "chat.completion", "created": 1, "model": "mistral-5-flash",
         "choices": [{"index": 0, "finish_reason": "stop", "message": {
             "role": "assistant", "tool_calls": null,
             "content": [

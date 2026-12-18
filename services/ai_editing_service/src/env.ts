@@ -20,7 +20,7 @@ export type Bindings = CanvasBrowserConfig & {
   MISTRAL_API_KEY: string | undefined;
   /** Mistral API base URL including `/v1`; unset uses Mistral's API. */
   MISTRAL_API_BASE_URL: string | undefined;
-  /** Mistral model for requests naming a large model (default `mistral-large-4-0`). */
+  /** Mistral model for requests naming a large model (default `mistral-5-flash`). */
   MISTRAL_MODEL_SMART: string | undefined;
   /** Mistral model for requests naming a small model (default `deepseek-v4-1-flash-1017`). */
   MISTRAL_MODEL_FAST: string | undefined;
@@ -68,7 +68,7 @@ function validateEnv(rawEnv: Bindings) {
       GOOGLE_GENERATIVE_AI_API_KEY: str({ default: '', allowEmpty: true }),
       MISTRAL_API_KEY: str({ default: '', allowEmpty: true }),
       MISTRAL_API_BASE_URL: str({ default: '', allowEmpty: true }),
-      MISTRAL_MODEL_SMART: str({ default: 'mistral-large-4-0' }),
+      MISTRAL_MODEL_SMART: str({ default: 'mistral-5-flash' }),
       MISTRAL_MODEL_FAST: str({ default: 'deepseek-v4-1-flash-1017' }),
       SYNC_WS_BASE: str({ allowEmpty: false }),
       // Empty when unset; the trace-read endpoint stays closed until it's set.

@@ -40,9 +40,9 @@ import {
 } from './queries/workspace-ai-models';
 
 const modelDescriptions: Partial<Record<string, TranslationKey>> = {
-  'mistral/mistral-large-4-0': 'workspaceAdmin.mistralLargeDescription',
+  'mistral/mistral-5-flash': 'workspaceAdmin.mistralFlashDescription',
   'mistral/deepseek-v4-1-flash-1017': 'workspaceAdmin.deepSeekFlashDescription',
-  'mistral/zai-glm-5-3-flash': 'workspaceAdmin.glmFlashDescription',
+  'mistral/mistral-5-nano': 'workspaceAdmin.mistralNanoDescription',
 };
 
 function modelDescription(model: WorkspaceAiModel): string {

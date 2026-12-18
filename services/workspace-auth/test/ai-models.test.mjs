@@ -8,9 +8,9 @@ const migrations = new URL(
   '../../../crates/macro_db/macro_db_client/migrations/',
   import.meta.url,
 );
-const large = 'mistral/mistral-large-4-0';
+const flash = 'mistral/mistral-5-flash';
 const deepseek = 'mistral/deepseek-v4-1-flash-1017';
-const glm = 'mistral/zai-glm-5-3-flash';
+const nano = 'mistral/mistral-5-nano';
 const retired = 'openrouter/muse-ember-1.1-free';
 
 async function put(
@@ -45,11 +45,11 @@ test('members read the model policy that only a team owner or admin sets', async
   });
 
   // Responses list the allowed models in catalog order.
-  const set = await put(admin, [glm, large], glm);
+  const set = await put(admin, [nano, flash], nano);
   assert.equal(set.status, 200);
   assert.deepEqual(await set.json(), {
-    allowed: [large, glm],
-    default: glm,
+    allowed: [flash, nano],
+    default: nano,
     defaultEfforts: {},
     routineEfforts: {},
   });
@@ -63,8 +63,8 @@ test('members read the model policy that only a team owner or admin sets', async
     routineEfforts: {},
   });
 
-  assert.equal((await put(member, [large], large)).status, 403);
-  assert.equal((await put(outsider, [large], large)).status, 403);
+  assert.equal((await put(member, [flash], flash)).status, 403);
+  assert.equal((await put(outsider, [flash], flash)).status, 403);
   assert.deepEqual(await (await outsider.request(path)).json(), {
     allowed: [deepseek],
     default: deepseek,
@@ -90,8 +90,8 @@ test('members read the model policy that only a team owner or admin sets', async
 test('model writes need the exact origin, catalog ids and an allowed default', async (t) => {
   const { browser, db, admin } = await workspaceTeam(t);
   const refused = [
-    await put(admin, [large], large, { origin: 'https://other.example.test' }),
-    await put(admin, [large], large, { origin: null }),
+    await put(admin, [flash], flash, { origin: 'https://other.example.test' }),
+    await put(admin, [flash], flash, { origin: null }),
   ];
   assert.deepEqual(
     refused.map(({ status }) => status),
@@ -100,27 +100,27 @@ test('model writes need the exact origin, catalog ids and an allowed default', a
 
   const invalid = [
     await put(admin, ['mistral/unknown-model'], 'mistral/unknown-model'),
-    await put(admin, [large, glm, large], large),
-    await put(admin, [], large),
-    await put(admin, [large], glm),
-    await put(admin, [large], null),
-    await put(admin, large, large),
+    await put(admin, [flash, nano, flash], flash),
+    await put(admin, [], flash),
+    await put(admin, [flash], nano),
+    await put(admin, [flash], null),
+    await put(admin, flash, flash),
     await put(admin, [1], 1),
-    await admin.request(path, 'PUT', { allowed: [large] }),
-    await admin.request(path, 'PUT', { allowed: [large], default: large }),
+    await admin.request(path, 'PUT', { allowed: [flash] }),
+    await admin.request(path, 'PUT', { allowed: [flash], default: flash }),
     await admin.request(path, 'PUT', {
-      allowed: [large],
-      default: large,
+      allowed: [flash],
+      default: flash,
       defaultEfforts: {},
     }),
     await admin.request(path, 'PUT', {
-      allowed: [large],
-      default: large,
+      allowed: [flash],
+      default: flash,
       team_id: null,
     }),
-    await admin.request(`${path}?default=${large}`, 'PUT', {
-      allowed: [large],
-      default: large,
+    await admin.request(`${path}?default=${flash}`, 'PUT', {
+      allowed: [flash],
+      default: flash,
     }),
   ];
   assert.deepEqual(
@@ -142,21 +142,21 @@ test('stored models the catalog no longer lists are not reported', async (t) => 
   await db.query(
     `INSERT INTO workspace_ai.model_policy (allowed_models, default_model, updated_by)
      VALUES ($1, 'mistral/retired-model', $2)`,
-    [[glm, retired, 'mistral/retired-model', large], owner.subject],
+    [[nano, retired, 'mistral/retired-model', flash], owner.subject],
   );
   assert.deepEqual(await (await member.request(path)).json(), {
-    allowed: [large, glm],
+    allowed: [flash, nano],
     default: null,
     defaultEfforts: {},
     routineEfforts: {},
   });
 
   await db.query(`UPDATE workspace_ai.model_policy SET default_model = $1`, [
-    glm,
+    nano,
   ]);
   assert.deepEqual(await (await member.request(path)).json(), {
-    allowed: [large, glm],
-    default: glm,
+    allowed: [flash, nano],
+    default: nano,
     defaultEfforts: {},
     routineEfforts: {},
   });
@@ -164,16 +164,16 @@ test('stored models the catalog no longer lists are not reported', async (t) => 
 
 test('default efforts are kept per allowed model, for efforts the model takes', async (t) => {
   const { db, admin, member } = await workspaceTeam(t);
-  const set = await put(admin, [large, deepseek, glm], large, undefined, {
-    [glm]: 'max',
-    [large]: 'low',
+  const set = await put(admin, [flash, deepseek, nano], flash, undefined, {
+    [nano]: 'max',
+    [flash]: 'low',
   });
   assert.equal(set.status, 200);
   // Unset models keep their provider's default; entries come in catalog order.
   const policy = {
-    allowed: [large, deepseek, glm],
-    default: large,
-    defaultEfforts: { [large]: 'low', [glm]: 'max' },
+    allowed: [flash, deepseek, nano],
+    default: flash,
+    defaultEfforts: { [flash]: 'low', [nano]: 'max' },
     routineEfforts: {},
   };
   assert.deepEqual(await set.json(), policy);
@@ -181,21 +181,21 @@ test('default efforts are kept per allowed model, for efforts the model takes', 
   assert.deepEqual(
     (await db.query('SELECT default_efforts FROM workspace_ai.model_policy'))
       .rows,
-    [{ default_efforts: { [large]: 'low', [glm]: 'max' } }],
+    [{ default_efforts: { [flash]: 'low', [nano]: 'max' } }],
   );
 
   const invalid = [
     // Not allowed, not taken by the model, not an effort, not an object.
-    await put(admin, [large], large, undefined, { [glm]: 'max' }),
-    await put(admin, [large], large, undefined, { [large]: 'none' }),
-    await put(admin, [glm], glm, undefined, { [glm]: 'medium' }),
-    await put(admin, [large], large, undefined, { [large]: 'default' }),
-    await put(admin, [large], large, undefined, { [large]: 3 }),
-    await put(admin, [large], large, undefined, { [large]: null }),
-    await put(admin, [large], large, undefined, [large]),
+    await put(admin, [flash], flash, undefined, { [nano]: 'max' }),
+    await put(admin, [flash], flash, undefined, { [flash]: 'none' }),
+    await put(admin, [nano], nano, undefined, { [nano]: 'medium' }),
+    await put(admin, [flash], flash, undefined, { [flash]: 'default' }),
+    await put(admin, [flash], flash, undefined, { [flash]: 3 }),
+    await put(admin, [flash], flash, undefined, { [flash]: null }),
+    await put(admin, [flash], flash, undefined, [flash]),
     await admin.request(path, 'PUT', {
-      allowed: [large],
-      default: large,
+      allowed: [flash],
+      default: flash,
       defaultEfforts: null,
       routineEfforts: {},
     }),
@@ -210,17 +210,17 @@ test('default efforts are kept per allowed model, for efforts the model takes', 
   // database refuses a value that is not an effort at all.
   await db.query(
     `UPDATE workspace_ai.model_policy SET allowed_models = $1, default_model = $2`,
-    [[deepseek, glm], glm],
+    [[deepseek, nano], nano],
   );
   assert.deepEqual(await (await member.request(path)).json(), {
-    allowed: [deepseek, glm],
-    default: glm,
-    defaultEfforts: { [glm]: 'max' },
+    allowed: [deepseek, nano],
+    default: nano,
+    defaultEfforts: { [nano]: 'max' },
     routineEfforts: {},
   });
   await assert.rejects(
     db.query(
-      `UPDATE workspace_ai.model_policy SET default_efforts = '{"mistral/zai-glm-5-3-flash": "turbo"}'`,
+      `UPDATE workspace_ai.model_policy SET default_efforts = '{"mistral/mistral-5-nano": "turbo"}'`,
     ),
     { code: '23514' },
   );
@@ -232,22 +232,22 @@ test('default efforts are kept per allowed model, for efforts the model takes', 
 
 test('routine efforts are kept like default efforts and stored apart', async (t) => {
   const { db, admin, member } = await workspaceTeam(t);
-  // Large 4 routines run at medium; DeepSeek has no routine effort, so its
+  // Flash routines run at max; DeepSeek has no routine effort, so its
   // routines take its default effort, which the agent applies.
   const set = await put(
     admin,
-    [large, deepseek],
-    large,
+    [flash, deepseek],
+    flash,
     undefined,
-    { [large]: 'low', [deepseek]: 'high' },
-    { [large]: 'medium' },
+    { [flash]: 'low', [deepseek]: 'high' },
+    { [flash]: 'max' },
   );
   assert.equal(set.status, 200);
   const policy = {
-    allowed: [large, deepseek],
-    default: large,
-    defaultEfforts: { [large]: 'low', [deepseek]: 'high' },
-    routineEfforts: { [large]: 'medium' },
+    allowed: [flash, deepseek],
+    default: flash,
+    defaultEfforts: { [flash]: 'low', [deepseek]: 'high' },
+    routineEfforts: { [flash]: 'max' },
   };
   assert.deepEqual(await set.json(), policy);
   assert.deepEqual(await (await member.request(path)).json(), policy);
@@ -259,21 +259,21 @@ test('routine efforts are kept like default efforts and stored apart', async (t)
     ).rows,
     [
       {
-        default_efforts: { [large]: 'low', [deepseek]: 'high' },
-        routine_efforts: { [large]: 'medium' },
+        default_efforts: { [flash]: 'low', [deepseek]: 'high' },
+        routine_efforts: { [flash]: 'max' },
       },
     ],
   );
 
   const invalid = [
     // Not allowed, not taken by the model, not an object, missing.
-    await put(admin, [large], large, undefined, {}, { [glm]: 'max' }),
-    await put(admin, [large], large, undefined, {}, { [large]: 'none' }),
-    await put(admin, [large], large, undefined, {}, { [large]: 'default' }),
-    await put(admin, [large], large, undefined, {}, [large]),
+    await put(admin, [flash], flash, undefined, {}, { [nano]: 'max' }),
+    await put(admin, [flash], flash, undefined, {}, { [flash]: 'none' }),
+    await put(admin, [flash], flash, undefined, {}, { [flash]: 'default' }),
+    await put(admin, [flash], flash, undefined, {}, [flash]),
     await admin.request(path, 'PUT', {
-      allowed: [large],
-      default: large,
+      allowed: [flash],
+      default: flash,
       defaultEfforts: {},
       routineEfforts: null,
     }),
@@ -285,14 +285,14 @@ test('routine efforts are kept like default efforts and stored apart', async (t)
   assert.deepEqual(await (await member.request(path)).json(), policy);
 
   await db.query(`UPDATE workspace_ai.model_policy SET allowed_models = $1`, [
-    [large],
+    [flash],
   ]);
   assert.deepEqual((await (await member.request(path)).json()).routineEfforts, {
-    [large]: 'medium',
+    [flash]: 'max',
   });
   await assert.rejects(
     db.query(
-      `UPDATE workspace_ai.model_policy SET routine_efforts = '{"mistral/mistral-large-4-0": 3}'`,
+      `UPDATE workspace_ai.model_policy SET routine_efforts = '{"mistral/mistral-5-flash": 3}'`,
     ),
     { code: '23514' },
   );

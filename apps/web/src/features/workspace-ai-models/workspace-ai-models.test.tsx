@@ -21,8 +21,8 @@ vi.mock('@service-auth/workspace-ai-models', () => ({
   putWorkspaceAiModels: vi.fn(),
 }));
 
-const LARGE = 'mistral/mistral-large-4-0';
-const FLASH = 'mistral/deepseek-v4-1-flash-1017';
+const FLASH = 'mistral/mistral-5-flash';
+const DEEPSEEK = 'mistral/deepseek-v4-1-flash-1017';
 
 afterEach(() => {
   setInterfaceLanguage('en');
@@ -35,10 +35,10 @@ it('localizes a server refusal and retains the model selection for a retry', asy
   // Stored efforts are kept through edits and sent with the save.
   vi.mocked(getWorkspaceAiModels).mockResolvedValue(
     ok({
-      allowed: [LARGE],
-      default: LARGE,
-      defaultEfforts: { [LARGE]: 'low' },
-      routineEfforts: { [LARGE]: 'medium' },
+      allowed: [FLASH],
+      default: FLASH,
+      defaultEfforts: { [FLASH]: 'low' },
+      routineEfforts: { [FLASH]: 'max' },
     })
   );
   vi.mocked(putWorkspaceAiModels)
@@ -47,10 +47,10 @@ it('localizes a server refusal and retains the model selection for a retry', asy
     )
     .mockResolvedValueOnce(
       ok({
-        allowed: [LARGE, FLASH],
-        default: LARGE,
-        defaultEfforts: { [LARGE]: 'low' },
-        routineEfforts: { [LARGE]: 'medium' },
+        allowed: [FLASH, DEEPSEEK],
+        default: FLASH,
+        defaultEfforts: { [FLASH]: 'low' },
+        routineEfforts: { [FLASH]: 'max' },
       })
     );
   render(() => (
@@ -85,10 +85,10 @@ it('localizes a server refusal and retains the model selection for a retry', asy
     'Gespeichert. Die Änderung gilt innerhalb einer Minute für alle Beschäftigten.'
   );
   const change = {
-    allowed: [LARGE, FLASH],
-    default: LARGE,
-    defaultEfforts: { [LARGE]: 'low' },
-    routineEfforts: { [LARGE]: 'medium' },
+    allowed: [FLASH, DEEPSEEK],
+    default: FLASH,
+    defaultEfforts: { [FLASH]: 'low' },
+    routineEfforts: { [FLASH]: 'max' },
   };
   expect(vi.mocked(putWorkspaceAiModels).mock.calls).toEqual([
     [change],

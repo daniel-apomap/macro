@@ -102,7 +102,7 @@ fn router(transport: &ScriptedMistral) -> ModelRouter<ScriptedMistral> {
         .unwrap();
     let strict = StrictRouting::new(
         "mistral/deepseek-v4-1-flash-1017",
-        "mistral/mistral-large-4-0",
+        "mistral/mistral-5-flash",
     )
     .unwrap();
     ModelRouter::strict_for_test(strict).with_mistral_client(client)
@@ -319,12 +319,12 @@ async fn deepseek_streams_two_tool_calls_and_answers() {
 
 #[tokio::test]
 async fn a_chosen_effort_reaches_mistral_and_none_leaves_the_models_default() {
-    let model = "mistral/mistral-large-4-0";
+    let model = "mistral/mistral-5-flash";
     let transport = ScriptedMistral::new([
-        text_answer("mistral-large-4-0", "Sunny."),
-        text_answer("mistral-large-4-0", "Sunny."),
+        text_answer("mistral-5-flash", "Sunny."),
+        text_answer("mistral-5-flash", "Sunny."),
     ]);
-    for effort in [ReasoningEffort::Medium, ReasoningEffort::Default] {
+    for effort in [ReasoningEffort::High, ReasoningEffort::Default] {
         let mut session = util::test_loop()
             .with_model(model)
             .with_reasoning_effort(effort)
@@ -341,7 +341,7 @@ async fn a_chosen_effort_reaches_mistral_and_none_leaves_the_models_default() {
     }
 
     let bodies = transport.bodies();
-    assert_eq!(bodies[0]["reasoning_effort"], "medium");
+    assert_eq!(bodies[0]["reasoning_effort"], "high");
     assert!(bodies[1].get("reasoning_effort").is_none(), "{}", bodies[1]);
     for body in &bodies {
         assert_mistral_accepts(body);
@@ -364,7 +364,7 @@ async fn mistral_live_contract() {
         .unwrap();
     let strict = StrictRouting::new(
         "mistral/deepseek-v4-1-flash-1017",
-        "mistral/mistral-large-4-0",
+        "mistral/mistral-5-flash",
     )
     .unwrap();
     let router = ModelRouter::strict_for_test(strict).with_mistral_client(client);

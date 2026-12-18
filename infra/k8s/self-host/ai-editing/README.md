@@ -45,7 +45,7 @@ root as the Dockerfile header shows.
 | `SYNC_WS_BASE` | `config.capnp` | `ws://workspace-sync:8081` |
 | `CANVAS_RENDER_URL` | `config.capnp` | `http://localhost:8090/app/canvas-render.html` |
 | `CANVAS_BROWSER_URL` | `config.capnp` | `http://127.0.0.1:9222` |
-| `MISTRAL_MODEL_SMART`, `MISTRAL_MODEL_FAST`, `MISTRAL_API_BASE_URL` | unbound (defaults) | `mistral-large-4-0`, `deepseek-v4-1-flash-1017`, Mistral's API |
+| `MISTRAL_MODEL_SMART`, `MISTRAL_MODEL_FAST`, `MISTRAL_API_BASE_URL` | unbound (defaults) | `mistral-5-flash`, `deepseek-v4-1-flash-1017`, Mistral's API |
 
 Change a value by editing `config.capnp` (and `[env.selfhost]` in
 `wrangler.toml`, which the bundle step reads) and rebuilding.

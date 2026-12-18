@@ -13,7 +13,7 @@ fn only_an_absent_provider_selects_hosted_routing() {
 fn mistral() -> StrictRouting {
     StrictRouting::new(
         "mistral/deepseek-v4-1-flash-1017",
-        "mistral/mistral-large-4-0",
+        "mistral/mistral-5-flash",
     )
     .unwrap()
 }
@@ -30,7 +30,7 @@ fn internal_ids_run_on_their_tier() {
     let smart = routing.tier_model("anthropic/claude-sonnet-4-6").unwrap();
     assert_eq!(
         (smart.provider(), smart.name()),
-        ("mistral", "mistral-large-4-0")
+        ("mistral", "mistral-5-flash")
     );
     let compaction = routing.tier_model("google/gemini-4-hydrogen").unwrap();
     assert_eq!(compaction.name(), "deepseek-v4-1-flash-1017");
@@ -63,7 +63,7 @@ fn every_predefined_model_has_a_tier() {
 fn an_unknown_id_has_no_tier() {
     let routing = mistral();
     assert!(routing.tier_model("anthropic/claude-big-burger").is_none());
-    assert!(routing.tier_model("mistral/mistral-large-4-0").is_none());
+    assert!(routing.tier_model("mistral/mistral-5-flash").is_none());
     assert!(routing.tier_model("auto").is_none());
 }
 

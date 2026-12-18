@@ -207,12 +207,12 @@ export default {
     'Die Einstellungen des Arbeitsbereichs sind nicht verfügbar.',
   modelsSaveSessionUnavailable: 'Die Sitzung ist nicht verfügbar.',
   modelsSaveNoSession: 'Sie sind nicht im Arbeitsbereich angemeldet.',
-  mistralLargeDescription:
-    'Das größte Modell von Mistral. Es analysiert die Anfrage vor der Antwort und eignet sich am besten für komplexe Aufgaben mit mehreren Schritten.',
+  mistralFlashDescription:
+    'Für Aufgaben mit mehreren Schritten, etwa um Dokumente zu vergleichen und Änderungen zu planen.',
   deepSeekFlashDescription:
     'Schnell und kostengünstig. Es antwortet ohne vorherigen Analyseschritt und eignet sich für alltägliche Fragen.',
-  glmFlashDescription:
-    'Ein schnelles Modell, das die Anfrage vor der Antwort kurz analysiert.',
+  mistralNanoDescription:
+    'Für kurze Aufgaben, etwa um Texte umzuformulieren und Fakten herauszusuchen.',
   calendarStatusSyncing: 'Kalender wird synchronisiert…',
   calendarStatusReady: 'Kalender synchronisiert',
   calendarStatusReadyAt: 'Kalender synchronisiert am {{time}}',

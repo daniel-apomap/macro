@@ -199,9 +199,9 @@ effort, with two selects (stacked on narrow screens):
 
 - **Macro agent & chats** applies to Macro's own agent (sessions on
   `MACRO_NEW_BOT_ID`), chats and members' own In Macro agents: **Provider
-  default** (the model's own: Mistral Large 4 and GLM 5.3 Flash reason,
-  DeepSeek V4.1 Flash does not) or one of the model's `efforts` in the
-  catalog.
+  default** or one of the model's `efforts` in the catalog. Mistral 5 Flash
+  and Mistral 5 Nano take low, high or max. DeepSeek V4.1 Flash also
+  accepts none and xhigh.
 - **Routines** applies to routine runs (`SessionSource::Routine`) and the
   hidden session drafting a routine: **Same as Macro agent** or a level.
 
