@@ -55,6 +55,7 @@ after a login database failure before promoting the new employee flow.
   Review new or retired upstream flags before building.
 - **Storage**: `git -c core.autocrlf=false archive HEAD | docker build -f infra/k8s/self-host/web/storage.Dockerfile -t workspace-storage:<sha> -` (about 40 min cold).
 - **Auth**: `git -c core.autocrlf=false archive HEAD:services/workspace-auth | docker build -t workspace-auth:<sha> -`.
+- **Sales**: `git -c core.autocrlf=false archive HEAD:services/workspace-sales | docker build -t workspace-sales:<sha> -`. Apply its migrations and rerun its grants first; `macro.sales` for agents also needs a new Agents image. See the [sales component](../../infra/k8s/self-host/sales/README.md).
 - **Agents**: `git -c core.autocrlf=false archive HEAD | docker build --build-arg CARGO_BUILD_JOBS=<n> -f infra/k8s/self-host/agents/harness.Dockerfile -t workspace-agents:<sha> -`.
 - **Static files, link previews, image proxy**: `git -c core.autocrlf=false archive HEAD | docker build -f infra/k8s/self-host/web/service.Dockerfile --build-arg SERVICE=<static_file_service|unfurl_service|image_proxy_service> -t <workspace-static-files|workspace-unfurl|workspace-image-proxy>:<sha> -`.
 - **Calendar**: `git -c core.autocrlf=false archive HEAD | docker build -f infra/k8s/self-host/web/service.Dockerfile --build-arg SERVICE=calendar_service -t workspace-calendar:<sha> -`. Its migrations and grants are in the [calendar component](../../infra/k8s/self-host/calendar/README.md#enable).

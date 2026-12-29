@@ -244,12 +244,14 @@ and changes their calendar, checks team availability, and creates booking
 pages, in chat and in code mode. It acts only as the employee who prompted
 it: it cannot see another employee's inbox or private calendar.
 
-## Sales access and catalogue
+## Sales and stock
 
 Only an installation with the
-[sales component](../../infra/k8s/self-host/sales/README.md) has these pages,
-and only people with **Manage access** see them. A team role grants nothing
-here, so an admin without the permission sees neither page.
+[sales component](../../infra/k8s/self-host/sales/README.md) has these pages.
+A team role grants nothing here: an admin without a permission sees none of
+them.
+
+### Access and setup
 
 **Settings → Team → Sales access** (`/app/settings/sales-access`) has five
 switches for each person: Quotes, Stock, Forecast, Special discounts and
@@ -257,23 +259,69 @@ Manage access. A switch saves at once. **Quotes** needs CRM access first, and
 the last person with **Manage access** keeps it. A line under the name says why
 a switch is blocked or has no effect. **Latest changes** lists who changed what.
 
-**Settings → Team → Sales catalogue** (`/app/settings/sales-catalogue`) holds
-what a quote can offer, in three tabs: **Plans**, **Items** (with the shipping
-charge) and **Offers and discounts** (promotions, group discounts, bundles).
-The search looks in all three.
+**Settings → Team → Sales setup** (`/app/settings/sales-setup`) needs **Manage
+access** too: company details, logo and color on documents, numbering, terms,
+links on the customer's page, the channel for messages, the pipeline whose
+deals follow the quotes, DHL and the payment service. A field saves when it
+loses focus; a wrong value stays unsaved and says why. Choosing a pipeline
+guesses its fields by name; check them. Credentials can be replaced but are
+never shown again.
 
-- Press a price to change it in the list. Enter or leaving the field saves,
-  Escape keeps the old price.
-- Press a row to edit the rest. The first-year example at the top follows
-  every edit, next to the saved or usual price.
-- **New price applies** in a plan or item can start a price on a later day. It
-  then waits under **Planned prices**, where it can be discarded.
-- The switch decides whether new quotes offer the entry. An entry others refer
-  to cannot be deleted; **Delete** names them.
-- The notice after a change has **Undo**. If someone else saved in the
-  meantime, a change is refused and the page shows their version; an open
-  dialog keeps what was typed.
+### Sales
 
-Every change stores a new catalogue revision through `PUT /sales/catalog`, so
-nothing is overwritten. The page and `services/workspace-sales` calculate with
-the same code (`services/workspace-sales/shared`).
+**Sales** in the sidebar (`/app/sales`) has three areas, each with its own
+permission:
+
+- **Quotes** (`/app/sales?sales.tab=quotes`): follow-ups first, then drafts,
+  open, accepted and closed ones. **New quote** asks for a CRM company and
+  opens `/app/sales/quotes/<id>`. A draft saves itself and shows the document
+  beside it. **Add item** takes typed text such as `2 terminals, tracker
+  optional`. **Send** offers a mail with the PDF and link, the link alone, or
+  signing on this device. A sent quote shows visits, questions and the
+  signature, and can be recalled, extended or declined there.
+- **Forecast**: twelve months from running contracts, signed quotes and open
+  ones weighted by age. Each open quote can be set to certain or lost for this
+  view only. **Show sample data** swaps in invented numbers; nothing is stored.
+- **Sales catalogue** holds what a quote can offer, in three tabs: **Plans**,
+  **Items** (with the shipping charge) and **Offers and discounts**
+  (promotions, group discounts, bundles). The search looks in all three.
+  - Press a price to change it in the list. Enter or leaving the field saves,
+    Escape keeps the old price.
+  - Press a row to edit the rest. The first-year example at the top follows
+    every edit, next to the saved or usual price.
+  - **New price applies** in a plan or item can start a price on a later day.
+    It then waits under **Planned prices**, where it can be discarded.
+  - The switch decides whether new quotes offer the entry. An entry others
+    refer to cannot be deleted; **Delete** names them.
+  - The notice after a change has **Undo**. If someone else saved in the
+    meantime, a change is refused and the page shows their version; an open
+    dialog keeps what was typed.
+
+A company's page in Customers has the same quotes, orders and devices in its
+overview, with **New quote**.
+
+### Customer page
+
+`/offer/<link>` needs no account. It shows one quote, recalculates when options
+are ticked, takes questions and a request for more time, and is signed by
+drawing or typing a name. A recalled quote's link stops working.
+
+### Stock
+
+**Stock** in the sidebar (`/app/stock`) needs the Stock permission:
+
+- **Orders** (`/app/stock/orders/<id>`): a signed quote with goods creates one.
+  Release it, scan or type serial numbers, choose a parcel size and print the
+  label. A partial shipment leaves the rest in a new order.
+- **Stock**: products, what is on hand, reserved and wanted by open quotes.
+  Link a product to the catalogue items that ship it.
+- **Devices**: every serial number, who has it and where it has been. Enter in
+  the search opens a scanned number.
+- **Restock**: what is below its minimum, ordered per supplier and counted in
+  as it arrives.
+
+Without DHL credentials the setup's **Sample** mode prints practice labels.
+
+Every catalogue change stores a new revision, so sent quotes keep their prices.
+The pages and `services/workspace-sales` calculate with the same code
+(`services/workspace-sales/shared`).

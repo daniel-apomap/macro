@@ -65,8 +65,12 @@ flowchart LR
   GW -->|/static-file/| SFS["workspace-static-files (upstream SFS)"]
   AG -->|"Chat images as the session owner"| SFS
   GW -->|/email/| MAIL["workspace-email (upstream email service, IMAP only)"]
-  GW -->|/sales/| SALES["workspace-sales (quotes, stock, prices)"]
+  GW -->|"/sales/, /offer/ (public)"| SALES["workspace-sales (quotes, stock, prices)"]
   SALES --> PG
+  SALES -->|deals, messages| DSS
+  SALES -->|mails| MAIL
+  SALES -->|"labels, payments"| PAY((DHL, Mollie, Stripe))
+  AG -->|macro.sales| SALES
   MAIL --> PG & OBJ
   MAIL -->|IMAP, SMTP| PROV((EU mail providers))
   GW -->|"/unfurl/, /image-proxy/"| PRE["workspace-unfurl, workspace-image-proxy"]
@@ -102,8 +106,13 @@ flowchart LR
   and admins choose the allowed models and their reasoning effort for the
   Macro agent and chats and for routines in Settings → AI models.
 - **Sales**: [`workspace-sales`](../../infra/k8s/self-host/sales/README.md) is
-  fork-owned. It keeps its own permissions, which team admins do not get by
-  role, and prices quotes with the code the browser uses.
+  fork-owned: quotes that customers sign online, orders, stock, devices and a
+  revenue forecast. It keeps its own permissions, which team admins do not get
+  by role, and prices quotes with the code the browser uses. Results reach the
+  rest of Macro as retried tasks that act as the quote's owner: a deal's stage
+  and amount and a channel message through DSS, a mail through the email
+  service. Agents use `macro.sales` in code mode to read and to draft; sending,
+  shipping and settings need a person.
 - **Files and previews**: upstream `static_file_service` with
   `STATIC_FILE_METADATA_BACKEND=postgres`; `unfurl_service` and
   `image_proxy_service` fetch public addresses only.

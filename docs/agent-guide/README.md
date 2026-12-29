@@ -10,7 +10,7 @@ For the separate `selfhost` build, see
 | File | Contents |
 | --- | --- |
 | [login.md](login.md) | Passwordless login end to end, Mailpit, known crash + recovery |
-| [self-hosted.md](self-hosted.md) | Self-hosted mode, flag policy, workspace feature flags, AI models, sales access and catalogue |
+| [self-hosted.md](self-hosted.md) | Self-hosted mode, flag policy, workspace feature flags, AI models, sales and stock |
 | [navigation.md](navigation.md) | Routes, sidebar, command menu, keyboard model, splits |
 | [documents.md](documents.md) | Creating docs, typing in the editor, prompt blocks, AI edit, comments, Word (DOCX) editor, PowerPoint presentations, Figma designs, video review and comments, Photoshop and Illustrator editors, Photoshop and Illustrator documents (AI tools, search), side panel |
 | [databases.md](databases.md) | Properties, records, kanban boards, saved views, AI questions, live answers |
