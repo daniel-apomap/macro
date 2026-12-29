@@ -4,7 +4,7 @@ import type { SettingsTabItem } from '@core/constant/settingsTabsConfig';
 import BrainIcon from '@icon/system/regular/brain.svg';
 import FlagIcon from '@icon/system/regular/flag.svg';
 import LockKeyIcon from '@icon/system/regular/lock-key.svg';
-import StackIcon from '@icon/system/regular/stack.svg';
+import WrenchIcon from '@icon/system/regular/wrench.svg';
 
 /**
  * Settings → Team → Features, AI models and the sales pages, which only a
@@ -42,13 +42,24 @@ export const WORKSPACE_SETTINGS_TAB_ITEMS: SettingsTabItem[] =
           keywords: ['quote', 'stock', 'forecast', 'permission', 'access'],
         },
         {
-          tab: 'Sales Catalog',
+          tab: 'Sales Setup',
           get label() {
-            return t('settingsNav.tabSalesCatalog');
+            return t('settingsNav.tabSalesSetup');
           },
-          englishLabel: settingsNavMessages.tabSalesCatalog,
-          icon: StackIcon,
-          keywords: ['price', 'plan', 'item', 'discount', 'promotion'],
+          englishLabel: settingsNavMessages.tabSalesSetup,
+          icon: WrenchIcon,
+          keywords: [
+            'quote',
+            'company',
+            'logo',
+            'number',
+            'channel',
+            'pipeline',
+            'dhl',
+            'shipping',
+            'mollie',
+            'stripe',
+          ],
         },
       ]
     : [];

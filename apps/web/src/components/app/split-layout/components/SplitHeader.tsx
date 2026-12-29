@@ -336,7 +336,9 @@ export function SplitHeader(props: {
       (content.type === 'component' &&
         (content.id === 'booking-links' ||
           content.id === 'external' ||
-          content.id === 'passwords'))
+          content.id === 'passwords' ||
+          content.id === 'sales' ||
+          content.id === 'stock'))
     );
   };
 

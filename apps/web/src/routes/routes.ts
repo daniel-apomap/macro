@@ -61,6 +61,10 @@ import { bookingLinksSearch } from '@app/features/scheduling/booking-links-searc
 import { forYouSearch } from '@app/features/suggestions/for-you-search';
 import { projectDetailSearch } from '@app/features/tasks-view/project-detail-search';
 import {
+  salesTabSearch,
+  stockTabSearch,
+} from '@app/features/workspace-sales/sales-search';
+import {
   defineRoute,
   type Entry,
   parsePaneSearch,
@@ -867,6 +871,37 @@ export const externalRoute = defineRoute({
   path: 'external',
   // A WhatsApp pairing handed off to Macro desktop, by id only.
   externalSearch: ['whatsappPairing'],
+});
+
+/** A quote, beside the list it came from. */
+export const salesQuoteRoute = defineRoute({
+  info: OPEN_TO_AGENTS,
+  id: 'sales-quote',
+  path: 'quotes/:quoteId',
+  params: z.object({ quoteId: z.uuid() }),
+});
+
+/** Quotes, the forecast and prices of a self-hosted workspace. */
+export const salesSplitRoute = defineRoute({
+  info: OPEN_TO_AGENTS,
+  id: 'view-sales',
+  path: 'sales',
+  search: [salesTabSearch.namespace],
+});
+
+export const stockOrderRoute = defineRoute({
+  info: OPEN_TO_AGENTS,
+  id: 'stock-order',
+  path: 'orders/:orderId',
+  params: z.object({ orderId: z.uuid() }),
+});
+
+/** Orders, stock and devices of a self-hosted workspace. */
+export const stockSplitRoute = defineRoute({
+  info: OPEN_TO_AGENTS,
+  id: 'view-stock',
+  path: 'stock',
+  search: [stockTabSearch.namespace],
 });
 
 export const bookingLinksRoute = defineRoute({

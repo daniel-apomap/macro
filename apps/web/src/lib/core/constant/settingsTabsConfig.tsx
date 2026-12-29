@@ -383,7 +383,7 @@ const SETTINGS_TAB_SLUGS: Record<SettingsTab, string> = {
   Features: 'features',
   'AI Models': 'ai-models',
   'Sales Access': 'sales-access',
-  'Sales Catalog': 'sales-catalogue',
+  'Sales Setup': 'sales-setup',
   Calendar: 'calendar',
   Calls: 'calls',
   Tasks: 'tasks',
@@ -516,7 +516,7 @@ export const useSettingsTabAvailable = () => {
       case 'AI Models':
         return workspaceSettings();
       case 'Sales Access':
-      case 'Sales Catalog':
+      case 'Sales Setup':
         return salesPermissions()?.manage ?? false;
       default:
         return false;

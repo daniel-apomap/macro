@@ -1,4 +1,5 @@
 import { EntityPropertiesSection } from '@app/features/property/side-panel/properties/EntityPropertiesSection';
+import { CompanySales } from '@app/features/workspace-sales/company-sales';
 import { TraceFlow, usePending } from '@app/observability/flow';
 import { SidePanel } from '@components/app/side-panel';
 import { createOpenTracker } from '@core/internal/open-tracker';
@@ -139,6 +140,7 @@ function CompanyContent(props: CompanyProps) {
                   record={{ type: 'company', id: props.companyId }}
                   onOpenPipeline={props.onOpenPipeline}
                 />
+                <CompanySales companyId={props.companyId} />
                 <CompanyRecentEmails
                   company={company()}
                   onViewAll={props.onShowEmails}

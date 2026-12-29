@@ -100,6 +100,7 @@ export function entriesUsing(
   if (kind === 'items') {
     users.push(
       ...catalog.plans.filter((plan) => plan.includedItemIds.includes(id)),
+      ...catalog.items.filter((item) => item.requiredItemIds.includes(id)),
       ...catalog.groups.filter(
         (group) => id in group.itemPrices || group.freeItemIds.includes(id)
       ),

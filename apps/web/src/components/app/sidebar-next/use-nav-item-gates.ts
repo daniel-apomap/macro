@@ -1,6 +1,7 @@
 import { useActivityFeedFlag } from '@app/features/activity/use-activity-feed-flag';
 import { useCustomersEntry } from '@app/features/crm/customers-entry';
 import { useSuggestionsFlag } from '@app/features/suggestions/use-suggestions-flag';
+import { useSalesNavGates } from '@app/features/workspace-sales/queries/access';
 import { useFeatureFlag } from '@app/lib/analytics/posthog';
 import {
   ENABLE_CALLS,
@@ -26,6 +27,7 @@ export function useNavItemGates(): Accessor<NavItemGates> {
   const team = useCurrentTeamQuery(() => passwords().enabled);
   const external = useFeatureFlag(enableWhatsappLinked);
   const customers = useCustomersEntry();
+  const sales = useSalesNavGates();
   const { prefs } = useSidebarPrefs();
 
   return createMemo(() => ({
@@ -38,6 +40,7 @@ export function useNavItemGates(): Accessor<NavItemGates> {
     showPasswords:
       passwords().enabled && team.isSuccess && Boolean(team.data?.team),
     showExternal: external().enabled,
+    ...sales(),
     prefs: prefs(),
   }));
 }

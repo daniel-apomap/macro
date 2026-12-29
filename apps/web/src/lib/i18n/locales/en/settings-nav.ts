@@ -14,6 +14,7 @@ export default {
   tabAiModels: 'AI models',
   tabSalesAccess: 'Sales access',
   tabSalesCatalog: 'Sales catalogue',
+  tabSalesSetup: 'Sales setup',
   tabEmail: 'Email',
   tabCalendar: 'Calendar',
   tabCalls: 'Calls',

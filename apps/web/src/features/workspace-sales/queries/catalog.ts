@@ -7,17 +7,11 @@ import {
   useMutationState,
   useQuery,
 } from '@tanstack/solid-query';
-import { z } from 'zod';
+import type { z } from 'zod';
 import { today } from '../core/format';
-import { type Catalog, catalogOn, catalogSchema } from '../core/pricing';
+import { type Catalog, catalogOn } from '../core/pricing';
+import { storedCatalogSchema } from '../core/quote';
 
-const storedCatalogSchema = z.object({
-  /** 0 until the first catalogue is saved. */
-  revision: z.number(),
-  catalog: catalogSchema,
-  savedBy: z.string().nullable(),
-  savedAt: z.string().nullable(),
-});
 export type StoredCatalog = z.infer<typeof storedCatalogSchema>;
 
 const catalogKey = ['workspace-sales', 'catalog'] as const;

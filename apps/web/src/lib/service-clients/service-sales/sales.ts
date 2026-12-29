@@ -1,4 +1,5 @@
 import { SERVER_HOSTS } from '@core/constant/servers';
+import { platformFetch } from '@core/util/platformFetch';
 import type { ObjectLike, ResultError } from '@core/util/result';
 import {
   type BaseFetchErrorCode,
@@ -9,18 +10,12 @@ import {
 import { err, ok, type Result } from 'neverthrow';
 import { z } from 'zod';
 
-/** Refusals of services/workspace-sales that a page words for people. */
+/** Refusals of services/workspace-sales, which a page words for people. */
 const refusalSchema = z.object({
-  code: z.enum([
-    'catalog_changed',
-    'last_manager',
-    'needs_crm',
-    'no_permission',
-    'unknown_person',
-  ]),
+  code: z.string().regex(/^[a-z_]{1,40}$/),
+  message: z.string().optional(),
 });
-export type SalesRefusal = z.infer<typeof refusalSchema>['code'];
-export type SalesErrorCode = BaseFetchErrorCode | SalesRefusal;
+export type SalesErrorCode = BaseFetchErrorCode | (string & {});
 
 const permissionsSchema = z.object({
   quotes: z.boolean(),
@@ -69,20 +64,26 @@ async function failure(
   const body: unknown = await response.json().catch(() => undefined);
   const refusal = refusalSchema.safeParse(body);
   if (!refusal.success) return statusError(response.status);
-  return { code: refusal.data.code, message: refusal.data.code };
+  const { code, message } = refusal.data;
+  return { code, message: message ?? code };
 }
+
+/** `path` is below `/sales/`. */
+export const salesUrl = (path: string): string =>
+  new URL(`/sales/${path}`, SERVER_HOSTS['auth-service']).href;
 
 /**
  * Calls the self-hosted sales service, which the gateway serves beside the
  * sign-in service. It has no generated schema, so `schema` checks the reply.
  */
 export async function salesRequest<T>(
-  path: 'access' | 'people' | 'catalog',
+  /** Below `/sales/`. */
+  path: string,
   schema: z.ZodType<T>,
   init: SafeFetchInit
 ): Promise<Result<T, ResultError<SalesErrorCode>[]>> {
-  const result = await safeFetch<ObjectLike, SalesRefusal>(
-    new URL(`/sales/${path}`, SERVER_HOSTS['auth-service']).href,
+  const result = await safeFetch<ObjectLike, string & {}>(
+    salesUrl(path),
     { ...init, credentials: 'include' },
     failure
   );
@@ -93,6 +94,15 @@ export async function salesRequest<T>(
       { code: 'INVALID_JSON' as const, message: `Unexpected ${path} response` },
     ]);
   });
+}
+
+/** A file of the service, such as a quote's PDF. */
+export async function salesFile(path: string): Promise<Blob> {
+  const response = await platformFetch(salesUrl(path), {
+    credentials: 'include',
+  });
+  if (!response.ok) throw new Error(`Sales file: ${response.status}`);
+  return response.blob();
 }
 
 /** What the signed-in person may use. */

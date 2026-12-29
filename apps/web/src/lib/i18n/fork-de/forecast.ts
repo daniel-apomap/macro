@@ -1,0 +1,42 @@
+export default {
+  title: 'Prognose',
+  expected: 'Erwarteter Umsatz, nächste 12 Monate, netto',
+  comparedToLastYear: 'gegenüber den letzten 12 Monaten',
+  safe: 'unter Vertrag oder zugesagt',
+  best: 'wenn alles klappt',
+  chart: 'Diagramm',
+  table: 'Tabelle',
+  chartLabel: 'Erwarteter Umsatz je Monat nach Sicherheit',
+  month: 'Monat',
+  total: 'Summe',
+  running: 'Laufende Verträge',
+  won: 'Neu gewonnen',
+  open: 'Offene Angebote, gewichtet',
+  whatIf: 'Was wäre, wenn?',
+  whatIfDetail:
+    '„Normal“ nutzt, wie oft Angebote in diesem Alter angenommen wurden. Stellen Sie um, was Sie besser wissen. Das gilt nur für Sie und wird nicht gespeichert.',
+  chance: {
+    one: '{{count}} Tag alt, {{percent}} % werden angenommen',
+    other: '{{count}} Tage alt, {{percent}} % werden angenommen',
+  },
+  assumeLost: 'Kommt nicht',
+  assumeLikely: 'Normal',
+  assumeCertain: 'Kommt',
+  reset: 'Zurücksetzen',
+  empty: 'Noch keine Umsatzdaten',
+  emptyDetail:
+    'Die Prognose rechnet mit laufenden Verträgen aus Stripe oder Mollie und den offenen Angeboten in Macro.',
+  connect: 'Zahlungsdienst verbinden',
+  showSample: 'Beispieldaten zeigen',
+  hideSample: 'Ausblenden',
+  sampleNote: 'Beispieldaten, keine echten Zahlen',
+  sampleCustomer: 'Beispielkunde {{number}}',
+  loadFailed: 'Die Prognose konnte nicht geladen werden',
+  howItWorks:
+    'Jahreszahlungen sind auf ihre Monate verteilt. Ein Vertrag läuft, bis er gekündigt ist. Einmalige Beträge zählen im Monat nach der Unterschrift.',
+  notConnected:
+    'Es ist kein Zahlungsdienst verbunden, daher fehlen hier laufende Verträge.',
+  readFrom: 'Verträge aus {{name}}, gelesen am {{time}}',
+  refresh: 'Neu einlesen',
+  refreshed: 'Verträge eingelesen',
+};

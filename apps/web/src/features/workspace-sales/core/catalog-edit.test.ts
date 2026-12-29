@@ -40,6 +40,7 @@ const chat: Item = {
   unit: 'module',
   maxQuantity: null,
   ships: false,
+  requiredItemIds: [],
   extras: [],
   usage: null,
 };

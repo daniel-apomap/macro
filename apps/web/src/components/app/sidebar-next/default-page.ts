@@ -40,6 +40,10 @@ export function landingNavItemGates(
     showActivity: notOff(enableActivityFeed),
     showPasswords: notOff(enablePasswords),
     showExternal: notOff(enableWhatsappLinked),
+    // Listed only for people who may use them, so an order that names them
+    // was theirs; the pages say so when the access has gone since.
+    showSales: true,
+    showStock: true,
   };
 }
 

@@ -25,6 +25,8 @@ const defaultGates = (overrides: Partial<NavItemGates> = {}): NavItemGates => ({
   showActivity: true,
   showPasswords: false,
   showExternal: true,
+  showSales: false,
+  showStock: false,
   prefs: defaultPrefs(),
   ...overrides,
 });
@@ -204,6 +206,24 @@ it('lists For you only when suggestions are on', () => {
 
   expect(hidden.some((item) => item.id === 'for-you')).toBe(false);
   expect(shown.map((item) => item.id).slice(0, 2)).toEqual(['home', 'for-you']);
+});
+
+describe('Sales and stock on the rail', () => {
+  const railIds = (gates: Partial<NavItemGates>) =>
+    visibleNavItems(defaultGates(gates)).map((item) => item.id);
+
+  it('offers each only to people who may use it, after Customers', () => {
+    expect(railIds({})).not.toContain('sales');
+    expect(railIds({})).not.toContain('stock');
+    expect(railIds({ showSales: true })).not.toContain('stock');
+    const ids = railIds({ showSales: true, showStock: true });
+    const customers = ids.indexOf('companies');
+    expect(ids.slice(customers, customers + 3)).toEqual([
+      'companies',
+      'sales',
+      'stock',
+    ]);
+  });
 });
 
 describe('Passwords on the rail', () => {

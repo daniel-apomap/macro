@@ -43,6 +43,7 @@ import emailThread from './emailThread';
 import emailViews from './emailViews';
 import entityActions from './entityActions';
 import entityIcons from './entityIcons';
+import forecast from './forecast';
 import formEditor from './formEditor';
 import githubConnect from './githubConnect';
 import imap from './imap';
@@ -66,6 +67,8 @@ import routineSuggestions from './routineSuggestions';
 import routinesList from './routinesList';
 import routineTemplates from './routineTemplates';
 import runtimeSharing from './runtimeSharing';
+import sales from './sales';
+import salesSetup from './salesSetup';
 import searchOperators from './searchOperators';
 import searchResults from './searchResults';
 import settingsAgentManagement from './settingsAgentManagement';
@@ -89,6 +92,7 @@ import slideRibbon from './slideRibbon';
 import slidesEditor from './slidesEditor';
 import splitMenu from './splitMenu';
 import spreadsheetEditor from './spreadsheetEditor';
+import stock from './stock';
 import subRoutines from './subRoutines';
 import suggestions from './suggestions';
 import tabs from './tabs';
@@ -227,6 +231,10 @@ export const germanSupplement: PartialDictionary = {
   workspaceHome,
   workspaceProfiles,
   workspaceSales,
+  sales,
+  salesSetup,
+  forecast,
+  stock,
   workspaceTasks,
 };
 

@@ -44,9 +44,9 @@ const SalesAccess = lazyNamed(
   () => import('../workspace-sales/views/sales-access'),
   'SalesAccess'
 );
-const SalesCatalog = lazyNamed(
-  () => import('../workspace-sales/views/sales-catalog'),
-  'SalesCatalog'
+const SalesSetup = lazyNamed(
+  () => import('../workspace-sales/views/sales-setup'),
+  'SalesSetup'
 );
 
 /**
@@ -116,8 +116,8 @@ export function SettingsTabContent(props: {
       <Show when={isCurrentTab('Sales Access')}>
         <SalesAccess />
       </Show>
-      <Show when={isCurrentTab('Sales Catalog')}>
-        <SalesCatalog />
+      <Show when={isCurrentTab('Sales Setup')}>
+        <SalesSetup />
       </Show>
       <Show when={isCurrentTab('Tags')}>
         <Tags />

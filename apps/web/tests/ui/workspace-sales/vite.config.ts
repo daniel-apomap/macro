@@ -10,6 +10,15 @@ const appConfig = createAppViteConfig();
 export default defineConfig(async (env) =>
   mergeConfig(await appConfig(env), {
     cacheDir: `${directory}.vite`,
+    // A running service to try the pages against, such as a local container.
+    ...(process.env.SALES_SERVICE && {
+      server: {
+        proxy: {
+          '/sales': process.env.SALES_SERVICE,
+          '/offer': process.env.SALES_SERVICE,
+        },
+      },
+    }),
     optimizeDeps: { entries: ['tests/ui/workspace-sales/index.html'] },
   })
 );

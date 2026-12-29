@@ -167,6 +167,14 @@ export const PasswordsRouteView = lazyNamed(
   () => import('@app/features/passwords/route-views'),
   'PasswordsRouteView'
 );
+export const SalesRouteView = lazyNamed(
+  () => import('@app/features/workspace-sales/route-views'),
+  'SalesRouteView'
+);
+export const StockRouteView = lazyNamed(
+  () => import('@app/features/workspace-sales/route-views'),
+  'StockRouteView'
+);
 export const NotFound = lazy(
   () => import('@core/component/AccessErrorViews/NotFound')
 );

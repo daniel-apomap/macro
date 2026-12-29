@@ -44,6 +44,7 @@ import emailThread from './en/email-thread';
 import emailViews from './en/email-views';
 import entityActions from './en/entity-actions';
 import entityIcons from './en/entity-icons';
+import forecast from './en/forecast';
 import formEditor from './en/form-editor';
 import githubConnect from './en/github-connect';
 import imap from './en/imap';
@@ -67,6 +68,8 @@ import routineSuggestions from './en/routine-suggestions';
 import routineTemplates from './en/routine-templates';
 import routinesList from './en/routines-list';
 import runtimeSharing from './en/runtime-sharing';
+import sales from './en/sales';
+import salesSetup from './en/sales-setup';
 import searchOperators from './en/search-operators';
 import searchResults from './en/search-results';
 import settingsAgentManagement from './en/settings-agent-management';
@@ -91,6 +94,7 @@ import slideRibbon from './en/slide-ribbon';
 import slidesEditor from './en/slides-editor';
 import splitMenu from './en/split-menu';
 import spreadsheetEditor from './en/spreadsheet-editor';
+import stock from './en/stock';
 import subRoutines from './en/sub-routines';
 import suggestions from './en/suggestions';
 import tabs from './en/tabs';
@@ -230,6 +234,10 @@ export default {
   workspaceHome,
   workspaceProfiles,
   workspaceSales,
+  sales,
+  salesSetup,
+  forecast,
+  stock,
   workspaceTasks,
   settingsCalendar,
   settingsCredentials,

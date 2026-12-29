@@ -5,7 +5,7 @@ import {
   type SalesPermissionChange,
   type SalesPermissions,
 } from '@app/lib/service-clients/service-sales/sales';
-import { throwOnErr } from '@core/util/result';
+import { thrownResultErrorHasCode, throwOnErr } from '@core/util/result';
 import { queryClient } from '@queries/client';
 import {
   queryOptions,
@@ -24,7 +24,8 @@ const accessOptions = () =>
     queryKey: accessKey,
     queryFn: ({ signal }) => throwOnErr(() => getSalesAccess(signal)),
     // An installation without the service answers 404, which is final.
-    retry: false,
+    retry: (failures, error) =>
+      failures < 3 && !thrownResultErrorHasCode(error, 'NOT_FOUND'),
     staleTime: 60_000,
   });
 
@@ -34,15 +35,38 @@ const peopleOptions = () =>
     queryFn: ({ signal }) => throwOnErr(() => getSalesPeople(signal)),
   });
 
+const nothing: SalesPermissions = {
+  quotes: false,
+  stock: false,
+  forecast: false,
+  discounts: false,
+  manage: false,
+};
+
 /**
- * What the signed-in person may use in the sales service. Undefined while
- * loading and wherever the service is not installed. It only decides what to
- * offer; the service checks every request itself.
+ * What the signed-in person may use in the sales service: undefined while
+ * loading, and nothing wherever the service is not installed. It only decides
+ * what to offer; the service checks every request itself.
  */
 export function useSalesPermissions(): Accessor<SalesPermissions | undefined> {
-  if (import.meta.env.MODE !== 'selfhost') return () => undefined;
+  if (import.meta.env.MODE !== 'selfhost') return () => nothing;
   const access = useQuery(accessOptions);
-  return () => (access.isSuccess ? access.data.permissions : undefined);
+  return () => {
+    if (access.isSuccess) return access.data.permissions;
+    return access.isError ? nothing : undefined;
+  };
+}
+
+/** Which of the two workspaces the navigation offers. */
+export function useSalesNavGates() {
+  const permissions = useSalesPermissions();
+  return () => {
+    const may = permissions() ?? nothing;
+    return {
+      showSales: may.quotes || may.forecast || may.manage,
+      showStock: may.stock,
+    };
+  };
 }
 
 export const useSalesPeopleQuery = () => useQuery(peopleOptions);

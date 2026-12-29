@@ -47,7 +47,8 @@ export function FieldGroup(props: FieldProps) {
   );
 }
 
-function NumberInput(props: {
+/** A number someone types, in their own notation. Null while it is empty. */
+export function NumberInput(props: {
   label: string;
   value: number | null;
   onChange: (value: number | null) => void;

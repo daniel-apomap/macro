@@ -9,6 +9,15 @@ export function formatCents(cents: number): string {
   }).format(cents / 100);
 }
 
+/** Whole euros, for amounts that are not exact to the cent. */
+export function formatEuros(cents: number): string {
+  return new Intl.NumberFormat(formatLocale(), {
+    style: 'currency',
+    currency: 'EUR',
+    maximumFractionDigits: 0,
+  }).format(cents / 100);
+}
+
 /** A calendar date (YYYY-MM-DD), read as that day wherever the browser is. */
 export function formatDay(date: string): string {
   return new Intl.DateTimeFormat(formatLocale(), {

@@ -8,6 +8,7 @@ import { SettingsSelect } from '../../settings/components/settings-select';
 import { EntryDialog } from '../components/entry-dialog';
 import {
   CheckboxRow,
+  EntryChoices,
   Field,
   FieldGroup,
   PriceInput,
@@ -42,6 +43,7 @@ const newItem = (): Item => ({
   unit: t('workspaceSales.unitDefault'),
   maxQuantity: null,
   ships: true,
+  requiredItemIds: [],
   extras: [],
   usage: null,
 });
@@ -105,6 +107,11 @@ export function ItemDialog(props: EditorProps<Item>) {
         else draft.planPrices[planId] = cents;
       })
     );
+  const [needsItems, setNeedsItems] = createSignal(
+    item.requiredItemIds.length > 0
+  );
+  const otherItems = () =>
+    props.catalog.items.filter((entry) => entry.id !== saved?.id);
   const addExtra = () =>
     setItem('extras', item.extras.length, {
       id: newEntryId('extra', item.extras),
@@ -268,6 +275,28 @@ export function ItemDialog(props: EditorProps<Item>) {
           {t('workspaceSales.extraAdd')}
         </Button>
       </FieldGroup>
+      <Show when={otherItems().length > 0}>
+        <CheckboxRow
+          label={t('workspaceSales.needsItems')}
+          checked={needsItems()}
+          onChange={(isChosen) => {
+            setNeedsItems(isChosen);
+            if (!isChosen) setItem('requiredItemIds', []);
+          }}
+        />
+      </Show>
+      <Show when={needsItems()}>
+        <FieldGroup
+          label={t('workspaceSales.requiredItems')}
+          hint={t('workspaceSales.requiredItemsHint')}
+        >
+          <EntryChoices
+            entries={otherItems()}
+            chosen={item.requiredItemIds}
+            onChange={(ids) => setItem('requiredItemIds', ids)}
+          />
+        </FieldGroup>
+      </Show>
       <Show when={saved}>
         <PriceStart
           date={startDate()}
@@ -312,7 +341,7 @@ function ExtraFields(props: {
   onRemove: () => void;
 }) {
   return (
-    <div class="grid w-full gap-2 rounded-lg bg-surface-2 p-3">
+    <div class="grid w-full gap-2 rounded-lg bg-ink/4 p-3">
       <div class="flex items-center gap-2">
         <Input
           required

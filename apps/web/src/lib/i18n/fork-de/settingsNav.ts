@@ -8,6 +8,7 @@ export default {
   tabAiModels: 'KI-Modelle',
   tabSalesAccess: 'Vertrieb und Lager',
   tabSalesCatalog: 'Katalog und Preise',
+  tabSalesSetup: 'Vertrieb einrichten',
   tabAccountManagers: 'Account-Manager',
   inviteAgents: 'Agenten einladen',
   teamActions: 'Teamaktionen',

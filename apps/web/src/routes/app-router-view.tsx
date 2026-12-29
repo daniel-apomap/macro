@@ -37,6 +37,10 @@ import { ForYouViewSkeleton } from '@app/features/suggestions/for-you-view-skele
 import { TasksViewSkeleton } from '@app/features/tasks-view/tasks-view-skeleton';
 import { TeamInviteAcceptance } from '@app/features/team-invitations/TeamInviteAcceptance';
 import {
+  SalesViewSkeleton,
+  StockViewSkeleton,
+} from '@app/features/workspace-sales/sales-view-skeletons';
+import {
   createMemoryPaneStore,
   SplitRouter,
   useSolidRouterHistory,
@@ -96,8 +100,10 @@ import {
   RecentRouteView,
   ReviewsPrDetailRouteView,
   ReviewsRouteView,
+  SalesRouteView,
   SearchRouteView,
   SettingsRouteView,
+  StockRouteView,
   TasksDetailRouteView,
   TasksRouteView,
   TasksTimeTaskRouteView,
@@ -207,9 +213,13 @@ import {
   routineCreateRoute,
   routineDetailRoute,
   routinesRoute,
+  salesQuoteRoute,
+  salesSplitRoute,
   searchRoute,
   settingsRoute,
   signupRoute,
+  stockOrderRoute,
+  stockSplitRoute,
   taskDetailRoute,
   taskSlugRoute,
   tasksProjectsRoute,
@@ -539,6 +549,20 @@ export function appRouteElements(): JSX.Element {
             component={ReviewsPrDetailRouteView}
             loading={RouteDetailSkeleton}
           />
+        </Route>
+        <Route
+          definition={salesSplitRoute}
+          component={SalesRouteView}
+          loading={SalesViewSkeleton}
+        >
+          <Route definition={salesQuoteRoute} />
+        </Route>
+        <Route
+          definition={stockSplitRoute}
+          component={StockRouteView}
+          loading={StockViewSkeleton}
+        >
+          <Route definition={stockOrderRoute} />
         </Route>
         <Route
           definition={bookingLinksRoute}

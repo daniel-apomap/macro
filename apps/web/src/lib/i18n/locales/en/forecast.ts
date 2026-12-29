@@ -1,0 +1,42 @@
+export default {
+  title: 'Forecast',
+  expected: 'Expected revenue, next 12 months, net',
+  comparedToLastYear: 'compared with the last 12 months',
+  safe: 'under contract or signed',
+  best: 'if everything works out',
+  chart: 'Chart',
+  table: 'Table',
+  chartLabel: 'Expected revenue a month by certainty',
+  month: 'Month',
+  total: 'Total',
+  running: 'Running contracts',
+  won: 'Newly won',
+  open: 'Open quotes, weighted',
+  whatIf: 'What if?',
+  whatIfDetail:
+    '“Likely” uses how often quotes of this age were accepted. Change what you know better. This is only for you and is not saved.',
+  chance: {
+    one: '{{count}} day old, {{percent}}% are accepted',
+    other: '{{count}} days old, {{percent}}% are accepted',
+  },
+  assumeLost: 'Lost',
+  assumeLikely: 'Likely',
+  assumeCertain: 'Certain',
+  reset: 'Reset',
+  empty: 'No revenue data yet',
+  emptyDetail:
+    'The forecast calculates with running contracts from Stripe or Mollie and with the open quotes in Macro.',
+  connect: 'Connect a payment service',
+  showSample: 'Show sample data',
+  hideSample: 'Hide',
+  sampleNote: 'Sample data, not real numbers',
+  sampleCustomer: 'Sample customer {{number}}',
+  loadFailed: 'Could not load the forecast',
+  howItWorks:
+    'Yearly payments are spread over their months. A contract runs until it is cancelled. One-off amounts count in the month after the signature.',
+  notConnected:
+    'No payment service is connected, so running contracts are missing here.',
+  readFrom: 'Contracts from {{name}}, read {{time}}',
+  refresh: 'Read again',
+  refreshed: 'Contracts read',
+};
