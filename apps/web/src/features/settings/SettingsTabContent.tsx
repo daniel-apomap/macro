@@ -40,6 +40,14 @@ const WorkspaceAiModels = lazyNamed(
   () => import('../workspace-ai-models/workspace-ai-models'),
   'WorkspaceAiModels'
 );
+const SalesAccess = lazyNamed(
+  () => import('../workspace-sales/views/sales-access'),
+  'SalesAccess'
+);
+const SalesCatalog = lazyNamed(
+  () => import('../workspace-sales/views/sales-catalog'),
+  'SalesCatalog'
+);
 
 /**
  * Shared forms for desktop panels and mobile sheet detail pages. `phone` is
@@ -104,6 +112,12 @@ export function SettingsTabContent(props: {
       </Show>
       <Show when={isCurrentTab('AI Models')}>
         <WorkspaceAiModels />
+      </Show>
+      <Show when={isCurrentTab('Sales Access')}>
+        <SalesAccess />
+      </Show>
+      <Show when={isCurrentTab('Sales Catalog')}>
+        <SalesCatalog />
       </Show>
       <Show when={isCurrentTab('Tags')}>
         <Tags />

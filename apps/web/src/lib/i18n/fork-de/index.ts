@@ -110,6 +110,7 @@ import workspaceDrive from './workspaceDrive';
 import workspaceEditors from './workspaceEditors';
 import workspaceHome from './workspaceHome';
 import workspaceProfiles from './workspaceProfiles';
+import workspaceSales from './workspaceSales';
 import workspaceTasks from './workspaceTasks';
 
 /** Only entries not yet present in the upstream German dictionary belong here. */
@@ -225,6 +226,7 @@ export const germanSupplement: PartialDictionary = {
   workspaceEditors,
   workspaceHome,
   workspaceProfiles,
+  workspaceSales,
   workspaceTasks,
 };
 

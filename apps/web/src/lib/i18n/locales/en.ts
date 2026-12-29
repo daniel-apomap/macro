@@ -112,6 +112,7 @@ import workspaceDrive from './en/workspace-drive';
 import workspaceEditors from './en/workspace-editors';
 import workspaceHome from './en/workspace-home';
 import workspaceProfiles from './en/workspace-profiles';
+import workspaceSales from './en/workspace-sales';
 import workspaceTasks from './en/workspace-tasks';
 
 /**
@@ -228,6 +229,7 @@ export default {
   workspaceEditors,
   workspaceHome,
   workspaceProfiles,
+  workspaceSales,
   workspaceTasks,
   settingsCalendar,
   settingsCredentials,

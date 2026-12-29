@@ -6,6 +6,8 @@ export default {
   teamUnavailable: 'Dieses Team ist für Ihr Konto nicht mehr verfügbar.',
   tabFeatures: 'Funktionen',
   tabAiModels: 'KI-Modelle',
+  tabSalesAccess: 'Vertrieb und Lager',
+  tabSalesCatalog: 'Katalog und Preise',
   tabAccountManagers: 'Account-Manager',
   inviteAgents: 'Agenten einladen',
   teamActions: 'Teamaktionen',

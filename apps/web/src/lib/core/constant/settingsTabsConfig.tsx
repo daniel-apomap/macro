@@ -1,3 +1,4 @@
+import { useSalesPermissions } from '@app/features/workspace-sales/queries/access';
 import { WORKSPACE_SETTINGS_TAB_ITEMS } from '@app/features/workspace-settings/settings-tabs';
 import { useWorkspaceSettingsAvailable } from '@app/features/workspace-settings/use-workspace-settings-available';
 import { t } from '@app/lib/i18n';
@@ -381,6 +382,8 @@ const SETTINGS_TAB_SLUGS: Record<SettingsTab, string> = {
   'Team Members': 'team-members',
   Features: 'features',
   'AI Models': 'ai-models',
+  'Sales Access': 'sales-access',
+  'Sales Catalog': 'sales-catalogue',
   Calendar: 'calendar',
   Calls: 'calls',
   Tasks: 'tasks',
@@ -452,6 +455,7 @@ export const settingsSlugToTab = (
 export const useSettingsTabAvailable = () => {
   const hasAdminPanel = useHasPermission(PERMISSION_IDS.WRITE_ADMIN_PANEL);
   const workspaceSettings = useWorkspaceSettingsAvailable();
+  const salesPermissions = useSalesPermissions();
 
   return (tab: SettingsTab): boolean => {
     if (isHiddenInSelfhost(tab)) return false;
@@ -511,6 +515,9 @@ export const useSettingsTabAvailable = () => {
       case 'Features':
       case 'AI Models':
         return workspaceSettings();
+      case 'Sales Access':
+      case 'Sales Catalog':
+        return salesPermissions()?.manage ?? false;
       default:
         return false;
     }

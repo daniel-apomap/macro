@@ -243,3 +243,37 @@ the agent reads, drafts and sends mail from the employee's own inbox, reads
 and changes their calendar, checks team availability, and creates booking
 pages, in chat and in code mode. It acts only as the employee who prompted
 it: it cannot see another employee's inbox or private calendar.
+
+## Sales access and catalogue
+
+Only an installation with the
+[sales component](../../infra/k8s/self-host/sales/README.md) has these pages,
+and only people with **Manage access** see them. A team role grants nothing
+here, so an admin without the permission sees neither page.
+
+**Settings → Team → Sales access** (`/app/settings/sales-access`) has five
+switches for each person: Quotes, Stock, Forecast, Special discounts and
+Manage access. A switch saves at once. **Quotes** needs CRM access first, and
+the last person with **Manage access** keeps it. A line under the name says why
+a switch is blocked or has no effect. **Latest changes** lists who changed what.
+
+**Settings → Team → Sales catalogue** (`/app/settings/sales-catalogue`) holds
+what a quote can offer, in three tabs: **Plans**, **Items** (with the shipping
+charge) and **Offers and discounts** (promotions, group discounts, bundles).
+The search looks in all three.
+
+- Press a price to change it in the list. Enter or leaving the field saves,
+  Escape keeps the old price.
+- Press a row to edit the rest. The first-year example at the top follows
+  every edit, next to the saved or usual price.
+- **New price applies** in a plan or item can start a price on a later day. It
+  then waits under **Planned prices**, where it can be discarded.
+- The switch decides whether new quotes offer the entry. An entry others refer
+  to cannot be deleted; **Delete** names them.
+- The notice after a change has **Undo**. If someone else saved in the
+  meantime, a change is refused and the page shows their version; an open
+  dialog keeps what was typed.
+
+Every change stores a new catalogue revision through `PUT /sales/catalog`, so
+nothing is overwritten. The page and `services/workspace-sales` calculate with
+the same code (`services/workspace-sales/shared`).

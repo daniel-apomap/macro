@@ -614,7 +614,10 @@ Left nav (feature and platform gates still apply):
   self-hosted build adds **Features** (`/app/settings/features`) and **AI
   models** (`/app/settings/ai-models`) for the team's owners and admins; see
   [workspace feature flags](self-hosted.md#workspace-feature-flags) and
-  [AI models](self-hosted.md#ai-models).
+  [AI models](self-hosted.md#ai-models). People who manage sales access also
+  see **Sales access** (`/app/settings/sales-access`) and **Sales catalogue**
+  (`/app/settings/sales-catalogue`), whatever their team role; see
+  [sales access and catalogue](self-hosted.md#sales-access-and-catalogue).
 - **Blocks**: Email, Calendar, Agents, CRM. On touch devices, where the Agents
   sidebar can be collapsed, **Routines** (`/app/settings/routines`) follows Agents.
 - **Workspace**: Tags, Integrations (email, accounts, team Slack export, AI apps and agent tools).
