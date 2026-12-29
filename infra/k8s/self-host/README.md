@@ -53,6 +53,7 @@ overlay pins private registry digests and replica counts.
 | `workspace-static-files-config` | static files | See [`static-files`](static-files/README.md). |
 | `workspace-email-config`, `workspace-email-secrets` | employee Mail | See [`mail`](mail/README.md). |
 | `workspace-calendar-config`, `workspace-calendar-secrets` | employee Calendar | See [`calendar`](calendar/README.md). |
+| `workspace-sales-config` | quotes, stock and prices | See [`sales`](sales/README.md). |
 | `workspace-call-recording`, `workspace-call-transcription` | optional call processing | See [`meetings`](meetings/README.md#optional-processing). |
 
 Services use one internal service key, as upstream: set
