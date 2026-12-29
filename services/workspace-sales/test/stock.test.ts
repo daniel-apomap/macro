@@ -451,8 +451,17 @@ test('stock needs its own permission, and items without a product stay visible',
 });
 
 test('the forecast follows quotes until their contract is billed', async (t) => {
-  const { manager, seller, create, send, browser, sell, billing, clock } =
-    await warehouse(t);
+  const {
+    manager,
+    seller,
+    create,
+    send,
+    browser,
+    agent,
+    sell,
+    billing,
+    clock,
+  } = await warehouse(t);
   clock.today = new Date().toISOString().slice(0, 10);
   const catalogOf = await browser(manager, 'GET', '/sales/catalog');
   assert.equal(catalogOf.status, 200);
@@ -515,6 +524,17 @@ test('the forecast follows quotes until their contract is billed', async (t) => 
   const after = await read();
   assert.equal(after.provider, 'stripe');
   assert.deepEqual([after.billing.contracts.length, after.won.length], [1, 0]);
+
+  // An agent gets the result, without the customers behind it.
+  const months = await agent(manager, 'GET', '/sales/forecast/months');
+  assert.equal(months.status, 200);
+  assert.equal(months.body.months.length, 12);
+  assert.ok(months.body.expected > months.body.safe);
+  assert.doesNotMatch(JSON.stringify(months.body), /customer\.test/i);
+  assert.equal(
+    (await agent(manager, 'GET', '/sales/forecast')).body.code,
+    'needs_person'
+  );
   await browser(manager, 'DELETE', '/sales/connections/stripe');
   await browser(manager, 'POST', '/sales/forecast/refresh', {});
   assert.equal((await read()).billing, null);

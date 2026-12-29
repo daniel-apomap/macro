@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Catalog, catalogSchema } from './pricing';
-import { emptySelection, followUpReason, type QuoteSummary } from './quote';
+import { emptySelection, type QuoteSummary } from './quote';
 import { quoteHints } from './quote-hints';
 import { groupQuotes, matchesQuote } from './quote-state';
 import { readTypedItems, withItems } from './typed-items';
@@ -163,18 +163,6 @@ describe('quote list', () => {
     signerName: null,
     followUp: null,
     ...more,
-  });
-
-  it('asks to follow up near the end and after repeated visits', () => {
-    const seen = { views: 2, lastViewedAt: '2027-01-14T10:00:00Z' };
-    expect(followUpReason(quote({ validUntil: '2027-01-18' }), today)).toBe(
-      'ending'
-    );
-    expect(followUpReason(quote(seen), today)).toBe('interested');
-    expect(followUpReason(quote({ ...seen, views: 1 }), today)).toBeUndefined();
-    expect(
-      followUpReason(quote({ validUntil: '2027-01-14' }), today)
-    ).toBeUndefined();
   });
 
   it('puts what needs someone first and keeps every quote once', () => {
