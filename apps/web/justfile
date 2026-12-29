@@ -253,11 +253,16 @@ test-signup-browser *ARGS:
 # LD_LIBRARY_PATH caveat as the sign-up browser tests above.
 test-i18n-browser *ARGS:
     env -u LD_LIBRARY_PATH bunx playwright test --config tests/ui/i18n/playwright.config.ts {{ARGS}}
-    {{ if ARGS == "" { "just test-i18n-pilot-browser" } else { ":" } }}
+    {{ if ARGS == "" { "just test-i18n-pilot-browser && just test-sales-browser" } else { ":" } }}
 
 # Language precedence and draft preservation in real Settings and Drive views.
 test-i18n-pilot-browser *ARGS:
     env -u LD_LIBRARY_PATH bunx playwright test --config tests/ui/i18n/pilot.playwright.config.ts {{ARGS}}
+
+# Sales access and the catalogue in Settings, against an in-memory service that
+# applies the real catalogue rules.
+test-sales-browser *ARGS:
+    env -u LD_LIBRARY_PATH bunx playwright test --config tests/ui/workspace-sales/playwright.config.ts {{ARGS}}
 
 # Database grid layout under remote presence, in Chromium. Same
 # LD_LIBRARY_PATH caveat as the sign-up browser tests above.
