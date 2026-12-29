@@ -1,0 +1,20 @@
+# The sales service queues mails with the email API as the acting person.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-sales-email-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-sales}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-email}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-email-sales-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-email}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-sales}}}]
+      ports: [{protocol: TCP, port: 8080}]

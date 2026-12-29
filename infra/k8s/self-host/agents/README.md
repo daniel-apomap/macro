@@ -149,6 +149,9 @@ draft, not a sent message. What reaches what, always as the acting employee:
 - Calendar writes and booking administration call the calendar service with
   `INTERNAL_API_KEY` and the acting user (`x-internal-macro-user-id`); the
   service checks the calendar against that user's links.
+- With [`sales/`](sales/kustomization.yaml) and the
+  [`sales`](../sales/README.md) component, code mode's `macro.sales` reads
+  quotes, prices and stock and drafts quotes; no grants are needed.
 - Code mode's `email` and `calendar` SDK hosts are the two services, with the
   per-run Macro API token the harness signs (the services already hold its
   public key).

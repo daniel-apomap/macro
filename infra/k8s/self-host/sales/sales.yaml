@@ -34,14 +34,23 @@ spec:
               valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
             - name: MACRO_API_TOKEN_PUBLIC_KEY
               valueFrom: {secretKeyRef: {name: workspace-storage-secrets, key: MACRO_API_TOKEN_PUBLIC_KEY}}
-            # Decides on which day a scheduled price starts.
+            # Seals the DHL and payment credentials and signs customers' links:
+            # 32 random bytes in base64. Changing it ends every open link and
+            # the stored credentials have to be entered again.
+            - name: SALES_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: workspace-sales-config, key: SALES_SECRET_KEY}}
+            # Deals and channel messages, as the quote's owner.
+            - {name: WORKSPACE_STORAGE_URL, value: "http://workspace-storage:8080/dss"}
+            - name: INTERNAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
+            # Decides on which day a scheduled price starts and a quote ends.
             - {name: WORKSPACE_TIME_ZONE, value: Europe/Berlin}
             - {name: NODE_EXTRA_CA_CERTS, value: /trust/ca.crt}
           ports: [{name: http, containerPort: 8080}]
           readinessProbe: {httpGet: {path: /health, port: http}}
           resources:
             requests: {cpu: 20m, memory: 96Mi}
-            limits: {cpu: 500m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 384Mi}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ["ALL"]}}
           volumeMounts: [{name: ca, mountPath: /trust, readOnly: true}]
       volumes: [{name: ca, configMap: {name: workspace-ca}}]

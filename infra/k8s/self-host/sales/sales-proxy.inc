@@ -7,7 +7,8 @@ error_log /dev/null;
 proxy_http_version 1.1;
 proxy_intercept_errors off;
 proxy_cache off;
-proxy_read_timeout 15s;
+# A label or the payment service is read while the person waits.
+proxy_read_timeout 90s;
 proxy_pass_request_headers off;
 proxy_set_header Accept $http_accept;
 proxy_set_header Content-Type $http_content_type;

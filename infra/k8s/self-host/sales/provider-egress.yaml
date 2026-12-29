@@ -1,0 +1,25 @@
+# The services an administrator can connect under Settings: DHL for labels,
+# Stripe or Mollie for the forecast. Nothing is called before credentials are
+# entered. The providers' addresses change, so this follows the DNS answer
+# (Cilium toFQDNs), as the other provider policies do.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: workspace-sales-provider-egress}
+spec:
+  endpointSelector: {matchLabels: {app: workspace-sales}}
+  egress:
+    # Observe DNS responses for toFQDNs. Match the cluster's actual DNS labels
+    # if it uses a different CoreDNS setup.
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system}
+          matchExpressions:
+            - {key: "k8s:k8s-app", operator: In, values: [kube-dns, coredns]}
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+          rules: {dns: [{matchPattern: "*"}]}
+    - toFQDNs:
+        - {matchName: api-eu.dhl.com}
+        - {matchName: api-sandbox.dhl.com}
+        - {matchName: api.stripe.com}
+        - {matchName: api.mollie.com}
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]

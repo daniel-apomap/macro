@@ -1,5 +1,6 @@
-# Only the gateway reaches the service. The installation adds database egress
-# (see README.md).
+# Only the gateway reaches the service. It writes deals and channel messages
+# through DSS. The installation adds database egress (see README.md); the parcel
+# and payment services are in provider-egress.yaml.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: workspace-sales}
@@ -10,6 +11,8 @@ spec:
     - from: [{podSelector: {matchLabels: {app: workspace-gateway}}}]
       ports: [{protocol: TCP, port: 8080}]
   egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-storage}}}]
+      ports: [{protocol: TCP, port: 8080}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchExpressions: [{key: k8s-app, operator: In, values: [kube-dns, coredns]}]}
@@ -23,4 +26,14 @@ spec:
   policyTypes: [Egress]
   egress:
     - to: [{podSelector: {matchLabels: {app: workspace-sales}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-storage-sales-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-storage}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-sales}}}]
       ports: [{protocol: TCP, port: 8080}]

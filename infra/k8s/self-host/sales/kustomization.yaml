@@ -1,4 +1,5 @@
-# Opt-in quotes, stock and prices: services/workspace-sales behind /sales.
+# Opt-in quotes, stock and prices: services/workspace-sales behind /sales, and
+# the page customers sign on behind /offer.
 # List it after storage-api and storage-api/browser-graphql (session
 # verifiers) in the same overlay. See README.md for the login and first steps.
 apiVersion: kustomize.config.k8s.io/v1alpha1
@@ -6,10 +7,11 @@ kind: Component
 resources:
   - sales.yaml
   - network.yaml
+  - provider-egress.yaml
 configMapGenerator:
   - name: workspace-gateway-nginx
     behavior: merge
     files: [sales-http.conf]
   - name: workspace-meeting-routes
     behavior: merge
-    files: [sales.conf, sales-proxy.inc]
+    files: [sales.conf, sales-offer.inc, sales-proxy.inc]
