@@ -12,16 +12,18 @@ import type {
   Selection,
 } from './catalog.ts';
 
-export type LineKind =
-  | 'plan'
-  | 'usage'
-  | 'item'
-  | 'extra'
-  | 'bundle'
-  | 'promotion'
-  | 'shipping'
-  | 'recurring_discount'
-  | 'once_discount';
+export const lineKinds = [
+  'plan',
+  'usage',
+  'item',
+  'extra',
+  'bundle',
+  'promotion',
+  'shipping',
+  'recurring_discount',
+  'once_discount',
+] as const;
+export type LineKind = (typeof lineKinds)[number];
 
 export type PriceLine = {
   key: string;

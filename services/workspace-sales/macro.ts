@@ -1,6 +1,7 @@
 // Calls to Macro's own services on behalf of a teammate. They run with that
 // person's rights: the storage service checks its own access rules.
 import { z } from 'zod';
+import { type Pipeline, pipelineSchema } from './shared/api.ts';
 
 export type FieldValue = { field: string; value: string };
 
@@ -75,6 +76,16 @@ export function createMacroClient(settings: {
 
   return {
     canSendMail: settings.emailUrl !== null,
+
+    /** The pipelines the person can see, with their fields by name. */
+    listPipelines: (userId: string): Promise<Pipeline[]> =>
+      storage(
+        userId,
+        'GET',
+        '/crm/pipelines/details',
+        undefined,
+        z.array(pipelineSchema)
+      ),
 
     /** The company's entries in one pipeline the person can see. */
     async companyDeals(

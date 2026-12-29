@@ -18,23 +18,28 @@ import type { Identity } from './identity.ts';
 import { quoteRoutes } from './quotes/routes.ts';
 import { createRouter, parseBody, type Route } from './router.ts';
 import { settingsRoutes } from './settings-routes.ts';
-import { selectionSchema } from './shared/catalog.ts';
+import {
+  type Access,
+  type ForecastMonths,
+  priceRequestSchema,
+} from './shared/api.ts';
+import { forecast } from './shared/forecast.ts';
 import { catalogOn, priceSelection } from './shared/pricing.ts';
 import { stockRoutes } from './stock/routes.ts';
-
-const priceRequestSchema = z.strictObject({ selection: selectionSchema });
 
 const baseRoutes: Route[] = [
   {
     method: 'GET',
     path: '/sales/access',
     by: 'person or agent',
-    run: async ({ member }) => ({ permissions: member.permissions }),
+    run: async ({ member }): Promise<Access> => ({
+      permissions: member.permissions,
+    }),
   },
   {
     method: 'GET',
     path: '/sales/people',
-    by: 'person or agent',
+    by: 'person',
     run: async ({ app, member }) => {
       requirePermission(member, 'manage');
       return listAccess(app.pool, member.teamId);
@@ -78,6 +83,7 @@ const baseRoutes: Route[] = [
     method: 'POST',
     path: '/sales/price',
     by: 'person or agent',
+    isRead: true,
     run: async ({ app, member, body }) => {
       requirePermission(member, 'quotes');
       const { selection } = parseBody(priceRequestSchema, body);
@@ -98,10 +104,22 @@ const forecastRoutes: Route[] = [
   {
     method: 'GET',
     path: '/sales/forecast',
-    by: 'person or agent',
+    by: 'person',
     run: async ({ app, member }) => {
       requirePermission(member, 'forecast');
       return readForecast(app, member.teamId);
+    },
+  },
+  {
+    // The result alone: agents need no customer's address or contract.
+    method: 'GET',
+    path: '/sales/forecast/months',
+    by: 'person or agent',
+    run: async ({ app, member }): Promise<ForecastMonths> => {
+      requirePermission(member, 'forecast');
+      const input = await readForecast(app, member.teamId);
+      const { provider, fetchedAt } = input;
+      return { ...forecast(input, {}), provider, fetchedAt };
     },
   },
   {
@@ -117,13 +135,14 @@ const forecastRoutes: Route[] = [
   },
 ];
 
-const findRoute = createRouter([
+export const routes: Route[] = [
   ...baseRoutes,
   ...settingsRoutes,
   ...quoteRoutes,
   ...stockRoutes,
   ...forecastRoutes,
-]);
+];
+const findRoute = createRouter(routes);
 
 function reply(status: number, body: unknown): Response {
   return Response.json(body, {
@@ -148,8 +167,10 @@ export function createHandler(
           'needs_person',
           'Only a person in the app can do this'
         );
-      // The gateway checks this as well. Agents have no browser to misuse.
       const isChange = route.method !== 'GET';
+      if (isChange && !route.isRead && identity.isReadOnly)
+        throw new RequestError(403, 'read_only', 'This run may only read');
+      // The gateway checks this as well. Agents have no browser to misuse.
       if (
         isChange &&
         identity.via === 'browser' &&

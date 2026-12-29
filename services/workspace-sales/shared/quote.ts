@@ -77,3 +77,13 @@ export function hasSpecialDiscount(selection: Selection): boolean {
   const { recurringDiscount, onceDiscount } = selection;
   return recurringDiscount !== null || onceDiscount !== null;
 }
+
+export const createQuoteSchema = z.strictObject({
+  companyId: z.uuid(),
+  draft: quoteDraftSchema.partial({ validUntil: true }),
+});
+export const saveQuoteSchema = z.strictObject({
+  /** The version this edit started from. */
+  version: z.int().min(1),
+  draft: quoteDraftSchema,
+});

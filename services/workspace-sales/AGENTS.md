@@ -1,6 +1,6 @@
 # Workspace sales
 
-Quotes, stock and prices of a self-hosted workspace. TypeScript that Node runs
+Quotes, prices, stock, shipping and the forecast of a self-hosted workspace. TypeScript that Node runs
 directly: erasable syntax only, `.ts` in import paths, no build step.
 
 - `shared/` is imported by the web app too, so a total on screen and the one
@@ -14,9 +14,25 @@ directly: erasable syntax only, `.ts` in import paths, no build step.
   here for every route; hiding a page in the web app protects nothing.
 - Catalogue revisions and the access log are only added to; `grants.sql`
   enforces it. A quote names its revision, which is how it keeps its prices.
-- Changes need a browser session. An API token, such as an agent's, may only
-  read and calculate, with the permissions of the person it acts for.
-- Never log a request, credential or connection string.
+- A route says who may call it (`router.ts`). An API token, such as an agent's,
+  reads, calculates and drafts with the permissions of the person it acts for;
+  what others notice or what cannot be undone needs a person in the browser. A
+  token with a signed scope only reads, and no agent gets a customer's link.
+- What agents may call is described in `openapi.ts`, from which the SDK's
+  `macro.sales` is generated. After changing such a route or its answer, run
+  `npm run openapi`, then `bun run sync-specs && bun run generate` in
+  `packages/sdk`; `test/openapi.test.ts` fails until you do.
+- `offer/` answers people without an account. The link is the only credential,
+  is not stored, and names one quote. Add nothing there that shows another
+  quote, the catalogue or a person's address.
+- Everything a quote or order changes elsewhere in Macro is a task
+  (`tasks.ts`), retried until it arrives. Keep one effect per task, so a
+  retry never repeats another.
+- DHL and the payment services sit behind `shipping/` and `billing/provider.ts`.
+  Keep their words and fields there. Payment services are only read.
+- Text for customers (documents, the offer page, mails) lives in this service
+  in both languages; text for the team is the web app's.
+- Never log a request, credential, customer link or connection string.
 
 ## Checks
 
@@ -24,7 +40,8 @@ Run in this directory with Node 24.22.3 or later, after `npm ci`:
 
 - `npm run check`
 - `npm test`, with `TEST_DATABASE_URL` set to a disposable PostgreSQL whose
-  user may create databases and roles. Needs `psql`.
+  user may create databases and roles. Needs `psql`. DSS, the email service,
+  DHL and the payment services are stand-ins in `test/workspace.ts`.
 
 ## Related
 

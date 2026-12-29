@@ -216,12 +216,15 @@ export async function workspace(t: TestContext) {
     person: Person,
     method: string,
     path: string,
-    body?: unknown
+    body?: unknown,
+    limits?: Parameters<typeof apiToken>[2]
   ) =>
     send(
       method,
       path,
-      { authorization: `Bearer ${await apiToken(person)}` },
+      {
+        authorization: `Bearer ${await apiToken(person, undefined, limits)}`,
+      },
       body
     );
 
@@ -314,8 +317,13 @@ export const sessionToken = (
     .setIssuedAt()
     .setExpirationTime('5m')
     .sign(new TextEncoder().encode(secret));
-export const apiToken = (person: Person, issuer = tokenIssuer) =>
-  new SignJWT(claims(person))
+export const apiToken = (
+  person: Person,
+  issuer = tokenIssuer,
+  /** What the harness adds for a run that may do less than the person. */
+  limits: { agent_scope?: string; artifact_id?: string } = {}
+) =>
+  new SignJWT({ ...claims(person), ...limits })
     .setProtectedHeader({ alg: 'RS256', kid: 'macro' })
     .setIssuer(issuer)
     .setExpirationTime('5m')

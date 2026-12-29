@@ -499,7 +499,7 @@ export async function shipOrder(
   id: string,
   request: ShipOrder
 ): Promise<OrderDetails> {
-  const { teamId, userId } = member;
+  const { teamId } = member;
   const order = await transaction(app.pool, async (client) => {
     const current = await orderIn(client, teamId, id, 'new', 'packing');
     await checkShipment(client, current, request);

@@ -8,6 +8,8 @@ export type Identity = {
   subject: string;
   /** A browser session, or an API token such as an agent's. */
   via: 'browser' | 'token';
+  /** The token was issued for reading, such as to a routine's dry run. */
+  isReadOnly: boolean;
 };
 
 export type IdentitySettings = {
@@ -26,7 +28,11 @@ function identityFrom(payload: JWTPayload, via: Identity['via']): Identity {
   const { macro_user_id: userId, fusion_user_id: subject } = payload;
   if (typeof userId !== 'string' || typeof subject !== 'string')
     throw signedOut();
-  return { userId, subject, via };
+  // The harness signs a scope into tokens for runs that may do less than the
+  // person: background suggestions, dry runs and artifact pages.
+  const isReadOnly =
+    payload.agent_scope !== undefined || payload.artifact_id !== undefined;
+  return { userId, subject, via, isReadOnly };
 }
 
 /**

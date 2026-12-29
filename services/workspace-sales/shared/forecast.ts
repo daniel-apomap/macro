@@ -1,6 +1,7 @@
 // The revenue forecast. The browser calculates it, so an assumption someone
 // changes shows at once. Amounts are net cents.
 import { z } from 'zod';
+import { daysBetween } from './follow-up.ts';
 
 const cents = z.number();
 const day = z.iso.date();
@@ -52,23 +53,27 @@ export type ForecastInput = z.infer<typeof forecastInputSchema>;
 /** What someone knows better than the average. */
 export type Assumption = 'likely' | 'certain' | 'lost';
 
-export type ForecastMonth = {
+const forecastMonthSchema = z.object({
   /** YYYY-MM */
-  month: string;
-  running: number;
-  won: number;
-  open: number;
-};
-export type Forecast = {
-  months: ForecastMonth[];
+  month: z.string(),
+  running: cents,
+  won: cents,
+  /** Weighted by how likely each quote is signed. */
+  open: cents,
+});
+export type ForecastMonth = z.infer<typeof forecastMonthSchema>;
+
+export const forecastSchema = z.object({
+  months: z.array(forecastMonthSchema),
   /** Under contract or signed. */
-  safe: number;
-  expected: number;
+  safe: cents,
+  expected: cents,
   /** When every open quote is signed. */
-  best: number;
+  best: cents,
   /** Paid over the last twelve full months; null without a payment service. */
-  lastYear: number | null;
-};
+  lastYear: cents.nullable(),
+});
+export type Forecast = z.infer<typeof forecastSchema>;
 
 const monthCount = 12;
 
@@ -79,9 +84,6 @@ export function monthAfter(date: string, offset: number): string {
     .toISOString()
     .slice(0, 7);
 }
-
-const daysBetween = (from: string, to: string) =>
-  Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 /** Enough decisions to say something about the next one. */
 const enoughDecisions = 10;

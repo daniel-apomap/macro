@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node main.ts serve",
     "check": "tsc --noEmit",
+    "openapi": "node openapi.ts > ../../apps/web/src/lib/service-clients/service-sales/openapi.json",
     "test": "node --test"
   },
   "dependencies": {

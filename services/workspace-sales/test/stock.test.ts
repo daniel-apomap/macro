@@ -315,7 +315,8 @@ test('a DHL label is ordered once, and taken back when booking fails', async (t)
     client_secret: 'secret',
   });
   assert.equal(request?.url.pathname, '/parcel/de/shipping/v2/orders');
-  const { shipments } = request?.body as {
+  assert.ok(request);
+  const { shipments } = request.body as {
     shipments: Record<string, unknown>[];
   };
   assert.deepEqual(shipments[0], {

@@ -3,6 +3,7 @@ import { type Permission, requirePermission } from '../access.ts';
 import type { App } from '../app.ts';
 import { listQuotes } from '../quotes/store.ts';
 import { parseBody, pdfResponse, type Route } from '../router.ts';
+import type { CompanySales } from '../shared/api.ts';
 import {
   countSchema,
   deviceChangeSchema,
@@ -61,12 +62,11 @@ export const stockRoutes: Route[] = [
     run: allowed(({ app, member }) => stockOf(app, member.teamId), 'stock'),
   },
   {
-    // What the company page shows. Each part needs its own permission.
     method: 'GET',
     path: '/sales/companies/:id',
     by: 'person or agent',
     run: allowed(
-      async ({ app, member, id }) => {
+      async ({ app, member, id }): Promise<CompanySales> => {
         const { quotes, stock } = member.permissions;
         return {
           today: app.today(),

@@ -342,6 +342,44 @@ test('discounts need their permission, and an agent only drafts', async (t) => {
   assert.equal(stale.body.code, 'quote_changed');
 });
 
+test('an agent never gets the link to sign, and a limited run only reads', async (t) => {
+  const { seller, companyId, create, act, agent } = await salesTeam(t);
+  const quote = await create(seller, draft);
+  const { body: sent } = await act(seller, quote, 'send', {
+    version: quote.version,
+    via: 'link',
+  });
+  assert.match(sent.link, /\/offer\//);
+  const path = `/sales/quotes/${quote.id}`;
+  const seen = await agent(seller, 'GET', path);
+  assert.equal(seen.status, 200);
+  assert.equal(seen.body.link, null);
+  const token = sent.link.split('/').at(-1);
+  assert.ok(!JSON.stringify(seen.body).includes(token));
+
+  for (const limits of [{ agent_scope: 'dry_run' }, { artifact_id: 'page' }]) {
+    const read = await agent(seller, 'GET', '/sales/quotes', undefined, limits);
+    assert.equal(read.status, 200);
+    const { selection } = draft;
+    const priced = await agent(
+      seller,
+      'POST',
+      '/sales/price',
+      { selection },
+      limits
+    );
+    assert.equal(priced.status, 200, JSON.stringify(priced.body));
+    const drafted = await agent(
+      seller,
+      'POST',
+      '/sales/quotes',
+      { companyId, draft },
+      limits
+    );
+    assert.equal(drafted.body.code, 'read_only');
+  }
+});
+
 test('a wrong link opens nothing, and nothing is stored that could rebuild one', async (t) => {
   const { seller, manager, create, send, visit, browser, owner } =
     await salesTeam(t);

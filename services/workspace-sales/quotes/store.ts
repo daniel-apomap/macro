@@ -15,13 +15,15 @@ import type {
 } from '../shared/api.ts';
 import type { Catalog } from '../shared/catalog.ts';
 import { quoteDocument } from '../shared/document.ts';
+import { followUpReason } from '../shared/follow-up.ts';
 import { catalogOn, type Price, priceSelection } from '../shared/pricing.ts';
 import {
+  type createQuoteSchema,
   hasSpecialDiscount,
   type QuoteDraft,
   type QuoteStatus,
-  quoteDraftSchema,
   type Recipient,
+  type saveQuoteSchema,
   selectionNames,
 } from '../shared/quote.ts';
 import type { Settings } from '../shared/settings.ts';
@@ -75,15 +77,6 @@ const quoteTables = `workspace_sales.quotes quote
 /** Newest first; old decided quotes stay reachable through their company. */
 const listedQuotes = 1000;
 
-export const createQuoteSchema = z.strictObject({
-  companyId: z.uuid(),
-  draft: quoteDraftSchema.partial({ validUntil: true }),
-});
-export const saveQuoteSchema = z.strictObject({
-  /** The version this edit started from. */
-  version: z.int().min(1),
-  draft: quoteDraftSchema,
-});
 export const sendQuoteSchema = z.strictObject({
   version: z.int().min(1),
   via: z.enum(['mail', 'link', 'sign']),
@@ -150,8 +143,13 @@ export async function catalogOf(
   return catalogOn(catalog, quote.pricedOn);
 }
 
-function summaryOf(quote: QuoteRow, catalog: Catalog): QuoteSummary {
+function summaryOf(
+  quote: QuoteRow,
+  catalog: Catalog,
+  today: string
+): QuoteSummary {
   const price = quote.price ?? priceSelection(quote.selection, catalog);
+  const lastViewedAt = quote.lastViewedAt?.toISOString() ?? null;
   return {
     id: quote.id,
     number: quote.number,
@@ -166,8 +164,9 @@ function summaryOf(quote: QuoteRow, catalog: Catalog): QuoteSummary {
     sentAt: quote.sentAt?.toISOString() ?? null,
     decidedAt: quote.decidedAt?.toISOString() ?? null,
     views: quote.views,
-    lastViewedAt: quote.lastViewedAt?.toISOString() ?? null,
+    lastViewedAt,
     signerName: quote.signerName,
+    followUp: followUpReason({ ...quote, lastViewedAt }, today) ?? null,
   };
 }
 
@@ -190,7 +189,7 @@ export async function listQuotes(
     const key = `${row.catalogRevision}:${row.pricedOn}`;
     const catalog = catalogs.get(key) ?? catalogOf(db, row, today);
     catalogs.set(key, catalog);
-    quotes.push(summaryOf(row, await catalog));
+    quotes.push(summaryOf(row, await catalog, today));
   }
   return { today, quotes };
 }
@@ -215,7 +214,7 @@ export async function readQuote(
   );
   const hasLink = quote.status === 'sent' || quote.status === 'accepted';
   return {
-    ...summaryOf(quote, catalog),
+    ...summaryOf(quote, catalog, app.today()),
     today: app.today(),
     version: quote.version,
     selection: quote.selection,

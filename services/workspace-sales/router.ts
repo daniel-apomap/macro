@@ -22,6 +22,8 @@ export type Route = {
    * what cannot be undone needs a person in the browser.
    */
   by: 'person' | 'person or agent';
+  /** Changes nothing although it is not a GET. */
+  isRead?: boolean;
   /** A plain value is sent as JSON. */
   run(call: Call): Promise<unknown>;
 };

@@ -134,6 +134,19 @@ export const settingsRoutes: Route[] = [
   },
   {
     method: 'GET',
+    path: '/sales/pipelines',
+    by: 'person',
+    run: forManagers(async ({ app, member }) => {
+      try {
+        return { pipelines: await app.macro.listPipelines(member.userId) };
+      } catch (error) {
+        if (!(error instanceof MacroError)) throw error;
+        throw new RequestError(502, 'crm_failed', 'The CRM did not answer');
+      }
+    }),
+  },
+  {
+    method: 'GET',
     path: '/sales/logo',
     by: 'person',
     run: async ({ app, member }) => {
