@@ -379,6 +379,8 @@ pub const POST_READS: &[(&str, &str)] = &[
     ("POST", "/items/soup/ast"),
     ("POST", "/items/soup/ast/grouped"),
     ("POST", "/projects/preview"),
+    // Self-hosted: calculates a price and stores nothing.
+    ("POST", "/sales/price"),
 ];
 
 impl SessionScope {
