@@ -1,13 +1,12 @@
-import type { Pool } from 'pg';
 import { z } from 'zod';
 import {
   changePermission,
   listAccess,
-  type Member,
   permissionChangeSchema,
   readMember,
   requirePermission,
 } from './access.ts';
+import type { App } from './app.ts';
 import {
   catalogChangeSchema,
   readCatalog,
@@ -15,107 +14,88 @@ import {
 } from './catalog-store.ts';
 import { RequestError } from './errors.ts';
 import type { Identity } from './identity.ts';
+import { quoteRoutes } from './quotes/routes.ts';
+import { createRouter, parseBody, type Route } from './router.ts';
+import { settingsRoutes } from './settings-routes.ts';
 import { selectionSchema } from './shared/catalog.ts';
 import { catalogOn, priceSelection } from './shared/pricing.ts';
 
-type Call = {
-  pool: Pool;
-  identity: Identity;
-  member: Member;
-  body: unknown;
-  today: string;
-};
-type Route = {
-  /** Changes what others see, so only a person in the browser may do it. */
-  changes: boolean;
-  run(call: Call): Promise<unknown>;
-};
-
 const priceRequestSchema = z.strictObject({ selection: selectionSchema });
 
-function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
-  const parsed = schema.safeParse(body);
-  if (parsed.success) return parsed.data;
-  throw new RequestError(
-    400,
-    'invalid_request',
-    z.prettifyError(parsed.error).slice(0, 1000)
-  );
-}
+const baseRoutes: Route[] = [
+  {
+    method: 'GET',
+    path: '/sales/access',
+    by: 'person or agent',
+    run: async ({ member }) => ({ permissions: member.permissions }),
+  },
+  {
+    method: 'GET',
+    path: '/sales/people',
+    by: 'person or agent',
+    run: async ({ app, member }) => {
+      requirePermission(member, 'manage');
+      return listAccess(app.pool, member.teamId);
+    },
+  },
+  {
+    method: 'PUT',
+    path: '/sales/people',
+    by: 'person',
+    run: async ({ app, identity, body }) =>
+      changePermission(
+        app.pool,
+        identity,
+        parseBody(permissionChangeSchema, body)
+      ),
+  },
+  {
+    method: 'GET',
+    path: '/sales/catalog',
+    by: 'person or agent',
+    run: async ({ app, member }) => {
+      requirePermission(member, 'quotes', 'manage');
+      return readCatalog(app.pool, member.teamId);
+    },
+  },
+  {
+    method: 'PUT',
+    path: '/sales/catalog',
+    by: 'person',
+    run: async ({ app, member, body }) => {
+      requirePermission(member, 'manage');
+      return saveCatalog(
+        app.pool,
+        member.teamId,
+        member.userId,
+        parseBody(catalogChangeSchema, body)
+      );
+    },
+  },
+  {
+    method: 'POST',
+    path: '/sales/price',
+    by: 'person or agent',
+    run: async ({ app, member, body }) => {
+      requirePermission(member, 'quotes');
+      const { selection } = parseBody(priceRequestSchema, body);
+      if (selection.recurringDiscount || selection.onceDiscount)
+        requirePermission(member, 'discounts');
+      const date = app.today();
+      const { revision, catalog } = await readCatalog(app.pool, member.teamId);
+      return {
+        revision,
+        date,
+        price: priceSelection(selection, catalogOn(catalog, date)),
+      };
+    },
+  },
+];
 
-const routes = new Map<string, Route>([
-  [
-    'GET /sales/access',
-    {
-      changes: false,
-      run: async ({ member }) => ({ permissions: member.permissions }),
-    },
-  ],
-  [
-    'GET /sales/people',
-    {
-      changes: false,
-      run: async ({ pool, member }) => {
-        requirePermission(member, 'manage');
-        return listAccess(pool, member.teamId);
-      },
-    },
-  ],
-  [
-    'PUT /sales/people',
-    {
-      changes: true,
-      run: async ({ pool, identity, body }) =>
-        changePermission(
-          pool,
-          identity,
-          parseBody(permissionChangeSchema, body)
-        ),
-    },
-  ],
-  [
-    'GET /sales/catalog',
-    {
-      changes: false,
-      run: async ({ pool, member }) => {
-        requirePermission(member, 'quotes', 'manage');
-        return readCatalog(pool, member.teamId);
-      },
-    },
-  ],
-  [
-    'PUT /sales/catalog',
-    {
-      changes: true,
-      run: async ({ pool, member, body }) => {
-        requirePermission(member, 'manage');
-        return saveCatalog(
-          pool,
-          member.teamId,
-          member.userId,
-          parseBody(catalogChangeSchema, body)
-        );
-      },
-    },
-  ],
-  [
-    'POST /sales/price',
-    {
-      changes: false,
-      run: async ({ pool, member, body, today }) => {
-        requirePermission(member, 'quotes');
-        const { selection } = parseBody(priceRequestSchema, body);
-        if (selection.recurringDiscount || selection.onceDiscount)
-          requirePermission(member, 'discounts');
-        const { revision, catalog } = await readCatalog(pool, member.teamId);
-        return {
-          revision,
-          date: today,
-          price: priceSelection(selection, catalogOn(catalog, today)),
-        };
-      },
-    },
-  ],
+const findRoute = createRouter([
+  ...baseRoutes,
+  ...settingsRoutes,
+  ...quoteRoutes,
 ]);
 
 function reply(status: number, body: unknown): Response {
@@ -125,40 +105,36 @@ function reply(status: number, body: unknown): Response {
   });
 }
 
-export function createHandler(options: {
-  pool: Pool;
-  origin: string;
-  readIdentity: (request: Request) => Promise<Identity>;
-  /** The workspace's calendar date, YYYY-MM-DD. */
-  today: () => string;
-}) {
-  const { pool, origin, readIdentity, today } = options;
-
+export function createHandler(
+  app: App,
+  readIdentity: (request: Request) => Promise<Identity>
+) {
   return async function handle(request: Request): Promise<Response> {
-    const route = routes.get(
-      `${request.method} ${new URL(request.url).pathname}`
-    );
+    const found = findRoute(request.method, new URL(request.url).pathname);
     try {
-      if (!route) throw new RequestError(404, 'not_found', 'No such route');
+      if (!found) throw new RequestError(404, 'not_found', 'No such route');
+      const { route, id } = found;
       const identity = await readIdentity(request);
-      if (route.changes) {
-        if (identity.via !== 'browser')
-          throw new RequestError(
-            403,
-            'needs_person',
-            'Only a person in the app can change this'
-          );
-        if (request.headers.get('origin') !== origin)
-          throw new RequestError(403, 'wrong_origin', 'Cross-origin change');
-      }
+      if (route.by === 'person' && identity.via !== 'browser')
+        throw new RequestError(
+          403,
+          'needs_person',
+          'Only a person in the app can do this'
+        );
+      // The gateway checks this as well. Agents have no browser to misuse.
+      const isChange = route.method !== 'GET';
+      if (
+        isChange &&
+        identity.via === 'browser' &&
+        request.headers.get('origin') !== app.origin
+      )
+        throw new RequestError(403, 'wrong_origin', 'Cross-origin change');
 
-      const member = await readMember(pool, identity);
-      const body =
-        request.method === 'GET' ? undefined : await readJson(request);
-      return reply(
-        200,
-        await route.run({ pool, identity, member, body, today: today() })
-      );
+      const member = await readMember(app.pool, identity);
+      const hasBody = route.method === 'POST' || route.method === 'PUT';
+      const body = hasBody ? await readJson(request) : undefined;
+      const result = await route.run({ app, identity, member, id, body });
+      return result instanceof Response ? result : reply(200, result);
     } catch (error) {
       if (error instanceof RequestError)
         return reply(error.status, {

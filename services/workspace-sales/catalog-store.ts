@@ -44,6 +44,20 @@ export async function readCatalog(
   };
 }
 
+/** A catalogue as it was saved then. Revisions are never removed. */
+export async function readCatalogRevision(
+  db: Database,
+  teamId: string,
+  revision: number
+): Promise<Catalog> {
+  const { rows } = await db.query<{ catalog: unknown }>(
+    `SELECT catalog FROM workspace_sales.catalog_revisions
+     WHERE team_id = $1 AND revision = $2`,
+    [teamId, revision]
+  );
+  return catalogSchema.parse(rows[0]?.catalog);
+}
+
 /** Adds a revision, unless someone saved one after the edit started. */
 export async function saveCatalog(
   db: Database,

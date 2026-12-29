@@ -9,10 +9,11 @@ SET LOCAL search_path = pg_catalog, public;
 
 GRANT CONNECT ON DATABASE :"DBNAME" TO :"sales_role";
 
--- Who is an active teammate, and nothing else about them.
+-- Who is an active teammate and what they are called, nothing else about them.
 GRANT USAGE ON SCHEMA public TO :"sales_role";
 GRANT SELECT (id, email, macro_user_id, "isAgent", "deactivatedAt") ON public."User" TO :"sales_role";
 GRANT SELECT (email) ON public."BlockedEmail" TO :"sales_role";
+GRANT SELECT (macro_user_id, first_name, last_name) ON public.macro_user_info TO :"sales_role";
 GRANT SELECT (user_id, team_id, team_role, crm_access) ON public.team_user TO :"sales_role";
 
 -- The access log and catalogue revisions are only ever added to.
@@ -20,5 +21,17 @@ GRANT USAGE ON SCHEMA workspace_sales TO :"sales_role";
 GRANT SELECT, INSERT, UPDATE ON workspace_sales.access TO :"sales_role";
 GRANT SELECT, INSERT ON workspace_sales.access_changes TO :"sales_role";
 GRANT SELECT, INSERT ON workspace_sales.catalog_revisions TO :"sales_role";
+
+GRANT SELECT, INSERT, UPDATE ON workspace_sales.settings TO :"sales_role";
+GRANT SELECT, INSERT, UPDATE ON workspace_sales.counters TO :"sales_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_sales.logos TO :"sales_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_sales.connections TO :"sales_role";
+
+-- A signature and what happened to a quote are never changed.
+GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_sales.quotes TO :"sales_role";
+GRANT SELECT, INSERT, DELETE ON workspace_sales.quote_documents TO :"sales_role";
+GRANT SELECT, INSERT ON workspace_sales.quote_events TO :"sales_role";
+GRANT SELECT, INSERT ON workspace_sales.signatures TO :"sales_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_sales.tasks TO :"sales_role";
 
 COMMIT;

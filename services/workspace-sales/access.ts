@@ -18,6 +18,8 @@ export type Member = {
   userId: string;
   teamId: string;
   permissions: Permissions;
+  /** An agent is acting for this person. It drafts; people decide. */
+  byAgent: boolean;
 };
 
 export type Person = {
@@ -102,7 +104,24 @@ export async function readMember(
     userId: row.userId,
     teamId: row.teamId,
     permissions: { ...person.permissions, quotes, discounts },
+    byAgent: identity.via !== 'browser',
   };
+}
+
+/** How a teammate is called, also after they have left. */
+export async function readPersonName(
+  db: Database,
+  userId: string
+): Promise<string> {
+  const { rows } = await db.query<{ name: string; email: string }>(
+    `SELECT concat_ws(' ', NULLIF(info.first_name, 'N/A'), NULLIF(info.last_name, 'N/A')) AS name,
+            account.email
+     FROM "User" account
+     LEFT JOIN macro_user_info info ON info.macro_user_id = account.macro_user_id
+     WHERE account.id = $1`,
+    [userId]
+  );
+  return rows[0]?.name.trim() || rows[0]?.email || '';
 }
 
 /** Lets the member pass with any one of the permissions. */
