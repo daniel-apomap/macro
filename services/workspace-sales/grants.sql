@@ -1,0 +1,24 @@
+-- Repeatable grants for the sales service login. Run in MacroDB as the role
+-- that owns the tables, after the workspace_sales migration:
+--   psql -X "$OWNER_URL" -v sales_role=<login> -f services/workspace-sales/grants.sql
+\set ON_ERROR_STOP on
+
+BEGIN;
+SET LOCAL lock_timeout = '2s';
+SET LOCAL search_path = pg_catalog, public;
+
+GRANT CONNECT ON DATABASE :"DBNAME" TO :"sales_role";
+
+-- Who is an active teammate, and nothing else about them.
+GRANT USAGE ON SCHEMA public TO :"sales_role";
+GRANT SELECT (id, email, macro_user_id, "isAgent", "deactivatedAt") ON public."User" TO :"sales_role";
+GRANT SELECT (email) ON public."BlockedEmail" TO :"sales_role";
+GRANT SELECT (user_id, team_id, team_role, crm_access) ON public.team_user TO :"sales_role";
+
+-- The access log and catalogue revisions are only ever added to.
+GRANT USAGE ON SCHEMA workspace_sales TO :"sales_role";
+GRANT SELECT, INSERT, UPDATE ON workspace_sales.access TO :"sales_role";
+GRANT SELECT, INSERT ON workspace_sales.access_changes TO :"sales_role";
+GRANT SELECT, INSERT ON workspace_sales.catalog_revisions TO :"sales_role";
+
+COMMIT;

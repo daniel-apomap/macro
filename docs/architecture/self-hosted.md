@@ -65,6 +65,8 @@ flowchart LR
   GW -->|/static-file/| SFS["workspace-static-files (upstream SFS)"]
   AG -->|"Chat images as the session owner"| SFS
   GW -->|/email/| MAIL["workspace-email (upstream email service, IMAP only)"]
+  GW -->|/sales/| SALES["workspace-sales (quotes, stock, prices)"]
+  SALES --> PG
   MAIL --> PG & OBJ
   MAIL -->|IMAP, SMTP| PROV((EU mail providers))
   GW -->|"/unfurl/, /image-proxy/"| PRE["workspace-unfurl, workspace-image-proxy"]
@@ -99,6 +101,9 @@ flowchart LR
   runs upstream `agent_harness_service` with `MODEL_PROVIDERS=mistral`; owners
   and admins choose the allowed models and their reasoning effort for the
   Macro agent and chats and for routines in Settings → AI models.
+- **Sales**: [`workspace-sales`](../../infra/k8s/self-host/sales/README.md) is
+  fork-owned. It keeps its own permissions, which team admins do not get by
+  role, and prices quotes with the code the browser uses.
 - **Files and previews**: upstream `static_file_service` with
   `STATIC_FILE_METADATA_BACKEND=postgres`; `unfurl_service` and
   `image_proxy_service` fetch public addresses only.
