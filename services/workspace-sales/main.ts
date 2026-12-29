@@ -15,6 +15,8 @@ import { quoteTasks } from './quotes/handover.ts';
 import { createHandler } from './routes.ts';
 import { createSecrets } from './secrets.ts';
 import { catalogSchema } from './shared/catalog.ts';
+import { createDhlClient } from './shipping/dhl.ts';
+import { orderTasks } from './stock/handover.ts';
 import { runDueTasks } from './tasks.ts';
 
 const bodyLimit = 2 * 1024 * 1024;
@@ -47,6 +49,8 @@ async function serve(pool: pg.Pool): Promise<void> {
       emailUrl: process.env.WORKSPACE_EMAIL_URL || null,
       internalKey: required('INTERNAL_API_KEY'),
     }),
+    dhl: createDhlClient(),
+    fetch,
   };
   const handle = createHandler(
     app,
@@ -126,7 +130,7 @@ const taskPause = 5000;
 /** Works through due tasks until the returned function has stopped it. */
 function startTasks(app: App): () => Promise<void> {
   const stop = new AbortController();
-  const handlers = quoteTasks(app);
+  const handlers = { ...quoteTasks(app), ...orderTasks(app) };
   const run = async () => {
     while (!stop.signal.aborted) {
       await runDueTasks(app.pool, handlers).catch(() =>

@@ -62,7 +62,10 @@ export const settingsSchema = z.strictObject({
     })
     .nullable(),
   dhl: z.strictObject({
-    mode: z.enum(['test', 'live']),
+    /** `sample` prints a label without DHL; `sandbox` is DHL's test system. */
+    mode: z.enum(['sample', 'sandbox', 'live']),
+    /** What the printer takes: a sheet, or a 103 × 150 mm thermal label. */
+    labelFormat: z.enum(['A4', '910-300-400']),
     /** 14 characters from the contract, for domestic parcels. */
     billingNumber: z.union([
       z.literal(''),
@@ -99,5 +102,5 @@ export const defaultSettings: Settings = {
   orders: { prefix: 'B-', supplyPrefix: 'N-' },
   channel: null,
   deal: null,
-  dhl: { mode: 'test', billingNumber: '' },
+  dhl: { mode: 'sample', labelFormat: 'A4', billingNumber: '' },
 };

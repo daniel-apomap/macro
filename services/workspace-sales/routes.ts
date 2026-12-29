@@ -7,6 +7,7 @@ import {
   requirePermission,
 } from './access.ts';
 import type { App } from './app.ts';
+import { readForecast, refreshBilling } from './billing/forecast.ts';
 import {
   catalogChangeSchema,
   readCatalog,
@@ -19,6 +20,7 @@ import { createRouter, parseBody, type Route } from './router.ts';
 import { settingsRoutes } from './settings-routes.ts';
 import { selectionSchema } from './shared/catalog.ts';
 import { catalogOn, priceSelection } from './shared/pricing.ts';
+import { stockRoutes } from './stock/routes.ts';
 
 const priceRequestSchema = z.strictObject({ selection: selectionSchema });
 
@@ -92,10 +94,35 @@ const baseRoutes: Route[] = [
   },
 ];
 
+const forecastRoutes: Route[] = [
+  {
+    method: 'GET',
+    path: '/sales/forecast',
+    by: 'person or agent',
+    run: async ({ app, member }) => {
+      requirePermission(member, 'forecast');
+      return readForecast(app, member.teamId);
+    },
+  },
+  {
+    method: 'POST',
+    path: '/sales/forecast/refresh',
+    by: 'person',
+    run: async ({ app, member, body }) => {
+      requirePermission(member, 'forecast', 'manage');
+      parseBody(z.strictObject({}), body);
+      await refreshBilling(app, member.teamId);
+      return {};
+    },
+  },
+];
+
 const findRoute = createRouter([
   ...baseRoutes,
   ...settingsRoutes,
   ...quoteRoutes,
+  ...stockRoutes,
+  ...forecastRoutes,
 ]);
 
 function reply(status: number, body: unknown): Response {

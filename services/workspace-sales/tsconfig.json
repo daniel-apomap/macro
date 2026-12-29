@@ -11,5 +11,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["*.ts", "shared/*.ts", "test/*.ts"]
+  "include": ["**/*.ts"],
+  "exclude": ["node_modules"]
 }

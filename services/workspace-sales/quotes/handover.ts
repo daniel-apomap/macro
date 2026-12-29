@@ -14,7 +14,7 @@ const dealPayload = z.object({
   outcome: z.enum(['sent', 'won', 'trial', 'lost']),
 });
 const messagePayload = z.object({
-  about: z.enum(['accepted', 'question', 'extension', 'shipped']),
+  about: z.enum(['accepted', 'question', 'extension']),
   detail: z.string().optional(),
 });
 const reminderPayload = z.object({ validUntil: z.string() });
@@ -96,7 +96,6 @@ const texts = {
     accepted: 'wurde unterschrieben',
     question: 'hat eine Frage',
     extension: 'möchte eine Verlängerung',
-    shipped: 'wurde versendet',
     ends: (date: string) =>
       `läuft am ${date} ab und ist noch nicht unterschrieben`,
     open: 'Öffnen',
@@ -109,7 +108,6 @@ const texts = {
     accepted: 'was signed',
     question: 'has a question',
     extension: 'asks for more time',
-    shipped: 'was shipped',
     ends: (date: string) => `ends on ${date} and is not signed yet`,
     open: 'Open',
     mail: (quote: QuoteRow, link: string, seller: string) => ({

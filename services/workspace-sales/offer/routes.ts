@@ -20,10 +20,12 @@ import {
 import { readLogo, readSettings } from '../settings-store.ts';
 import type { Catalog } from '../shared/catalog.ts';
 import { documentFormats, quoteDocument, taxOn } from '../shared/document.ts';
-import { type Price, priceSelection } from '../shared/pricing.ts';
+import { type Price, priceSelection, shippedItems } from '../shared/pricing.ts';
 import { withOptions } from '../shared/quote.ts';
 import type { Settings } from '../shared/settings.ts';
 import { type Strokes, strokesSchema } from '../shared/signature.ts';
+import { orderForQuote } from '../stock/orders.ts';
+import { productsFor } from '../stock/products.ts';
 import { addTask } from '../tasks.ts';
 import { gonePage, linesPart, offerPage } from './page.ts';
 import { offerWords } from './words.ts';
@@ -305,6 +307,12 @@ async function acceptOffer(
       actor: 'customer',
       detail: { name: request.name, options: options.length },
     });
+
+    await orderForQuote(
+      client,
+      current,
+      await productsFor(client, quote.teamId, shippedItems(selection, catalog))
+    );
 
     const isRecurring = price.total.month + price.total.year > 0;
     const earlier = await client.query(

@@ -57,6 +57,8 @@ const item = z.strictObject({
   maxQuantity: quantity.nullable(),
   /** Sent by post, so the quote carries the shipping charge. */
   ships: z.boolean(),
+  /** Items this one does not work without. A quote points them out. */
+  requiredItemIds: z.array(id).max(20).default([]),
   extras: z.array(extra).max(20),
   usage: usagePrice.nullable(),
 });
@@ -162,6 +164,7 @@ function brokenReferences(catalog: Catalog): string[] {
   }
   for (const entry of catalog.items) {
     requireAll(Object.keys(entry.planPrices), planIds, entry.name);
+    requireAll(entry.requiredItemIds, items, entry.name);
     requireUnique(entry.extras, entry.name);
   }
   for (const entry of catalog.groups) {

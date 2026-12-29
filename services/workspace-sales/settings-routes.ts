@@ -19,12 +19,14 @@ import {
   saveSettings,
   settingsChangeSchema,
 } from './settings-store.ts';
+import type { SettingsAnswer } from './shared/api.ts';
+import { DhlError } from './shipping/dhl.ts';
+import { dhlAccountOf, dhlRefusal } from './stock/orders.ts';
 
-async function settingsOf(app: App, teamId: string) {
+async function settingsOf(app: App, teamId: string): Promise<SettingsAnswer> {
   return {
     ...(await readSettings(app.pool, teamId)),
     hasLogo: (await readLogo(app.pool, teamId)) !== undefined,
-    /** Which services have credentials. */
     connections: await listConnections(app.pool, teamId),
     canSendMail: app.macro.canSendMail,
   };
@@ -163,6 +165,35 @@ export const settingsRoutes: Route[] = [
     run: forManagers(async ({ app, member }) => {
       await removeLogo(app.pool, member.teamId);
       return settingsOf(app, member.teamId);
+    }),
+  },
+  {
+    // Asks DHL whether account, contract and sender are right. Nothing is
+    // created: the parcel goes from the company to itself.
+    method: 'POST',
+    path: '/sales/connections/dhl/check',
+    by: 'person',
+    run: forManagers(async ({ app, member }) => {
+      const { settings } = await readSettings(app.pool, member.teamId);
+      const { company } = settings;
+      const account = dhlAccountOf(
+        settings,
+        await readConnection(app.pool, app.secrets, member.teamId, 'dhl')
+      );
+      if (!account) return {};
+      try {
+        await app.dhl.check(account, {
+          reference: 'CONNECTION-CHECK',
+          sender: company,
+          recipient: { ...company, company: company.name, contact: '' },
+          size: { length: 25, width: 18, height: 10 },
+          weight: 1000,
+        });
+      } catch (error) {
+        if (error instanceof DhlError) throw dhlRefusal(error);
+        throw error;
+      }
+      return {};
     }),
   },
   ...connectionRoutes('dhl'),

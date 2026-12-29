@@ -34,4 +34,16 @@ GRANT SELECT, INSERT ON workspace_sales.quote_events TO :"sales_role";
 GRANT SELECT, INSERT ON workspace_sales.signatures TO :"sales_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_sales.tasks TO :"sales_role";
 
+-- Movements, shipments and what happened to a device are only added to.
+GRANT SELECT, INSERT, UPDATE ON workspace_sales.products TO :"sales_role";
+GRANT SELECT, INSERT, DELETE ON workspace_sales.product_items TO :"sales_role";
+GRANT SELECT, INSERT ON workspace_sales.stock_movements TO :"sales_role";
+GRANT SELECT, INSERT, UPDATE ON workspace_sales.orders TO :"sales_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_sales.order_lines TO :"sales_role";
+GRANT SELECT, INSERT ON workspace_sales.shipments TO :"sales_role";
+GRANT SELECT, INSERT, UPDATE ON workspace_sales.devices TO :"sales_role";
+GRANT SELECT, INSERT ON workspace_sales.device_events TO :"sales_role";
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_sales.billing_snapshots TO :"sales_role";
+
 COMMIT;

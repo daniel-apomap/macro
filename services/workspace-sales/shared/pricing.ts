@@ -404,6 +404,24 @@ function activePromotion(
   );
 }
 
+/** What leaves the warehouse for a selection: its firm items that ship. */
+export function shippedItems(
+  selection: Selection,
+  catalog: Catalog
+): { itemId: string; name: string; quantity: number }[] {
+  return selection.items.flatMap((chosen) => {
+    const item = catalog.items.find((entry) => entry.id === chosen.itemId);
+    if (!item?.ships || chosen.optional) return [];
+    const benefit = activePromotion(selection, catalog, item.id)?.benefit;
+    const free = benefit?.kind === 'free_units' ? benefit.quantity : 0;
+    return {
+      itemId: item.id,
+      name: item.name,
+      quantity: chosen.quantity + free,
+    };
+  });
+}
+
 /** The catalogue on `date` (YYYY-MM-DD), with each scheduled price that has begun. */
 export function catalogOn(catalog: Catalog, date: string): Catalog {
   const begun = catalog.scheduledPrices

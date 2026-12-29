@@ -16,6 +16,7 @@ import { createMacroClient } from '../macro.ts';
 import { handleOffer } from '../offer/routes.ts';
 import { createHandler } from '../routes.ts';
 import { createSecrets } from '../secrets.ts';
+import { createDhlClient } from '../shipping/dhl.ts';
 
 export const origin = 'https://workspace.example.test';
 const audience = 'workspace';
@@ -124,6 +125,11 @@ export async function workspace(t: TestContext) {
 
   const clock = { today: '2027-01-15' };
   const macro = standIn();
+  const dhl = dhlStandIn();
+  const billing = {
+    answer: async (_url: URL, _init?: RequestInit): Promise<Response> =>
+      new Response(null, { status: 500 }),
+  };
   const app: App = {
     pool,
     origin,
@@ -135,6 +141,9 @@ export async function workspace(t: TestContext) {
       internalKey: 'internal',
       fetch: macro.fetch,
     }),
+    dhl: createDhlClient(dhl.fetch),
+    fetch: ((input: string | URL | Request, init?: RequestInit) =>
+      billing.answer(new URL(String(input)), init)) as typeof fetch,
   };
   const handle = createHandler(
     app,
@@ -234,6 +243,8 @@ export async function workspace(t: TestContext) {
     pool,
     clock,
     macro,
+    dhl,
+    billing,
     join,
     send,
     visit,
@@ -309,3 +320,58 @@ export const apiToken = (person: Person, issuer = tokenIssuer) =>
     .setIssuer(issuer)
     .setExpirationTime('5m')
     .sign(privateKey);
+
+/** DHL's sign-in and shipping API, as far as the service uses them. */
+function dhlStandIn() {
+  const state = {
+    requests: [] as { method: string; url: URL; body: unknown }[],
+    /** Refuses the next labels with these words. */
+    refuseWith: undefined as string | undefined,
+    /** Runs after a label was made and before the service hears of it. */
+    onLabel: async () => {},
+    fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const isSignIn = url.pathname.endsWith('/token');
+      const body = String(init?.body ?? 'null');
+      state.requests.push({
+        method: init?.method ?? 'GET',
+        url,
+        body: isSignIn
+          ? Object.fromEntries(new URLSearchParams(body))
+          : JSON.parse(body),
+      });
+      if (isSignIn) return Response.json({ access_token: 'token' });
+      if (init?.method === 'DELETE') return Response.json({});
+      if (state.refuseWith)
+        return Response.json(
+          {
+            status: { title: 'Bad Request', status: 400 },
+            items: [
+              {
+                sstatus: { title: 'Bad Request', status: 400 },
+                validationMessages: [
+                  {
+                    validationMessage: state.refuseWith,
+                    validationState: 'Error',
+                  },
+                ],
+              },
+            ],
+          },
+          { status: 400 }
+        );
+      await state.onLabel();
+      return Response.json({
+        status: { title: 'OK', status: 200 },
+        items: [
+          {
+            shipmentNo: '00340434161094000001',
+            sstatus: { title: 'OK', status: 200 },
+            label: { b64: Buffer.from('%PDF-label').toString('base64') },
+          },
+        ],
+      });
+    }) as typeof fetch,
+  };
+  return state;
+}

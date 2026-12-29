@@ -7,6 +7,12 @@ import { readCatalog, readCatalogRevision } from '../catalog-store.ts';
 import { type Database, transaction } from '../database.ts';
 import { RequestError } from '../errors.ts';
 import { readLogo, readSettings } from '../settings-store.ts';
+import type {
+  QuoteDetails,
+  QuoteEvent,
+  QuoteList,
+  QuoteSummary,
+} from '../shared/api.ts';
 import type { Catalog } from '../shared/catalog.ts';
 import { quoteDocument } from '../shared/document.ts';
 import { catalogOn, type Price, priceSelection } from '../shared/pricing.ts';
@@ -22,15 +28,6 @@ import type { Settings } from '../shared/settings.ts';
 import type { Strokes } from '../shared/signature.ts';
 import { addTask } from '../tasks.ts';
 import { renderQuotePdf } from './pdf.ts';
-
-export type QuoteEvent = {
-  kind: string;
-  /** A user id, 'customer' or 'macro'. */
-  actor: string;
-  byAgent: boolean;
-  detail: Record<string, unknown>;
-  at: string;
-};
 
 export type QuoteRow = {
   id: string;
@@ -153,7 +150,7 @@ export async function catalogOf(
   return catalogOn(catalog, quote.pricedOn);
 }
 
-function summaryOf(quote: QuoteRow, catalog: Catalog) {
+function summaryOf(quote: QuoteRow, catalog: Catalog): QuoteSummary {
   const price = quote.price ?? priceSelection(quote.selection, catalog);
   return {
     id: quote.id,
@@ -173,14 +170,13 @@ function summaryOf(quote: QuoteRow, catalog: Catalog) {
     signerName: quote.signerName,
   };
 }
-export type QuoteSummary = ReturnType<typeof summaryOf>;
 
 export async function listQuotes(
   db: Database,
   teamId: string,
   today: string,
   companyId?: string
-): Promise<{ today: string; quotes: QuoteSummary[] }> {
+): Promise<QuoteList> {
   const { rows } = await db.query<QuoteRow>(
     `SELECT ${quoteColumns} FROM ${quoteTables}
      WHERE quote.team_id = $1 AND ($2::uuid IS NULL OR quote.company_id = $2::uuid)
@@ -204,7 +200,7 @@ export async function readQuote(
   db: Database,
   teamId: string,
   id: string
-) {
+): Promise<QuoteDetails> {
   const quote = await findQuote(db, teamId, id);
   const catalog = await catalogOf(db, quote, app.today());
   const events = await db.query<Omit<QuoteEvent, 'at'> & { at: Date }>(
@@ -225,11 +221,9 @@ export async function readQuote(
     selection: quote.selection,
     note: quote.note,
     discountReason: quote.discountReason,
-    /** What the customer sees; null while the quote is a draft. */
     price: quote.price,
     documentDate: quote.pricedOn,
     ownerName: await readPersonName(db, quote.ownerId),
-    /** Secret: whoever holds it can sign. */
     link: hasLink
       ? `${app.origin}/offer/${app.secrets.linkToken(quote.id, quote.linkVersion)}`
       : null,
@@ -238,11 +232,9 @@ export async function readQuote(
       ...event,
       at: event.at.toISOString(),
     })),
-    /** Hand-overs that were given up, such as a deal that no longer exists. */
     failedTasks: failed.rows.map((row) => row.kind),
   };
 }
-export type QuoteDetails = Awaited<ReturnType<typeof readQuote>>;
 
 /** Issues the next number of a series. Two callers never get the same one. */
 export async function nextNumber(
