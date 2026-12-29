@@ -14,6 +14,7 @@ export const services = [
   'email',
   'notification',
   'properties',
+  'sales',
   'scheduled-action',
   'search',
   'static-files',

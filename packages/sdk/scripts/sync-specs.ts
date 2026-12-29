@@ -11,6 +11,7 @@ const serviceClientDirectories = {
   email: 'service-email',
   notification: 'service-notification',
   properties: 'service-properties',
+  sales: 'service-sales',
   'scheduled-action': 'service-scheduled-action',
   search: 'service-search',
   'static-files': 'service-static-files',

@@ -578,8 +578,12 @@ fn enforcement(host: SdkHost) -> ScopeEnforcement {
         | SdkHost::ScheduledAction
         | SdkHost::Connection
         | SdkHost::Contacts => ScopeEnforcement::Propagate,
-        // The static file service and the CDN in front of it.
-        SdkHost::StaticFiles | SdkHost::StaticContent => ScopeEnforcement::SignedScope,
+        // The static file service and the CDN in front of it. The sales
+        // service refuses every change that carries a signed scope
+        // (`services/workspace-sales/identity.ts`).
+        SdkHost::StaticFiles | SdkHost::StaticContent | SdkHost::Sales => {
+            ScopeEnforcement::SignedScope
+        }
         // CloudFront serves document content only to URLs the storage service
         // signs; the editing worker accepts only document tokens the storage
         // service mints with a POST a generation session can't make, and its

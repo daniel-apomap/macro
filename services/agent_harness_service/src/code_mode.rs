@@ -401,18 +401,21 @@ enum SdkHost {
     Connection,
     Contacts,
     Unfurl,
+    /// Quotes and stock (`services/workspace-sales`), self-hosted only.
+    Sales,
 }
 
 impl SdkHost {
-    /// Its base URL in this environment.
-    fn url(self) -> anyhow::Result<String> {
+    /// Its base URL in this environment; none for a service this deployment
+    /// doesn't have.
+    fn url(self) -> anyhow::Result<Option<String>> {
         use service_urls::{
             AgentHarnessServiceUrl, AiEditingWorkerUrl, AuthServiceUrl, CalendarServiceUrl,
             ConnectionGatewayUrl, ContactsServiceUrl, DocumentCognitionServiceUrl,
             DocumentStorageServiceUrl, EmailServiceUrl, NotificationServiceUrl,
             ScheduledActionServiceUrl, StaticFilePublicUrl, StaticFileServiceUrl, UnfurlServiceUrl,
         };
-        Ok(match self {
+        Ok(Some(match self {
             Self::DocumentContent => {
                 DocumentStorageServiceCloudfrontDistributionUrl::new()?.to_string()
             }
@@ -432,15 +435,19 @@ impl SdkHost {
             Self::Connection => ConnectionGatewayUrl::new()?.to_string(),
             Self::Contacts => ContactsServiceUrl::new()?.to_string(),
             Self::Unfurl => UnfurlServiceUrl::new()?.to_string(),
-        })
+            Self::Sales => return Ok(macro_env_var::maybe_read_env("OVERRIDE_SALES_SERVICE_URL")),
+        }))
     }
 }
 
 pub fn sdk_endpoints() -> anyhow::Result<SdkEndpoints> {
     use strum::IntoEnumIterator;
-    let hosts = SdkHost::iter()
-        .map(|host| Ok((<&'static str>::from(host).to_owned(), host.url()?)))
-        .collect::<anyhow::Result<_>>()?;
+    let mut hosts = BTreeMap::new();
+    for host in SdkHost::iter() {
+        if let Some(url) = host.url()? {
+            hosts.insert(<&'static str>::from(host).to_owned(), url);
+        }
+    }
     Ok(SdkEndpoints {
         hosts,
         web_app_url: service_urls::AppServiceUrl::new()?.to_string(),

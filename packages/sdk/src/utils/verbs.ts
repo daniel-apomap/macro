@@ -114,6 +114,16 @@ const methods: Record<string, Partial<Record<SdkVerb, string>>> = {
     cancelled: 'stopSuggestionRun',
   },
   unfurl: { read: 'getUnfurl getUnfurlBulk' },
+  sales: {
+    read: `
+      getSalesAccess getSalesCatalog getSalesQuote getCompanySales getSalesStock
+      getSalesOrder getSalesDevice getSalesForecast
+    `,
+    listed: 'listSalesQuotes',
+    queried: 'priceSalesSelection',
+    created: 'createSalesQuote',
+    edited: 'saveSalesQuote',
+  },
   auth: {
     read: 'macroApiToken getReferralCode getTeam getUserInfo postProfilePictures getOwnTeamAgentCosts getTeamAgentOwnerTimeZone',
     listed:

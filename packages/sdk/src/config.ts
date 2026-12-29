@@ -1,8 +1,8 @@
 export type Env = 'dev' | 'prod' | 'local';
 
-/** The backend services the SDK talks to. Note `search` and `properties` are
- * served on the storage host, so they point there. */
-export type ServiceName =
+/** The hosted backend services the SDK talks to. Note `search` and
+ * `properties` are served on the storage host, so they point there. */
+export type HostedServiceName =
   | 'agent-harness'
   | 'storage'
   | 'auth'
@@ -18,13 +18,16 @@ export type ServiceName =
   | 'contacts'
   | 'unfurl';
 
+/** Every service, with those only a self-hosted workspace has. */
+export type ServiceName = HostedServiceName | 'sales';
+
 export const WEB_APP_URLS: Record<Env, string> = {
   dev: 'https://dev.macro.com',
   prod: 'https://macro.com',
   local: 'http://localhost:3000',
 };
 
-export const HOSTS: Record<Env, Record<ServiceName, string>> = {
+export const HOSTS: Record<Env, Record<HostedServiceName, string>> = {
   dev: {
     'agent-harness': 'https://dev-gateway.macro.com/agent-harness',
     storage: 'https://dev-gateway.macro.com/dss',

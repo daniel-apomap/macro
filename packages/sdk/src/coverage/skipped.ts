@@ -18,6 +18,7 @@ import type { Sdk as ContactsSdk } from '../../generated/contacts/sdk.gen';
 import type { Sdk as EmailSdk } from '../../generated/email/sdk.gen';
 import type { Sdk as NotificationSdk } from '../../generated/notification/sdk.gen';
 import type { Sdk as PropertiesSdk } from '../../generated/properties/sdk.gen';
+import type { Sdk as SalesSdk } from '../../generated/sales/sdk.gen';
 import type { Sdk as ScheduledActionSdk } from '../../generated/scheduled-action/sdk.gen';
 import type { Sdk as SearchSdk } from '../../generated/search/sdk.gen';
 import type { Sdk as StaticFilesSdk } from '../../generated/static-files/sdk.gen';
@@ -582,6 +583,13 @@ export const storageExcluded = [
 
 export const storageBacklog =
   [] as const satisfies readonly (keyof StorageSdk)[];
+
+export const salesExcluded = [
+  // Company details and numbering, which only the app's settings page shows.
+  'getSalesSettings',
+] as const satisfies readonly (keyof SalesSdk)[];
+
+export const salesBacklog = [] as const satisfies readonly (keyof SalesSdk)[];
 
 export const unfurlExcluded = [
   'proxyRequestHandler',

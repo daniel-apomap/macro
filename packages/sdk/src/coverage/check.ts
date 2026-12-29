@@ -30,6 +30,7 @@ const ACCESSORS: Partial<Record<(typeof services)[number], string>> = {
   email: 'email',
   notification: 'notification',
   properties: 'properties',
+  sales: 'sales',
   search: 'search',
   storage: 'storage',
   'static-files': 'staticFiles',

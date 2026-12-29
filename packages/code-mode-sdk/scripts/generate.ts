@@ -103,6 +103,8 @@ const postReads = new Set([
   'email.getMessagesBatch',
   'notification.bulkGetTypedNotificationsByEventItemIds',
   'properties.getBulkEntityProperties',
+  // Calculates a price and stores nothing.
+  'sales.priceSalesSelection',
   // Checks a routine as saving would, and saves nothing.
   'scheduled-action.checkScheduledAction',
   // What a routine's runs, and the caller's routines, spent on AI.
@@ -148,6 +150,7 @@ for (const [service, directory] of Object.entries({
   email: 'email',
   notification: 'notification',
   properties: 'properties',
+  sales: 'sales',
   search: 'search',
   'scheduled-action': 'scheduled-action',
   unfurl: 'unfurl',

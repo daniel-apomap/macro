@@ -8,6 +8,7 @@ import { Sdk as ContactsSdk } from '../../generated/contacts/sdk.gen';
 import { Sdk as EmailSdk } from '../../generated/email/sdk.gen';
 import { Sdk as NotificationSdk } from '../../generated/notification/sdk.gen';
 import { Sdk as PropertiesSdk } from '../../generated/properties/sdk.gen';
+import { Sdk as SalesSdk } from '../../generated/sales/sdk.gen';
 import { Sdk as ScheduledActionSdk } from '../../generated/scheduled-action/sdk.gen';
 import { Sdk as SearchSdk } from '../../generated/search/sdk.gen';
 import { Sdk as StaticFilesSdk } from '../../generated/static-files/sdk.gen';
@@ -18,6 +19,7 @@ import { Sdk as UnfurlSdk } from '../../generated/unfurl/sdk.gen';
 import {
   type Env,
   HOSTS,
+  type HostedServiceName,
   type MacroAuth,
   type MacroOpts,
   type ServiceName,
@@ -29,6 +31,7 @@ import { User } from '../entities/users/user';
 import { type LocalPortmap, resolveLocalPortmap } from '../local-portmap';
 import { observeSdk } from './activity';
 import { withSearchLimit } from './concurrency';
+import { MacroError } from './unwrap';
 
 const USER_API_KEY_HEADER = 'x-macro-user-api-key';
 
@@ -142,7 +145,11 @@ export class MacroClient {
 
   /** Resolved service base urls: env defaults, then the local-stack portmap,
    * then `opts.hosts` overrides. */
-  readonly hosts: Record<ServiceName, string>;
+  readonly hosts: Record<HostedServiceName, string> &
+    Partial<Record<ServiceName, string>>;
+
+  /** Where a self-hosted workspace keeps its quotes and stock. */
+  private readonly salesSdk?: SalesSdk;
 
   /** The local stack's generated port map; only set when env is `local`. */
   readonly localPortmap?: LocalPortmap;
@@ -260,11 +267,26 @@ export class MacroClient {
       opts.onRequest,
     );
 
+    if (hosts.sales)
+      this.salesSdk = observeSdk(
+        new SalesSdk({ client: this.makeClient(hosts.sales) }),
+        'sales',
+        opts.onRequest,
+      );
+
     const envWebhookSecret =
       typeof process !== 'undefined'
         ? process.env.MACRO_WEBHOOK_SECRET
         : undefined;
     this.webhookSecret = opts.webhookSecret ?? envWebhookSecret;
+  }
+
+  get sales(): SalesSdk {
+    if (!this.salesSdk)
+      throw new MacroError(
+        'This workspace has no sales service: quotes, prices, stock and the forecast are not available here.',
+      );
+    return this.salesSdk;
   }
 
   /** Whether requests have a user identity accepted by acting-user endpoints. */
