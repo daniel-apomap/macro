@@ -272,14 +272,14 @@ never shown again.
 **Sales** in the sidebar (`/app/sales`) has three areas, each with its own
 permission:
 
-- **Quotes** (`/app/sales?sales.tab=quotes`): follow-ups first, then drafts,
+- **Quotes**: follow-ups first, then drafts,
   open, accepted and closed ones. **New quote** asks for a CRM company and
   opens `/app/sales/quotes/<id>`. A draft saves itself and shows the document
   beside it. **Add item** takes typed text such as `2 terminals, tracker
   optional`. **Send** offers a mail with the PDF and link, the link alone, or
   signing on this device. A sent quote shows visits, questions and the
   signature, and can be recalled, extended or declined there.
-- **Forecast**: twelve months from running contracts, signed quotes and open
+- **Forecast** (`/app/sales?s0.sales.tab=forecast`): twelve months from running contracts, signed quotes and open
   ones weighted by age. Each open quote can be set to certain or lost for this
   view only. **Show sample data** swaps in invented numbers; nothing is stored.
 - **Sales catalogue** holds what a quote can offer, in three tabs: **Plans**,
