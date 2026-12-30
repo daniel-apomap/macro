@@ -18,10 +18,7 @@ export function createWordDocumentDownload(documentId: Accessor<string>) {
   const download = createFileDownload(() => {
     const document = wordDocument();
     return document
-      ? exportedDocxDownloadSource(
-          documentId(),
-          document.documentName
-        )
+      ? exportedDocxDownloadSource(documentId(), document.documentName)
       : undefined;
   });
   return { wordDocument, download };

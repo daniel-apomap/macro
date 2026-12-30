@@ -18,10 +18,7 @@ export function FileDisplayFailedDownload(props: { documentId: string }) {
   const download = createFileDownload(() => {
     if (!queryReadyGate(metadata)) return undefined;
     return metadata.data.fileType === 'docx'
-      ? exportedDocxDownloadSource(
-          props.documentId,
-          metadata.data.documentName
-        )
+      ? exportedDocxDownloadSource(props.documentId, metadata.data.documentName)
       : storedDocumentDownloadSource(props.documentId);
   });
   return (

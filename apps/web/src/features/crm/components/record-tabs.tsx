@@ -55,7 +55,7 @@ function moveBetweenSections(
   const radios = [
     ...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]'),
   ];
-  const index = radios.findIndex((radio) => radio === document.activeElement);
+  const index = radios.indexOf(document.activeElement as HTMLElement);
   if (index < 0) return;
   event.preventDefault();
   radios[step(index, radios.length)]?.focus();

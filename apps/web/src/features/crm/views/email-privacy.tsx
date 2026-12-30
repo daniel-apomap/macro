@@ -836,12 +836,12 @@ export function CrmEmailPrivacySettings(props: PrivacySettingsProps) {
   };
   const legacy = () => (
     <Show when={!source.closed}>
-    <LegacyEmailPrivacySettings
-      {...props}
-      onStopped={offerRemoval}
-      source={source}
-      policyUnavailable={policySource.query.isError && !policy()}
-    />
+      <LegacyEmailPrivacySettings
+        {...props}
+        onStopped={offerRemoval}
+        source={source}
+        policyUnavailable={policySource.query.isError && !policy()}
+      />
     </Show>
   );
   const renderOverview = (content: JSX.Element) =>

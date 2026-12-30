@@ -284,16 +284,19 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
   });
 
   const status = () => {
-    if (findAndReplaceStore.isSearching) return 'Searching…';
+    if (findAndReplaceStore.isSearching) return t('markdownControls.searching');
     if (!findAndReplaceStore.searchInputText) return '';
     if (findAndReplaceStore.matches > 0) {
       const current =
         findAndReplaceStore.currentMatch === -1
           ? '–'
           : findAndReplaceStore.currentMatch + 1;
-      return `${current} of ${findAndReplaceStore.matches}`;
+      return t('editorControls.currentOfTotal', {
+        current,
+        total: findAndReplaceStore.matches,
+      });
     }
-    return 'No results';
+    return t('editorControls.noResults');
   };
 
   const canReplaceOne = () =>
@@ -301,24 +304,6 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
     !!findAndReplaceStore.replaceInputText &&
     findAndReplaceStore.replaceInputText !==
       findAndReplaceStore.searchInputText;
-
-  const replacementToggleLabel = () =>
-    findAndReplaceStore.replaceInputOpen
-      ? t('editorControls.hideReplace')
-      : t('editorControls.showReplace');
-
-  const matchStatus = () => {
-    if (findAndReplaceStore.isSearching) return t('markdownControls.searching');
-    if (!findAndReplaceStore.matches) return t('editorControls.noMatches');
-
-    return t('markdownControls.matchStatus', {
-      current:
-        findAndReplaceStore.currentMatch === -1
-          ? '?'
-          : findAndReplaceStore.currentMatch + 1,
-      count: findAndReplaceStore.matches,
-    });
-  };
 
   return (
     <Show when={findAndReplaceStore.searchIsOpen}>
@@ -353,10 +338,6 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
         }}
         focusTrigger={focusTrigger()}
         onFindShortcut={handleFindShortcut}
-        ariaLabel="Find and replace"
-        findPlaceholder="Find…"
-        replacePlaceholder="Replace with…"
-        replaceAllButtonLabel="All"
       />
     </Show>
   );

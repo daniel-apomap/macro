@@ -70,12 +70,11 @@ export function DocxFindBar(props: DocxFindBarProps) {
       onReplace={props.onReplace}
       onReplaceAll={props.onReplaceAll}
       focusTrigger={props.focusRequest}
-      ariaLabel="Find in document"
-      findPlaceholder="Find in document"
-      findAriaLabel="Find in document"
-      replacePlaceholder="Replace with"
-      replaceAllButtonLabel="Replace all"
-      closeLabel="Close"
+      ariaLabel={t('docxEditor.findInDocument')}
+      findPlaceholder={t('docxEditor.findInDocument')}
+      findAriaLabel={t('docxEditor.findInDocument')}
+      replaceAllButtonLabel={t('editorControls.replaceAll')}
+      closeLabel={t('common.close')}
       rootAttrs={{ 'data-docx-find': '' }}
       findInputAttrs={{ 'data-docx-find-query': '' }}
       statusAttrs={{ 'data-docx-find-status': '' }}

@@ -1,7 +1,7 @@
+import { useDevtoolsAllowed } from '@app/features/devtools/primitives/allowed';
 import { useSalesPermissions } from '@app/features/workspace-sales/queries/access';
 import { WORKSPACE_SETTINGS_TAB_ITEMS } from '@app/features/workspace-settings/settings-tabs';
 import { useWorkspaceSettingsAvailable } from '@app/features/workspace-settings/use-workspace-settings-available';
-import { useDevtoolsAllowed } from '@app/features/devtools/primitives/allowed';
 import { t } from '@app/lib/i18n';
 import settingsNavMessages from '@app/lib/i18n/locales/en/settings-nav';
 import BellIcon from '@icon/system/regular/bell-simple.svg';

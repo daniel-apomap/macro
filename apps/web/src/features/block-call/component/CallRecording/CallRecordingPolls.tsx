@@ -14,7 +14,10 @@ export function CallRecordingPolls(props: { callId: string; live: boolean }) {
   const polls = () => results.data?.polls ?? [];
   return (
     <Show when={polls().length > 0}>
-      <section class="flex flex-col gap-3" aria-label={t('workspaceComms.polls')}>
+      <section
+        class="flex flex-col gap-3"
+        aria-label={t('workspaceComms.polls')}
+      >
         <h3 class="flex min-h-7 items-center gap-2 text-base font-semibold text-ink">
           <ChartBar class="size-4 shrink-0" />
           {t('workspaceComms.polls')}

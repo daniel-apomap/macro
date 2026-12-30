@@ -34,7 +34,9 @@ export type CallPoll = z.infer<typeof poll>;
 export type CallPolls = z.infer<typeof polls>;
 export type CallPollVoter = z.infer<typeof voter>;
 /** A guest reads and votes with the call credential they joined with. */
-export type CallPollsAccess = { kind: 'member' } | { kind: 'guest'; token: string };
+export type CallPollsAccess =
+  | { kind: 'member' }
+  | { kind: 'guest'; token: string };
 export type NewCallPoll = {
   id: string;
   question: string;
@@ -145,9 +147,7 @@ export async function readCallPollResults(callId: string, signal: AbortSignal) {
 /** Data topic the server announces poll changes on. */
 export const CALL_POLL_TOPIC = 'macro.call.poll.v1';
 
-type CallPollChange =
-  | { change: 'polls' }
-  | { change: 'votes'; pollId: string };
+type CallPollChange = { change: 'polls' } | { change: 'votes'; pollId: string };
 
 const change = z.discriminatedUnion('change', [
   z.object({ version: z.literal(1), change: z.literal('polls') }),

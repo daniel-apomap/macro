@@ -62,7 +62,6 @@ import {
   SpreadsheetImportDialog,
   SpreadsheetSheetDialog,
 } from '../components/SpreadsheetWorkbookDialogs';
-import { tableTotalLabel } from '../components/spreadsheet-labels';
 import type { SpreadsheetCommentsCapability } from '../context/spreadsheet-comments';
 import type { SpreadsheetMentions } from '../context/spreadsheet-mentions';
 import { cellDateInput, serialDay } from '../core/cell-date';

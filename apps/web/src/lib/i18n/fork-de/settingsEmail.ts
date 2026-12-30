@@ -2,7 +2,8 @@ import type { PartialDictionary } from '../dictionary';
 
 export default {
   displayOptions: 'Anzeigeoptionen',
-  displayOptionsDescription: 'Passen Sie die Darstellung Ihrer E-Mail-Liste und Threads an.',
+  displayOptionsDescription:
+    'Passen Sie die Darstellung Ihrer E-Mail-Liste und Threads an.',
   behavior: 'Verhalten',
   markReadOnOpen: 'Beim Öffnen als gelesen markieren',
   rowStyle: 'Zeilendarstellung',

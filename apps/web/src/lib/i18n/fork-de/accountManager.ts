@@ -4,9 +4,11 @@ export default {
   requestAction: 'Kontoverwaltung',
   requestDialogTitle: 'Kontoverwaltung',
   askToBeManaged: '{{name}} bitten, mein Konto zu verwalten',
-  askToBeManagedWarning: '{{name}} kann dann 30 Tage lang, oder bis eine Woche ohne Nutzung vergeht, Ihre E-Mails lesen und ordnen (nicht senden) sowie Ihre Dokumente, Aufgaben, Kanäle, Ihren Kalender und Ihre Datenbanken verwenden. Ändern, verlängern oder widerrufen Sie den Zugriff unter Einstellungen → Kontoverwaltung.',
+  askToBeManagedWarning:
+    '{{name}} kann dann 30 Tage lang, oder bis eine Woche ohne Nutzung vergeht, Ihre E-Mails lesen und ordnen (nicht senden) sowie Ihre Dokumente, Aufgaben, Kanäle, Ihren Kalender und Ihre Datenbanken verwenden. Ändern, verlängern oder widerrufen Sie den Zugriff unter Einstellungen → Kontoverwaltung.',
   askToManage: 'Verwaltung des Kontos von {{name}} anfragen',
-  askToManageWarning: 'Wenn {{name}} zustimmt, kann dieses Konto im angefragten Konto handeln, beschränkt auf den dort gewählten Zugriff.',
+  askToManageWarning:
+    'Wenn {{name}} zustimmt, kann dieses Konto im angefragten Konto handeln, beschränkt auf den dort gewählten Zugriff.',
   requestSent: 'Anfrage gesendet',
   requestFailed: 'Anfrage konnte nicht gesendet werden',
   cancel: 'Abbrechen',
@@ -17,7 +19,8 @@ export default {
   cardOwnRequestManager:
     'Sie haben angefragt, das Konto von {{name}} zu verwalten',
   cardApprovedManaged: 'Genehmigt. Warten auf den Start durch {{name}}',
-  cardApprovedManager: 'Genehmigt. Sie können jetzt mit der Verwaltung des Kontos von {{name}} beginnen',
+  cardApprovedManager:
+    'Genehmigt. Sie können jetzt mit der Verwaltung des Kontos von {{name}} beginnen',
   cardActiveManaged: '{{name}} verwaltet Ihr Konto',
   cardActiveManager: 'Sie verwalten das Konto von {{name}}',
   cardDeclined: 'Diese Anfrage wurde abgelehnt',
@@ -34,12 +37,15 @@ export default {
   actionFailed: 'Ein Fehler ist aufgetreten. Versuchen Sie es erneut.',
 
   confirmTitle: 'Kontoverwaltung genehmigen',
-  confirmManaged: '{{name}} kann dann in Ihrem Konto handeln, aber nur mit dem unten ausgewählten Zugriff und nie mit Ihren KI-Chats, CRM, Anrufen, Einstellungen, API-Schlüsseln oder Ihrer Anmeldung. Der Zugriff gilt 30 Tage oder bis eine Woche ohne Nutzung vergeht. Ändern, verlängern oder widerrufen Sie ihn unter Einstellungen → Kontoverwaltung.',
-  confirmManager: 'Sie können dann im Konto von {{name}} handeln, aber nur mit dem angefragten Zugriff.',
+  confirmManaged:
+    '{{name}} kann dann in Ihrem Konto handeln, aber nur mit dem unten ausgewählten Zugriff und nie mit Ihren KI-Chats, CRM, Anrufen, Einstellungen, API-Schlüsseln oder Ihrer Anmeldung. Der Zugriff gilt 30 Tage oder bis eine Woche ohne Nutzung vergeht. Ändern, verlängern oder widerrufen Sie ihn unter Einstellungen → Kontoverwaltung.',
+  confirmManager:
+    'Sie können dann im Konto von {{name}} handeln, aber nur mit dem angefragten Zugriff.',
 
   pageTitle: 'Zugriff zur Kontoverwaltung',
   settingsTitle: 'Kontoverwaltung',
-  settingsDescription: 'Agentenkonten, die in Ihrem Konto handeln dürfen, jeweils beschränkt auf den von Ihnen gewährten Zugriff. Der Zugriff gilt 30 Tage und endet nach einer Woche ohne Nutzung. Verlängern Sie ihn, damit er weiter gilt. Ein Widerruf beendet ihn sofort. Bereits erstellte Inhalte bleiben erhalten.',
+  settingsDescription:
+    'Agentenkonten, die in Ihrem Konto handeln dürfen, jeweils beschränkt auf den von Ihnen gewährten Zugriff. Der Zugriff gilt 30 Tage und endet nach einer Woche ohne Nutzung. Verlängern Sie ihn, damit er weiter gilt. Ein Widerruf beendet ihn sofort. Bereits erstellte Inhalte bleiben erhalten.',
   settingsEmpty: 'Niemand verwaltet Ihr Konto.',
   settingsLoadFailed: 'Kontoverwaltung konnte nicht geladen werden.',
   settingsGranted: 'Aktiv seit {{date}}',

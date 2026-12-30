@@ -7,7 +7,6 @@ import { Button } from '@ui/components/Button';
 import { Dropdown } from '@ui/components/Dropdown';
 import type { JSX, ParentProps } from 'solid-js';
 import type { SpreadsheetCommand } from '../core/toolbar-types';
-import { chartTypeLabel } from './spreadsheet-labels';
 
 function ActionMenu(
   props: ParentProps<{

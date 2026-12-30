@@ -127,7 +127,8 @@ export default {
   policyEditorDescription:
     'Ersetzen Sie Ihre Freigaberegeln im JSON-Format. Ihr Agent kann die Regeln auch für Sie verwalten.',
   policyDefinition: 'Regeldefinition',
-  policyFormatHelp: 'Verwenden Sie die Regeltypen thread, address, contact, domain und company im Feld kind. Für Personen, Unternehmen und Threads wird die jeweilige Datensatz-ID verwendet.',
+  policyFormatHelp:
+    'Verwenden Sie die Regeltypen thread, address, contact, domain und company im Feld kind. Für Personen, Unternehmen und Threads wird die jeweilige Datensatz-ID verwendet.',
   policyJsonLabel: 'Freigaberegeln als JSON',
   policyFormat: 'Regelformat',
   policyWhenSaved: 'Beim Speichern',
@@ -136,10 +137,12 @@ export default {
   policySave: 'Speichern und freigeben',
   policySaving: 'Regeln werden geprüft und gespeichert …',
   policySaved: 'Regeln gespeichert. Passende E-Mails sind jetzt freigegeben.',
-  policyInvalidJson: 'Prüfen Sie das JSON. Verwenden Sie schema_version: 1 und eine include-Liste, deren Regeln ein Feld kind haben.',
+  policyInvalidJson:
+    'Prüfen Sie das JSON. Verwenden Sie schema_version: 1 und eine include-Liste, deren Regeln ein Feld kind haben.',
   policyCanonicalized:
     'Die Regeln wurden vereinheitlicht und sortiert. Doppelte Regeln wurden entfernt. Im Editor sehen Sie die gespeicherte Definition.',
-  policyBroadWarning: 'Regel {{index}} kann den Großteil Ihrer E-Mails auswählen, da sie auf Ihre eigene Adresse zutrifft.',
+  policyBroadWarning:
+    'Regel {{index}} kann den Großteil Ihrer E-Mails auswählen, da sie auf Ihre eigene Adresse zutrifft.',
   policyInactiveWarning:
     'Regel {{index}} hat derzeit keine aktiven Ziele. Die gespeicherte Regel bleibt erhalten.',
   policyConflictTitle: 'Die Freigabe hat sich seit dem Öffnen geändert',
@@ -619,7 +622,8 @@ export default {
     other: '{{count}} Personen zusammenführen',
   },
   mergeDifferentCompaniesTitle: 'Eine andere Person behalten',
-  mergeDifferentCompaniesBody: 'Die E-Mail-Synchronisierung würde diese Personen wieder ihren Unternehmen zuordnen. Behalten Sie stattdessen eine von ihnen.',
+  mergeDifferentCompaniesBody:
+    'Die E-Mail-Synchronisierung würde diese Personen wieder ihren Unternehmen zuordnen. Behalten Sie stattdessen eine von ihnen.',
   mergeDifferentCompaniesPerson: '{{name}} bei {{company}}',
   mergePeopleBlockedTitle:
     'Diese Personen können noch nicht zusammengeführt werden',
@@ -786,11 +790,13 @@ export default {
     'Mehrere Threads passen zu „{{value}}“. Ergänzen Sie Wörter aus dem Betreff.',
   policyRewriteTooMany: {
     one: 'Nennen Sie höchstens {{count}} Person, ein Unternehmen oder einen Thread auf einmal.',
-    other: 'Nennen Sie höchstens {{count}} Personen, Unternehmen oder Threads auf einmal.',
+    other:
+      'Nennen Sie höchstens {{count}} Personen, Unternehmen oder Threads auf einmal.',
   },
   policyRewriteTooManyPeople: {
     one: 'Nennen Sie höchstens {{count}} Person auf einmal oder verwenden Sie deren E-Mail-Adresse.',
-    other: 'Nennen Sie höchstens {{count}} Personen auf einmal oder verwenden Sie deren E-Mail-Adressen.',
+    other:
+      'Nennen Sie höchstens {{count}} Personen auf einmal oder verwenden Sie deren E-Mail-Adressen.',
   },
   policyRewriteUnchanged: 'Das machen die Regeln bereits.',
   policyRuleNeedsKind: 'Regel {{index}} braucht ein Feld „kind“.',

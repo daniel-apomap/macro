@@ -93,6 +93,7 @@ import { createCrmPermissions } from './primitives/team-config';
 import { readCrmAgainWhenAccessReturns } from './queries/access-return';
 import { useCrmActivityQuery } from './queries/activity';
 import { crmActivityItemMatches } from './queries/activity-options';
+import { createClosedEmailPrivacySource } from './queries/closed-email-privacy';
 import {
   createCompanyImporter,
   useCompanyQuery,
@@ -120,7 +121,6 @@ import {
   useSetContactRoleMutation,
 } from './queries/contacts';
 import { createEmailPolicySource } from './queries/email-policy';
-import { createClosedEmailPrivacySource } from './queries/closed-email-privacy';
 import { createEmailPrivacySource } from './queries/email-privacy';
 import { fetchCrmExportCompanies } from './queries/export';
 import { useCrmLists } from './queries/lists';

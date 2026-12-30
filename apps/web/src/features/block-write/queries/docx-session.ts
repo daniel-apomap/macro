@@ -139,8 +139,7 @@ function openFailureReason(cause: unknown) {
   // Legacy v2 rooms carrying >4 MiB of inline `b64:` media hit `sync_service`'s
   // `/state` MAX_BINARY_BYTES (4 MiB) cap during server-side migration; surface
   // an actionable message instead of a generic failure.
-  if (isPayloadTooLarge(cause))
-    return 'tooLargeForEditor';
+  if (isPayloadTooLarge(cause)) return 'tooLargeForEditor';
   return 'couldNotOpen';
 }
 

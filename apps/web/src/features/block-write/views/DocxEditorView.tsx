@@ -1,12 +1,12 @@
 import { PageJumpButton } from '@app/components/discussion/page-jump-button';
 import { t } from '@app/lib/i18n';
-import { toast } from '@core/component/Toast/Toast';
 import { createOfficeImageDrop } from '@core/component/OfficeImageDrop/create-office-image-drop';
 import { OfficeImageDropOverlay } from '@core/component/OfficeImageDrop/OfficeImageDropOverlay';
 import {
   blobToBase64,
   normalizeImageForEngine,
 } from '@core/component/OfficeImageDrop/office-image-drop-core';
+import { toast } from '@core/component/Toast/Toast';
 import type { EditOp, PageRect, Pos } from '@core/docx-engine/types';
 import { fireAndForget } from '@core/util/fireAndForget';
 import type { MessageListItem } from '@service-storage/messages';

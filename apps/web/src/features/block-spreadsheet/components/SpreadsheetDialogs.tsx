@@ -73,14 +73,7 @@ export function SpreadsheetFindDialog(props: SpreadsheetFindDialogProps) {
         canReplaceAll={props.matchCount > 0}
         onReplace={() => props.onReplace(false)}
         onReplaceAll={() => props.onReplace(true)}
-        ariaLabel="Find and replace"
-        findPlaceholder="Find"
-        findAriaLabel="Find in sheet"
-        replacePlaceholder="Replace with"
-        prevLabel="Previous match"
-        nextLabel="Next match"
-        closeLabel="Close find bar"
-        replaceAllButtonLabel="All"
+        findAriaLabel={t('spreadsheetEditor.findInSheet')}
         options={
           <>
             <Button

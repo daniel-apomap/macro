@@ -91,9 +91,9 @@ import { createCrmExportLoader } from '../primitives/export-source';
 import { createSharedPipelineNavigation } from '../primitives/shared-pipelines';
 import { CrmActivityView } from './activity';
 import { useApplyCrmView } from './apply-view';
+import { CrmPanes } from './crm-panes';
 import { Crm as CrmSettings } from './crm-settings';
 import { CrmEmailOptInBanner } from './email-privacy';
-import { CrmPanes } from './crm-panes';
 import { CrmExport } from './export-companies';
 import { CrmImport } from './import-companies';
 import { CrmItemDetail } from './item-detail';
@@ -640,7 +640,11 @@ export function CrmWorkspaceView(props: {
       resizable
     >
       <ViewShell.Aside>
-        <Suspense fallback={<CrmListSkeleton label={t('workspaceProfiles.crmLoading')} />}>
+        <Suspense
+          fallback={
+            <CrmListSkeleton label={t('workspaceProfiles.crmLoading')} />
+          }
+        >
           <CrmSidebar
             canAccess={accessState() !== 'denied'}
             promotion={
@@ -746,7 +750,11 @@ export function CrmWorkspaceView(props: {
                   fallback={
                     <Show
                       when={!sharedPipelines.landing()}
-                      fallback={<CrmListSkeleton label={t('workspaceProfiles.crmPipelineLoading')} />}
+                      fallback={
+                        <CrmListSkeleton
+                          label={t('workspaceProfiles.crmPipelineLoading')}
+                        />
+                      }
                     >
                       <Show when={!isTouchDevice()}>
                         <ViewShell.Header>
@@ -791,7 +799,11 @@ export function CrmWorkspaceView(props: {
                       when={
                         !pipelines.loading() && !sharedPipelines.lookingUp()
                       }
-                      fallback={<CrmListSkeleton label={t('workspaceProfiles.crmPipelineLoading')} />}
+                      fallback={
+                        <CrmListSkeleton
+                          label={t('workspaceProfiles.crmPipelineLoading')}
+                        />
+                      }
                     >
                       <CrmListError
                         title={

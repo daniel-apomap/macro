@@ -1,4 +1,3 @@
-import { t } from '@app/lib/i18n';
 import LockIcon from '@icon/system/regular/lock-simple.svg';
 import { cn } from '@ui';
 import { importSecurityNote } from '../core/providers';

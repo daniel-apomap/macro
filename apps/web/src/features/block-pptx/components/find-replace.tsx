@@ -3,6 +3,7 @@
  * reading order, each shown selected in its shape when visited.
  */
 
+import { t } from '@app/lib/i18n';
 import { OfficeFindReplaceBar } from '@core/component/OfficeFindReplaceBar';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { Button } from '@ui/components/Button';
@@ -124,8 +125,11 @@ export function FindReplace(props: {
 
   const status = () => {
     if (!query()) return '';
-    if (matches().length === 0) return 'No results';
-    return `${current() < 0 ? '–' : current() + 1} of ${matches().length}`;
+    if (matches().length === 0) return t('editorControls.noResults');
+    return t('editorControls.currentOfTotal', {
+      current: current() < 0 ? '–' : current() + 1,
+      total: matches().length,
+    });
   };
 
   return (
@@ -153,14 +157,10 @@ export function FindReplace(props: {
       findInputRef={(el) => {
         findInput = el;
       }}
-      ariaLabel="Find and replace"
-      findPlaceholder="Find"
-      findAriaLabel="Find"
-      replacePlaceholder="Replace with"
-      prevLabel="Previous"
-      nextLabel="Next"
-      closeLabel="Close"
-      replaceAllButtonLabel="All"
+      findAriaLabel={t('editorControls.find')}
+      prevLabel={t('slideRibbon.previous')}
+      nextLabel={t('slidesEditor.next')}
+      closeLabel={t('common.close')}
       testIds={{
         root: 'pptx-find',
         findInput: 'pptx-find-input',

@@ -210,7 +210,11 @@ function CallPollComposer(props: {
             </Index>
           </ul>
           <Show when={duplicates().size > 0}>
-            <p id={duplicateErrorId} role="alert" class="text-xs text-failure-ink">
+            <p
+              id={duplicateErrorId}
+              role="alert"
+              class="text-xs text-failure-ink"
+            >
               {t('workspaceComms.pollDuplicateAnswers')}
             </p>
           </Show>
