@@ -81,6 +81,9 @@ private resources. Leave it unset for hosted role checks.
    | `MCP_CREDENTIALS_KEY` | `openssl rand -base64 32`. |
    | `FUSIONAUTH_API_KEY`, `FUSIONAUTH_CLIENT_SECRET`, `GOOGLE_CLIENT_SECRET` | Random header-safe placeholders; nothing reachable checks them. |
 
+   `workspace-internal-rpc-agents` holds the harness's certificate for
+   [internal gRPC](../internal-rpc/README.md).
+
    The harness also reads the JWT settings from `workspace-auth-config`,
    internal keys from `workspace-storage-config` and `workspace-storage-secrets`,
    and `LEXICAL_SERVICE_AUTH_KEY` from `workspace-documents-config`.
@@ -192,6 +195,16 @@ Leave provider keys such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
 startup, unset turns the feature off. Do not set `APP_SECRETS_JSON`; it
 replaces every individual setting. If `MISTRAL_API_BASE_URL` changes, change
 [`mistral-egress.yaml`](mistral-egress.yaml) too.
+
+`CODE_EXECUTION_RUNNER=in_process` runs agents' programs with Deno inside the
+harness container, limited by Deno's permission flags, the pod's security
+context and its network policy. Upstream runs them in a separate service with
+a kernel sandbox and refuses this setting outside a local stack; the fork also
+accepts it where `MODEL_PROVIDERS` is set, because every program here comes
+from the company's own members and agents.
+
+`FEATURE_FLAGS_ENABLED` turns on event routines and routine suggestions, which
+the pilot's web build shows. Add a key only with its grants and services.
 
 `MISTRAL_WEB_SEARCH=premium` (or `enabled` for standard search) (harness and DSS) answers `WebSearch` and
 `macro.web.search()` for every allowed model with Mistral's built-in

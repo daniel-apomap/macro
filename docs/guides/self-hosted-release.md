@@ -120,16 +120,19 @@ schema. Otherwise stop writers and restore the coordinated backup; never use
      `_sqlx_migrations`.
    - If Soup does not use `source_items`,
      [disable its write triggers](../../infra/k8s/self-host/upgrade/README.md#optional-soup-listing-projection).
-   - Reapply the changed `grants.sql` files, including the
+   - Reapply the changed `grants.sql` files (find the gaps with the
+     [grant check](../../infra/k8s/self-host/upgrade/README.md#4-find-missing-database-access)), including the
      [PostgreSQL search grants](../../crates/search/search_service/self_host_search_grants.sql)
      for the storage login, then
      `storage-api/route-all/release-grants.sql` for DSS. Check the upgrade's
      new tables against it: an ungranted table fails only the requests that
      use it.
-5. Check the [mail connection budget](../../infra/k8s/self-host/mail/README.md#connection-budget)
+5. Create or renew the [internal gRPC certificates](../../infra/k8s/self-host/internal-rpc/README.md)
+   before rolling out DSS, agents, mail or calendar: they do not start without.
+6. Check the [mail connection budget](../../infra/k8s/self-host/mail/README.md#connection-budget)
    before overlapping pods. For [company enrichment](../../infra/k8s/self-host/mail/crm-enrichment/README.md),
    roll out the updated preview service before the mail workers. For policy
    editing, roll out the workers before DSS and the matched browser bundle.
    Watch `kubectl logs` and run signed-out probes (`/dss/*` → 401,
    private paths → 404).
-6. Write the changed overlay files back to `pilot-release-overlay`.
+7. Write the changed overlay files back to `pilot-release-overlay`.

@@ -61,6 +61,9 @@ spec:
             # INMEM_MODEL stays unset: its upstream default is never an allowed
             # model, so every new chat starts on the workspace's default.
             # User chat turns are refused without code-mode tools.
+            # They run in this container, confined by Deno's permissions and the pod's
+            # network policy. The hosted runner is a separate service.
+            - {name: CODE_EXECUTION_RUNNER, value: in_process}
             - {name: DENO_BINARY, value: /usr/local/bin/deno}
 
             # Identity: the same issuer, audience and signing key as workspace-auth.
@@ -95,6 +98,17 @@ spec:
             - name: LEXICAL_SERVICE_AUTH_KEY
               valueFrom: {secretKeyRef: {name: workspace-documents-config, key: LEXICAL_SERVICE_AUTH_KEY}}
 
+            # This service's identity for internal gRPC (mTLS). See ../internal-rpc/README.md.
+            - name: INTERNAL_RPC_CERTIFICATE
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-agents, key: certificate}}
+            - name: INTERNAL_RPC_PRIVATE_KEY
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-agents, key: private-key}}
+            - name: INTERNAL_RPC_CA_BUNDLE
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-agents, key: ca}}
+            # Flags come from this list, never PostHog. A key upstream no longer
+            # declares stops startup.
+            - {name: FEATURE_FLAGS_SOURCE, value: selfhost}
+            - {name: FEATURE_FLAGS_ENABLED, value: "enable-event-routines,enable-routine-suggestions"}
             # These values are filenames in the Secret volume, not credentials.
             - {name: JWT_SECRET_KEY, value: JWT_SECRET_KEY}
             - {name: MACRO_API_TOKEN_PUBLIC_KEY, value: MACRO_API_TOKEN_PUBLIC_KEY}
@@ -111,6 +125,8 @@ spec:
 
             # Private services this pod talks to.
             - {name: OVERRIDE_DOCUMENT_STORAGE_SERVICE_URL, value: "http://workspace-storage:8080/dss"}
+            # Workspace search, over internal gRPC.
+            - {name: OVERRIDE_DOCUMENT_STORAGE_SERVICE_RPC_URL, value: "https://workspace-storage:8447"}
             - {name: OVERRIDE_CONNECTION_GATEWAY_URL, value: "http://workspace-connection-gateway:8080"}
             - {name: OVERRIDE_SYNC_SERVICE_URL, value: "http://workspace-sync:8081"}
             - {name: OVERRIDE_LEXICAL_SERVICE_URL, value: "http://workspace-lexical:8096"}
@@ -161,6 +177,11 @@ spec:
             - {name: OVERRIDE_AUTH_SERVICE_URL, value: "http://workspace-agent-directory:8082"}
             - {name: OVERRIDE_CONTACTS_SERVICE_URL, value: "http://workspace-agent-directory:8082"}
 
+            # Provider tokens, billing and agent accounts; workspace-auth serves none.
+            - {name: OVERRIDE_AUTH_SERVICE_RPC_URL, value: "https://127.0.0.1:1"}
+            # The mail component points this at the mail service.
+            - {name: OVERRIDE_EMAIL_SERVICE_RPC_URL, value: "https://127.0.0.1:1"}
+
             # Keep unported integrations off the network even if a client is constructed.
             - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
             - {name: AWS_ENDPOINT_URL, value: "http://127.0.0.1:1"}
@@ -185,6 +206,7 @@ spec:
             - {name: OVERRIDE_COGNITION_PUBLIC_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_CONNECT_API_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_UNFURL_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_DOCUMENT_CONTENT_PUBLIC_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_EMAIL_SERVICE_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_CALENDAR_SERVICE_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_AGENT_GIT_SERVICE_URL, value: "http://127.0.0.1:1"}
@@ -261,5 +283,6 @@ metadata:
 spec:
   type: ClusterIP
   selector: {app: workspace-agents}
-  # Only the API. The egress (8102) and preview (8111, 2222) listeners stay unexposed.
+  # Only the API. The egress (8102) and preview (8111, 2222) listeners stay
+  # unexposed; replicas reach each other's command listener (8449) by pod address.
   ports: [{name: http, port: 8101, targetPort: http}]

@@ -75,6 +75,10 @@ argv or logs. Do not inject `APP_SECRETS_JSON`.
 | `CAL_EVENT_TYPE_CONTENT_NAMES_KEY` | `{}` |
 | `GITHUB_SYNC_APP_PEM_SECRET_KEY`, `DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_SIGNER_PRIVATE_KEY` | Installation-only placeholders; neither is parsed at startup. |
 
+`workspace-internal-rpc-storage` holds DSS's certificate for
+[internal gRPC](../internal-rpc/README.md); agents search the workspace
+through it on TCP 8447.
+
 `ISSUER`, `AUDIENCE` and `JWT_SECRET_KEY` come from `workspace-auth-config`;
 restart both services when rotating the JWT key. The pod points unused
 clients at a closed loopback endpoint.

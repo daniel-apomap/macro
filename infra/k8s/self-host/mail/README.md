@@ -23,7 +23,7 @@ What replaces the hosted dependencies (`services/email_service/src/selfhost.rs`)
 | SQS queues | `EMAIL_QUEUE_BACKEND=postgres`: `workspace_queue` (queue names `email_*`) |
 | KMS credential key | `IMAP_CREDENTIAL_CIPHER=sealed`: AES-256-GCM key file `IMAP_CREDENTIAL_KEYS` |
 | CloudFront attachment URLs, presigned uploads | `EMAIL_ATTACHMENT_URLS=service`: signed `/email/selfhost/files/…` and `/email/selfhost/uploads/…` on this service, objects in a private bucket |
-| PostHog `enable-imap-connections` | not used: links come only from the internal route |
+| PostHog `enable-imap-connections` | not used: links come only from the internal route. `FEATURE_FLAGS_ENABLED` lists `contacts-list-writes`, because the workers read the newer contact messages |
 | SQS notification queue | `EMAIL_NOTIFICATION_INGRESS=in_app`: stored in MacroDB and pushed to open apps through the connection gateway, as DSS's in-app notifications |
 | deadsimple.email (agent teammates) | `AGENT_MAILBOXES_ENABLED=false`: never called |
 
@@ -76,7 +76,9 @@ apply. There is no mobile push or email digest.
    The pods also read `workspace-auth-config` (JWT secret, issuer,
    audience), `workspace-storage-config` (`INTERNAL_API_KEY`,
    `MACRO_API_TOKEN_ISSUER`) and `workspace-storage-secrets` (token public
-   key and two unused placeholder files). Keep `IMAP_CREDENTIAL_KEYS` with the
+   key and two unused placeholder files), and their certificate for
+   [internal gRPC](../internal-rpc/README.md) from
+   `workspace-internal-rpc-email`. Keep `IMAP_CREDENTIAL_KEYS` with the
    database recovery material: without it saved mailbox passwords cannot be
    read and every employee must be saved again.
 5. Image: build [`email.Dockerfile`](email.Dockerfile) (both binaries) and

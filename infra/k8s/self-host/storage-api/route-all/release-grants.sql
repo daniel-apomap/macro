@@ -99,4 +99,40 @@ GRANT SELECT ON TABLE
     public.crm_retired_company_deal_definitions
 TO :"storage_role";
 
+-- Upstream 2d86135ba26: account manager history, agent permissions,
+-- artifacts, alias signatures, read receipts, label refreshes, mailbox sharing
+-- clean-up, MCP event subscriptions and the queue that moves tasks to changed
+-- statuses.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.account_manager_grant_events,
+    public.account_manager_requests,
+    public.account_manager_setting_events,
+    public.agent_permission_agent_policy,
+    public.agent_permission_policy,
+    public.agent_permission_policy_entry,
+    public.agent_permission_session_entry,
+    public.artifact_versions,
+    public.artifacts,
+    public.crm_email_teardown_queue,
+    public.email_alias_signatures,
+    public.email_label_refresh_work,
+    public.email_message_read_receipt_events,
+    public.email_thread_read_receipt_activity,
+    public.mcp_event_subscription,
+    public.mcp_event_subscription_event,
+    public.status_catalog_repoints
+TO :"storage_role";
+-- Stopping a mailbox's sharing takes the next token itself.
+GRANT USAGE ON SEQUENCE public.crm_email_teardown_queue_token_seq TO :"storage_role";
+-- The connector catalog and the hosted connector sources: read only, as no
+-- connector is installed here.
+GRANT SELECT ON TABLE
+    public.composio_connections,
+    public.integration_apps,
+    public.integration_catalog_history,
+    public.integration_sources,
+    public.nango_connections,
+    public.sources
+TO :"storage_role";
+
 COMMIT;

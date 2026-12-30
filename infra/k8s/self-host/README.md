@@ -46,6 +46,7 @@ overlay pins private registry digests and replica counts.
 | `workspace-auth-config` | auth, and read by most services | See [Better Auth](#better-auth). |
 | `workspace-documents-config` | room service | See [rooms](#rooms). |
 | `workspace-storage-config`, `workspace-storage-secrets` | DSS | Database, internal keys, Macro API token issuer and public key; see [`storage-api`](storage-api/README.md). |
+| `workspace-internal-rpc-storage`, `-agents`, `-email`, `-calendar` | DSS, agents, mail, calendar | Certificates for calls between services; issue them with [`internal-rpc`](internal-rpc/README.md). |
 | `workspace-connection-gateway-config` | connection gateway | See [`connections`](connections/README.md). |
 | `workspace-notification-config` | notification REST | See [`notifications`](notifications/README.md). |
 | `workspace-livekit-auth`, ConfigMap `workspace-meeting-network` | calls | See [`meetings`](meetings/README.md). |
@@ -61,6 +62,12 @@ Services use one internal service key, as upstream: set
 because calendar, mail and other services call DSS internal routes with
 `INTERNAL_API_KEY`. Every holder of that key can therefore call DSS internal
 routes as any user.
+
+The Rust services take their feature flags from the manifests, never from
+PostHog: `FEATURE_FLAGS_SOURCE=selfhost` and, in `FEATURE_FLAGS_ENABLED`, the
+keys from `feature-flags.json` that are on, separated by commas. Every other
+flag is off, and a key upstream no longer declares stops the service at
+startup. The web app has its own list, `apps/web/.env.selfhost`.
 
 The Rust services read secret references from `MACRO_SECRETS_DIRECTORY`, a
 read-only Secret volume with one flat key per secret name, instead of AWS
@@ -178,5 +185,6 @@ for the optional EU mailbox connection key and network policy.
 | [`link-previews/`](link-previews/README.md) | component | Unfurl and image proxy. |
 | [`mail/`](mail/README.md) | component | Upstream email service, IMAP only: employees' admin-saved mailboxes in Mail. |
 | [`calendar/`](calendar/README.md) | component | Upstream calendar service, CalDAV only: employees' admin-saved calendars, invitations and booking pages. |
+| [`internal-rpc/`](internal-rpc/README.md) | tooling | Certificates for the services' calls to each other. |
 | [`media-session/`](media-session/README.md) | shared | Session check for `<img>` and media requests. |
 | [`upgrade/`](upgrade/README.md) | tooling | Upstream sync, migration rehearsal and grant scripts. |

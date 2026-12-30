@@ -117,3 +117,39 @@ spec:
   ingress:
     - from: [{podSelector: {matchLabels: {app: workspace-agents}}}]
       ports: [{protocol: TCP, port: 8081}, {protocol: TCP, port: 8096}]
+---
+# Workspace search for agents: DSS's internal gRPC API (mTLS).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-agents-storage-rpc-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-agents}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-storage}}}]
+      ports: [{protocol: TCP, port: 8447}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-storage-agents-rpc-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-storage}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-agents}}}]
+      ports: [{protocol: TCP, port: 8447}]
+---
+# Two replicas run during a rollout, and each forwards commands to the one
+# that holds the session (mTLS).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-agents-replicas}
+spec:
+  podSelector: {matchLabels: {app: workspace-agents}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-agents}}}]
+      ports: [{protocol: TCP, port: 8449}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-agents}}}]
+      ports: [{protocol: TCP, port: 8449}]

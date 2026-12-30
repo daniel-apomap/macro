@@ -41,6 +41,10 @@ data:
   OUTLOOK_CONNECTIONS_ENABLED: "false"
   OUTLOOK_SYNC_ENABLED: "false"
   OUTLOOK_WRITES_ENABLED: "false"
+  # Flags come from this list, never PostHog. A key upstream no longer
+  # declares stops startup. The workers read list-aware contact messages.
+  FEATURE_FLAGS_SOURCE: selfhost
+  FEATURE_FLAGS_ENABLED: contacts-list-writes
   # These values are filenames in the Secret volume, not credentials.
   JWT_SECRET_KEY: JWT_SECRET_KEY
   MACRO_API_TOKEN_PUBLIC_KEY: MACRO_API_TOKEN_PUBLIC_KEY
@@ -64,6 +68,8 @@ data:
   AWS_REGION: eu-north-1
   AWS_ENDPOINT_URL: "http://127.0.0.1:1"
   OVERRIDE_AUTH_SERVICE_URL: "http://127.0.0.1:1"
+  # Provider tokens for Gmail and Outlook, which stay off.
+  OVERRIDE_AUTH_SERVICE_RPC_URL: "https://127.0.0.1:1"
   OVERRIDE_DEAD_SIMPLE_API_URL: "http://127.0.0.1:1"
   OVERRIDE_GMAIL_API_URL: "http://127.0.0.1:1"
   OVERRIDE_GOOGLE_CALENDAR_API_URL: "http://127.0.0.1:1"
@@ -123,6 +129,13 @@ spec:
               valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
             - name: MACRO_DB_URL
               valueFrom: {secretKeyRef: {name: workspace-email-config, key: DATABASE_URL}}
+            # This service's identity for internal gRPC (mTLS). See ../internal-rpc/README.md.
+            - name: INTERNAL_RPC_CERTIFICATE
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-email, key: certificate}}
+            - name: INTERNAL_RPC_PRIVATE_KEY
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-email, key: private-key}}
+            - name: INTERNAL_RPC_CA_BUNDLE
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-email, key: ca}}
             - name: ATTACHMENT_BUCKET
               valueFrom: {secretKeyRef: {name: workspace-email-config, key: ATTACHMENT_BUCKET}}
             - name: AWS_ENDPOINT_URL_S3
@@ -131,7 +144,7 @@ spec:
               valueFrom: {secretKeyRef: {name: workspace-email-config, key: AWS_ACCESS_KEY_ID}}
             - name: AWS_SECRET_ACCESS_KEY
               valueFrom: {secretKeyRef: {name: workspace-email-config, key: AWS_SECRET_ACCESS_KEY}}
-          ports: [{name: http, containerPort: 8080}]
+          ports: [{name: http, containerPort: 8080}, {name: internal-rpc, containerPort: 8448}]
           startupProbe:
             httpGet: {path: /health, port: http}
             periodSeconds: 5
@@ -229,6 +242,13 @@ spec:
               valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
             - name: MACRO_DB_URL
               valueFrom: {secretKeyRef: {name: workspace-email-config, key: DATABASE_URL}}
+            # This service's identity for internal gRPC (mTLS). See ../internal-rpc/README.md.
+            - name: INTERNAL_RPC_CERTIFICATE
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-email, key: certificate}}
+            - name: INTERNAL_RPC_PRIVATE_KEY
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-email, key: private-key}}
+            - name: INTERNAL_RPC_CA_BUNDLE
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-email, key: ca}}
             - name: ATTACHMENT_BUCKET
               valueFrom: {secretKeyRef: {name: workspace-email-config, key: ATTACHMENT_BUCKET}}
             - name: AWS_ENDPOINT_URL_S3
@@ -283,4 +303,4 @@ metadata:
 spec:
   type: ClusterIP
   selector: {app: workspace-email}
-  ports: [{name: http, port: 8080, targetPort: http}]
+  ports: [{name: http, port: 8080, targetPort: http}, {name: internal-rpc, port: 8448, targetPort: internal-rpc}]

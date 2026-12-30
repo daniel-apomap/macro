@@ -87,7 +87,9 @@ sent through the mail service.
    audience), `workspace-storage-config` (`INTERNAL_API_KEY`, shared with
    DSS, the connection gateway, mail and auth; `MACRO_API_TOKEN_ISSUER`) and
    `workspace-storage-secrets` (token public key and the unused
-   `AUTHENTICATION_SERVICE_SECRET_KEY` placeholder).
+   `AUTHENTICATION_SERVICE_SECRET_KEY` placeholder), and its certificate for
+   [internal gRPC](../internal-rpc/README.md) from
+   `workspace-internal-rpc-calendar`.
 5. **Image:** `git -c core.autocrlf=false archive HEAD | docker build -f
    infra/k8s/self-host/web/service.Dockerfile --build-arg SERVICE=calendar_service
    -t workspace-calendar:<sha> -`. Pin its digest for

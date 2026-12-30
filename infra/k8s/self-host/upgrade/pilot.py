@@ -56,6 +56,18 @@ def check_media_relay(objects, deployments):
         raise SystemExit("pilot-call-processing-relay must permit the media-address on TCP 443 and UDP 3478")
 
 
+def flag_errors(agents):
+    """The bundle shows event routines and suggestions, so the harness must serve them."""
+    env = {e["name"]: e.get("value") for c in agents["template"]["spec"]["containers"]
+           if c["name"] == "harness" for e in c.get("env", [])}
+    enabled = {key.strip() for key in (env.get("FEATURE_FLAGS_ENABLED") or "").split(",")}
+    if env.get("FEATURE_FLAGS_SOURCE") != "selfhost":
+        yield "workspace-agents/harness needs FEATURE_FLAGS_SOURCE=selfhost"
+    for key in ("enable-event-routines", "enable-routine-suggestions"):
+        if key not in enabled:
+            yield f"workspace-agents/harness needs {key} in FEATURE_FLAGS_ENABLED"
+
+
 def pilot_flags(objects):
     """Derive optional web switches from the actual pilot pods, not hosted defaults."""
     deployments = {doc["metadata"]["name"]: doc["spec"]
@@ -98,6 +110,11 @@ def pilot_flags(objects):
         ("workspace-agents", "harness", "OVERRIDE_STATIC_FILE_PUBLIC_URL", "$(ISSUER)/static-file"),
         ("workspace-agents", "harness", "OVERRIDE_STATIC_FILE_SERVICE_URL",
          "http://workspace-static-files:8080"),
+        ("workspace-agents", "harness", "CODE_EXECUTION_RUNNER", "in_process"),
+        ("workspace-agents", "harness", "OVERRIDE_DOCUMENT_STORAGE_SERVICE_RPC_URL",
+         "https://workspace-storage:8447"),
+        ("workspace-agents", "harness", "OVERRIDE_EMAIL_SERVICE_RPC_URL",
+         "https://workspace-email:8448"),
         ("workspace-email", "api", "WORKSPACE_DRAFT_REPLY", "true"),
         ("workspace-email", "api", "OVERRIDE_AGENT_HARNESS_SERVICE_URL",
          "http://workspace-agents:8101/agent-harness"),
@@ -108,6 +125,7 @@ def pilot_flags(objects):
                for e in c.get("env", []) if e["name"] == name]
         if env != [value]:
             errors.append(f"{app}/{container} needs {name}={value}")
+    errors.extend(flag_errors(deployments["workspace-agents"]))
     if errors:
         raise SystemExit("\n".join(errors))
     authoring = crm_authoring(objects, deployments["workspace-storage"])

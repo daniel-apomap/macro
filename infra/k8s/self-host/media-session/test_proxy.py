@@ -320,12 +320,12 @@ class Gateway(unittest.TestCase):
 
     # Link previews and the image proxy.
 
-    def test_unfurl_reads_carry_no_credential(self):
+    def test_unfurl_reads_carry_only_the_checked_session(self):
         response = self.request("/unfurl/unfurl?url=https://example.com/", origin=None, fetch=FETCH)
         self.assertEqual(response.status, 200)
         method, path, headers, _ = self.last("workspace-unfurl")
         self.assertEqual((method, path), ("GET", "/unfurl/unfurl?url=https://example.com/"))
-        self.assertNotIn("cookie", headers)
+        self.assertEqual(headers.get("cookie"), f"macro-access-token={TOKEN}")
         self.assertEqual(self.checks(), [("/_workspace/session/check-read", "empty")])
 
         self.setUp()
@@ -339,15 +339,16 @@ class Gateway(unittest.TestCase):
         response = self.request("/unfurl/unfurl/bulk", "POST", body=body,
                                 headers={"Content-Type": "application/json"})
         self.assertEqual(response.status, 200)
-        self.assertEqual(self.last("workspace-unfurl")[3], body)
+        _, _, headers, sent = self.last("workspace-unfurl")
+        self.assertEqual(sent, body)
+        self.assertEqual(headers.get("cookie"), f"macro-access-token={TOKEN}")
         self.assertEqual(self.checks(), [("/_workspace/session/check", None)])
         self.setUp()
         self.assertEqual(self.request("/unfurl/unfurl/bulk", "POST", origin="https://other.test", body=body).status, 401)
         self.assertEqual(self.mocks["workspace-unfurl"].seen, [])
 
-    def test_favicons_and_proxied_images_load_from_page_elements(self):
+    def test_proxied_images_load_from_page_elements(self):
         for path, service, cookie in (
-            ("/unfurl/proxy?url=https://example.com/favicon.ico", "workspace-unfurl", None),
             ("/image-proxy/proxy?url=https%3A%2F%2Fexample.com%2Fa.png", "workspace-image-proxy", f"macro-access-token={TOKEN}"),
             ("/image-proxy/logos?domain=example.com", "workspace-image-proxy", f"macro-access-token={TOKEN}"),
         ):
@@ -364,10 +365,7 @@ class Gateway(unittest.TestCase):
                 _, upstream, headers, _ = self.last(service)
                 self.assertEqual(upstream, path)
                 self.assertEqual(headers.get("cookie"), cookie)
-                self.assertEqual(
-                    headers.get("x-forwarded-for"),
-                    "127.0.0.1" if service == "workspace-image-proxy" else None,
-                )
+                self.assertEqual(headers.get("x-forwarded-for"), "127.0.0.1")
                 self.assertEqual(self.checks(), [("/_workspace/session/check-read", "empty")])
 
                 self.setUp()
@@ -377,7 +375,7 @@ class Gateway(unittest.TestCase):
                 self.assertEqual(self.served_by(), [])
 
     def test_other_preview_paths_are_not_routed(self):
-        for path in ("/unfurl/docs/", "/unfurl/health", "/image-proxy/docs/", "/image-proxy/health", "/proxy?url=x"):
+        for path in ("/unfurl/docs/", "/unfurl/health", "/unfurl/proxy?url=x", "/image-proxy/docs/", "/image-proxy/health", "/proxy?url=x"):
             with self.subTest(path=path):
                 self.setUp()
                 self.assertEqual(self.request(path, fetch=FETCH).status, 404)

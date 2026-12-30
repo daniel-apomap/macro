@@ -61,4 +61,24 @@ GRANT SELECT ON TABLE
     public.task_catalog_binding_backfill
 TO :"email_role";
 
+-- Upstream 2d86135ba26: alias signatures, label refreshes, read receipts and
+-- the clean-up after a mailbox stops sharing.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.crm_email_teardown_queue,
+    public.email_alias_signatures,
+    public.email_label_refresh_work,
+    public.email_message_read_receipt_events,
+    public.email_thread_read_receipt_activity
+TO :"email_role";
+GRANT USAGE ON SEQUENCE public.crm_email_teardown_queue_token_seq TO :"email_role";
+-- Requests made with an account manager's key are recorded.
+GRANT SELECT, INSERT ON TABLE
+    public.account_manager_grant_events,
+    public.account_manager_requests
+TO :"email_role";
+GRANT SELECT ON TABLE
+    public.artifacts,
+    public.status_catalog_repoints
+TO :"email_role";
+
 COMMIT;

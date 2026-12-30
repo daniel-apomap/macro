@@ -45,7 +45,7 @@ def missing_paths(objects, *, drafts=False, offboard=False, enrichment=False, ch
             ("dragonfly", 6379), ("kafka", 9092),
         ])
     if drafts:
-        paths.extend([("agents", "email", 8080), ("email", "agents", 8101)])
+        paths.extend([("agents", "email", 8080), ("agents", "email", 8448), ("email", "agents", 8101)])
     if offboard:
         paths.extend([("offboard", "email", 8080), ("offboard", "livekit", 7880)])
     if enrichment:
@@ -53,7 +53,7 @@ def missing_paths(objects, *, drafts=False, offboard=False, enrichment=False, ch
     if chat_images:
         paths.append(("agents", "static-files", 8080))
     if agent_directory:
-        paths.append(("agents", "auth", 8082))
+        paths.extend([("agents", "auth", 8082), ("agents", "storage", 8447), ("agents", "agents", 8449)])
     for source, target, port in paths:
         client, server = "workspace-" + source, "workspace-" + target
         for direction, app, peer in (("egress", client, server), ("ingress", server, client)):

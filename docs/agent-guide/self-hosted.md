@@ -138,14 +138,17 @@ A key acts as its owner, with their access, until they delete it.
 
 ## Flag policy
 
-The self-hosted bundle never starts PostHog, so a remote flag reads its code
-default, usually off. Set flags in `apps/web/.env.selfhost`, which Vite loads
-for `MODE=selfhost`, not in upstream source. After an upstream merge run
-`python3 infra/k8s/self-host/web/selfhost-flags.py --check` and choose an
-explicit value for each new flag with an `env` name. A hosted flag export can
-seed the file but does not show that the private backend supports a feature.
-Keep the fork's choices below `# Fork pins`, which generation preserves.
-Flags without an `env` name keep their code defaults.
+The self-hosted bundle never starts PostHog. Its flags come from
+`apps/web/.env.selfhost`, which Vite loads for `MODE=selfhost`: the flag
+`enable-gantt` reads `VITE_ENABLE_GANTT`, and one without a value is off
+(`lib/feature-flags/selfhost-source.ts`). After an upstream merge run
+`python3 infra/k8s/self-host/web/selfhost-flags.py --check` and choose a value
+for each new flag. A hosted flag export can seed the file but does not show
+that the private backend supports a feature. Keep the fork's choices below
+`# Fork pins`, which generation preserves. The Rust services have their own
+list, `FEATURE_FLAGS_ENABLED` in the
+[manifests](../../infra/k8s/self-host/README.md#required-secrets): a feature
+both sides check needs the key in both.
 
 ## Workspace feature flags
 
@@ -156,10 +159,9 @@ Only a `selfhost` build shows it; phones open it from the settings sheet.
 
 Before rendering and again after OTP verification, before publishing the
 signed-in session, `features/workspace-features/startup.ts` reads
-`GET /auth/workspace/features` (two-second limit) and sets `override` on the
-matching flags. Signed out, failed or slow, the `.env.selfhost` values stay.
-`useFeatureFlag` reads `override` once, so open windows keep their values
-until reload. `workspace-auth` stores the values and checks roles.
+`GET /auth/workspace/features` (two-second limit) and puts its values over
+the build's in the flag source. Signed out, failed or slow, the
+`.env.selfhost` values stay. Open windows keep their values until reload. `workspace-auth` stores the values and checks roles.
 
 `services/workspace-auth/feature-flags.json` is the catalog read by both the
 page and the server; the auth response lists which optional profile switches
@@ -169,11 +171,11 @@ messages when adding or changing entries. Add a flag only when all of these
 hold:
 
 - No module reads it while loading (top-level `isFeatureEnabled`, a
-  module-level value), since start-up sets `override` after modules load.
+  module-level value), since start-up sets the values after modules load.
 - Every request it adds reaches a service the base install or its opt-in
   profile serves; check the gateway maps under `infra/k8s/self-host/`, the
   `workspace-documents` routes and the grants, not only upstream.
-- No server checks the same PostHog key unless the self-hosted service uses
+- No server checks the same key unless the self-hosted service uses
   the same workspace setting through a qualified adapter.
 - It is not email, calendar sync, AI or agents, connectors, GitHub, billing,
   telemetry or another hosted-only feature. If unsure, leave it out.
@@ -314,8 +316,9 @@ Each area has its own permission. The addresses below redirect to Customers
     meantime, a change is refused and the page shows their version; an open
     dialog keeps what was typed.
 
-A company's page in Customers has the same quotes, orders and devices in its
-overview, with **New quote**. The panel of a pipeline entry has **New quote**
+A company's page in Customers has a **Sales** tab with its quotes, orders and
+devices and **New quote**, for people who may use sales or stock; the overview
+shows the latest five of each. The panel of a pipeline entry has **New quote**
 too: that quote then moves this entry. In a pipeline whose entries are not
 linked to companies it asks for the company first.
 

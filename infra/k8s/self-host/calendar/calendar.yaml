@@ -52,6 +52,8 @@ data:
   AWS_ACCESS_KEY_ID: unused
   AWS_SECRET_ACCESS_KEY: unused
   OVERRIDE_AUTH_SERVICE_URL: "http://127.0.0.1:1"
+  # Provider tokens for Google and Outlook, which stay off.
+  OVERRIDE_AUTH_SERVICE_RPC_URL: "https://127.0.0.1:1"
   OVERRIDE_GOOGLE_CALENDAR_API_URL: "http://127.0.0.1:1"
   OVERRIDE_GOOGLE_OAUTH_TOKEN_INFO_URL: "http://127.0.0.1:1"
   OVERRIDE_MICROSOFT_GRAPH_URL: "http://127.0.0.1:1"
@@ -102,6 +104,13 @@ spec:
             # workspace-auth: internal calls in every direction.
             - name: INTERNAL_API_KEY
               valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
+            # This service's identity for internal gRPC (mTLS). See ../internal-rpc/README.md.
+            - name: INTERNAL_RPC_CERTIFICATE
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-calendar, key: certificate}}
+            - name: INTERNAL_RPC_PRIVATE_KEY
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-calendar, key: private-key}}
+            - name: INTERNAL_RPC_CA_BUNDLE
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-calendar, key: ca}}
             - name: MACRO_DB_URL
               valueFrom: {secretKeyRef: {name: workspace-calendar-config, key: DATABASE_URL}}
           ports: [{name: http, containerPort: 8080}]

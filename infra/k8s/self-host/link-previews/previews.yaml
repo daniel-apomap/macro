@@ -15,7 +15,8 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
-      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      # Make the projected 0440 verification keys readable by the service group.
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: api
           # The installation must replace this reference with a verified digest.
@@ -24,6 +25,22 @@ spec:
           env:
             - {name: PORT, value: "8080"}
             - {name: ENVIRONMENT, value: prod}
+            - {name: MACRO_SECRETS_DIRECTORY, value: /run/workspace-unfurl/secrets}
+            - name: ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
+            - name: AUDIENCE
+              valueFrom: {secretKeyRef: {name: workspace-auth-config, key: WORKSPACE_JWT_AUDIENCE}}
+            - name: MACRO_API_TOKEN_ISSUER
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: MACRO_API_TOKEN_ISSUER}}
+            # The mail workers' key for company homepages.
+            - name: INTERNAL_API_KEY
+              valueFrom: {secretKeyRef: {name: workspace-storage-config, key: INTERNAL_API_KEY}}
+            # These values are filenames in the Secret volume, not credentials.
+            - {name: JWT_SECRET_KEY, value: JWT_SECRET_KEY}
+            - {name: MACRO_API_TOKEN_PUBLIC_KEY, value: MACRO_API_TOKEN_PUBLIC_KEY}
+            # Secrets come from the volume; never call AWS.
+            - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
+            - {name: AWS_ENDPOINT_URL, value: "http://127.0.0.1:1"}
           ports: [{name: http, containerPort: 8080}]
           readinessProbe:
             httpGet: {path: /health, port: http}
@@ -33,6 +50,19 @@ spec:
             requests: {cpu: 20m, memory: 32Mi}
             limits: {cpu: 500m, memory: 128Mi}
           securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: secrets, mountPath: /run/workspace-unfurl/secrets, readOnly: true}
+      volumes:
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: workspace-auth-config
+                  items: [{key: WORKSPACE_JWT_SECRET, path: JWT_SECRET_KEY}]
+              - secret:
+                  name: workspace-storage-secrets
+                  items: [{key: MACRO_API_TOKEN_PUBLIC_KEY, path: MACRO_API_TOKEN_PUBLIC_KEY}]
 ---
 apiVersion: v1
 kind: Service

@@ -30,6 +30,7 @@ patches:
                 env:
                   # Code mode's `email` SDK host (the API is also mounted at the root).
                   - {name: OVERRIDE_EMAIL_SERVICE_URL, value: "http://workspace-email:8080"}
+                  - {name: OVERRIDE_EMAIL_SERVICE_RPC_URL, value: "https://workspace-email:8448"}
                   # SendEmail queues the send on workspace_queue's
                   # email_scheduled, which the email workers consume.
                   - {name: ENABLE_EMAIL_SCHEDULED_QUEUE, value: "true"}

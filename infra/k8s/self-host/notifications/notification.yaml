@@ -23,6 +23,8 @@ spec:
             - {name: KAFKA_BROKERS, value: "workspace-kafka:9092"}
             - {name: OVERRIDE_CONNECTION_GATEWAY_URL, value: "http://workspace-connection-gateway:8080"}
             - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
+            - {name: FEATURE_FLAGS_SOURCE, value: selfhost}
+            - {name: FEATURE_FLAGS_ENABLED, value: ""}
             - {name: MACRO_SECRETS_DIRECTORY, value: /run/macro-secrets}
             - {name: JWT_SECRET_KEY, value: jwt-secret-key}
             - {name: MACRO_API_TOKEN_PUBLIC_KEY, value: macro-api-token-public-key}

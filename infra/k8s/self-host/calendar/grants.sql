@@ -92,6 +92,11 @@ GRANT SELECT ON team, team_user, team_crm_settings, macro_user, macro_user_info,
 -- Personal API keys and account manager keys (macro_authorization).
 GRANT SELECT ON "UserApiKey" TO :"calendar_role";
 GRANT SELECT, UPDATE (last_used_at) ON account_manager_grants TO :"calendar_role";
+-- Checking any personal key also reads whether a manager is an agent of a team.
+GRANT SELECT ON team_agents TO :"calendar_role";
+-- Requests made with an account manager's key are recorded.
+GRANT SELECT, INSERT ON account_manager_grant_events, account_manager_requests
+    TO :"calendar_role";
 
 -- Agent request correlation (agent_correlation).
 GRANT SELECT, INSERT ON agent_correlations TO :"calendar_role";

@@ -102,7 +102,23 @@ files. A worker preview URL requires the preview deployment and both network pat
 It does not simulate the CNI,
 DNS, Cilium policies, service endpoint readiness or the live database ACLs.
 
-## 4. Rehearse the migrations separately
+## 4. Find missing database access
+
+```sh
+git worktree add --detach /tmp/release "$RELEASE"
+PGHOST=127.0.0.1 PGUSER=postgres python3 infra/k8s/self-host/upgrade/check_grants.py /tmp/release
+```
+
+Needs a disposable PostgreSQL 18 on loopback with a superuser, and `sqlx`. It
+replays both releases' migrations and grant files, runs `EXPLAIN` on every
+query each service can make as that service's login, and lists what is refused
+now but was not before, by source file. Add each table a running path uses to
+the grant file named in the script. Some lines stay: a service links libraries
+it never calls, and nothing here writes the hosted connector tables. Also read
+the trigger functions it lists, which run as the login that writes the table,
+and grant `USAGE` on a sequence that code calls `nextval` on.
+
+## 5. Rehearse the migrations separately
 
 ```sh
 CHECKS=infra/k8s/self-host/upgrade

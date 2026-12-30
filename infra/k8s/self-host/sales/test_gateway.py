@@ -14,7 +14,6 @@ spec = importlib.util.spec_from_file_location(
 calendar_gateway = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(calendar_gateway)
 
-calendar_gateway.SERVICES["workspace-sales"] = ("127.0.0.18", 8080)
 TOKEN = calendar_gateway.TOKEN
 
 

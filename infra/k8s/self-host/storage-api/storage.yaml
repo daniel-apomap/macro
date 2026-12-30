@@ -99,6 +99,17 @@ spec:
               valueFrom: {secretKeyRef: {name: workspace-storage-config, key: AI_USAGE_MAX_INCLUDED_ALLOWANCE_CENTS}}
             - name: AI_USAGE_OVERAGE_MARKUP_PERCENT
               valueFrom: {secretKeyRef: {name: workspace-storage-config, key: AI_USAGE_OVERAGE_MARKUP_PERCENT}}
+            # This service's identity for internal gRPC (mTLS). See ../internal-rpc/README.md.
+            - name: INTERNAL_RPC_CERTIFICATE
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-storage, key: certificate}}
+            - name: INTERNAL_RPC_PRIVATE_KEY
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-storage, key: private-key}}
+            - name: INTERNAL_RPC_CA_BUNDLE
+              valueFrom: {secretKeyRef: {name: workspace-internal-rpc-storage, key: ca}}
+            # Flags come from this list, never PostHog. A key upstream no longer
+            # declares stops startup.
+            - {name: FEATURE_FLAGS_SOURCE, value: selfhost}
+            - {name: FEATURE_FLAGS_ENABLED, value: ""}
             # These values are filenames in the Secret volume, not credentials.
             - {name: JWT_SECRET_KEY, value: JWT_SECRET_KEY}
             - {name: MACRO_API_TOKEN_PUBLIC_KEY, value: MACRO_API_TOKEN_PUBLIC_KEY}
@@ -113,11 +124,13 @@ spec:
             # Keep unported integrations off the network even if a client is constructed.
             - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
             - {name: AWS_ENDPOINT_URL, value: "http://127.0.0.1:1"}
-            - {name: POSTHOG_HOST, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_AUTH_SERVICE_URL, value: "http://127.0.0.1:1"}
+            # Provider tokens and billing; workspace-auth serves neither.
+            - {name: OVERRIDE_AUTH_SERVICE_RPC_URL, value: "https://127.0.0.1:1"}
             - {name: OVERRIDE_CONNECTION_GATEWAY_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_CALENDAR_SERVICE_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_EMAIL_SERVICE_URL, value: "http://127.0.0.1:1"}
+            - {name: OVERRIDE_EMAIL_SERVICE_RPC_URL, value: "https://127.0.0.1:1"}
             - {name: OVERRIDE_STATIC_FILE_SERVICE_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_AI_EDITING_WORKER_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_DOCUMENT_COGNITION_SERVICE_URL, value: "http://127.0.0.1:1"}
@@ -130,7 +143,7 @@ spec:
             - {name: DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_DISTRIBUTION_URL, value: "http://127.0.0.1:1"}
             - {name: OVERRIDE_APP_SERVICE_URL, value: "$(ISSUER)"}
             - {name: OVERRIDE_DOCUMENT_STORAGE_SERVICE_URL, value: "http://127.0.0.1:1"}
-          ports: [{name: http, containerPort: 8080}]
+          ports: [{name: http, containerPort: 8080}, {name: internal-rpc, containerPort: 8447}]
           startupProbe:
             httpGet: {path: /health, port: http}
             periodSeconds: 5
@@ -179,4 +192,4 @@ metadata:
 spec:
   type: ClusterIP
   selector: {app: workspace-storage}
-  ports: [{name: http, port: 8080, targetPort: http}]
+  ports: [{name: http, port: 8080, targetPort: http}, {name: internal-rpc, port: 8447, targetPort: internal-rpc}]
