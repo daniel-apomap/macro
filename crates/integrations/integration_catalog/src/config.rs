@@ -46,6 +46,10 @@ pub struct CatalogConfig {
     /// The public keys this process publishes as the connector's client
     /// (`GET /connectors/jwks.json`); `None` publishes nothing (404).
     pub(crate) client_jwks: Option<ClientJwks>,
+    /// Whether members can link GitHub, which the authentication service
+    /// keeps. Off (`GITHUB_ACCOUNT_LINK=off`) in a self-hosted workspace,
+    /// which has no such service.
+    pub(crate) github_account_link: bool,
 }
 
 /// The key servers' credentials are encrypted with: 32 bytes.
@@ -114,6 +118,9 @@ mod env {
             /// Macro publishes as the connector's client at
             /// `/connectors/jwks.json`. Unset: nothing is published.
             pub ConnectorClientJwksKmsKeyIds,
+            /// `off`: no GitHub accounts, and no authentication service to
+            /// ask for one.
+            pub GithubAccountLink,
         }
     }
 }
@@ -161,6 +168,7 @@ impl CatalogConfig {
                 }
                 Host::Reader => None,
             },
+            github_account_link: value!(github_account_link).as_deref() != Some("off"),
             app_origin,
         })
     }
@@ -216,7 +224,14 @@ impl CatalogConfig {
             composio: None,
             connector: None,
             client_jwks: None,
+            github_account_link: true,
         }
+    }
+
+    /// The same without GitHub accounts, as in a self-hosted workspace.
+    pub fn without_github_link(mut self) -> Self {
+        self.github_account_link = false;
+        self
     }
 }
 

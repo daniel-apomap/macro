@@ -203,6 +203,10 @@ a kernel sandbox and refuses this setting outside a local stack; the fork also
 accepts it where `MODEL_PROVIDERS` is set, because every program here comes
 from the company's own members and agents.
 
+`GITHUB_ACCOUNT_LINK=off` answers "not linked" for every member's GitHub
+account. The hosted login service keeps those links; without this setting the
+agents' app list and onboarding fail when they ask it.
+
 `FEATURE_FLAGS_ENABLED` turns on event routines and routine suggestions, which
 the pilot's web build shows. Add a key only with its grants and services.
 

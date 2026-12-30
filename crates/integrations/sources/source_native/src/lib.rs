@@ -49,6 +49,8 @@ use uuid::Uuid;
 
 /// The link as the authentication service keeps it.
 pub mod auth_service;
+/// No link at all, for a self-hosted workspace.
+pub mod no_github_link;
 
 #[cfg(test)]
 mod test;

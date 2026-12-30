@@ -155,6 +155,22 @@ async fn a_server_added_through_the_composed_services_is_usable(pool: PgPool) {
     assert!(connectors.list(&owner).await.is_err());
 }
 
+/// A self-hosted workspace has no authentication service to ask for a GitHub
+/// link, so nobody has one and every list answers.
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(path = "../../../integrations/outbound/fixtures", scripts("users"))
+)]
+async fn without_github_accounts_the_settings_list_answers(pool: PgPool) {
+    let (config, redis, auth_service) = setup();
+    let connectors = compose(config.without_github_link(), pool, redis, auth_service)
+        .unwrap()
+        .connectors;
+    let owner = MacroUserIdStr::parse_from_str(OWNER).unwrap();
+
+    connectors.list(&owner).await.unwrap();
+}
+
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../../../integrations/outbound/fixtures", scripts("users"))

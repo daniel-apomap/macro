@@ -203,6 +203,8 @@ spec:
             # No preview service: the egress answers sessions' preview MCP
             # server itself, with no tools.
             - {name: PREVIEW_MCP, value: "off"}
+            # No GitHub accounts: nobody to ask for one, so nobody has linked one.
+            - {name: GITHUB_ACCOUNT_LINK, value: "off"}
             - {name: OVERRIDE_PREVIEW_GATEWAY_URL, value: "https://127.0.0.1:1/preview"}
             # Public MCP is served at $(ISSUER)/mcp; rmcp accepts this Host.
             - {name: OVERRIDE_MCP_PUBLIC_URL, value: "$(ISSUER)"}

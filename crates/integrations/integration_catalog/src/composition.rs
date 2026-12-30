@@ -37,7 +37,9 @@ use source_macro_connect::{
 };
 use source_nango::{NangoAppCatalog, NangoClient, NangoRepo, NangoSource, NangoVendor};
 use source_native::NativeSource;
+use source_native::GithubAccountLink;
 use source_native::auth_service::AuthServiceGithubLink;
+use source_native::no_github_link::NoGithubLink;
 use source_pipedream::{PipedreamRepo, PipedreamSource};
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -149,8 +151,13 @@ pub fn compose<Auth: ProviderTokens + AccountLinks>(
     ));
     let servers = Arc::new(servers);
     let overlays: Arc<dyn OverlayCatalog> = Arc::new(PgOverlayCatalog::new(pool.clone()));
+    let github_link: Arc<dyn GithubAccountLink> = if config.github_account_link {
+        Arc::new(AuthServiceGithubLink::new(auth_service))
+    } else {
+        Arc::new(NoGithubLink)
+    };
     let native = Arc::new(NativeSource::new(
-        Arc::new(AuthServiceGithubLink::new(auth_service)),
+        github_link,
         Arc::clone(&servers),
         Arc::clone(&oauth),
         http.clone(),
