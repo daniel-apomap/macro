@@ -44,7 +44,7 @@ channels.fill([
   } as DirectoryChannel,
 ]);
 
-/** Stands in for the router, the CRM and the mail composer. */
+/** Stands in for the router and CRM. */
 function createHost(open: (page: string, id?: string) => void): SalesHost {
   const report = (text: string) => () => {
     document.body.dataset.host = text;
@@ -75,7 +75,6 @@ function createHost(open: (page: string, id?: string) => void): SalesHost {
       contact: 'Kim Example',
       email: 'kim@shop.example',
     }),
-    composeMail: (mail) => report(`mail ${mail.subject}\n${mail.body}`)(),
   };
 }
 

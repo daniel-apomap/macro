@@ -9,9 +9,11 @@ List the component after `storage-api` and `storage-api/browser-graphql` in the
 installation overlay, pin the image digest and set the replica count. Two more
 components are optional:
 
-- [`mail/`](mail/kustomization.yaml), after `sales` and `mail`: signed quotes
-  and tracking links reach customers by mail, from the mailbox of the person
-  who looks after the quote.
+- [`mail/`](mail/kustomization.yaml), after `sales` and `mail`: choose one
+  connected inbox in Sales setup. The sender needs access to it in Mail.
+  Selecting an inbox grants no permissions. Quotes, follow-ups, signed copies
+  and tracking links never fall back to a personal inbox. Without this
+  component, share a link or sign in person instead.
 - [`agents/sales`](../agents/sales/kustomization.yaml), after `agents` and
   `sales`: agents read prices, quotes and stock and draft quotes
   (`macro.sales`). It needs a harness image built from this fork.
@@ -38,7 +40,8 @@ components are optional:
 6. Load the company's catalogue, kept outside this repository:
    `kubectl exec -i deploy/workspace-sales -- node main.ts import-catalog < catalog.json`
 7. In the app, under Settings > Sales setup, enter the company details. Until
-   the name and address are there, no quote can be sent. Channel, pipeline, DHL
+   the name and address are there, no quote can be sent. The email printed
+   on documents does not select a sending inbox. Channel, pipeline, DHL
    and payment service are optional and can follow later.
 
 An import adds a revision and can be repeated. Existing revisions stay.

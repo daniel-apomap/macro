@@ -21,6 +21,7 @@ const buttons = {
 export function SendDialog(props: {
   number: string;
   email: string;
+  sender?: string;
   amount: string;
   lastDay: string;
   isPending: boolean;
@@ -28,7 +29,9 @@ export function SendDialog(props: {
   onClose: () => void;
 }) {
   const name = createUniqueId();
-  const [via, setVia] = createSignal<SendVia>('mail');
+  const [via, setVia] = createSignal<SendVia>(
+    props.sender && props.email ? 'mail' : 'link'
+  );
   return (
     <Dialog
       open
@@ -55,15 +58,23 @@ export function SendDialog(props: {
                     type="radio"
                     name={name}
                     class="mt-0.5 accent-accent"
+                    disabled={
+                      way.via === 'mail' && (!props.sender || !props.email)
+                    }
                     checked={via() === way.via}
                     onChange={() => setVia(way.via)}
                   />
                   <span>
                     <span class="block font-medium">{t(way.title)}</span>
                     <span class="block text-ink/60">
-                      {t(way.detail, {
-                        email: props.email || t('sales.noEmail'),
-                      })}
+                      {way.via === 'mail' && !props.sender
+                        ? t('sales.mailboxUnavailable')
+                        : way.via === 'mail' && !props.email
+                          ? t('sales.noEmail')
+                          : t(way.detail, {
+                              email: props.email,
+                              sender: props.sender ?? '',
+                            })}
                     </span>
                   </span>
                 </label>
@@ -88,6 +99,7 @@ export function SendDialog(props: {
           <Button
             variant="primary"
             loading={props.isPending}
+            disabled={via() === 'mail' && (!props.sender || !props.email)}
             onClick={() => props.onSend(via())}
           >
             {t(buttons[via()])}

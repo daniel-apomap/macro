@@ -1,7 +1,5 @@
-# Mails to customers: a signed quote's copy and a parcel's tracking link, sent
-# from the mailbox of the person who looks after the quote. List it after sales
-# and mail in the same overlay. Without it the app offers the mail composer
-# only, and nothing is sent by itself.
+# Customer mail from the inbox chosen in Sales setup. List after sales and mail.
+# Without it only links and in-person signing are available.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 resources:

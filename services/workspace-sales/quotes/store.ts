@@ -6,6 +6,7 @@ import type { App } from '../app.ts';
 import { readCatalog, readCatalogRevision } from '../catalog-store.ts';
 import { type Database, transaction } from '../database.ts';
 import { RequestError } from '../errors.ts';
+import { checkMailbox } from '../macro.ts';
 import { readLogo, readSettings } from '../settings-store.ts';
 import type {
   QuoteDetails,
@@ -19,16 +20,18 @@ import { followUpReason } from '../shared/follow-up.ts';
 import { catalogOn, type Price, priceSelection } from '../shared/pricing.ts';
 import {
   type createQuoteSchema,
+  customerMailSchema,
   hasSpecialDiscount,
+  offerAttachmentSchema,
   type QuoteDraft,
   type QuoteStatus,
   type Recipient,
   type saveQuoteSchema,
   selectionNames,
 } from '../shared/quote.ts';
-import type { Settings } from '../shared/settings.ts';
+import { mailboxSchema, type Settings } from '../shared/settings.ts';
 import type { Strokes } from '../shared/signature.ts';
-import { addTask } from '../tasks.ts';
+import { addTask, type Task } from '../tasks.ts';
 import { renderQuotePdf } from './pdf.ts';
 
 export type QuoteRow = {
@@ -77,10 +80,21 @@ const quoteTables = `workspace_sales.quotes quote
 /** Newest first; old decided quotes stay reachable through their company. */
 const listedQuotes = 1000;
 
-export const sendQuoteSchema = z.strictObject({
+export const followUpSchema = z.strictObject({
   version: z.int().min(1),
-  via: z.enum(['mail', 'link', 'sign']),
+  mailbox: mailboxSchema,
+  mail: customerMailSchema,
 });
+export const sendQuoteSchema = z.discriminatedUnion('via', [
+  z.strictObject({ version: z.int().min(1), via: z.enum(['link', 'sign']) }),
+  followUpSchema.extend({
+    via: z.literal('mail'),
+    attachment: offerAttachmentSchema,
+    catalogRevision: z.int(),
+    settingsRevision: z.int(),
+    date: z.iso.date(),
+  }),
+]);
 export const extendQuoteSchema = z.strictObject({ validUntil: z.iso.date() });
 export const declineQuoteSchema = z.strictObject({
   reason: z.string().trim().max(500),
@@ -207,9 +221,10 @@ export async function readQuote(
      FROM workspace_sales.quote_events WHERE quote_id = $1 ORDER BY id DESC LIMIT 200`,
     [id]
   );
-  const failed = await db.query<{ kind: string }>(
-    `SELECT DISTINCT kind FROM workspace_sales.tasks
-     WHERE quote_id = $1 AND status = 'failed' ORDER BY kind`,
+  const tasks = await db.query<{ kind: string; status: string }>(
+    `SELECT DISTINCT kind, status FROM workspace_sales.tasks
+     WHERE quote_id = $1 AND (status = 'failed' OR (kind = 'quoteMail' AND status = 'waiting'))
+     ORDER BY kind`,
     [id]
   );
   const hasLink = quote.status === 'sent' || quote.status === 'accepted';
@@ -231,7 +246,14 @@ export async function readQuote(
       ...event,
       at: event.at.toISOString(),
     })),
-    failedTasks: failed.rows.map((row) => row.kind),
+    // A worker can finish between the quote and task reads. Keep polling a
+    // frozen draft until a fresh read sees the actual outcome.
+    mailPending:
+      (quote.status === 'draft' && quote.price !== null) ||
+      tasks.rows.some((row) => row.kind === 'quoteMail'),
+    failedTasks: tasks.rows
+      .filter((row) => row.status === 'failed')
+      .map((row) => row.kind),
   };
 }
 
@@ -348,6 +370,9 @@ export async function quoteIn(
 ): Promise<QuoteRow> {
   const quote = await findQuote(client, teamId, id, 'FOR UPDATE OF quote');
   if (!statuses.includes(quote.status)) throw changed();
+  // The offer PDF and price are frozen while Mail holds the send. It is not
+  // public yet, and edits must not change what the pending link will open.
+  if (quote.status === 'draft' && quote.price) throw changed();
   return quote;
 }
 
@@ -479,7 +504,84 @@ export async function documentOf(
   });
 }
 
-/** Fixes the prices and the document, and opens the customer's link. */
+async function recordSent(
+  client: PoolClient,
+  quote: QuoteRow,
+  actor: string,
+  via: 'mail' | 'link' | 'sign'
+) {
+  await client.query(
+    `UPDATE workspace_sales.quotes SET status = 'sent', sent_at = now(),
+       version = version + 1, updated_at = now() WHERE id = $1`,
+    [quote.id]
+  );
+  await addEvent(client, quote.id, { kind: 'sent', actor, detail: { via } });
+  await addTask(client, {
+    teamId: quote.teamId,
+    kind: 'deal',
+    quoteId: quote.id,
+    payload: { outcome: 'sent' },
+  });
+  await planReminder(client, quote, quote.validUntil);
+}
+
+const mailTaskSchema = followUpSchema.extend({
+  actor: z.string(),
+  attemptId: z.uuid(),
+  attachment: offerAttachmentSchema.nullable(),
+});
+
+function requireSender(
+  settings: Settings,
+  mailbox: Settings['mailbox'],
+  quote: QuoteRow
+) {
+  if (
+    !mailbox ||
+    settings.mailbox?.id !== mailbox.id ||
+    settings.mailbox.email !== mailbox.email
+  )
+    throw new RequestError(
+      409,
+      'mailbox_unavailable',
+      'Check the sales mailbox'
+    );
+  if (!quote.recipient.email)
+    throw new RequestError(
+      409,
+      'email_missing',
+      'Add a customer email address'
+    );
+}
+
+async function queueMail(
+  client: PoolClient,
+  quote: QuoteRow,
+  member: Member,
+  request: z.infer<typeof followUpSchema>,
+  attachment: z.infer<typeof offerAttachmentSchema> | null
+) {
+  const payload: z.infer<typeof mailTaskSchema> = {
+    attemptId: randomUUID(),
+    actor: member.userId,
+    mailbox: request.mailbox,
+    version: quote.version + 1,
+    mail: request.mail,
+    attachment,
+  };
+  await client.query(
+    `UPDATE workspace_sales.quotes SET version = version + 1, updated_at = now() WHERE id = $1`,
+    [quote.id]
+  );
+  await addTask(client, {
+    teamId: quote.teamId,
+    kind: 'quoteMail',
+    quoteId: quote.id,
+    payload,
+  });
+}
+
+/** Fixes the document. For email only a confirmed delivery opens the link. */
 export async function sendQuote(
   app: App,
   member: Member,
@@ -487,24 +589,35 @@ export async function sendQuote(
   request: z.infer<typeof sendQuoteSchema>
 ) {
   const today = app.today();
+  if (request.via === 'mail')
+    await checkMailbox(app.macro, member.userId, request.mailbox);
   await transaction(app.pool, async (client) => {
     const quote = await quoteIn(client, member.teamId, id, 'draft');
     if (quote.version !== request.version) throw changed();
     if (quote.validUntil < today)
       throw new RequestError(409, 'expired', 'Choose a later last day');
 
-    const { settings } = await readSettings(client, member.teamId);
+    const stored = await readSettings(client, member.teamId);
+    const { settings } = stored;
     requireSeller(settings);
     requireAddress(quote.recipient);
     const { revision, catalog } = await readCatalog(client, member.teamId);
+    if (request.via === 'mail') {
+      requireSender(settings, request.mailbox, quote);
+      if (
+        request.catalogRevision !== revision ||
+        request.settingsRevision !== stored.revision ||
+        request.date !== today
+      )
+        throw changed();
+    }
     const price = priceSelection(quote.selection, catalogOn(catalog, today));
     if (price.lines.length === 0)
       throw new RequestError(409, 'nothing_chosen', 'The quote is empty');
 
     await client.query(
       `UPDATE workspace_sales.quotes
-       SET status = 'sent', catalog_revision = $2, priced_on = $3, price = $4::jsonb,
-           sent_at = now(), version = version + 1, updated_at = now()
+       SET catalog_revision = $2, priced_on = $3, price = $4::jsonb
        WHERE id = $1`,
       [id, revision, today, JSON.stringify(price)]
     );
@@ -514,18 +627,9 @@ export async function sendQuote(
       'offer',
       await documentOf(client, quote, price, today)
     );
-    await addEvent(client, id, {
-      kind: 'sent',
-      actor: member.userId,
-      detail: { via: request.via },
-    });
-    await addTask(client, {
-      teamId: member.teamId,
-      kind: 'deal',
-      quoteId: id,
-      payload: { outcome: 'sent' },
-    });
-    await planReminder(client, quote, quote.validUntil);
+    if (request.via === 'mail')
+      await queueMail(client, quote, member, request, request.attachment);
+    else await recordSent(client, quote, member.userId, request.via);
   });
   return readQuote(app, app.pool, member.teamId, id);
 }
@@ -534,6 +638,7 @@ export async function sendQuote(
 export async function recallQuote(app: App, member: Member, id: string) {
   await transaction(app.pool, async (client) => {
     await quoteIn(client, member.teamId, id, 'sent', 'declined');
+    await requireNoMail(client, id);
     await client.query(
       `UPDATE workspace_sales.quotes
        SET status = 'draft', catalog_revision = NULL, priced_on = NULL, price = NULL,
@@ -566,6 +671,7 @@ export async function extendQuote(
   checkValidity(validUntil, app.today());
   await transaction(app.pool, async (client) => {
     const quote = await quoteIn(client, member.teamId, id, 'sent');
+    await requireNoMail(client, id);
     if (validUntil <= quote.validUntil)
       throw new RequestError(400, 'wrong_date', 'Choose a later day');
     const { price, pricedOn } = quote;
@@ -606,6 +712,7 @@ export async function declineQuote(
 ) {
   await transaction(app.pool, async (client) => {
     await quoteIn(client, member.teamId, id, 'sent');
+    await requireNoMail(client, id);
     await client.query(
       `UPDATE workspace_sales.quotes
        SET status = 'declined', decided_at = now(), version = version + 1, updated_at = now()
@@ -627,10 +734,101 @@ export async function declineQuote(
   return readQuote(app, app.pool, member.teamId, id);
 }
 
-export async function noteFollowUp(app: App, member: Member, id: string) {
-  await findQuote(app.pool, member.teamId, id);
-  await addEvent(app.pool, id, { kind: 'followed_up', actor: member.userId });
+export async function sendFollowUp(
+  app: App,
+  member: Member,
+  id: string,
+  request: z.infer<typeof followUpSchema>
+) {
+  await checkMailbox(app.macro, member.userId, request.mailbox);
+  await transaction(app.pool, async (client) => {
+    const quote = await quoteIn(client, member.teamId, id, 'sent');
+    if (quote.version !== request.version) throw changed();
+    const { settings } = await readSettings(client, member.teamId);
+    requireSender(settings, request.mailbox, quote);
+    await requireNoMail(client, id);
+    await queueMail(client, quote, member, request, null);
+  });
   return readQuote(app, app.pool, member.teamId, id);
+}
+
+async function requireNoMail(client: PoolClient, id: string) {
+  const pending = await client.query(
+    `SELECT 1 FROM workspace_sales.tasks
+     WHERE quote_id = $1 AND kind = 'quoteMail' AND status <> 'done' LIMIT 1`,
+    [id]
+  );
+  if (pending.rowCount) throw changed();
+}
+
+/** The send attempt survives closing the tab, restarting Sales, and losing a
+ * reply from Mail. Neither local queuing nor the undo window counts as sent. */
+export async function deliverQuoteMail(app: App, task: Task) {
+  const delivery = mailTaskSchema.parse(task.payload);
+  const { actor, mailbox, attemptId, mail, attachment } = delivery;
+  const id = task.quoteId;
+  if (!id) throw new Error('Missing quote');
+  const quote = await findQuote(app.pool, task.teamId, id);
+  const { settings } = await readSettings(app.pool, task.teamId);
+  const link = `${app.origin}/offer/${app.secrets.linkToken(id, quote.linkVersion)}`;
+  const maySubmit =
+    quote.version === delivery.version &&
+    quote.status === (attachment ? 'draft' : 'sent') &&
+    settings.mailbox?.id === mailbox.id &&
+    settings.mailbox.email === mailbox.email;
+  const status = await app.macro.quoteMail(
+    actor,
+    mailbox,
+    attemptId,
+    {
+      to: quote.recipient.email,
+      name: quote.recipient.contact,
+      subject: mail.subject,
+      body: [mail.beforeLink, link, mail.afterLink]
+        .filter(Boolean)
+        .join('\n\n'),
+      draftId: attachment?.draftId ?? attemptId,
+      generation: attachment?.generation ?? 0,
+      attachmentIds: attachment ? [attachment.attachmentId] : [],
+    },
+    maySubmit
+  );
+  if (status === 'ACCEPTED' || status === 'SENDING') return { checkAgainIn: 5 };
+  if (status === 'DELIVERY_UNCONFIRMED') return { checkAgainIn: 60 };
+
+  await transaction(app.pool, async (client) => {
+    const current = await findQuote(
+      client,
+      task.teamId,
+      id,
+      'FOR UPDATE OF quote'
+    );
+    // Settle the task and the business transition together, even on lease expiry.
+    const result = await client.query(
+      `UPDATE workspace_sales.tasks SET status = 'done', finished_at = now(),
+         payload = '{}'::jsonb, last_error = NULL WHERE id = $1 AND status = 'waiting'`,
+      [task.id]
+    );
+    if (!result.rowCount) return;
+    if (status === 'SENT') {
+      if (attachment) await recordSent(client, current, actor, 'mail');
+      else await addEvent(client, id, { kind: 'followed_up', actor });
+      return;
+    }
+    if (attachment) {
+      await client.query(
+        `UPDATE workspace_sales.quotes SET price = NULL, catalog_revision = NULL,
+         priced_on = NULL, link_version = link_version + 1, version = version + 1
+         WHERE id = $1`,
+        [id]
+      );
+      await client.query(
+        'DELETE FROM workspace_sales.quote_documents WHERE quote_id = $1',
+        [id]
+      );
+    }
+    await addEvent(client, id, { kind: 'mail_failed', actor });
+  });
 }
 
 /** Tries the hand-overs again that were given up. */

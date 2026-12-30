@@ -109,9 +109,10 @@ flowchart LR
   fork-owned: quotes that customers sign online, orders, stock, devices and a
   revenue forecast. It keeps its own permissions, which team admins do not get
   by role, and prices quotes with the code the browser uses. Results reach the
-  rest of Macro as retried tasks that act as the quote's owner: a deal's stage
-  and amount and a channel message through DSS, a mail through the email
-  service. Agents use `macro.sales` in code mode to read and to draft; sending,
+  rest of Macro as retried tasks. Customer emails use one selected inbox,
+  subject to the acting employee's Mail access. For emailed quotes, Sales
+  checks the send attempt through DSS before moving the deal or planning
+  reminders. Agents use `macro.sales` in code mode to read and to draft; sending,
   shipping and settings need a person.
 - **Files and previews**: upstream `static_file_service` with
   `STATIC_FILE_METADATA_BACKEND=postgres`; `unfurl_service` and

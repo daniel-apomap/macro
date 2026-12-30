@@ -11,7 +11,12 @@ const prefix = z.string().regex(/^[A-Z0-9-]{0,10}$/);
 
 export const languages = ['de', 'en'] as const;
 
+export const mailboxSchema = z.strictObject({ id: z.uuid(), email: z.email() });
+export type Mailbox = z.infer<typeof mailboxSchema>;
+
 export const settingsSchema = z.strictObject({
+  /** One connected inbox for customer mail. Never use a personal fallback. */
+  mailbox: mailboxSchema.nullable().default(null),
   /** The seller, as printed on documents and the customer's page. */
   company: z.strictObject({
     name: text(120),
@@ -26,8 +31,6 @@ export const settingsSchema = z.strictObject({
     footer: text(600),
     imprintUrl: httpsUrl,
     privacyUrl: httpsUrl,
-    /** Where a visitor finds this version's source code (AGPL section 13). */
-    sourceUrl: httpsUrl,
     color: z.string().regex(/^#[0-9a-f]{6}$/),
   }),
   quotes: z.strictObject({
@@ -76,6 +79,7 @@ export const settingsSchema = z.strictObject({
 export type Settings = z.infer<typeof settingsSchema>;
 
 export const defaultSettings: Settings = {
+  mailbox: null,
   company: {
     name: '',
     street: '',
@@ -87,7 +91,6 @@ export const defaultSettings: Settings = {
     footer: '',
     imprintUrl: '',
     privacyUrl: '',
-    sourceUrl: '',
     color: '#1f1f23',
   },
   quotes: {

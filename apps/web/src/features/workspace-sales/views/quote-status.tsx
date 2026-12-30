@@ -8,7 +8,6 @@ import { QuoteHistory } from '../components/quote-history';
 import { useSalesHost } from '../context/sales-host';
 import { dayAfter, formatDay } from '../core/format';
 import type { QuoteDetails, Settings } from '../core/quote';
-import { followUpMail } from '../core/quote-mail';
 import { daysLeft } from '../core/quote-text';
 import { refusalText } from '../core/refusals';
 import {
@@ -16,17 +15,20 @@ import {
   useCreateQuote,
   useQuoteAction,
 } from '../queries/quotes';
+import { CustomerMail } from './customer-mail';
 
 /** Where a quote stands once the customer has it, and what to do next. */
 export function QuoteStatus(props: {
   quote: QuoteDetails;
   settings: Settings;
+  canSendMail: boolean;
 }) {
   const host = useSalesHost();
   const run = useQuoteAction(() => props.quote.id);
   const create = useCreateQuote();
   const [asking, setAsking] = createSignal<'recall' | 'decline'>();
   const [extendTo, setExtendTo] = createSignal<string>();
+  const [writing, setWriting] = createSignal(false);
 
   const isWaiting = () => props.quote.status === 'sent';
   const isExpired = () =>
@@ -39,6 +41,7 @@ export function QuoteStatus(props: {
 
   const title = () => {
     const { quote } = props;
+    if (quote.status === 'draft') return t('sales.mailPending');
     if (quote.status === 'accepted')
       return t('sales.signedBy', {
         name: quote.signerName ?? '',
@@ -52,6 +55,7 @@ export function QuoteStatus(props: {
         });
   };
   const explanation = () => {
+    if (props.quote.status === 'draft') return t('sales.waitForMail');
     if (props.quote.status === 'accepted') return t('sales.acceptedDetail');
     return props.quote.status === 'declined'
       ? t('sales.declinedDetail')
@@ -59,12 +63,10 @@ export function QuoteStatus(props: {
   };
 
   const followUp = () => {
-    host.composeMail({
-      to: props.quote.recipient.email,
-      ...followUpMail(props.quote, props.settings),
-      attachments: [],
-    });
-    act({ action: 'follow-up', body: {} });
+    if (!props.canSendMail || !props.settings.mailbox)
+      return toast.failure(t('sales.mailboxUnavailable'));
+    if (!props.quote.recipient.email) return toast.failure(t('sales.noEmail'));
+    setWriting(true);
   };
   const copyLink = async () => {
     await navigator.clipboard.writeText(props.quote.link ?? '');
@@ -99,6 +101,19 @@ export function QuoteStatus(props: {
       <section class="grid gap-3">
         <h2 class="text-lg font-medium">{title()}</h2>
         <p class="text-sm text-ink/60">{explanation()}</p>
+        <Show when={isWaiting() && props.quote.mailPending}>
+          <p role="status">{t('sales.mailPending')}</p>
+        </Show>
+        <Show when={writing() && isWaiting() && props.settings.mailbox}>
+          {(mailbox) => (
+            <CustomerMail
+              quote={props.quote}
+              settings={props.settings}
+              mailbox={mailbox()}
+              onClose={() => setWriting(false)}
+            />
+          )}
+        </Show>
         <Show when={props.quote.failedTasks.length > 0}>
           <div class="flex items-center gap-3 rounded-xl bg-ink/4 px-3 py-2 text-sm">
             <WarningIcon class="size-4 shrink-0 text-warning" />
@@ -113,7 +128,7 @@ export function QuoteStatus(props: {
           </div>
         </Show>
         <div class="flex flex-wrap gap-2">
-          <Show when={isWaiting()}>
+          <Show when={isWaiting() && !props.quote.mailPending}>
             <Button variant="primary" onClick={followUp}>
               {t('sales.followUp')}
             </Button>
@@ -146,7 +161,7 @@ export function QuoteStatus(props: {
           >
             {t('sales.toCompany')}
           </Button>
-          <Show when={isWaiting()}>
+          <Show when={isWaiting() && !props.quote.mailPending}>
             <Button variant="ghost" onClick={() => setAsking('decline')}>
               {t('sales.markDeclined')}
             </Button>

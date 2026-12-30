@@ -5,16 +5,9 @@ import type { Recipient } from '../core/quote';
 
 export type CompanyChoice = { id: string; name: string; domain?: string };
 
-export type SalesMail = {
-  to: string;
-  subject: string;
-  body: string;
-  attachments: File[];
-};
-
 /**
  * What the sales views need from the rest of the app: where to go, the CRM's
- * companies and the mail composer. `sales-host-adapter.tsx` supplies it.
+ * companies. `sales-host-adapter.tsx` supplies it.
  */
 export type SalesHost = {
   openQuotes: () => void;
@@ -33,7 +26,6 @@ export type SalesHost = {
   readRecipient: (
     companyId: string
   ) => Promise<Pick<Recipient, 'company' | 'contact' | 'email'>>;
-  composeMail: (mail: SalesMail) => void;
 };
 
 export const [SalesHostProvider, useSalesHost] = createAssertedContextProvider(

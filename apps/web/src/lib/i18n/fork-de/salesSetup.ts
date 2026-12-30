@@ -37,9 +37,11 @@ export default {
     'Kunden sehen nur ihr eigenes Angebot, über einen geheimen Link, den Sie sperren können.',
   imprintUrl: 'Impressum',
   privacyUrl: 'Datenschutz',
-  sourceUrl: 'Quellcode',
-  sourceUrlHint:
-    'Die Lizenz von Macro verlangt diesen Link auf Seiten, die Außenstehende nutzen.',
+  customerMail: 'E-Mails an Kunden',
+  mailbox: 'Absender für Kundenkommunikation',
+  mailOff: 'E-Mail-Versand aus',
+  mailboxHint:
+    'Ein Postfach für Angebote, Nachfragen, unterschriebene Angebote und Sendungsverfolgung. Wer versendet, braucht Zugriff darauf. Die Kontaktadresse auf Dokumenten bleibt unverändert.',
   wrongUrl: 'Links beginnen mit https://',
 
   // Hand-over

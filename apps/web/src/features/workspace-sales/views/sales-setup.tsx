@@ -26,10 +26,11 @@ import {
   stageFields,
   withStageField,
 } from '../core/deal-mapping';
-import { type Settings, settingsSchema } from '../core/quote';
+import { type Mailbox, type Settings, settingsSchema } from '../core/quote';
 import { refusalText } from '../core/refusals';
 import {
   useEditSalesSettings,
+  useMailboxesQuery,
   usePendingSettingsEdits,
   usePipelinesQuery,
   useSalesSettingsQuery,
@@ -123,6 +124,13 @@ export function SalesSetup() {
               settings={current()}
               edit={edit}
               hasLogo={answer()?.hasLogo ?? false}
+            />
+            <MailboxSection
+              mailbox={current().mailbox}
+              enabled={answer()?.canSendMail ?? false}
+              onSave={(mailbox) =>
+                save.mutate((latest) => ({ ...latest, mailbox }))
+              }
             />
             <DocumentsSection settings={current()} edit={edit} />
             <CustomerPageSection settings={current()} edit={edit} />
@@ -342,15 +350,6 @@ function CustomerPageSection(props: PartProps) {
           wrong={t('salesSetup.wrongUrl')}
           onSave={(privacyUrl) => props.edit('company', { privacyUrl })}
         />
-        <TextSetting
-          label={t('salesSetup.sourceUrl')}
-          type="url"
-          value={company().sourceUrl}
-          schema={companySchema.sourceUrl}
-          hint={t('salesSetup.sourceUrlHint')}
-          wrong={t('salesSetup.wrongUrl')}
-          onSave={(sourceUrl) => props.edit('company', { sourceUrl })}
-        />
       </FieldGrid>
     </SettingsSection>
   );
@@ -358,6 +357,47 @@ function CustomerPageSection(props: PartProps) {
 
 /** Select menus need an id for "none". */
 const none = 'none';
+
+function MailboxSection(props: {
+  mailbox: Mailbox | null;
+  enabled: boolean;
+  onSave: (mailbox: Mailbox | null) => void;
+}) {
+  const query = useMailboxesQuery(() => props.enabled);
+  const available = () => query.data?.mailboxes ?? [];
+  const missing = () =>
+    props.mailbox &&
+    !available().some(
+      ({ id, email }) =>
+        id === props.mailbox?.id && email === props.mailbox.email
+    );
+  const options = createMemo(() => {
+    const choices = available().map(({ id, email }) => ({ id, name: email }));
+    if (missing() && props.mailbox)
+      choices.push({ id: 'missing', name: props.mailbox.email });
+    return [{ id: none, name: t('salesSetup.mailOff') }, ...choices];
+  });
+  return (
+    <SettingsSection title={t('salesSetup.customerMail')}>
+      <ChoiceSetting
+        label={t('salesSetup.mailbox')}
+        value={missing() ? 'missing' : (props.mailbox?.id ?? none)}
+        options={options()}
+        isDisabled={!props.enabled || !query.isSuccess}
+        hint={
+          !props.enabled || query.isError || (query.isSuccess && missing())
+            ? t('sales.mailboxUnavailable')
+            : t('salesSetup.mailboxHint')
+        }
+        onSave={(id) => {
+          if (id === none) return props.onSave(null);
+          const mailbox = available().find((item) => item.id === id);
+          if (mailbox) props.onSave(mailbox);
+        }}
+      />
+    </SettingsSection>
+  );
+}
 
 function HandoverSection(props: {
   settings: Settings;

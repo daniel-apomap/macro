@@ -8,7 +8,7 @@ import { readConnection, readSettings } from '../settings-store.ts';
 import { documentFormats } from '../shared/document.ts';
 import type { Settings } from '../shared/settings.ts';
 import { addTask, type TaskHandler } from '../tasks.ts';
-import { findQuote, type QuoteRow } from './store.ts';
+import { deliverQuoteMail, findQuote, type QuoteRow } from './store.ts';
 
 const dealPayload = z.object({
   outcome: z.enum(['sent', 'won', 'trial', 'lost']),
@@ -144,6 +144,7 @@ export function quoteTasks(app: App): Record<string, TaskHandler> {
     `${app.origin}/app/sales/quotes/${quote.id}`;
 
   return {
+    quoteMail: (task) => deliverQuoteMail(app, task),
     deal: async (task) => {
       const { outcome } = dealPayload.parse(task.payload);
       await moveDeal(app, await quoteOf(task), outcome);
@@ -180,13 +181,14 @@ export function quoteTasks(app: App): Record<string, TaskHandler> {
       const quote = await quoteOf(task);
       if (!app.macro.canSendMail || !quote.recipient.email) return;
       const { settings } = await readSettings(app.pool, task.teamId);
+      if (!settings.mailbox) return;
       const link = `${app.origin}/offer/${app.secrets.linkToken(quote.id, quote.linkVersion)}`;
       const mail = texts[settings.quotes.language].mail(
         quote,
         link,
         settings.company.name
       );
-      await app.macro.sendMail(quote.ownerId, {
+      await app.macro.sendMail(quote.ownerId, settings.mailbox, {
         to: quote.recipient.email,
         name: quote.recipient.contact,
         ...mail,

@@ -2036,6 +2036,34 @@
           "settings": {
             "type": "object",
             "properties": {
+              "mailbox": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "email": {
+                        "type": "string",
+                        "format": "email",
+                        "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "email"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "company": {
                 "type": "object",
                 "properties": {
@@ -2106,19 +2134,6 @@
                       }
                     ]
                   },
-                  "sourceUrl": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "const": ""
-                      },
-                      {
-                        "type": "string",
-                        "maxLength": 500,
-                        "format": "uri"
-                      }
-                    ]
-                  },
                   "color": {
                     "type": "string",
                     "pattern": "^#[0-9a-f]{6}$"
@@ -2135,7 +2150,6 @@
                   "footer",
                   "imprintUrl",
                   "privacyUrl",
-                  "sourceUrl",
                   "color"
                 ],
                 "additionalProperties": false
@@ -2340,6 +2354,7 @@
               }
             },
             "required": [
+              "mailbox",
               "company",
               "quotes",
               "orders",
@@ -2683,6 +2698,9 @@
               "additionalProperties": false
             }
           },
+          "mailPending": {
+            "type": "boolean"
+          },
           "failedTasks": {
             "type": "array",
             "items": {
@@ -2718,6 +2736,7 @@
           "link",
           "signedAt",
           "events",
+          "mailPending",
           "failedTasks"
         ],
         "additionalProperties": false

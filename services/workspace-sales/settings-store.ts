@@ -20,6 +20,11 @@ export const settingsChangeSchema = z.strictObject({
 });
 export type SettingsChange = z.infer<typeof settingsChangeSchema>;
 
+// Drop retired company fields when reading previously saved settings.
+const storedSettingsSchema = settingsSchema.extend({
+  company: settingsSchema.shape.company.strip(),
+});
+
 export async function readSettings(
   db: Database,
   teamId: string
@@ -30,7 +35,10 @@ export async function readSettings(
   );
   const row = rows[0];
   return row
-    ? { revision: row.revision, settings: settingsSchema.parse(row.settings) }
+    ? {
+        revision: row.revision,
+        settings: storedSettingsSchema.parse(row.settings),
+      }
     : { revision: 0, settings: defaultSettings };
 }
 

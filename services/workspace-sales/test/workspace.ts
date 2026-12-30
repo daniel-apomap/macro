@@ -261,6 +261,7 @@ export async function workspace(t: TestContext) {
 type MacroRequest = {
   method: string;
   path: string;
+  inbox?: string;
   /** Whom the service acted for; null for the channel's own bot. */
   as: string | null;
   body: unknown;
@@ -271,6 +272,18 @@ function standIn() {
   const requests: MacroRequest[] = [];
   const state = {
     requests,
+    links: [
+      {
+        id: '00000000-0000-4000-8000-000000000033',
+        email_address: 'sales@example.test',
+        is_sync_active: true,
+        sync_status: 'UP_TO_DATE',
+        needs_reauth: false,
+        removing: false,
+      },
+    ],
+    delivery: null as string | null,
+    submissions: 0,
     /** Answers every request with this status while set. */
     failWith: undefined as number | undefined,
     /** Deals the company already has, as `record-entries` returns them. */
@@ -282,11 +295,34 @@ function standIn() {
       requests.push({
         method: init?.method ?? 'GET',
         path: url.pathname,
+        ...(headers.has('x-email-link-id')
+          ? { inbox: headers.get('x-email-link-id') ?? '' }
+          : {}),
         as: headers.get('x-internal-macro-user-id'),
         body: JSON.parse(String(init?.body ?? 'null')),
       });
       if (state.failWith)
         return new Response('refused', { status: state.failWith });
+      if (url.pathname === '/email/links')
+        return Response.json({ links: state.links });
+      if (url.pathname.endsWith('/items/soup/graphql')) {
+        const { query } = JSON.parse(String(init?.body));
+        if (query.startsWith('query'))
+          return Response.json({
+            data: {
+              user: {
+                emailSendAttempt: state.delivery
+                  ? { status: state.delivery }
+                  : null,
+              },
+            },
+          });
+        state.submissions++;
+        state.delivery = 'ACCEPTED';
+        return Response.json({
+          data: { sendEmailAttempt: { attempt: { status: state.delivery } } },
+        });
+      }
       if (url.pathname.endsWith('/record-entries'))
         return Response.json(state.deals);
       if (url.pathname.endsWith('/entries') && init?.method === 'POST')

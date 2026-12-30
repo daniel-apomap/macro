@@ -9,6 +9,7 @@ import {
 } from '@tanstack/solid-query';
 import { z } from 'zod';
 import {
+  mailboxSchema,
   pipelineListSchema,
   type Settings,
   type SettingsAnswer,
@@ -26,6 +27,19 @@ const settingsOptions = () =>
   });
 
 export const useSalesSettingsQuery = () => useQuery(settingsOptions);
+
+const mailboxListSchema = z.object({ mailboxes: z.array(mailboxSchema) });
+const mailboxOptions = (enabled: boolean) =>
+  queryOptions({
+    queryKey: ['workspace-sales', 'mailboxes'] as const,
+    enabled,
+    queryFn: ({ signal }) =>
+      throwOnErr(() =>
+        salesRequest('mailboxes', mailboxListSchema, { signal })
+      ),
+  });
+export const useMailboxesQuery = (enabled: () => boolean) =>
+  useQuery(() => mailboxOptions(enabled()));
 
 const storeAnswer = (answer: SettingsAnswer) => {
   queryClient.setQueryData(settingsOptions().queryKey, answer);

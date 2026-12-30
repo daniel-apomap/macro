@@ -43,6 +43,7 @@ const recipient = {
 };
 const settings: Settings = {
   ...defaultSettings,
+  mailbox: { id: id(90), email: 'sales@example.test' },
   company: {
     ...defaultSettings.company,
     name: 'Seller Ltd',
@@ -109,6 +110,7 @@ function quoteService() {
         },
       ],
       failedTasks: [],
+      mailPending: false,
     };
   };
   const store = (draft: Omit<QuoteDraft, 'validUntil'>): Answer => {
@@ -172,12 +174,84 @@ test('a quote is drafted by typing, saves itself and is sent as a link', async (
 
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Write email' }).click();
+  await expect(
+    dialog.getByText('From sales@example.test to kim@shop.example')
+  ).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.calls.some(({ route }) => route.endsWith('/send'))).toBe(false);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await dialog.getByText('Only the link').click();
   await dialog.getByRole('button', { name: 'Copy link' }).click();
   await expect(dialog).toHaveCount(0);
   expect(state.calls.at(-1)).toEqual({
     route: `POST /sales/quotes/${quoteId}/send`,
     body: { version: state.version, via: 'link' },
+  });
+});
+
+test('email stages the reviewed PDF in the selected inbox only on Send', async ({
+  page,
+  baseURL,
+}) => {
+  const { state, answer } = quoteService();
+  answer('POST /sales/quotes', {
+    draft: {
+      recipient,
+      selection: { ...emptySelection, planId: 'basic' },
+      note: '',
+      discountReason: '',
+    },
+  });
+  await serve(page, baseURL ?? '', { answer });
+  const draftId = id(401);
+  const attachmentId = id(402);
+  const inboxes: (string | null)[] = [];
+  await page.route(`**/sales/quotes/${quoteId}/document`, (route) =>
+    route.fulfill({ contentType: 'application/pdf', body: '%PDF-example' })
+  );
+  await page.route(/\/email\/drafts(?:\/|$)/, async (route) => {
+    const request = route.request();
+    inboxes.push(await request.headerValue('x-email-link-id'));
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/drafts'))
+      return route.fulfill({
+        json: {
+          draft: { db_id: draftId, draft_generation: 1, link_id: id(90) },
+        },
+      });
+    if (path.endsWith('/attachments'))
+      return route.fulfill({
+        json: {
+          attachment_id: attachmentId,
+          content_type: 'application/pdf',
+          upload_url: `${baseURL}/test-upload`,
+        },
+      });
+    return route.fulfill({ json: {} });
+  });
+  await page.route('**/test-upload', (route) => {
+    expect(route.request().postData()).toBe('%PDF-example');
+    return route.fulfill({ status: 200 });
+  });
+  await openEditor(page);
+  await page.getByRole('button', { name: 'Send', exact: true }).click(visible);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Write email' }).click();
+  await dialog.getByLabel('Subject').fill('Your quote');
+  expect(inboxes).toEqual([]);
+  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(inboxes).toEqual([id(90), id(90), id(90)]);
+  expect(state.calls.at(-1)).toMatchObject({
+    route: `POST /sales/quotes/${quoteId}/send`,
+    body: {
+      via: 'mail',
+      mailbox: settings.mailbox,
+      mail: { subject: 'Your quote' },
+      attachment: { draftId, generation: 1, attachmentId },
+    },
   });
 });
 
@@ -412,6 +486,15 @@ function setupService() {
     switch (route) {
       case 'GET /sales/settings':
         return { json: current() };
+      case 'GET /sales/mailboxes':
+        return {
+          json: {
+            mailboxes: [
+              settings.mailbox,
+              { id: id(91), email: 'team@example.test' },
+            ],
+          },
+        };
       case 'PUT /sales/settings': {
         const change = body as { baseRevision: number; settings: Settings };
         if (change.baseRevision !== state.revision)
@@ -456,6 +539,12 @@ test('a setting saves when its field is left, unless it is wrong', async ({
   });
   // Rendering the page or its menus stores nothing by itself.
   expect(state.saves).toBe(2);
+  await page.getByRole('button', { name: 'Sender for customer email' }).click();
+  await page.getByRole('option', { name: 'team@example.test' }).press('Enter');
+  await expect
+    .poll(() => state.settings.mailbox)
+    .toEqual({ id: id(91), email: 'team@example.test' });
+  expect(state.settings.company.email).toBe('');
 });
 
 test('a pipeline brings a first mapping, and credentials are not shown again', async ({

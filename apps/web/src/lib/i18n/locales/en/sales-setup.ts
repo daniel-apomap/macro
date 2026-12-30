@@ -36,9 +36,11 @@ export default {
     'Customers see only their own quote, through a secret link that you can end.',
   imprintUrl: 'Imprint',
   privacyUrl: 'Privacy',
-  sourceUrl: 'Source code',
-  sourceUrlHint:
-    'The licence of Macro asks for this link on pages outsiders can use.',
+  customerMail: 'Customer email',
+  mailbox: 'Sender for customer email',
+  mailOff: 'Email disabled',
+  mailboxHint:
+    'Choose one inbox for quotes, follow-ups, signed copies and tracking. Everyone sending needs access to it. The contact address on documents stays separate.',
   wrongUrl: 'Links start with https://',
 
   // Hand-over

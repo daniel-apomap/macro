@@ -272,6 +272,10 @@ export type SalesPriceAnswer = {
 export type SalesSettingsAnswer = {
     revision: number;
     settings: {
+        mailbox: {
+            id: string;
+            email: string;
+        } | null;
         company: {
             name: string;
             street: string;
@@ -283,7 +287,6 @@ export type SalesSettingsAnswer = {
             footer: string;
             imprintUrl: '' | string;
             privacyUrl: '' | string;
-            sourceUrl: '' | string;
             color: string;
         };
         quotes: {
@@ -380,6 +383,7 @@ export type SalesQuoteDetails = {
         };
         at: string;
     }>;
+    mailPending: boolean;
     failedTasks: Array<string>;
 };
 

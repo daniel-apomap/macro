@@ -127,6 +127,8 @@ export const quoteDetailsSchema = quoteSummarySchema.extend({
   link: z.string().nullable(),
   signedAt: instant.nullable(),
   events: z.array(quoteEventSchema),
+  /** Mail has not yet reported a terminal result. A queued offer is still a draft. */
+  mailPending: z.boolean(),
   /** Hand-overs that were given up, such as a deal that no longer exists. */
   failedTasks: z.array(z.string()),
 });

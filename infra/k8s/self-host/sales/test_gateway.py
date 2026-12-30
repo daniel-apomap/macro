@@ -28,6 +28,7 @@ class SalesRoutes(calendar_gateway.Gateway):
             "/sales/access",
             "/sales/catalog",
             "/sales/settings",
+            "/sales/mailboxes",
             "/sales/logo?v=1798579000000",
             f"/sales/quotes/{UUID}",
             f"/sales/quotes/{UUID}/document",

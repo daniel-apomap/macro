@@ -64,6 +64,7 @@ const eventTexts: Record<string, TranslationKey> = {
   question: 'sales.eventQuestion',
   extension: 'sales.eventExtension',
   followed_up: 'sales.eventFollowedUp',
+  mail_failed: 'sales.mailFailed',
   accepted: 'sales.eventAccepted',
   declined: 'sales.eventDeclined',
   ordered: 'sales.eventOrdered',

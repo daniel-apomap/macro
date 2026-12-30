@@ -351,6 +351,7 @@ test('a DHL label is ordered once, and taken back when booking fails', async (t)
     ({ path }) => path === '/email/messages'
   );
   assert.match(JSON.stringify(mail?.body), /00340434161094000001/);
+  assert.equal(mail?.inbox, settings.mailbox.id);
 
   // Two people press the button at once: one label.
   const both = await sell([choice('reader')]);

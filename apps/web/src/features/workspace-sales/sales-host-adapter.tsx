@@ -18,7 +18,6 @@ import {
   type CompanyChoice,
   type SalesHost,
   SalesHostProvider,
-  type SalesMail,
 } from './context/sales-host';
 import { readCompany } from './queries/company';
 import { stockTabSearch, stockTabSearchCodec } from './sales-search';
@@ -99,26 +98,10 @@ function createAppSalesHost(): SalesHost {
     createCompany: openCreateCompanyModal,
     searchCompanies: useCompanyChoices,
     readRecipient,
-    composeMail: (mail: SalesMail) =>
-      layout.openWithSplit(
-        {
-          type: 'component',
-          id: 'email-compose',
-          params: {
-            initialTo: mail.to,
-            initialSubject: mail.subject,
-            initialBodyText: mail.body,
-            initialAttachments: mail.attachments,
-          },
-          preserveParams: true,
-        },
-        // A composer already open holds another message.
-        { preferNewSplit: true, allowDuplicate: true }
-      ),
   };
 }
 
-/** Connects the sales views to the router, the CRM and the mail composer. */
+/** Connects the sales views to the router and CRM. */
 export function AppSalesHost(props: ParentProps) {
   return (
     <SalesHostProvider host={createAppSalesHost()}>

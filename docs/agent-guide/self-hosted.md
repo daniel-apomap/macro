@@ -267,6 +267,12 @@ loses focus; a wrong value stays unsaved and says why. Choosing a pipeline
 guesses its fields by name; check them. Credentials can be replaced but are
 never shown again.
 
+Choose **Sender for customer email** separately from the contact email printed
+on documents. The setting selects one connected inbox for the team. It does
+not grant mailbox access. The employee sending a quote or follow-up needs
+access, as does the quote owner for automatic signed copies and tracking
+(the shipper for an order without a quote). There is no personal fallback.
+
 ### Sales
 
 **Sales** in the sidebar (`/app/sales`) has three areas, each with its own
@@ -277,7 +283,10 @@ permission:
   opens `/app/sales/quotes/<id>`. A draft saves itself and shows the document
   beside it. **Add item** takes typed text such as `2 terminals, tracker
   optional`. **Send** offers a mail with the PDF and link, the link alone, or
-  signing on this device. A sent quote shows visits, questions and the
+  signing on this device. **Write email** opens an editable message. Closing
+  it does not send anything. After **Send**, the quote remains a draft with
+  fixed prices while Mail confirms the send. Only then does the link work
+  and the deal move. A sent quote shows visits, questions and the
   signature, and can be recalled, extended or declined there.
 - **Forecast** (`/app/sales?s0.sales.tab=forecast`): twelve months from running contracts, signed quotes and open
   ones weighted by age. Each open quote can be set to certain or lost for this

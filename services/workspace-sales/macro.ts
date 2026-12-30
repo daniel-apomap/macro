@@ -1,7 +1,9 @@
 // Calls to Macro's own services on behalf of a teammate. They run with that
 // person's rights: the storage service checks its own access rules.
 import { z } from 'zod';
+import { RequestError } from './errors.ts';
 import { type Pipeline, pipelineSchema } from './shared/api.ts';
+import type { Mailbox } from './shared/settings.ts';
 
 export type FieldValue = { field: string; value: string };
 
@@ -17,6 +19,23 @@ export class MacroError extends Error {
 
 export type MacroClient = ReturnType<typeof createMacroClient>;
 
+export async function checkMailbox(
+  macro: MacroClient,
+  userId: string,
+  mailbox: Mailbox
+) {
+  try {
+    await macro.requireMailbox(userId, mailbox);
+  } catch (error) {
+    if (!(error instanceof MacroError)) throw error;
+    throw new RequestError(
+      409,
+      'mailbox_unavailable',
+      'Check sales mailbox access'
+    );
+  }
+}
+
 const entrySchema = z.object({
   entryId: z.uuid(),
   fields: z.record(z.string(), z.object({ value: z.unknown() })),
@@ -24,6 +43,30 @@ const entrySchema = z.object({
 export type DealEntry = z.infer<typeof entrySchema>;
 
 const timeoutMs = 10_000;
+
+const linksSchema = z.object({
+  links: z.array(
+    z.object({
+      id: z.uuid(),
+      email_address: z.string(),
+      is_sync_active: z.boolean(),
+      removing: z.boolean(),
+      needs_reauth: z.boolean(),
+      sync_status: z.string(),
+    })
+  ),
+});
+
+const attemptSchema = z.object({
+  status: z.enum([
+    'ACCEPTED',
+    'SENDING',
+    'SENT',
+    'CANCELLED',
+    'FAILED',
+    'DELIVERY_UNCONFIRMED',
+  ]),
+});
 
 export function createMacroClient(settings: {
   storageUrl: string;
@@ -74,8 +117,42 @@ export function createMacroClient(settings: {
     schema: z.ZodType<T>
   ) => call(settings.storageUrl + path, method, as(userId), body, schema);
 
+  /** The mail service resolves both owned and delegated inboxes for this actor. */
+  async function mailboxes(userId: string): Promise<Mailbox[]> {
+    if (!settings.emailUrl) throw new MacroError('no_mail_service');
+    const { links } = await call(
+      `${settings.emailUrl}/email/links`,
+      'GET',
+      as(userId),
+      undefined,
+      linksSchema
+    );
+    return links
+      .filter(
+        (link) =>
+          link.is_sync_active &&
+          !link.removing &&
+          !link.needs_reauth &&
+          ['UP_TO_DATE', 'SYNCING'].includes(link.sync_status) &&
+          z.email().safeParse(link.email_address).success
+      )
+      .map(({ id, email_address }) => ({ id, email: email_address }));
+  }
+
+  async function requireMailbox(userId: string, mailbox: Mailbox) {
+    const usable = await mailboxes(userId);
+    if (
+      !usable.some(
+        ({ id, email }) => id === mailbox.id && email === mailbox.email
+      )
+    )
+      throw new MacroError('mailbox_unavailable');
+  }
+
   return {
     canSendMail: settings.emailUrl !== null,
+    mailboxes,
+    requireMailbox,
 
     /** The pipelines the person can see, with their fields by name. */
     listPipelines: (userId: string): Promise<Pipeline[]> =>
@@ -173,18 +250,20 @@ export function createMacroClient(settings: {
       );
     },
 
-    /** Sends from the person's own mailbox. */
+    /** A task may outlive the employee's access. Check again before sending. */
     async sendMail(
       userId: string,
+      mailbox: Mailbox,
       mail: { to: string; name: string; subject: string; markdown: string }
     ): Promise<void> {
-      if (settings.emailUrl === null) throw new MacroError('no_mail_service');
+      await requireMailbox(userId, mailbox);
       await call(
         `${settings.emailUrl}/email/messages`,
         'POST',
-        as(userId),
+        { ...as(userId), 'x-email-link-id': mailbox.id },
         {
           message: {
+            from: mailbox.email,
             subject: mail.subject,
             to: [{ email: mail.to, name: mail.name || null }],
             body_markdown: mail.markdown,
@@ -192,6 +271,109 @@ export function createMacroClient(settings: {
         },
         z.unknown()
       );
+    },
+
+    /** Read before retrying. The mail ledger deduplicates the same attempt even
+     * if a worker lost the response after submitting it. */
+    async quoteMail(
+      userId: string,
+      mailbox: Mailbox,
+      attemptId: string,
+      mail: {
+        to: string;
+        name: string;
+        subject: string;
+        body: string;
+        draftId: string;
+        generation: number;
+        attachmentIds: string[];
+      },
+      maySubmit: boolean
+    ) {
+      const attempt = { attemptId, linkId: mailbox.id };
+      const path = '/items/soup/graphql';
+      const { data } = await storage(
+        userId,
+        'POST',
+        path,
+        {
+          query: `query SalesDelivery($input: EmailSendAttemptInput!) {
+          user { emailSendAttempt(input: $input) { status } }
+        }`,
+          variables: { input: attempt },
+        },
+        z.object({
+          errors: z.never().optional(),
+          data: z.object({
+            user: z.object({ emailSendAttempt: attemptSchema.nullable() }),
+          }),
+        })
+      );
+      if (data.user.emailSendAttempt) return data.user.emailSendAttempt.status;
+      if (!maySubmit) return 'CANCELLED';
+      try {
+        await requireMailbox(userId, mailbox);
+      } catch (error) {
+        if (error instanceof MacroError && error.code === 'mailbox_unavailable')
+          return 'CANCELLED';
+        throw error;
+      }
+      const result = await storage(
+        userId,
+        'POST',
+        path,
+        {
+          query: `mutation SalesSend($input: SendEmailAttemptInput!) {
+          sendEmailAttempt(input: $input) { attempt { status } }
+        }`,
+          variables: {
+            input: {
+              attempt,
+              message: {
+                linkId: mailbox.id,
+                senderEmail: mailbox.email,
+                draftId: mail.draftId,
+                draftGeneration: mail.generation,
+                subject: mail.subject,
+                bodyText: mail.body,
+                to: [{ email: mail.to, name: mail.name || null }],
+              },
+              attachmentIds: mail.attachmentIds,
+              forwardedAttachmentIds: [],
+            },
+          },
+        },
+        z.union([
+          z.object({
+            data: z.object({
+              sendEmailAttempt: z.object({ attempt: attemptSchema }),
+            }),
+          }),
+          // A definitive rejection before admission releases the draft.
+          // Unknown outcomes, including transport errors, must be reconciled.
+          z.object({
+            errors: z
+              .array(
+                z.object({
+                  extensions: z.object({
+                    code: z.enum([
+                      'INVALID',
+                      'DRAFT_VERSION_CONFLICT',
+                      'NOT_FOUND',
+                      'INBOX_NOT_FOUND',
+                      'INVALID_SENDER',
+                      'NEEDS_REAUTH',
+                      'UNAUTHORIZED',
+                    ]),
+                  }),
+                })
+              )
+              .min(1),
+          }),
+        ])
+      );
+      if ('errors' in result) return 'FAILED';
+      return result.data.sendEmailAttempt.attempt.status;
     },
   };
 }

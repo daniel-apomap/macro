@@ -43,7 +43,6 @@ const de = {
     `${person} meldet sich bei Ihnen für die nächsten Schritte.`,
   imprint: 'Impressum',
   privacy: 'Datenschutz',
-  source: 'Quellcode',
   gone: 'Dieses Angebot ist nicht mehr verfügbar',
   goneDetail:
     'Der Link ist ungültig oder es gibt eine neuere Fassung. Bitte fragen Sie Ihre Ansprechperson nach dem aktuellen Link.',
@@ -91,7 +90,6 @@ const en: typeof de = {
   nextContact: (person) => `${person} will be in touch about the next steps.`,
   imprint: 'Imprint',
   privacy: 'Privacy',
-  source: 'Source code',
   gone: 'This quote is no longer available',
   goneDetail:
     'The link is invalid or there is a newer version. Please ask your contact for the current link.',

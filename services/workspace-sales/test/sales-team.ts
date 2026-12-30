@@ -59,6 +59,10 @@ export const catalog = {
 };
 export const settings = {
   ...defaultSettings,
+  mailbox: {
+    id: '00000000-0000-4000-8000-000000000033',
+    email: 'sales@example.test',
+  },
   company: {
     ...defaultSettings.company,
     name: 'Example Ltd',
@@ -120,6 +124,7 @@ export async function salesTeam(t: TestContext) {
     return answer.body;
   };
   await save(settings, 0);
+  space.macro.requests.length = 0;
 
   const companyId = randomUUID();
   const create = async (person: Person, more: object = {}) => {

@@ -15,6 +15,26 @@ export const recipientSchema = z.strictObject({
 });
 export type Recipient = z.infer<typeof recipientSchema>;
 
+/** The service supplies the recipient and inserts the signing link between the two parts. */
+export const customerMailSchema = z.strictObject({
+  subject: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .regex(/^[^\r\n]+$/),
+  beforeLink: text(8000).min(1),
+  afterLink: text(8000),
+});
+export type CustomerMail = z.infer<typeof customerMailSchema>;
+
+export const offerAttachmentSchema = z.strictObject({
+  draftId: z.uuid(),
+  generation: z.int().nonnegative(),
+  attachmentId: z.uuid(),
+});
+export type OfferAttachment = z.infer<typeof offerAttachmentSchema>;
+
 export const quoteDraftSchema = z.strictObject({
   recipient: recipientSchema,
   selection: selectionSchema,

@@ -55,7 +55,7 @@ export function orderTasks(app: App): Record<string, TaskHandler> {
       const { recipient, trackingNumber, carrier } = order;
       // A sample label has no number, and nothing left the house.
       if (!recipient?.email || !trackingNumber || order.isSample) return;
-      if (!app.macro.canSendMail) return;
+      if (!app.macro.canSendMail || !settings.mailbox) return;
       const sender = order.quote
         ? (await findQuote(app.pool, teamId, order.quote.id)).ownerId
         : shippedBy;
@@ -66,7 +66,7 @@ export function orderTasks(app: App): Record<string, TaskHandler> {
       const goods = order.lines
         .map((line) => `- ${line.quantity} × ${plain(line.name)}`)
         .join('\n');
-      await app.macro.sendMail(sender, {
+      await app.macro.sendMail(sender, settings.mailbox, {
         to: recipient.email,
         name: recipient.contact,
         subject: `${text.subject} (${order.number})`,

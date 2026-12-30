@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import { requirePermission } from './access.ts';
 import type { App } from './app.ts';
 import { RequestError } from './errors.ts';
-import { MacroError } from './macro.ts';
+import { checkMailbox, MacroError } from './macro.ts';
 import { type Call, parseBody, type Route } from './router.ts';
 import {
   type Connection,
@@ -124,12 +124,39 @@ export const settingsRoutes: Route[] = [
     run: forManagers(async (call) => {
       const { app, member, body } = call;
       const change = parseBody(settingsChangeSchema, body);
-      const { revision } = await readSettings(app.pool, member.teamId);
+      const { revision, settings } = await readSettings(
+        app.pool,
+        member.teamId
+      );
       if (revision !== change.baseRevision)
         throw new RequestError(409, 'settings_changed', 'Someone else saved');
+      const { mailbox } = change.settings;
+      if (
+        mailbox &&
+        (mailbox.id !== settings.mailbox?.id ||
+          mailbox.email !== settings.mailbox.email)
+      )
+        await checkMailbox(app.macro, member.userId, mailbox);
       await connectChannel(call, change.settings.channel?.id ?? null);
       await saveSettings(app.pool, member.teamId, member.userId, change);
       return settingsOf(app, member.teamId);
+    }),
+  },
+  {
+    method: 'GET',
+    path: '/sales/mailboxes',
+    by: 'person',
+    run: forManagers(async ({ app, member }) => {
+      try {
+        return { mailboxes: await app.macro.mailboxes(member.userId) };
+      } catch (error) {
+        if (!(error instanceof MacroError)) throw error;
+        throw new RequestError(
+          502,
+          'mailbox_unavailable',
+          'Mailboxes unavailable'
+        );
+      }
     }),
   },
   {

@@ -44,7 +44,6 @@ function shell(settings: Settings, title: string, body: Html): string {
   const links = [
     [company.imprintUrl, word.imprint],
     [company.privacyUrl, word.privacy],
-    [company.sourceUrl, word.source],
   ].filter(([url]) => url !== '');
   return html`<!doctype html>
 <html lang="${languageOf(settings)}">

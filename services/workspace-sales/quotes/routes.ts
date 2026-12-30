@@ -10,13 +10,14 @@ import {
   deleteQuote,
   extendQuote,
   extendQuoteSchema,
+  followUpSchema,
   listQuotes,
-  noteFollowUp,
   readDocument,
   readQuote,
   recallQuote,
   retryTasks,
   saveQuote,
+  sendFollowUp,
   sendQuote,
   sendQuoteSchema,
 } from './store.ts';
@@ -146,10 +147,9 @@ export const quoteRoutes: Route[] = [
     method: 'POST',
     path: '/sales/quotes/:id/follow-up',
     by: 'person',
-    run: withQuotes(({ app, member, id, body }) => {
-      parseBody(nothing, body);
-      return noteFollowUp(app, member, id);
-    }),
+    run: withQuotes(({ app, member, id, body }) =>
+      sendFollowUp(app, member, id, parseBody(followUpSchema, body))
+    ),
   },
   {
     method: 'POST',

@@ -7,6 +7,8 @@ const texts: Record<string, TranslationKey> = {
   quote_changed: 'sales.refusedQuoteChanged',
   settings_changed: 'sales.refusedSettingsChanged',
   seller_missing: 'sales.refusedSellerMissing',
+  mailbox_unavailable: 'sales.mailboxUnavailable',
+  email_missing: 'sales.noEmail',
   address_missing: 'sales.refusedAddressMissing',
   nothing_chosen: 'sales.refusedNothingChosen',
   expired: 'sales.refusedExpired',

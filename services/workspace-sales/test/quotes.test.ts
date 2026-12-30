@@ -5,6 +5,152 @@ import { test } from 'node:test';
 import { catalog, draft, salesTeam, settings, strokes } from './sales-team.ts';
 import { origin } from './workspace.ts';
 
+test('only an authorized connected mailbox can be chosen, never a fallback', async (t) => {
+  const { manager, seller, agent, browser, macro, act, create, owner } =
+    await salesTeam(t);
+  const { mailbox } = settings;
+  assert.equal((await agent(manager, 'GET', '/sales/mailboxes')).status, 403);
+  assert.equal((await browser(seller, 'GET', '/sales/mailboxes')).status, 403);
+  assert.deepEqual((await browser(manager, 'GET', '/sales/mailboxes')).body, {
+    mailboxes: [mailbox],
+  });
+  const forged = await browser(manager, 'PUT', '/sales/settings', {
+    baseRevision: 1,
+    settings: {
+      ...settings,
+      mailbox: { ...mailbox, email: 'other@example.test' },
+    },
+  });
+  assert.equal(forged.body.code, 'mailbox_unavailable');
+  await owner.query(`UPDATE workspace_sales.settings SET settings =
+    jsonb_set(settings, '{company,sourceUrl}', '"https://old.example.test"')`);
+  assert.deepEqual(
+    (await browser(manager, 'GET', '/sales/settings')).body.settings,
+    settings
+  );
+  const [link] = macro.links;
+  assert.ok(link);
+  link.needs_reauth = true;
+  assert.deepEqual((await browser(manager, 'GET', '/sales/mailboxes')).body, {
+    mailboxes: [],
+  });
+  const quote = await create(seller);
+  const refused = await act(seller, quote, 'send', {
+    version: quote.version,
+    via: 'mail',
+    mailbox,
+    date: quote.today,
+    catalogRevision: 1,
+    settingsRevision: 1,
+    mail: { subject: 'Quote', beforeLink: 'Hello', afterLink: '' },
+    attachment: {
+      draftId: randomUUID(),
+      generation: 0,
+      attachmentId: randomUUID(),
+    },
+  });
+  assert.equal(refused.body.code, 'mailbox_unavailable');
+  assert.equal(macro.submissions, 0);
+});
+
+test('email activates the offer, CRM and reminders only after provider confirmation', async (t) => {
+  const { seller, create, act, deliver, macro, browser, owner, visit } =
+    await salesTeam(t);
+  const quote = await create(seller);
+  const read = async () =>
+    (await browser(seller, 'GET', `/sales/quotes/${quote.id}`)).body;
+  const { mailbox } = settings;
+  const mail = { subject: 'Offer', beforeLink: 'Here', afterLink: 'Thanks' };
+  const attachment = {
+    draftId: randomUUID(),
+    generation: 0,
+    attachmentId: randomUUID(),
+  };
+  const send = (version: number) =>
+    act(seller, quote, 'send', {
+      via: 'mail',
+      version,
+      mailbox,
+      mail,
+      attachment,
+      date: quote.today,
+      catalogRevision: 1,
+      settingsRevision: 1,
+    });
+  const checkDelivery = async (result: string) => {
+    macro.delivery = result;
+    await owner.query(
+      "UPDATE workspace_sales.tasks SET run_after = now() WHERE kind = 'quoteMail'"
+    );
+    await deliver();
+  };
+  assert.equal(
+    (await act(seller, quote, 'send', { via: 'mail', version: quote.version }))
+      .status,
+    400
+  );
+  const queued = await send(quote.version);
+  assert.equal(queued.body.mailPending, true);
+  assert.equal(queued.body.link, null);
+  assert.equal(queued.body.sentAt, null);
+  assert.equal((await send(quote.version)).status, 409);
+  await deliver();
+  const submission = JSON.stringify(macro.requests.at(-1)?.body);
+  assert.ok(submission.includes(attachment.attachmentId));
+  assert.ok(submission.includes(mailbox.email));
+  assert.ok(submission.includes(mailbox.id));
+  const link = submission.match(
+    /https:\/\/workspace.example.test\/offer\/[\w-]+/
+  )?.[0];
+  assert.ok(link);
+  assert.equal((await visit(link)).status, 404);
+  await checkDelivery('DELIVERY_UNCONFIRMED');
+  assert.equal((await read()).status, 'draft');
+  assert.equal(
+    (
+      await owner.query(
+        "SELECT kind FROM workspace_sales.tasks WHERE kind IN ('deal', 'reminder')"
+      )
+    ).rowCount,
+    0
+  );
+  await checkDelivery('CANCELLED');
+  const cancelled = await read();
+  assert.equal(cancelled.mailPending, false);
+  assert.equal(cancelled.price, null);
+  assert.equal(cancelled.sentAt, null);
+  assert.equal(macro.submissions, 1);
+  macro.delivery = null;
+  await send(cancelled.version);
+  await deliver();
+  await checkDelivery('SENT');
+  const sent = await read();
+  assert.equal(sent.status, 'sent');
+  assert.equal(sent.mailPending, false);
+  assert.equal((await visit(sent.link)).status, 200);
+  assert.equal((await visit(link)).status, 404);
+  assert.equal(
+    (
+      await owner.query(
+        "SELECT kind FROM workspace_sales.tasks WHERE kind IN ('deal', 'reminder')"
+      )
+    ).rowCount,
+    2
+  );
+  assert.equal(macro.submissions, 2);
+  macro.delivery = null;
+  const followUp = await act(seller, quote, 'follow-up', {
+    version: sent.version,
+    mail,
+    mailbox,
+  });
+  assert.equal(followUp.body.mailPending, true);
+  await deliver();
+  await checkDelivery('FAILED');
+  assert.equal((await read()).events[0].kind, 'mail_failed');
+  assert.equal((await read()).status, 'sent');
+});
+
 test('a quote is numbered, priced, sent and signed with an added option', async (t) => {
   const { seller, create, send, visit, browser, owner } = await salesTeam(t);
 
@@ -214,7 +360,8 @@ test('a signature moves the deal, tells the channel and mails the customer', asy
     net: 141_000,
   });
   await deliver();
-  const [question, move, message, mail] = macro.requests;
+  const [question, move, message] = macro.requests;
+  const mail = macro.requests.find(({ path }) => path === '/email/messages');
   assert.match(
     JSON.stringify(question?.body),
     /hat eine Frage.*Does it \\\\\*work\\\\\* offline\?/
@@ -239,6 +386,7 @@ test('a signature moves the deal, tells the channel and mails the customer', asy
   );
   assert.doesNotMatch(JSON.stringify(message?.body), /1\.?410/);
   assert.equal(mail?.as, seller.id);
+  assert.equal(mail?.inbox, settings.mailbox.id);
   assert.match(JSON.stringify(mail?.body), /kim@customer\.test/);
 
   // Declining the next one closes its deal.

@@ -20,7 +20,6 @@ import {
   quoteDocument,
   type SettingsAnswer,
 } from '../core/quote';
-import { offerMail } from '../core/quote-mail';
 import { quoteStatusText } from '../core/quote-text';
 import { refusalCode, refusalText } from '../core/refusals';
 import { createQuoteDraft } from '../primitives/quote-draft';
@@ -34,6 +33,7 @@ import {
   useQuoteQuery,
 } from '../queries/quotes';
 import { useSalesSettingsQuery } from '../queries/settings';
+import { CustomerMail } from './customer-mail';
 import { QuoteBuilder } from './quote-builder';
 import { QuoteStatus } from './quote-status';
 import { SalesContent, SalesTopBar } from './sales-frame';
@@ -72,6 +72,7 @@ export function QuoteEditor(props: { quoteId: string }) {
     return {
       quote: quote.data,
       catalog: catalogOn(catalog.data.catalog, quote.data.today),
+      catalogRevision: catalog.data.revision,
       answer: settings.data,
     };
   };
@@ -90,7 +91,11 @@ export function QuoteEditor(props: { quoteId: string }) {
         {(data) => (
           <Switch>
             <Match
-              when={data().quote.status === 'draft' && data().quote.id}
+              when={
+                data().quote.status === 'draft' &&
+                !data().quote.mailPending &&
+                data().quote.id
+              }
               keyed
             >
               <DraftQuote {...data()} />
@@ -130,6 +135,7 @@ export function QuoteEditor(props: { quoteId: string }) {
 type LoadedQuote = {
   quote: QuoteDetails;
   catalog: Catalog;
+  catalogRevision: number;
   answer: SettingsAnswer;
 };
 
@@ -225,6 +231,7 @@ function DraftQuote(props: LoadedQuote) {
   const run = useQuoteAction(() => props.quote.id);
   const remove = useDeleteQuote();
   const [isSending, setIsSending] = createSignal(false);
+  const [writing, setWriting] = createSignal(false);
   const editor = createQuoteDraft(props.quote, {
     save: (change) => saveQuoteDraft(props.quote.id, change),
     onError: (error) => {
@@ -248,6 +255,15 @@ function DraftQuote(props: LoadedQuote) {
 
   const send = async (via: SendVia) => {
     if (!(await editor.flush())) return;
+    if (via === 'mail') {
+      setIsSending(false);
+      if (props.quote.version !== editor.version()) {
+        toast.failure(t('sales.refusedQuoteChanged'));
+        return;
+      }
+      setWriting(true);
+      return;
+    }
     run.mutate(
       { action: 'send', body: { version: editor.version(), via } },
       {
@@ -271,15 +287,6 @@ function DraftQuote(props: LoadedQuote) {
     } else if (via === 'link') {
       await navigator.clipboard.writeText(link);
       toast.success(t('sales.linkCopied'));
-    } else {
-      const pdf = await salesFile(`quotes/${quote.id}/document`);
-      host.composeMail({
-        to: quote.recipient.email,
-        ...offerMail(quote, settings()),
-        attachments: [
-          new File([pdf], `${quote.number}.pdf`, { type: 'application/pdf' }),
-        ],
-      });
     }
   };
 
@@ -356,14 +363,21 @@ function DraftQuote(props: LoadedQuote) {
         </>
       }
       main={
-        <QuoteBuilder
-          draft={editor.draft}
-          catalog={props.catalog}
-          price={price()}
-          today={props.quote.today}
-          canDiscount={permissions()?.discounts ?? false}
-          onChange={editor.change}
-        />
+        <>
+          <Show when={props.quote.events[0]?.kind === 'mail_failed'}>
+            <p role="alert" class="mb-3 text-sm text-warning">
+              {t('sales.mailFailed')}
+            </p>
+          </Show>
+          <QuoteBuilder
+            draft={editor.draft}
+            catalog={props.catalog}
+            price={price()}
+            today={props.quote.today}
+            canDiscount={permissions()?.discounts ?? false}
+            onChange={editor.change}
+          />
+        </>
       }
       sums={
         <Sums
@@ -384,12 +398,29 @@ function DraftQuote(props: LoadedQuote) {
             <SendDialog
               number={props.quote.number}
               email={editor.draft.recipient.email}
+              sender={
+                props.answer.canSendMail ? settings().mailbox?.email : undefined
+              }
               amount={formatCents(price().total.firstYear)}
               lastDay={formatDay(editor.draft.validUntil)}
               isPending={run.isPending}
               onSend={(via) => fireAndForget(send(via), 'sales-quote')}
               onClose={() => setIsSending(false)}
             />
+          </Show>
+          <Show when={writing() && settings().mailbox}>
+            {(mailbox) => (
+              <CustomerMail
+                quote={props.quote}
+                settings={settings()}
+                mailbox={mailbox()}
+                offer={{
+                  settingsRevision: props.answer.revision,
+                  catalogRevision: props.catalogRevision,
+                }}
+                onClose={() => setWriting(false)}
+              />
+            )}
           </Show>
         </>
       }
@@ -452,7 +483,11 @@ function SentQuote(props: LoadedQuote) {
         </>
       }
       main={
-        <QuoteStatus quote={props.quote} settings={props.answer.settings} />
+        <QuoteStatus
+          quote={props.quote}
+          settings={props.answer.settings}
+          canSendMail={props.answer.canSendMail}
+        />
       }
       paper={
         <Paper
