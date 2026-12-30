@@ -1,6 +1,7 @@
 import { t } from '@app/lib/i18n';
 import { salesUrl } from '@app/lib/service-clients/service-sales/sales';
 import { toast } from '@core/component/Toast/Toast';
+import { fireAndForget } from '@core/util/fireAndForget';
 import { Button, Tabs } from '@ui';
 import { createSignal, For, Show } from 'solid-js';
 import {
@@ -74,7 +75,7 @@ export function LogoField(props: { hasLogo: boolean }) {
             const file = event.currentTarget.files?.[0];
             // Choosing the same file again has to count as a change.
             event.currentTarget.value = '';
-            if (file) void upload(file);
+            if (file) fireAndForget(upload(file), 'sales-setup');
           }}
         />
         <Button

@@ -1,3 +1,4 @@
+import { fireAndForget } from '@core/util/fireAndForget';
 import { createSignal, onCleanup } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import type { QuoteDetails, QuoteDraft } from '../core/quote';
@@ -67,7 +68,7 @@ export function createQuoteDraft(
     return state() === 'saved';
   };
   onCleanup(() => {
-    if (isChanged) void flush();
+    if (isChanged) fireAndForget(flush(), 'sales-quote');
   });
 
   return {
@@ -82,7 +83,7 @@ export function createQuoteDraft(
       setState('saving');
       clearTimeout(timer);
       timer = setTimeout(() => {
-        void flush();
+        fireAndForget(flush(), 'sales-quote');
       }, pauseMs);
     },
   };
