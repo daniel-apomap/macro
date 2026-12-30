@@ -128,4 +128,24 @@ export default {
   searchTipPhrase: 'Enthält „{{words}}“',
   searchTipLeaveOut: 'Schließt „{{words}}“ aus',
   archived: 'Archiviert',
+  manageLabels: 'Labels verwalten',
+  loadingLabels: 'Labels werden geladen',
+  renameNamedLabel: 'Label {{name}} umbenennen',
+  labelName: 'Name des Labels',
+  labelNameTaken: 'Es gibt bereits ein Label mit diesem Namen.',
+  labelSyncPending: 'Änderung gespeichert. Synchronisierung steht aus.',
+  refreshLabels: 'Labels aktualisieren',
+  createLabel: 'Erstellen',
+  threadLabelsDescription:
+    'Wählen Sie Labels für alle Nachrichten in dieser Unterhaltung.',
+  findLabels: 'Labels suchen',
+  labelsLoadFailed: 'Labels konnten nicht geladen werden.',
+  noLabels: 'Keine Labels gefunden.',
+  newLabelName: 'Name des neuen Labels',
+  labelSaveFailed:
+    'Die Labeländerung konnte nicht gespeichert werden. Versuchen Sie es erneut.',
+  savingLabel: 'Wird gespeichert…',
+  deleteNamedLabel: 'Label {{name}} löschen',
+  deleteLabelDescription:
+    '„{{name}}“ aus Ihrem E-Mail-Konto und von allen Nachrichten löschen? Ihre E-Mails bleiben erhalten.',
 } satisfies NonNullable<PartialDictionary['emailViews']>;

@@ -1141,11 +1141,7 @@ export function ShareModal(props: ShareModalProps) {
   // A block can open Share for another entity it shows. Only reuse the
   // enclosing block's permissions when the dialog is sharing that same entity.
   const enclosingBlockId = useMaybeBlockId();
-  const [blockPermissions, blockActions] = isInBlock()
-    ? permissionsBlockResource
-    : [];
   const isBlockContext = () =>
-    !!blockPermissions &&
     enclosingBlockId === props.id &&
     props.itemType !== 'email' &&
     props.itemType !== 'call' &&

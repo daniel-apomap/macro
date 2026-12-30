@@ -14,7 +14,6 @@ export default {
   similarTasks: 'Ähnliche Aufgaben werden geladen',
   pullRequests: 'Pull Requests werden geladen',
   timeLogged: 'Erfasste Zeit wird geladen',
-  tags: 'Tags werden geladen',
   preview: 'Vorschau wird geladen',
   snapshot: 'Momentaufnahme wird geladen',
   database: 'Datenbank wird geladen',

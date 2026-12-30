@@ -32,6 +32,7 @@ export default {
   heading1: 'Überschrift 1',
   heading2: 'Überschrift 2',
   heading3: 'Überschrift 3',
+  heading4: 'Überschrift 4',
   quote: 'Zitat',
   blockQuote: 'Blockzitat',
   codeBlock: 'Code',

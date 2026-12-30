@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { ArtifactContent, ArtifactItem } from '@macro-inc/graphics';
 import { Button, Input } from '@ui';
 import { InspectorField } from './inspector-field';

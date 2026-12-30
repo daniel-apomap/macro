@@ -26,7 +26,7 @@ vi.mock('@queries/storage/document-location', () => ({
   waitForDocumentPresignedUrlReady: mocks.waitForReady,
 }));
 vi.mock('@queries/storage/document-download', () => ({
-  exportedOfficeDownloadSource: (id: string, name: string) => ({
+  exportedDocxDownloadSource: (id: string, name: string) => ({
     kind: 'exported-docx',
     id,
     name,

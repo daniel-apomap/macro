@@ -31,6 +31,7 @@ export default {
   'record-tasks': 'Tasks',
   'record-projects': 'Projects',
   'record-calls': 'Calls',
+  'record-sales': 'Sales',
 
   // Project sections.
   projectSections: 'Project sections',

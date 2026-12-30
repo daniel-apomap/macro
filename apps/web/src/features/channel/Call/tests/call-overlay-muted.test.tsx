@@ -4,11 +4,12 @@
 
 import {
   fireEvent,
-  render,
+  render as renderUi,
   screen,
   waitFor,
   within,
 } from '@solidjs/testing-library';
+import { QueryClient, QueryClientProvider } from '@tanstack/solid-query';
 import type { RemoteParticipant, Track } from 'livekit-client';
 import { createSignal, type JSX, type Setter } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +18,12 @@ import { CallOverlay } from '../CallOverlay';
 import { CallParticipantsList } from '../CallParticipantsList';
 import { LK_TRACK_SOURCE } from '../livekit-loader';
 import { createCallPin } from '../primitives/create-call-pin';
+
+/** The overlay reads the call's polls, so it needs a query client. */
+const render = (ui: () => JSX.Element) =>
+  renderUi(() => (
+    <QueryClientProvider client={new QueryClient()}>{ui()}</QueryClientProvider>
+  ));
 
 const mocks = vi.hoisted(() => ({
   callContext: undefined as unknown,

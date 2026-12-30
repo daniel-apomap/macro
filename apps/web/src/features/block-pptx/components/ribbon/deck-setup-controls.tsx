@@ -4,6 +4,7 @@
  * Design ▸ Slide Size; and Home ▸ Section.
  */
 
+import { t } from '@app/lib/i18n';
 import {
   PopoverItem,
   RibbonGroup,

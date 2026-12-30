@@ -15,7 +15,7 @@ export default {
   goToSearch: 'Zur Suche wechseln',
   focusAi: 'KI-Chat fokussieren',
   goToView:
-    'Zur Ansicht wechseln. Danach: h Startseite, i Benachrichtigungen (sonst Startseite), a Agenten, e E-Mail (Signal), s Gesendet, f Dateien, d Dokumente, t Aufgaben, r Kalender, c Kanäle, o Kunden. ? zeigt alle Tasten, auch für optionale Ansichten.',
+    'Zur Ansicht wechseln. Danach: h Startseite, i Benachrichtigungen (sonst Startseite), a Agenten, e E-Mail (Signal), s Gesendet, f Dateien, d Dokumente, t Aufgaben, p Projekte, r Kalender, c Kanäle, o Kunden. ? zeigt alle Tasten, auch für optionale Ansichten.',
   showViewShortcuts: 'Tastenkürzel für die aktuelle Ansicht anzeigen',
   splitBack: 'Im aktuellen Bereich zurück',
   splitForward: 'Im aktuellen Bereich vor',

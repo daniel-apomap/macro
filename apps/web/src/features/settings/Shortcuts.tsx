@@ -919,8 +919,7 @@ const shortcutSections: ShortcutSection[] = [
       {
         keys: ['g'],
         codes: ['KeyG'],
-        descriptionKey:
-          'Go to a view: then h Home, i Notifications (Home without them), a Agents, e Email (Signal), s Sent, f Files, d Documents, t Tasks, p Projects, r Calendar, c Channels, o Customers; ? lists every letter, including those behind flags',
+        descriptionKey: 'settingsShortcuts.goToView',
       },
       {
         keys: ['?'],

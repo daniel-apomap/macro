@@ -4,6 +4,7 @@
  * Animation Pane, timing, reordering, and preview.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import {
   NumberField,
   PopoverItem,

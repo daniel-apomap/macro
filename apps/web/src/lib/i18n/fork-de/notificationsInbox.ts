@@ -116,7 +116,6 @@ export default {
 
   filter: 'Benachrichtigungen filtern',
   filters: 'Benachrichtigungsfilter',
-  resetFilters: 'Filter zurücksetzen',
   status: 'Status',
   statusUnread: 'Ungelesen',
   statusAll: 'Alle',
@@ -146,4 +145,5 @@ export default {
   only: 'Nur',
   selectOnly: 'Nur {{category}} auswählen',
   showNotifications: 'Benachrichtigungen anzeigen',
+  kindAccountManager: 'Kontoverwaltung',
 } satisfies NonNullable<PartialDictionary['notificationsInbox']>;

@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import { createOfficeImageDrop } from '@core/component/OfficeImageDrop/create-office-image-drop';
 import { OfficeImageDropOverlay } from '@core/component/OfficeImageDrop/OfficeImageDropOverlay';
 import { readAsyncClipboardImages } from '@core/component/OfficeImageDrop/office-image-clipboard';
@@ -1090,6 +1091,10 @@ export function SpreadsheetEditor(props: {
     onError: (message) => actions.setNotice(message),
   });
 
+  const addRowsLabel = () =>
+    t('spreadsheetEditor.addRowCount', {
+      count: Math.min(100, SPREADSHEET_MAX_ROWS - props.store.rowCount()),
+    });
   return (
     <section
       ref={(el) => {

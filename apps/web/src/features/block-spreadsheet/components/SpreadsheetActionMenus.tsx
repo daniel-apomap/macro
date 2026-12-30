@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import Download from '@icon/system/regular/download-simple.svg';
 import FileCsv from '@icon/system/regular/file-csv.svg';
 import FileXls from '@icon/system/regular/file-xls.svg';

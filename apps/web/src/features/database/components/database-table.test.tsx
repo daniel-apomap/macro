@@ -208,7 +208,7 @@ describe('spreadsheet interactions', () => {
             canEdit={false}
             pending={false}
             addColumn={null}
-            getRowTitle={(row) => String(row.cells.name)}
+            renderRowName={(row) => String(row().cells.name)}
             onOpen={() => {}}
             onSort={() => {}}
             renderCell={(row, column) => (

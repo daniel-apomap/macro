@@ -59,10 +59,10 @@ export function TaskDueDateRangeDialog(props: {
     >
       <div class="flex flex-col gap-4 p-5">
         <Dialog.Title id={titleId} class="text-base font-medium">
-          {t(copy().title)}
+          {copy().title}
         </Dialog.Title>
         <p class="text-sm text-ink-muted">
-          {t(copy().description)} {t('tasksView.openEndedRangeHint')}
+          {copy().description} {t('tasksView.openEndedRangeHint')}
         </p>
         <div class="grid grid-cols-2 gap-3">
           <label class="flex flex-col gap-1 text-sm">

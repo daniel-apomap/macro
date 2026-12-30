@@ -32,7 +32,16 @@ export default {
     other: 'Processing {{count}} files',
   },
   uploaded: 'Uploaded {{name}}',
-  uploadFailed: 'Upload failed: {{name}}',
+  uploadFailed: 'Couldn\'t upload {{name}}. Please try again.',
+  uploadFailedAppVersion:
+    'Couldn\'t upload {{name}} from this app version. Update Macro, or upload it from your browser.',
+  uploadFailedConnection:
+    'Couldn\'t upload {{name}}. Check your connection and try again.',
+  uploadFailedSignIn: 'Couldn\'t upload {{name}}. Sign in again and try again.',
+  uploadFailedTooLarge: '{{name}} is too large to upload.',
+  uploadFailedServer:
+    'Couldn\'t upload {{name}} due to a server error. Try again in a moment.',
+  uploadCancelled: 'Upload cancelled: {{name}}',
   uploadTryAgain: 'Upload failed. Please try again.',
   fileSizeLimit: 'File {{name}} exceeds the size limit of {{limit}}.',
   unsupportedFileType: 'File type {{type}} is not supported for {{name}}',

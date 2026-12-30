@@ -34,4 +34,5 @@ export default {
   updateFailedDescription:
     'Versuchen Sie es später erneut. Im WLAN lädt Macro Updates automatisch herunter.',
   updateOk: 'OK',
+  comments: 'Kommentare',
 } satisfies NonNullable<PartialDictionary['mobile']>;

@@ -1,5 +1,6 @@
 import { PageJumpButton } from '@app/components/discussion/page-jump-button';
 import { t } from '@app/lib/i18n';
+import { toast } from '@core/component/Toast/Toast';
 import { createOfficeImageDrop } from '@core/component/OfficeImageDrop/create-office-image-drop';
 import { OfficeImageDropOverlay } from '@core/component/OfficeImageDrop/OfficeImageDropOverlay';
 import {

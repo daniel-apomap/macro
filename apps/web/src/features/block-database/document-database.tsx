@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { usePending } from '@app/observability/flow';
 import { HeaderActionGroup } from '@components/app/HeaderActionGroup';
 import { EntityIcon } from '@core/component/EntityIcon';

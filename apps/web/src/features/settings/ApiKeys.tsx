@@ -191,6 +191,13 @@ function ApiKeyRow(props: {
   onDelete: () => void;
 }) {
   const expired = () => isUserApiKeyExpired(props.keyInfo.expiresAt);
+  const created = () => {
+    const date = new Date(props.keyInfo.createdAt);
+    if (!Number.isFinite(date.getTime())) return props.keyInfo.createdAt;
+    return new Intl.DateTimeFormat(formatLocale(), {
+      dateStyle: 'medium',
+    }).format(date);
+  };
 
   return (
     <div class="flex min-h-14 items-center gap-3 px-6 py-3.5">
@@ -205,27 +212,30 @@ function ApiKeyRow(props: {
               size="xs"
               class="border-failure/30 bg-failure/10 text-failure"
             >
-              Expired
+              {t('settingsCredentials.keyExpired')}
             </Badge>
           </Show>
         </div>
         <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-ink-extra-muted">
           <span title={props.keyInfo.createdAt}>
-            Created {t('settingsCredentials.keyCreatedAt', { date: created() })}
+            {t('settingsCredentials.keyCreatedAt', { date: created() })}
           </span>
           <span aria-hidden="true">·</span>
           <Show
             when={props.keyInfo.expiresAt}
-            fallback={<span>Never expires</span>}
+            fallback={<span>{t('settingsCredentials.keyNeverExpires')}</span>}
           >
             {(expiresAt) => (
               <span
                 class={expired() ? 'text-failure' : undefined}
                 title={expiresAt()}
               >
-                {expired()
-                  ? `Expired ${formatUserApiKeyExpirationDate(expiresAt())}`
-                  : `Expires ${formatUserApiKeyExpirationDate(expiresAt())}`}
+                {t(
+                  expired()
+                    ? 'settingsCredentials.keyExpiredAt'
+                    : 'settingsCredentials.keyExpiresAt',
+                  { date: formatUserApiKeyExpirationDate(expiresAt()) }
+                )}
               </span>
             )}
           </Show>

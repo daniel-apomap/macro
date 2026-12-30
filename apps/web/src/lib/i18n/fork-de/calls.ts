@@ -166,7 +166,6 @@ export default {
   share: 'Freigeben',
   presenterSharing: '{{name}} gibt den Bildschirm frei',
   youAreSharing: 'Sie geben Ihren Bildschirm frei',
-  everyoneCanSee: 'Alle im Anruf können die Freigabe sehen',
   stopSharing: 'Freigabe beenden',
   shareFailed:
     'Ihr Bildschirm konnte nicht freigegeben werden. Versuchen Sie es erneut.',
@@ -324,4 +323,11 @@ export default {
     'Audio und Video aller Teilnehmenden werden ab jetzt wieder aufgezeichnet und transkribiert.',
   resumeRecordingConfirm: 'Fortsetzen',
   recordingResumed: 'Aufzeichnung fortgesetzt',
+  youArePresenting: 'Sie präsentieren',
+  popOut: 'In eigenem Fenster öffnen',
+  popOutParticipants: 'Teilnehmende im Vordergrund halten',
+  popoutAlone: 'Es ist noch niemand hier.',
+  copyTranscript: 'Transkript kopieren',
+  copyTranscriptFailed: 'Das Transkript konnte nicht kopiert werden',
+  downloadTranscript: 'Transkript herunterladen',
 } satisfies NonNullable<PartialDictionary['calls']>;

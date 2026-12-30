@@ -6,6 +6,7 @@
  * picture's size.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import {
   PopoverItem,
   RibbonCaption,

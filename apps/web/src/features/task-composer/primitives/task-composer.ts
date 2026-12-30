@@ -82,10 +82,7 @@ import {
   createTaskBodyEditor,
   removeTemplateAttachments,
 } from './template-editor';
-import {
-  createTemplateWorkflow,
-  type TemplateErrorKey,
-} from './template-workflow';
+import { createTemplateWorkflow } from './template-workflow';
 
 type ComposerTagLayoutMode = 'bottom' | 'title';
 
@@ -238,16 +235,7 @@ export function createTaskComposer(
   const linkCreatedTask = (result: ComposeTaskSuccess) => {
     if (linkInSourceEnabled()) props.linkInSource?.insert(result);
   };
-  type ErrorKey =
-    | ''
-    | TemplateErrorKey
-    | 'workspaceTasks.taskTitleRequired'
-    | 'workspaceTasks.taskDraftSaveFailed';
-  const [errorKey, setErrorMessage] = createSignal<ErrorKey>('');
-  const errorMessage = () => {
-    const key = errorKey();
-    return key ? t(key) : '';
-  };
+  const [errorMessage, setErrorMessage] = createSignal<string>('');
   const userTeams = useUserTeamsQuery();
   const team = () =>
     queryReadyGate(userTeams) ? userTeams.data.at(0) : undefined;

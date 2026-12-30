@@ -89,8 +89,6 @@ export default {
   dmFailedTitle: '{{name}} wurde auf seinem Computer nicht gestartet',
   dmFailedBody: '„Erneut versuchen“ startet ihn erneut auf demselben Computer.',
   setupLoadBrain: 'Agentengehirn laden',
-  railAgents: 'Agenten',
-  railYourAgents: 'Ihre Agenten im Team',
   railActionsFor: 'Aktionen für {{name}}',
   railInviteAgent: 'Agent einladen',
   railInviteFirstAgent: 'Ersten Agenten einladen',
@@ -151,4 +149,6 @@ export default {
     'Der Server konnte nicht hinzugefügt werden. Prüfen Sie die URL und versuchen Sie es erneut.',
   addServerNeedsHttps:
     'Verwenden Sie eine https://-URL. Macro erreicht MCP-Server nur über https.',
+  goToMacroMates: 'Zum Chat',
+  macroMatesCardNames: 'Im Chat: {{names}}',
 } satisfies NonNullable<PartialDictionary['teamAgents']>;

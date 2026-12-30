@@ -1,19 +1,23 @@
 import type { PartialDictionary } from '../dictionary';
 import accountManager from './accountManager';
-import agentAssignee from './agentAssignee';
 import agentAutoArchive from './agentAutoArchive';
 import agentCards from './agentCards';
 import agentControls from './agentControls';
 import agentCreator from './agentCreator';
 import agentNavigation from './agentNavigation';
 import agentNotificationSettings from './agentNotificationSettings';
+import agentPermissions from './agentPermissions';
+import agentPermissionsChat from './agentPermissionsChat';
 import agentRequests from './agentRequests';
 import agentScreen from './agentScreen';
+import agentSessionLoad from './agentSessionLoad';
 import agentSetup from './agentSetup';
+import agentsView from './agentsView';
 import agentWork from './agentWork';
 import aiToolRows from './aiToolRows';
 import aiUsage from './aiUsage';
-import appearance from './appearance';
+import artifacts from './artifacts';
+import bookingPage from './bookingPage';
 import calendar from './calendar';
 import calls from './calls';
 import channelComposer from './channelComposer';
@@ -26,23 +30,18 @@ import common from './common';
 import computers from './computers';
 import connectorCallback from './connectorCallback';
 import connectorRemoval from './connectorRemoval';
-import create from './create';
 import crm from './crm';
 import crmRecord from './crmRecord';
 import databaseAnswers from './databaseAnswers';
 import databaseEditor from './databaseEditor';
-import dictation from './dictation';
 import documentLoading from './documentLoading';
 import docxEditor from './docxEditor';
-import drive from './drive';
 import editorControls from './editorControls';
 import emailAccounts from './emailAccounts';
 import emailConnect from './emailConnect';
 import emailEmpty from './emailEmpty';
 import emailThread from './emailThread';
 import emailViews from './emailViews';
-import entityActions from './entityActions';
-import entityIcons from './entityIcons';
 import forecast from './forecast';
 import formEditor from './formEditor';
 import githubConnect from './githubConnect';
@@ -51,19 +50,19 @@ import importJobs from './importJobs';
 import localRuntime from './localRuntime';
 import markdownControls from './markdownControls';
 import markdownEditor from './markdownEditor';
+import markdownImage from './markdownImage';
 import messageActions from './messageActions';
 import mobile from './mobile';
-import nav from './nav';
 import notificationsInbox from './notificationsInbox';
 import passwords from './passwords';
 import pdfEditor from './pdfEditor';
 import planRaise from './planRaise';
 import promptBlock from './promptBlock';
+import propertyPopover from './propertyPopover';
 import prPage from './prPage';
 import routineDrafts from './routineDrafts';
 import routineFilters from './routineFilters';
 import routineMenu from './routineMenu';
-import routineSuggestions from './routineSuggestions';
 import routinesList from './routinesList';
 import routineTemplates from './routineTemplates';
 import runtimeSharing from './runtimeSharing';
@@ -87,6 +86,7 @@ import settingsNotifications from './settingsNotifications';
 import settingsShortcuts from './settingsShortcuts';
 import settingsTags from './settingsTags';
 import settingsTasks from './settingsTasks';
+import slashMenu from './slashMenu';
 import slidePanels from './slidePanels';
 import slideRibbon from './slideRibbon';
 import slidesEditor from './slidesEditor';
@@ -96,16 +96,12 @@ import stock from './stock';
 import subRoutines from './subRoutines';
 import suggestions from './suggestions';
 import tabs from './tabs';
-import taskDates from './taskDates';
 import teamAgents from './teamAgents';
 import teamJoin from './teamJoin';
 import teamMembers from './teamMembers';
 import teammatePeople from './teammatePeople';
 import teammateSidebar from './teammateSidebar';
 import teamSettings from './teamSettings';
-import timeTracking from './timeTracking';
-import tutorials from './tutorials';
-import video from './video';
 import viewMenus from './viewMenus';
 import workspaceAccount from './workspaceAccount';
 import workspaceAdmin from './workspaceAdmin';
@@ -120,20 +116,24 @@ import workspaceTasks from './workspaceTasks';
 /** Only entries not yet present in the upstream German dictionary belong here. */
 export const germanSupplement: PartialDictionary = {
   accountManager,
-  agentAssignee,
   agentAutoArchive,
   agentCards,
   agentControls,
   agentCreator,
   agentNavigation,
   agentNotificationSettings,
+  agentPermissions,
+  agentPermissionsChat,
   agentRequests,
   agentScreen,
+  agentSessionLoad,
   agentSetup,
+  agentsView,
   agentWork,
   aiToolRows,
   aiUsage,
-  appearance,
+  artifacts,
+  bookingPage,
   calendar,
   calls,
   channelComposer,
@@ -146,23 +146,19 @@ export const germanSupplement: PartialDictionary = {
   computers,
   connectorCallback,
   connectorRemoval,
-  create,
   crm,
   crmRecord,
   databaseAnswers,
   databaseEditor,
-  dictation,
   documentLoading,
   docxEditor,
-  drive,
   editorControls,
   emailAccounts,
   emailConnect,
   emailEmpty,
   emailThread,
   emailViews,
-  entityActions,
-  entityIcons,
+  forecast,
   formEditor,
   githubConnect,
   imap,
@@ -170,22 +166,24 @@ export const germanSupplement: PartialDictionary = {
   localRuntime,
   markdownControls,
   markdownEditor,
+  markdownImage,
   messageActions,
   mobile,
-  nav,
   notificationsInbox,
   passwords,
   pdfEditor,
   planRaise,
   promptBlock,
+  propertyPopover,
   prPage,
   routineDrafts,
   routineFilters,
   routineMenu,
   routinesList,
-  routineSuggestions,
   routineTemplates,
   runtimeSharing,
+  sales,
+  salesSetup,
   searchOperators,
   searchResults,
   settingsAgentManagement,
@@ -204,24 +202,22 @@ export const germanSupplement: PartialDictionary = {
   settingsShortcuts,
   settingsTags,
   settingsTasks,
+  slashMenu,
   slidePanels,
   slideRibbon,
   slidesEditor,
   splitMenu,
   spreadsheetEditor,
+  stock,
   subRoutines,
   suggestions,
   tabs,
-  taskDates,
   teamAgents,
   teamJoin,
   teammatePeople,
   teammateSidebar,
   teamMembers,
   teamSettings,
-  timeTracking,
-  tutorials,
-  video,
   viewMenus,
   workspaceAccount,
   workspaceAdmin,
@@ -231,10 +227,6 @@ export const germanSupplement: PartialDictionary = {
   workspaceHome,
   workspaceProfiles,
   workspaceSales,
-  sales,
-  salesSetup,
-  forecast,
-  stock,
   workspaceTasks,
 };
 

@@ -6,6 +6,7 @@
  * does.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import { PaneShell } from '@core/component/OfficeSidePane/frame';
 import { PaneGroup } from '@core/component/OfficeSidePane/group';
 import type {

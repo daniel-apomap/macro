@@ -46,7 +46,7 @@ export function CreateFolder(props: {
     try {
       await action();
     } catch {
-      setPreparationFailed(t('drive.prepareFilesFailed'));
+      setPreparationFailed(true);
     } finally {
       setPreparing(false);
     }

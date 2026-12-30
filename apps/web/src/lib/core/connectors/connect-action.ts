@@ -38,7 +38,7 @@ export function createConnectAction(options: {
       toast.failure(
         connectFailureMessage(
           { error, key, name },
-          t('settingsIntegrations.connectFailed', { app: name })
+          t('settingsIntegrations.connectFailed', { name })
         )
       );
     } finally {

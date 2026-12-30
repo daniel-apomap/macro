@@ -4,6 +4,7 @@
  * Everything picked goes into the equation's linear text at its caret.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import {
   RibbonGroup,
   RibbonPopover,

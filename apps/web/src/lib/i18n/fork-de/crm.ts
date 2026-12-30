@@ -8,7 +8,6 @@ export default {
   removePhone: 'Telefonnummer entfernen',
   savePhone: 'Speichern',
   callPhone: '{{number}} anrufen',
-  phonePlaceholder: 'Telefonnummer',
   phoneInvalid: 'Geben Sie eine gültige Telefonnummer ein.',
   phoneChanged:
     'Die Nummer hat sich geändert. Schließen Sie den Editor und versuchen Sie es erneut.',
@@ -18,11 +17,6 @@ export default {
   noMatchingCountries: 'Keine Länder für „{{query}}“ gefunden',
   privacyArchivedCompanyDomainsNote:
     'Stellen Sie eine archivierte Firma wieder her, um ihre Domain zu entfernen.',
-  legacyCompanyDealFieldsNote: {
-    one: 'Deals gehören jetzt zu Pipeline-Einträgen. Dieser Wert ist schreibgeschützt.',
-    other:
-      'Deals gehören jetzt zu Pipeline-Einträgen. Diese Werte sind schreibgeschützt.',
-  },
   stagesTitle: 'Standardphasen für neue Pipelines',
   stagesDescription:
     'Neue Pipelines beginnen mit diesen Phasen. Änderungen wirken sich auf keine bestehende Pipeline aus; die Phasen einer Pipeline bearbeiten Sie über ihr Feld „Phase“.',
@@ -133,8 +127,7 @@ export default {
   policyEditorDescription:
     'Ersetzen Sie Ihre Freigaberegeln im JSON-Format. Ihr Agent kann die Regeln auch für Sie verwalten.',
   policyDefinition: 'Regeldefinition',
-  policyFormatHelp:
-    'Verwenden Sie die Regeltypen thread, address, contact, domain und company. Für Personen, Unternehmen und Threads wird die jeweilige Datensatz-ID verwendet.',
+  policyFormatHelp: 'Verwenden Sie die Regeltypen thread, address, contact, domain und company im Feld kind. Für Personen, Unternehmen und Threads wird die jeweilige Datensatz-ID verwendet.',
   policyJsonLabel: 'Freigaberegeln als JSON',
   policyFormat: 'Regelformat',
   policyWhenSaved: 'Beim Speichern',
@@ -143,12 +136,10 @@ export default {
   policySave: 'Speichern und freigeben',
   policySaving: 'Regeln werden geprüft und gespeichert …',
   policySaved: 'Regeln gespeichert. Passende E-Mails sind jetzt freigegeben.',
-  policyInvalidJson:
-    'Prüfen Sie das JSON. Verwenden Sie schema_version: 1 und eine include-Liste.',
+  policyInvalidJson: 'Prüfen Sie das JSON. Verwenden Sie schema_version: 1 und eine include-Liste, deren Regeln ein Feld kind haben.',
   policyCanonicalized:
     'Die Regeln wurden vereinheitlicht und sortiert. Doppelte Regeln wurden entfernt. Im Editor sehen Sie die gespeicherte Definition.',
-  policyBroadWarning:
-    'Regel {{index}} kann den Großteil Ihrer E-Mails auswählen, da sie auf Ihre Adresse oder Domain zutrifft.',
+  policyBroadWarning: 'Regel {{index}} kann den Großteil Ihrer E-Mails auswählen, da sie auf Ihre eigene Adresse zutrifft.',
   policyInactiveWarning:
     'Regel {{index}} hat derzeit keine aktiven Ziele. Die gespeicherte Regel bleibt erhalten.',
   policyConflictTitle: 'Die Freigabe hat sich seit dem Öffnen geändert',
@@ -327,10 +318,7 @@ export default {
     'E-Mails und neue Kontakte dieser Domain werden diesem Unternehmen zugeordnet.',
   companyDomainRemoveHelp:
     'Kontakte und der E-Mail-Verlauf bleiben erhalten. Neue E-Mails dieser Domain werden dem Unternehmen nicht mehr zugeordnet.',
-  companyDomainTaken:
-    'Die Domain gehört bereits zu „{{company}}“. Entfernen Sie sie zuerst dort.',
-  companyDomainTakenArchived:
-    'Die Domain gehört bereits zu einem archivierten Unternehmen. Ein Team-Admin kann das Unternehmen wiederherstellen oder die Domain dort entfernen.',
+  companyDomainTaken: 'Die Domain gehört bereits zu „{{company}}“.',
   companyDomainInvalid:
     'Diese Domain kann nicht hinzugefügt werden. Geben Sie eine Unternehmensdomain wie example.com ein. Domains privater E-Mail-Anbieter sind nicht zulässig.',
   companyDomainNamesCompany:
@@ -417,9 +405,6 @@ export default {
   pipelineTrackGenericDescription:
     'Sie benennen die Zeilen selbst. Sie sind nicht mit Unternehmen oder Kontakten verknüpft.',
   addEntry: 'Eintrag hinzufügen',
-  customerContact: 'Kunde oder Kontakt',
-  searchCustomerContact: 'Kunden und Kontakte suchen …',
-  noCustomerContactFound: 'Keine Kunden oder Kontakte gefunden',
   stageRequirements: 'Pflichtfelder je Phase',
   stageRequirementsDescription:
     'Wählen Sie die Felder aus, die ausgefüllt sein müssen, bevor eine Verkaufschance in diese Phase wechseln kann.',
@@ -633,10 +618,8 @@ export default {
     one: '{{count}} Person zusammenführen',
     other: '{{count}} Personen zusammenführen',
   },
-  mergeDifferentCompaniesTitle:
-    'Einige dieser Personen sind anderen Unternehmen zugeordnet',
-  mergeDifferentCompaniesBody:
-    'Personen mit einer geschäftlichen oder ohne E-Mail-Adresse können beim Zusammenführen nicht das Unternehmen wechseln. Führen Sie zuerst die Unternehmen zusammen oder behalten Sie einen Eintrag, der demselben Unternehmen zugeordnet ist.',
+  mergeDifferentCompaniesTitle: 'Eine andere Person behalten',
+  mergeDifferentCompaniesBody: 'Die E-Mail-Synchronisierung würde diese Personen wieder ihren Unternehmen zuordnen. Behalten Sie stattdessen eine von ihnen.',
   mergeDifferentCompaniesPerson: '{{name}} bei {{company}}',
   mergePeopleBlockedTitle:
     'Diese Personen können noch nicht zusammengeführt werden',
@@ -714,8 +697,7 @@ export default {
   sharedMailboxesTitle: 'Freigegebene Postfächer',
   sharedMailboxSharing: 'Für das CRM freigegeben',
   sharedMailboxStopped: 'Freigabe beendet',
-  sharedMailboxOptions: 'Optionen für {{name}}',
-  sharedMailboxRemove: 'Entfernen, was dieses Postfach hinzugefügt hat…',
+  sharedMailboxRemove: 'Entfernen',
   sharedMailboxesLoadFailed:
     'Freigegebene Postfächer konnten nicht geladen werden.',
   trashTitle: 'Papierkorb',
@@ -777,4 +759,392 @@ export default {
     'Dieses Unternehmen konnte nicht geöffnet werden.',
   mentionContactCardHint: 'Klicken, um Kontaktdetails anzuzeigen',
   mentionCompanyCardHint: 'Klicken, um Unternehmensdetails anzuzeigen',
+  policySelectedMailbox: 'Nach Regeln ausgewählt',
+  policyAllMailbox: 'Alle freigabefähigen E-Mails',
+  policyOffMailbox: 'Freigabe aus',
+  policyOffRulesKept:
+    'Gespeicherte Regeln halten die Freigabe aus, bis Regeln bearbeitet werden können',
+  policyStopping: 'Hauptpostfach · Freigabe wird beendet…',
+  policyThreadMailboxDescription: 'Dieser Thread in {{mailbox}}',
+  policyRecordsRemainShared:
+    'Danach sind die E-Mail-Kopien dieses Postfachs ausgeblendet. Unternehmen und Personen, die nur dieses Postfach hinzugefügt hat, können Sie entfernen; alles andere bleibt. Die freigegebene Kopie eines Teammitglieds kann weiterhin sichtbar sein.',
+  policyEditorMailboxDescription:
+    'Freigaberegeln für {{mailbox}} durch JSON ersetzen. Ihr Agent kann sie auch für Sie verwalten.',
+  policyRewrite: 'Umschreiben',
+  policyRewriteHint: 'Macro bitten, diese Regeln umzuschreiben',
+  policyRewriteInstruction: 'Wie soll Macro die Regeln ändern?',
+  policyRewriting: 'Regeln werden umgeschrieben…',
+  policyRewriteFailed: 'Die Regeln konnten nicht umgeschrieben werden',
+  policyRewriteNoPerson: 'Keine Person im CRM passt zu „{{value}}“.',
+  policyRewriteNoCompany: 'Kein Unternehmen im CRM passt zu „{{value}}“.',
+  policyRewriteNoThread: 'Kein Thread in diesem Postfach passt zu „{{value}}“.',
+  policyRewriteManyPeople:
+    'Mehrere Personen passen zu „{{value}}“. Verwenden Sie die E-Mail-Adresse.',
+  policyRewriteManyCompanies:
+    'Mehrere Unternehmen passen zu „{{value}}“. Verwenden Sie die Domain.',
+  policyRewriteManyThreads:
+    'Mehrere Threads passen zu „{{value}}“. Ergänzen Sie Wörter aus dem Betreff.',
+  policyRewriteTooMany: {
+    one: 'Nennen Sie höchstens {{count}} Person, ein Unternehmen oder einen Thread auf einmal.',
+    other: 'Nennen Sie höchstens {{count}} Personen, Unternehmen oder Threads auf einmal.',
+  },
+  policyRewriteTooManyPeople: {
+    one: 'Nennen Sie höchstens {{count}} Person auf einmal oder verwenden Sie deren E-Mail-Adresse.',
+    other: 'Nennen Sie höchstens {{count}} Personen auf einmal oder verwenden Sie deren E-Mail-Adressen.',
+  },
+  policyRewriteUnchanged: 'Das machen die Regeln bereits.',
+  policyRuleNeedsKind: 'Regel {{index}} braucht ein Feld „kind“.',
+  shareRulesKept:
+    'Ihre gespeicherten Regeln halten die Freigabe aus, bis Regeln bearbeitet werden können.',
+  policyPreviewMailboxDescription:
+    'Zahlen nur für {{mailbox}}. E-Mail-Inhalte werden nicht angezeigt.',
+  policyHistoryMailboxDescription:
+    'Änderungen an {{mailbox}} durch Sie, Agenten, Zusammenführungen und Team-Admins.',
+  policyModeMailboxDescription: 'Wählen Sie, was {{mailbox}} beiträgt.',
+  policyStoppedMailboxDescription:
+    '{{mailbox}} gibt keine E-Mails mehr für dieses Team frei.',
+  policySharedInboxConnected:
+    'Das Postfach bleibt verbunden. Sie können es später wieder freigeben.',
+  companySearchFailed: 'Nicht alle Unternehmen konnten durchsucht werden.',
+  phoneTooShort: 'Diese Nummer ist zu kurz.',
+  phonesUnavailable:
+    'Telefonnummern können noch nicht hinzugefügt werden. Entfernen Sie die Nummer und versuchen Sie es erneut.',
+  phonesUnchecked:
+    'Es konnte nicht geprüft werden, ob Telefonnummern hinzugefügt werden können. Versuchen Sie es erneut.',
+  role: 'Rolle',
+  addRole: 'Rolle hinzufügen',
+  editRole: 'Rolle bearbeiten',
+  removeRole: 'Rolle entfernen',
+  saveRole: 'Speichern',
+  rolePlaceholder: 'Inhaberin',
+  roleRequired: 'Geben Sie eine Rolle ein.',
+  roleAtLimit: {
+    one: 'Höchstens {{count}} Zeichen.',
+    other: 'Höchstens {{count}} Zeichen.',
+  },
+  roleCut: {
+    one: 'Eingefügter Text auf {{count}} Zeichen gekürzt.',
+    other: 'Eingefügter Text auf {{count}} Zeichen gekürzt.',
+  },
+  roleInvalid: {
+    one: 'Geben Sie eine Rolle mit höchstens {{count}} Zeichen ein.',
+    other: 'Geben Sie eine Rolle mit höchstens {{count}} Zeichen ein.',
+  },
+  openCompanyWebsite: '{{domain}} öffnen',
+  openWebsite: 'Website öffnen',
+  copyCompanyWebsiteLink: 'Link zu {{domain}} kopieren',
+  copyLink: 'Link kopieren',
+  companyDomainEnter:
+    'Geben Sie eine gültige Domain ein, zum Beispiel example.com',
+  newContact: 'Neuer Kontakt',
+  contactName: 'Name des Kontakts',
+  contactNameRequired: 'Geben Sie einen Namen ein',
+  contactNameTooLong: {
+    one: 'Verwenden Sie einen Namen mit höchstens {{count}} Zeichen',
+    other: 'Verwenden Sie einen Namen mit höchstens {{count}} Zeichen',
+  },
+  contactEmailInvalid:
+    'Geben Sie eine E-Mail-Adresse wie jane@example.com ein oder lassen Sie das Feld leer',
+  createContact: 'Kontakt erstellen',
+  contactQueued: 'Kontakt wird erstellt',
+  contactExists: 'Es gibt bereits einen Kontakt mit dieser E-Mail-Adresse.',
+  contactCompanyArchived: 'Das zugehörige Unternehmen ist archiviert.',
+  contactCompanyArchivedRestore:
+    'Das zugehörige Unternehmen ist archiviert. Stellen Sie es zuerst wieder her.',
+  contactCreateFailed:
+    'Der Kontakt konnte nicht erstellt werden. Versuchen Sie es erneut.',
+  newCompany: 'Neues Unternehmen',
+  companyName: 'Name des Unternehmens',
+  companyNameRequired: 'Geben Sie einen Unternehmensnamen ein',
+  companyDomainHint: 'Geben Sie eine gültige Domain ein, zum Beispiel acme.com',
+  companyDomainLinksEmail:
+    'E-Mails von dieser Domain werden mit dem Unternehmen verknüpft',
+  companyAddContactsByEmail:
+    'Kontakte per E-Mail-Adresse zum Unternehmen hinzufügen',
+  createCompany: 'Unternehmen erstellen',
+  companyQueued: 'Unternehmen wird erstellt',
+  companyExists: 'Es gibt bereits ein Unternehmen mit dieser Domain.',
+  companyCreateFailed:
+    'Das Unternehmen konnte nicht erstellt werden. Versuchen Sie es erneut.',
+  creatingRecord: 'Wird erstellt…',
+  crmNotEnabled: 'Das CRM ist für Ihr Team nicht aktiviert.',
+  checkDetails: 'Prüfen Sie die Angaben und versuchen Sie es erneut.',
+  createJustMeUnsupported:
+    'Erstellen mit „Nur ich“ ist noch nicht möglich. Versuchen Sie es in ein paar Minuten erneut.',
+  createDetailsUnsupported:
+    'Rolle, Telefon und LinkedIn können hier noch nicht hinzugefügt werden. Lassen Sie die Felder leer oder versuchen Sie es in ein paar Minuten erneut.',
+  createJustMeAndDetailsUnsupported:
+    '„Nur ich“, Rolle, Telefon und LinkedIn können hier noch nicht verwendet werden. Versuchen Sie es in ein paar Minuten erneut.',
+  createBusy: 'Eine andere Änderung läuft gerade. Versuchen Sie es erneut.',
+  chooseCompany: 'Unternehmen auswählen',
+  companySearchNoMatch: 'Kein Unternehmen passt zu „{{query}}“',
+  noCompaniesYet: 'Noch keine Unternehmen',
+  companyValue: 'Unternehmen: {{name}}',
+  companyDomainTakenHidden:
+    'Ein Unternehmen, das Sie nicht sehen können, hat diese Domain bereits.',
+  pipelineImportTitle: 'In {{pipeline}} importieren',
+  pipelineImportCompaniesDescription:
+    'Laden Sie eine CSV-Datei mit einer Spalte „Domain“ und optional „Company“ hoch, zum Beispiel den Export einer Pipeline. Andere Spalten füllen gleichnamige Spalten der Pipeline. Fehlende Unternehmen werden zu Ihrem CRM hinzugefügt.',
+  pipelineImportContactsDescription:
+    'Laden Sie eine CSV-Datei mit einer Spalte „Email“ und optional „Contact“ hoch, zum Beispiel den Export einer Pipeline. Andere Spalten füllen gleichnamige Spalten der Pipeline. Fehlende Kontakte werden zu Ihrem CRM hinzugefügt.',
+  pipelineImportFile: 'CSV der Pipeline',
+  pipelineImportReady: {
+    one: '{{count}} Eintrag bereit zum Import.',
+    other: '{{count}} Einträge bereit zum Import.',
+  },
+  pipelineImportFills: 'Füllt {{columns}}.',
+  pipelineImportIgnored:
+    'Überspringt Spalten, die diese Pipeline nicht füllen kann: {{columns}}.',
+  pipelineImportNoDomain: {
+    one: 'Überspringt {{count}} Zeile ohne Domain.',
+    other: 'Überspringt {{count}} Zeilen ohne Domain.',
+  },
+  pipelineImportNoEmail: {
+    one: 'Überspringt {{count}} Zeile ohne E-Mail-Adresse.',
+    other: 'Überspringt {{count}} Zeilen ohne E-Mail-Adresse.',
+  },
+  pipelineImportInvalidCells: {
+    one: 'Lässt {{count}} Wert leer, der nicht zu seiner Spalte passt.',
+    other: 'Lässt {{count}} Werte leer, die nicht zu ihrer Spalte passen.',
+  },
+  pipelineImportInvalidPhones: {
+    one: 'Überspringt {{count}} ungültige Telefonnummer.',
+    other: 'Überspringt {{count}} ungültige Telefonnummern.',
+  },
+  pipelineImportExtraPhones: {
+    one: 'Überspringt {{count}} Telefonnummer über dem Limit von 10 je Person.',
+    other:
+      'Überspringt {{count}} Telefonnummern über dem Limit von 10 je Person.',
+  },
+  pipelineImportUnsupportedRows: {
+    one: 'Überspringt {{count}} Zeile mit nicht unterstütztem Ergebnis oder nicht unterstützter Währung.',
+    other:
+      'Überspringt {{count}} Zeilen mit nicht unterstützten Ergebnissen oder Währungen.',
+  },
+  pipelineImportAdded: {
+    one: '{{count}} Eintrag hinzugefügt.',
+    other: '{{count}} Einträge hinzugefügt.',
+  },
+  pipelineImportPresent: {
+    one: '{{count}} bereits in dieser Pipeline.',
+    other: '{{count}} bereits in dieser Pipeline.',
+  },
+  pipelineImportUnresolvedCompanies: {
+    one: '{{count}} Unternehmen konnte nicht gefunden oder zu Ihrem CRM hinzugefügt werden, zum Beispiel wegen einer privaten Domain wie gmail.com. Importieren Sie erneut, um es noch einmal zu versuchen.',
+    other:
+      '{{count}} Unternehmen konnten nicht gefunden oder zu Ihrem CRM hinzugefügt werden, zum Beispiel wegen privater Domains wie gmail.com. Importieren Sie erneut, um es noch einmal zu versuchen.',
+  },
+  pipelineImportUnresolvedContacts: {
+    one: '{{count}} Kontakt konnte nicht gefunden oder zu Ihrem CRM hinzugefügt werden, zum Beispiel wegen einer privaten Domain wie gmail.com. Importieren Sie erneut, um es noch einmal zu versuchen.',
+    other:
+      '{{count}} Kontakte konnten nicht gefunden oder zu Ihrem CRM hinzugefügt werden, zum Beispiel wegen privater Domains wie gmail.com. Importieren Sie erneut, um es noch einmal zu versuchen.',
+  },
+  pipelineImportRun: 'Importieren',
+  pipelineImportReading: 'Wird gelesen…',
+  pipelineImportCompaniesMatched: {
+    one: 'Import läuft… {{count}} Unternehmen zugeordnet',
+    other: 'Import läuft… {{count}} Unternehmen zugeordnet',
+  },
+  pipelineImportContactsMatched: {
+    one: 'Import läuft… {{count}} Kontakt zugeordnet',
+    other: 'Import läuft… {{count}} Kontakte zugeordnet',
+  },
+  pipelineImportNoDomainColumn:
+    'Fügen Sie eine Spalte „Domain“ mit Domains wie acme.com ein.',
+  pipelineImportNoEmailColumn:
+    'Fügen Sie eine Spalte „Email“ mit Adressen wie sam@example.com ein.',
+  pipelineImportNoRows: 'Keine Zeile nennt ein Unternehmen oder einen Kontakt.',
+  pipelineImportUnsupportedValues:
+    'Einige Zeilen enthalten nicht unterstützte Ergebnisse oder Währungen. Verwenden Sie die Optionen aus der Pipeline.',
+  pipelineImportReadFailed:
+    'Diese Pipeline konnte nicht gelesen werden. Versuchen Sie es erneut.',
+  pipelineImportChooseAgain: 'Wählen Sie die CSV-Datei erneut aus.',
+  pipelineImportPhonesLoading:
+    'Die Telefoneinstellungen werden geladen. Versuchen Sie es danach erneut.',
+  pipelineImportFailed:
+    'Der Import konnte nicht abgeschlossen werden. Versuchen Sie es erneut, um die fehlenden Zeilen hinzuzufügen.',
+  pipelineTrashTitle: 'Pipeline in den Papierkorb verschieben?',
+  pipelineTrashBody: 'Die Pipeline und ihre Einträge kommen in den Papierkorb.',
+  pipelineTrashBodyTracked:
+    'Die Pipeline und ihre Einträge kommen in den Papierkorb. Die Unternehmen und Kontakte bleiben in Ihrem CRM.',
+  pipelineTrashConfirm: 'In den Papierkorb',
+  pipelineTrashAction: 'Pipeline in den Papierkorb',
+  pipelineTrashFailed:
+    'Diese Pipeline konnte nicht in den Papierkorb verschoben werden. Versuchen Sie es erneut.',
+  pipelineRenameTitle: 'Pipeline umbenennen',
+  pipelineRenameName: 'Name',
+  pipelineRenamePlaceholder: 'Vertriebspipeline',
+  pipelineRenameFailed:
+    'Diese Pipeline konnte nicht umbenannt werden. Versuchen Sie es erneut.',
+  pipelineRenameSave: 'Namen speichern',
+  pipelineRenameSaving: 'Wird gespeichert…',
+  dealsSettingsTitle: 'Deals',
+  defaultCurrency: 'Standardwährung',
+  defaultCurrencyDescription: 'Bestehende Deals behalten ihre Währung.',
+  defaultCurrencyAdminOnly:
+    'Bestehende Deals behalten ihre Währung. Nur Team-Admins können das ändern.',
+  savingSettings: 'Wird gespeichert',
+  policyStoppedSharedSection: 'Gemeinsames Postfach',
+  privacyStoppingStatus: 'Freigabe wird beendet…',
+  removalCheckingShared:
+    'Es wird geprüft, was nur dieses Postfach hinzugefügt hat…',
+  sharedInboxesTitle: 'Gemeinsame Postfächer',
+  sharedInboxSummary: 'Gemeinsames Postfach · {{status}}',
+  deletionTitle: '{{records}} löschen?',
+  deletionTitleOne: '{{name}} löschen?',
+  deletionTrash: {
+    one: 'Der Datensatz bleibt 30 Tage im Papierkorb unter Einstellungen → CRM.',
+    other:
+      'Die Datensätze bleiben 30 Tage im Papierkorb unter Einstellungen → CRM.',
+  },
+  deletionCompanyPeople: {
+    one: '{{count}} Person wird mit ihrem Unternehmen gelöscht.',
+    other: '{{count}} Personen werden mit ihrem Unternehmen gelöscht.',
+  },
+  deletionDiscussions: {
+    one: '{{count}} Diskussion wird ebenfalls gelöscht.',
+    other: '{{count}} Diskussionen werden ebenfalls gelöscht.',
+  },
+  deletionPipelines: {
+    one: 'Einträge in {{count}} Pipeline verschwinden nach 30 Tagen.',
+    other: 'Einträge in {{count}} Pipelines verschwinden nach 30 Tagen.',
+  },
+  deletionBlockDomain: 'E-Mails von {{domain}} blockieren',
+  deletionBlockDomains: {
+    one: 'E-Mails von {{domain}} und {{count}} weiteren Domain blockieren',
+    other: 'E-Mails von {{domain}} und {{count}} weiteren Domains blockieren',
+  },
+  deletionMailReturns: {
+    one: 'Neue E-Mails können den Datensatz wieder hinzufügen.',
+    other: 'Neue E-Mails können die Datensätze wieder hinzufügen.',
+  },
+  deletionChanged:
+    'Was gelöscht wird, hat sich seit der Frage geändert. Das sind die neuen Zahlen.',
+  deletionUnconfirmed:
+    'Das Löschen konnte nicht bestätigt werden. Löschen Sie erneut, um es abzuschließen. Es wird nichts doppelt gelöscht.',
+  deletionFailed: 'Löschen fehlgeschlagen. Versuchen Sie es erneut.',
+  deletionCheckFailed:
+    'Es konnte nicht geprüft werden, was gelöscht wird. Versuchen Sie es erneut.',
+  deletionPermission:
+    'Mit Ihrer Rolle können Sie hier keine Unternehmen und Personen löschen.',
+  deletionTooLarge: 'Das sind zu viele auf einmal. Wählen Sie weniger aus.',
+  deletionUnavailable: {
+    one: 'Der Datensatz wurde bereits gelöscht oder ist für Sie nicht sichtbar.',
+    other:
+      'Diese Datensätze wurden bereits gelöscht oder sind für Sie nicht sichtbar.',
+  },
+  deletionReviewRecords: 'Zu löschende Unternehmen und Personen',
+  deletionReviewMore: {
+    one: 'und {{count}} weiterer',
+    other: 'und {{count}} weitere',
+  },
+  deletionReviewLoadingRecord: 'Datensatz wird geladen',
+  sharedMailboxRemoveLabel: 'Entfernen, was {{mailbox}} hinzugefügt hat',
+  trashDeletedBy: 'Gelöscht von {{name}}',
+  trashDeletionSummary:
+    '{{records}} · {{removed}} · Endgültig gelöscht {{purge}}',
+  trashDeletionViewLabel:
+    '{{records}} anzeigen, gelöscht von {{name}} am {{removed}}',
+  trashDeletionRestoreAllLabel:
+    'Alle wiederherstellen: {{records}}, gelöscht von {{name}} am {{removed}}',
+  trashPipelineSummary: 'Pipeline · Im Papierkorb seit {{trashed}}',
+  trashPipelineRestored: '{{name}} wiederhergestellt.',
+  trashPipelineGone: 'Diese Pipeline ist nicht mehr im Papierkorb.',
+  trashRestorePermission:
+    'Bitten Sie jemanden mit Admin- oder Inhaberrolle im Team, gelöschte Datensätze wiederherzustellen.',
+  trashRestorePermissionOwner:
+    'Bitten Sie jemanden mit Inhaberrolle im Team, gelöschte Datensätze wiederherzustellen.',
+  privacyStopping: 'Wird beendet…',
+  privacyShareMailbox: 'Freigeben',
+  privacyShareMailboxLabel: '{{mailbox}} für das CRM freigeben',
+  privacyStopMailbox: 'Freigabe beenden',
+  privacyStopMailboxLabel: 'Freigabe von {{mailbox}} beenden',
+  privacyChangeMailboxLabel: 'Freigabe von {{mailbox}} ändern',
+  privacyViewRulesMailboxLabel: 'Regeln von {{mailbox}} anzeigen',
+  shareTitle: 'E-Mails für das CRM freigeben',
+  shareAll: 'Alle E-Mails freigeben',
+  shareAllDescription:
+    'Ihr Team sieht Ihre bisherigen und künftigen E-Mails. Alle, denen Sie schreiben, werden als Unternehmen oder Person im CRM angelegt.',
+  shareChoose: 'Auswählen, was freigegeben wird',
+  shareChooseDescription:
+    'Wählen Sie Unternehmen und Personen aus Ihren E-Mails. Nur sie werden im CRM angelegt, und nur Threads mit ihnen werden freigegeben.',
+  shareAlwaysOut:
+    'Blockierte Domains und ausgeschlossene Threads werden nie freigegeben.',
+  shareReviewBlocked: 'Prüfen',
+  shareNext: 'Weiter',
+  shareEditTitle: 'Freigabe bearbeiten',
+  sharePickDescription:
+    'Nur angekreuzte Unternehmen und Personen werden im CRM angelegt. Threads mit ihnen werden vollständig freigegeben, auch wenn weitere Personen beteiligt sind.',
+  shareSearchLabel: 'Unternehmen oder Person suchen oder hinzufügen',
+  shareSearchPlaceholder: 'Suchen oder hinzufügen, z. B. acme.com',
+  shareCompanies: {
+    one: '{{count}} Unternehmen',
+    other: '{{count}} Unternehmen',
+  },
+  sharePeople: {
+    one: '{{count}} Person',
+    other: '{{count}} Personen',
+  },
+  shareBoth: '{{companies}} und {{people}}',
+  shareSelected: '{{items}} ausgewählt',
+  shareSelectedNone: 'Nichts ausgewählt',
+  shareSelectAll: 'Alle auswählen',
+  shareClear: 'Auswahl aufheben',
+  shareGroupAdded: 'Hinzugefügt',
+  shareGroupTwoWay: 'Sie schreiben sich gegenseitig',
+  shareGroupTheyWrote: 'Nur die andere Seite hat geschrieben',
+  shareGroupYouWrote: 'Nur Sie haben geschrieben',
+  shareGroupAutomated: 'Automatische E-Mails und Newsletter',
+  shareGroupToggle: '{{group}} ein- oder ausblenden',
+  shareGroupCount: '{{group}} · {{count}}',
+  shareTwoNames: '{{first}}, {{second}}',
+  shareNamesAndMore: '{{names}} und {{count}} weitere',
+  shareEveryoneIncluded:
+    'Alle bei {{domain}} sind enthalten. Entfernen Sie das Häkchen beim Unternehmen, um einzelne Personen auszuwählen.',
+  shareIncludedWith: 'In {{domain}} enthalten.',
+  shareStopsSharing:
+    'Threads mit diesen Kontakten werden nicht mehr freigegeben. Das Unternehmen bleibt im CRM.',
+  sharePeopleAt: 'Personen bei {{domain}}',
+  shareMorePeople: '{{count}} weitere nicht angezeigt',
+  shareShowMore: '{{count}} weitere anzeigen',
+  shareInYourList: 'In Ihrer Liste',
+  shareMoreFromMail: 'Mehr aus Ihren E-Mails',
+  shareNoMatches: 'Nichts in Ihrer Liste passt dazu.',
+  shareAdd: '{{target}} hinzufügen',
+  shareAddNoMail: 'Noch keine E-Mails. Künftige Threads werden freigegeben.',
+  shareAddChecking: 'Wird geprüft…',
+  shareCheckFailed: 'Das konnte nicht geprüft werden. Versuchen Sie es erneut.',
+  shareReload: 'Neu laden',
+  shareInvalidAddress:
+    'Geben Sie eine vollständige Adresse ein, zum Beispiel name@example.com',
+  shareOwnDomain:
+    '{{domain}} ist Ihr eigenes Unternehmen. Kolleginnen und Kollegen werden nicht im CRM angelegt.',
+  shareOwnAddress: 'Das ist Ihre eigene Adresse.',
+  shareTeammateDomain:
+    '{{domain}} ist die Domain eines Teammitglieds. Kolleginnen und Kollegen werden nicht im CRM angelegt.',
+  shareTeamBlocked:
+    'Ihr Team blockiert {{domain}}. Threads mit dieser Domain werden nie freigegeben.',
+  sharePersonalBlocked:
+    'Sie blockieren {{domain}}. Threads mit dieser Domain werden nie freigegeben.',
+  shareAlreadyIncluded: 'Bereits in {{domain}} enthalten.',
+  shareNotCompanyDomain:
+    '{{domain}} ist keine Unternehmensdomain. Fügen Sie stattdessen die Adresse einer Person hinzu.',
+  shareSomeInvalid: 'Korrigieren oder entfernen Sie diese Einträge.',
+  shareLoading: 'Ihre letzten E-Mails werden gelesen',
+  shareLoadFailed: 'Ihre letzten E-Mails konnten nicht gelesen werden.',
+  shareLoadFailedHelp:
+    'Versuchen Sie es erneut oder fügen Sie Unternehmen über die Suche hinzu.',
+  shareEmpty:
+    'Keine aktuellen E-Mails zur Auswahl. Suchen Sie, um ein Unternehmen oder eine Person hinzuzufügen.',
+  shareSave: 'Speichern und freigeben',
+  shareSaveEdit: 'Speichern',
+  shareStarted: 'Freigabe gestartet',
+  shareStartedDescription: '{{items}} erscheinen in ein paar Minuten im CRM.',
+  shareUpdated: 'Freigabe aktualisiert',
+  shareRuleDescription:
+    'Nur diese werden als Unternehmen und Personen im CRM angelegt. Threads mit ihnen werden vollständig freigegeben.',
+  shareEditRules: 'Bearbeiten',
+  select: 'Auswählen',
+  mergeLeavingCompanies: 'Unternehmen',
+  mergeLeavesCompany: '{{name}} verlässt {{company}}',
 } satisfies NonNullable<PartialDictionary['crm']>;

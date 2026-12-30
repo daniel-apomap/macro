@@ -24,4 +24,32 @@ export default {
   deleteDraftFailed: 'Entwurf konnte nicht gelöscht werden',
   deleteDraftScheduled:
     'Brechen Sie den geplanten Versand ab, bevor Sie diesen Entwurf löschen.',
+  receiptsTitle: 'Lesebestätigungen',
+  receiptsLoadMore: 'Mehr laden',
+  receiptsLoading: 'Verlauf wird geladen…',
+  receiptsFailed: 'Der Verlauf konnte nicht geladen werden',
+  receiptsRetry: 'Erneut versuchen',
+  receiptsImageLoads: {
+    one: '{{count}} Mal geöffnet',
+    other: '{{count}} Mal geöffnet',
+  },
+  receiptsNoActivity: 'Nicht geöffnet',
+  receiptsNoOpensYet: 'Noch nicht geöffnet',
+  receiptsOpenedAt: 'Geöffnet {{time}}',
+  receiptsOpenRange:
+    '{{count}} Mal geöffnet · zuerst {{first}} · zuletzt {{last}}',
+  receiptsApproximate:
+    'Bilder können automatisch geladen werden. Das beweist nicht, dass die E-Mail gelesen wurde.',
+  receiptsHistorical: {
+    one: 'Zu {{count}} früheren Bildaufruf gibt es keine Einzelheiten.',
+    other: 'Zu {{count}} früheren Bildaufrufen gibt es keine Einzelheiten.',
+  },
+  receiptsUnknownReader: 'Unbekannt',
+  receiptsMacroReader: 'In Macro gelesen',
+  receiptsShared: 'Sichtbar für alle, für die dieser Thread freigegeben ist.',
+  receiptsProxy: 'Unbekannt',
+  receiptsComputer: 'Computer',
+  receiptsPhone: 'Telefon',
+  receiptsUnknownDevice: 'Unbekanntes Gerät',
+  receiptsEmpty: 'Noch keine Einzelheiten',
 } satisfies NonNullable<PartialDictionary['emailThread']>;

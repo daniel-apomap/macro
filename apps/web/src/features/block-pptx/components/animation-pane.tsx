@@ -3,6 +3,7 @@
  * slide, and the in-place animation preview.
  */
 
+import { t } from '@app/lib/i18n';
 import { PaneShell } from '@core/component/OfficeSidePane/frame';
 import type {
   AnimationOutline,

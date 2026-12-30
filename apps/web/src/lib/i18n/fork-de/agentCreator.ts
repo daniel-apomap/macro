@@ -78,4 +78,6 @@ export default {
     'Derzeit ist kein Computer erhältlich. Versuchen Sie es später erneut.',
   teamFailed: 'Ihr Team konnte nicht geladen werden.',
   notAllowed: 'Nur Teameigentümer und Team-Admins können Agenten einladen.',
+  cancel: 'Abbrechen',
+  close: 'Schließen',
 } satisfies NonNullable<PartialDictionary['agentCreator']>;

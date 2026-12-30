@@ -2,6 +2,7 @@
  * The Home tab: clipboard, slides, font, paragraph, drawing, and editing.
  */
 
+import { t } from '@app/lib/i18n';
 import {
   ColorBarIcon,
   NumberField,
@@ -515,7 +516,7 @@ export function HomeTab() {
           </RibbonTextButton>
         </RibbonStack>
       </RibbonGroup>
-      <RibbonGroup label={t('slidesEditor.slides')} slideTools icon={<Plus />}>
+      <RibbonGroup label={t('slidesEditor.slides')} icon={<Plus />}>
         <RibbonSplitButton
           label={t('slidesEditor.newSlide')}
           icon={<Plus />}

@@ -20,6 +20,7 @@ const flagRowSchema = z.object({
     'declared',
     'flagpig',
     'posthog',
+    'selfhost',
     'env',
     'default',
     'unanswered',
@@ -38,7 +39,7 @@ const flagRowSchema = z.object({
 /** The `flags` source's snapshot. The tab parses it: it can come from a capture file. */
 export const flagsSnapshotSchema = z.object({
   /** Where this page's remote flags come from. */
-  source: z.enum(['flagpig', 'posthog']),
+  source: z.enum(['flagpig', 'posthog', 'selfhost']),
   /** Whether overrides can be changed from here: flagPig answers. */
   writable: z.boolean(),
   /** Whether flagPig serves overrides its file doesn't hold yet. */
@@ -85,7 +86,7 @@ const NOT_LOCAL =
  * flags come from `entries` either way and take no override.
  */
 export function flagsSnapshot<Entry extends FlagEntry>(input: {
-  source: 'flagpig' | 'posthog';
+  source: 'flagpig' | 'posthog' | 'selfhost';
   entries: readonly Entry[];
   /** The source's answer for a remote flag, read without an exposure. */
   answer: (entry: Entry) => boolean | undefined;
@@ -125,7 +126,7 @@ export function flagsSnapshot<Entry extends FlagEntry>(input: {
     .filter((entry) => entry.kind === 'remote')
     .map((entry): FlagRow => {
       const answer = input.answer(entry);
-      const answered = input.source === 'flagpig' ? 'flagpig' : 'posthog';
+      const answered = input.source;
       return {
         id: entry.id,
         kind: 'remote',
@@ -135,7 +136,7 @@ export function flagsSnapshot<Entry extends FlagEntry>(input: {
       };
     });
   const note =
-    input.source === 'posthog'
+    input.source !== 'flagpig'
       ? NOT_LOCAL
       : `flagPig is not answering, so overrides can't change: ${detail && 'error' in detail ? detail.error : 'no flagPig host'}`;
   return {

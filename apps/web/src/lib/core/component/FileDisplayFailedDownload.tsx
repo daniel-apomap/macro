@@ -1,7 +1,7 @@
 import { createFileDownload } from '@core/util/createFileDownload';
 import { queryReadyGate } from '@queries/gate';
 import {
-  exportedOfficeDownloadSource,
+  exportedDocxDownloadSource,
   storedDocumentDownloadSource,
 } from '@queries/storage/document-download';
 import { useDocumentMetadataQuery } from '@queries/storage/document-metadata';
@@ -18,10 +18,9 @@ export function FileDisplayFailedDownload(props: { documentId: string }) {
   const download = createFileDownload(() => {
     if (!queryReadyGate(metadata)) return undefined;
     return metadata.data.fileType === 'docx'
-      ? exportedOfficeDownloadSource(
+      ? exportedDocxDownloadSource(
           props.documentId,
-          metadata.data.documentName,
-          'docx'
+          metadata.data.documentName
         )
       : storedDocumentDownloadSource(props.documentId);
   });

@@ -4,6 +4,7 @@
  * with its "ab" picture, and Text Options… for the Format pane.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import {
   PopoverItem,
   RibbonPopover,

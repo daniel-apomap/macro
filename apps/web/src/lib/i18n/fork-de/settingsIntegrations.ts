@@ -1,9 +1,5 @@
 export default {
-  pipedreamOutage:
-    'Derzeit liegt eine Störung beim Anbieter für externe KI-Verbindungen (MCP) vor.',
-  pipedreamConnectFailed:
-    'Diese Integration ist nicht verfügbar, bis die Störung beim externen Anbieter behoben ist.',
-  connectFailed: '{{app}} konnte nicht verbunden werden',
+  connectFailed: '{{name}} konnte nicht verbunden werden',
   toolsUnavailable: 'Agenten-Tools konnten nicht geladen werden.',
   loading: 'Integrationen werden geladen…',
   loadingSlack: 'Slack-Verbindung wird geladen…',
@@ -389,4 +385,106 @@ export default {
   },
   connectImap: 'IMAP-Postfach verbinden',
   imapSync: 'E-Mails über Ihren bestehenden Mailserver lesen und senden.',
+  connectionsOutage:
+    'Bei KI-Verbindungen von Drittanbietern (MCPs) gibt es derzeit eine Störung beim Anbieter.',
+  previousAppsNotice:
+    'Melden Sie Apps aus Ihrer früheren Einrichtung unter Einstellungen → Integrationen erneut an: {{apps}}.',
+  previousAppsTitle: 'Apps aus Ihrer früheren Einrichtung',
+  previousAppsReauthTitle: {
+    one: '{{count}} App muss erneut angemeldet werden',
+    other: '{{count}} Apps müssen erneut angemeldet werden',
+  },
+  previousAppsEmailTitle: 'Richten Sie E-Mail und Kalender erneut ein',
+  reauthenticate: 'Erneut anmelden',
+  reauthenticateNamed: '{{app}} erneut anmelden',
+  previousAppsUnavailable: 'In Macro nicht mehr verfügbar',
+  previousAppsUseEmail: 'Einstellungen → E-Mail öffnen',
+  previousAppsDismiss: 'Ausblenden',
+  previousAppsDismissTitle: 'Diese Liste ausblenden?',
+  previousAppsDismissBody:
+    'Sie wird nicht wieder angezeigt. Apps können Sie weiterhin unter „Integrationen“ verbinden.',
+  previousAppsDismissConfirm: 'Ausblenden',
+  previousAppsDismissFailed: 'Die Liste konnte nicht ausgeblendet werden',
+  connectUnavailable:
+    '{{name}} kann gerade nicht verbunden werden. Versuchen Sie es in ein paar Minuten erneut.',
+  connectMisconfigured:
+    '{{name}} kann gerade nicht verbunden werden. Wir kümmern uns darum.',
+  connectAgain: '{{name}} wurde nicht verbunden. Versuchen Sie es erneut.',
+  connectOAuthNotSupported:
+    '{{name}} unterstützt keine OAuth-Anmeldung. Richten Sie stattdessen einen API-Schlüssel ein.',
+  noticeOutage: '{{app}} hat gerade Probleme. Aufrufe können fehlschlagen.',
+  noticeUpgradeAvailable:
+    'Für {{app}} gibt es eine neue Verbindung. Verbinden Sie die App erneut, damit alles weiter funktioniert.',
+  noticeMustReconnect:
+    'Verbinden Sie {{app}} erneut, um die App weiter zu verwenden.',
+  noticeUnavailable: '{{app}} kann gerade nicht verbunden werden.',
+  statusUnavailable: 'Nicht verfügbar',
+  statusTemporarilyUnavailable: 'Vorübergehend nicht verfügbar',
+  reconnectNamed: '{{app}} erneut verbinden',
+  servedBy: 'Bereitgestellt über {{source}}',
+  customSource: 'Eigene',
+  thirdPartyTitle: 'Von einem Drittanbieter verwaltet ({{party}})',
+  thirdPartyStoredBody:
+    'Ihre Verbindung zu {{app}} und der Zugriff darauf werden von {{party}} gespeichert und verwaltet, nicht von Macro.',
+  customTitle: 'Eigener Server',
+  customBody:
+    'Sie haben diesen Server selbst hinzugefügt. Ihre Verbindung zu {{app}} geht direkt an {{party}}, nicht über Macro.',
+  connectThirdPartyTitle: '{{app}} verbinden',
+  connectThirdPartyContinue: 'Weiter',
+  githubPullRequests: 'Pull Requests',
+  githubPullRequestClick: 'Beim Klick auf einen GitHub-Pull-Request',
+  githubPullRequestClickDescription:
+    'Wählen Sie, ob Pull Requests in Macro oder direkt auf GitHub geöffnet werden.',
+  githubPullRequestOpenInMacro: 'In Macro öffnen',
+  githubPullRequestOpenOnGithub: 'Auf GitHub öffnen',
+  disconnectTitle: 'Von Macro trennen',
+  disconnectBody: '{{app}} trennen?',
+  disconnectConfirm: 'Trennen',
+  disconnectGithubBody:
+    'GitHub trennen? Dadurch wird Ihr GitHub-Konto von Macro getrennt, das auch die Pull-Request-Funktionen verwenden.',
+  removeTitle: 'Entfernen',
+  removeBody: '{{app}} entfernen?',
+  removeConfirm: 'Entfernen',
+  connectedToast: '{{name}} verbunden',
+  disconnectGithubFailed: 'GitHub konnte nicht getrennt werden',
+  updateApiKeyFailed: 'Der API-Schlüssel konnte nicht aktualisiert werden',
+  apiKeyUpdated: 'API-Schlüssel aktualisiert',
+  findSlackChannelsFailed: 'Slack-Kanäle konnten nicht gefunden werden',
+  importSlackChannelsFailed: 'Slack-Kanäle konnten nicht importiert werden',
+  statusConnected: 'Verbunden',
+  statusDisabled: 'Deaktiviert',
+  statusOff: 'Aus',
+  statusPaused: 'Pausiert',
+  statusNotConnected: 'Nicht verbunden',
+  statusNeedsAttention: 'Aktion erforderlich',
+  statusNeedsReconnecting: 'Muss neu verbunden werden',
+  statusReconnectRequired: 'Neu verbinden erforderlich',
+  statusSignInRequired: 'Anmeldung erforderlich',
+  statusMoreAccessNeeded: 'Weitere Zugriffsrechte erforderlich',
+  statusMeetingsDontSync:
+    'Verbunden · Besprechungen werden nicht synchronisiert',
+  thirdPartySource: 'Drittanbieter',
+  kindMcpTitle: 'Agenten nutzen die App über einen MCP-Server',
+  kindApiTitle: 'Agenten nutzen die App über ihre API',
+  gmailDescription:
+    'Postfächer von Gmail oder Google Workspace mit E-Mail und Kalender synchronisieren.',
+  outlookDescription:
+    'Postfächer von Outlook.com oder Microsoft 365 mit E-Mail und Kalender synchronisieren.',
+  imapDescription:
+    'E-Mails über Ihren vorhandenen Mailserver lesen und senden.',
+  connectGmailNamed: 'Google-Workspace-Konto verbinden',
+  connectOutlookNamed: 'Outlook-Konto verbinden',
+  connectImapNamed: 'IMAP-Postfach verbinden',
+  accountCount: {
+    one: '{{count}} Konto',
+    other: '{{count}} Konten',
+  },
+  githubDescription:
+    'Reviews und Status von Pull Requests in Macro sowie Repository-Zugriff für Agenten.',
+  macroMcpName: 'Claude Code, Codex und ChatGPT',
+  macroMcpDescription:
+    'Nutzen Sie Ihren Macro-Arbeitsbereich in Claude Code, Codex, ChatGPT, Claude.ai und IDEs über den MCP-Server von Macro.',
+  macroMcpSetUpNamed: 'Macro in KI-Apps einrichten',
+  localAgentsName: 'Coding-Agenten auf Ihrem Computer',
+  localAgentsSetUpNamed: 'Lokale Agenten einrichten',
 };

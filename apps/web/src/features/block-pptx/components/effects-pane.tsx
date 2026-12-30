@@ -5,6 +5,7 @@
  * crop), both reading the selection's current values from the outline.
  */
 
+import { t } from '@app/lib/i18n';
 import { PaneGroup } from '@core/component/OfficeSidePane/group';
 import type {
   EffectsOutline,

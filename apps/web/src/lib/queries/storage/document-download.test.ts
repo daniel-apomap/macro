@@ -12,7 +12,7 @@ vi.mock('@service-storage/util/filename', () => ({
     `${name}.${extension}`,
 }));
 
-import { exportedOfficeDownloadSource } from './document-download';
+import { exportedDocxDownloadSource } from './document-download';
 
 const processing = new ThrownResultError([
   { code: 'CONFLICT', message: 'Resource conflict' },
@@ -20,7 +20,7 @@ const processing = new ThrownResultError([
 const bytes = new Uint8Array([80, 75, 3, 4]);
 
 function load(signal = new AbortController().signal) {
-  return exportedOfficeDownloadSource('doc-1', 'Agreement', 'docx').load({
+  return exportedDocxDownloadSource('doc-1', 'Agreement').load({
     signal,
     span: NOOP_SPAN,
     onProgress: () => {},
@@ -31,25 +31,6 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   vi.clearAllMocks();
   vi.useRealTimers();
-});
-
-it('downloads a converted PowerPoint as its original PPTX', async () => {
-  mocks.downloadExportedDocument.mockResolvedValueOnce(bytes);
-
-  const source = exportedOfficeDownloadSource('doc-2', 'Slides', 'pptx');
-  const result = await source.load({
-    signal: new AbortController().signal,
-    span: NOOP_SPAN,
-    onProgress: () => {},
-  });
-
-  expect(source.name).toBe('Slides.pptx');
-  expect(mocks.downloadExportedDocument).toHaveBeenCalledWith({
-    documentId: 'doc-2',
-  });
-  expect(result.isOk() && result.value.blob.type).toBe(
-    'application/vnd.openxmlformats-officedocument.presentationml.presentation'
-  );
 });
 
 it('waits for a Word document whose parts are still being extracted', async () => {

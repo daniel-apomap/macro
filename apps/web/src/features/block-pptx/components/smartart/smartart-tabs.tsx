@@ -5,6 +5,7 @@
  * Reset (Reset Graphic, Convert).
  */
 
+import { t } from '@app/lib/i18n';
 import {
   PopoverItem,
   PopoverLabel,
@@ -35,6 +36,7 @@ import {
   shortId,
 } from '../../core/smartart';
 import type { SmartArtState } from '../../primitives/create-smart-art';
+import { ADD_SHAPE_CHOICES, colorGroupLabel } from './smartart-labels';
 import { SmartArtPreview } from './smartart-preview';
 
 /** A gallery tile: a preview with its name as the tooltip. */

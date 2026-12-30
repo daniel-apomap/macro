@@ -3,6 +3,7 @@
  * boxes, links.
  */
 
+import { t } from '@app/lib/i18n';
 import {
   PopoverItem,
   RibbonGroup,
@@ -90,7 +91,7 @@ export function InsertTab(props: {
   let audioInput!: HTMLInputElement;
   return (
     <>
-      <RibbonGroup label={t('slidesEditor.slides')} slideTools icon={<Plus />}>
+      <RibbonGroup label={t('slidesEditor.slides')} icon={<Plus />}>
         <RibbonSplitButton
           label={t('slidesEditor.newSlide')}
           icon={<Plus />}

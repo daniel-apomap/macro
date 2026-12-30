@@ -1,5 +1,4 @@
 export default {
-  connectFailed: 'Failed to connect {{app}}',
   toolsUnavailable: "Couldn't load agent tools.",
   loading: 'Loading integrations…',
   loadingSlack: 'Loading Slack connection…',
@@ -439,8 +438,6 @@ export default {
   // The status of a catalog app whose only way of connecting is down for now
   statusTemporarilyUnavailable: 'Temporarily unavailable',
   // The action that connects an app again, on a connection with a notice
-  reconnect: 'Reconnect',
-  // The accessible name of that action
   reconnectNamed: 'Reconnect {{app}}',
   // Who serves a connection, shown on its detail page and when hovering a
   // row's provider: Macro, a third party, or Custom ({{source}} is its name)
@@ -490,14 +487,9 @@ export default {
   // Toasts on a connection's actions ({{name}} is the app's name)
   connectedToast: '{{name}} connected',
   connectFailed: 'Failed to connect {{name}}',
-  disconnectFailed: 'Failed to disconnect',
   disconnectGithubFailed: 'Failed to disconnect GitHub',
-  removeFailed: 'Failed to remove',
-  updateConnectorFailed: 'Failed to update connector',
-  updateServerFailed: 'Failed to update server',
   updateApiKeyFailed: 'Failed to update API key',
   apiKeyUpdated: 'API key updated',
-  addServerFailed: 'Failed to add server',
   findSlackChannelsFailed: 'Failed to find Slack channels',
   importSlackChannelsFailed: 'Failed to import Slack channels',
   // A connection's status word on the list and its detail page
@@ -525,8 +517,6 @@ export default {
   outlookDescription:
     'Sync Outlook.com or Microsoft 365 inboxes into Email and Calendar.',
   imapDescription: 'Read and send email through your existing mail server.',
-  connect: 'Connect',
-  addAccount: 'Add account',
   connectGmailNamed: 'Connect a Google Workspace account',
   connectOutlookNamed: 'Connect an Outlook account',
   connectImapNamed: 'Connect an IMAP inbox',
@@ -535,18 +525,12 @@ export default {
   // What the GitHub and Granola rows offer
   githubDescription:
     'Pull request reviews and status in Macro, and repository access for agents.',
-  granolaDescription:
-    'Import Granola meetings into Calls to make transcripts available to agents and team-level memory.',
-  // The row for using Macro from AI apps through its MCP server
   macroMcpName: 'Claude Code, Codex, and ChatGPT',
   macroMcpDescription:
     'Use your Macro workspace from Claude Code, Codex, ChatGPT, Claude.ai, and IDEs through the Macro MCP server.',
   macroMcpSetUpNamed: 'Set up Macro in AI apps',
   // The row for pairing the user's computer to run coding agents
   localAgentsName: 'Coding agents on your computer',
-  localAgentsDescription:
-    'Pair your computer so Macro agents run on Claude Code, Codex, OpenCode, OpenClaw, or Hermes there, with each session streamed into Macro.',
   localAgentsSetUpNamed: 'Set up local agents',
   // The button on those two rows
-  setUp: 'Set up',
 };

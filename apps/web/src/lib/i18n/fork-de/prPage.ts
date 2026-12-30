@@ -243,4 +243,5 @@ export default {
   openedOn: 'geöffnet am {{date}}',
   copyFailed: 'Kopieren in die Zwischenablage fehlgeschlagen',
   dismissed: 'Verworfen',
+  references: 'Verweise',
 } satisfies NonNullable<PartialDictionary['prPage']>;

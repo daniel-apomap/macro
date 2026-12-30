@@ -86,6 +86,8 @@ export default {
   newerFormat: 'This document uses a newer format. Update Macro to open it.',
   noEditableContent: 'This document has no editable content.',
   couldNotOpen: 'Unable to open this document.',
+  tooLargeForEditor:
+    'This document is too large to open in the live editor. You can still download it from the file menu.',
   couldNotConnect: 'Unable to connect to this document.',
   stillProcessing:
     'This document is still processing. Try opening it again shortly.',

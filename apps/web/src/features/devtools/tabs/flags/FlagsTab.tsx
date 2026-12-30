@@ -20,6 +20,7 @@ const ORIGIN_LABELS: Record<FlagRow['origin'], string> = {
   declared: 'feature-flags.json',
   flagpig: "flagPig's last answer",
   posthog: 'PostHog',
+  selfhost: 'this installation',
   env: 'env',
   default: 'default',
   unanswered: 'no answer',

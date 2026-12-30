@@ -3,6 +3,7 @@
  * Previous, Next, Show Comments), as in PowerPoint.
  */
 
+import { t } from '@app/lib/i18n';
 import {
   PopoverItem,
   RibbonGroup,

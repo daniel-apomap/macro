@@ -24,6 +24,10 @@ export default {
   deleteDescription:
     '„{{name}}“ löschen? Das lässt sich nicht rückgängig machen. Alles, was diesen Schlüssel verwendet, funktioniert danach nicht mehr.',
   keyCreatedAt: 'Erstellt am {{date}}',
+  keyNeverExpires: 'Läuft nie ab',
+  keyExpired: 'Abgelaufen',
+  keyExpiredAt: 'Abgelaufen am {{date}}',
+  keyExpiresAt: 'Läuft am {{date}} ab',
   deleteNamed: '„{{name}}“ löschen',
   keyCreated: 'API-Schlüssel erstellt',
   newKey: 'Neuer API-Schlüssel',

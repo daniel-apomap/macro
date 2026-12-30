@@ -154,6 +154,8 @@ export default {
     'Remove access to {{email}}? The inbox and its data stay with its owner.',
   removeOwnDescription:
     'Remove {{email}}? This clears all of its email data from Macro and cannot be undone.',
+  removeLastDescription:
+    'Remove {{email}}? No one else has access to it, so this clears all of its email data from Macro and cannot be undone.',
   etaSeconds: '~{{seconds}}s left',
   etaMinutes: '~{{minutes}}m left',
   etaHours: '~{{hours}}h left',

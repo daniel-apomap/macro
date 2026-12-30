@@ -5,6 +5,7 @@
  * dragging or the arrows reorder.
  */
 
+import { t } from '@app/lib/i18n';
 import { PaneShell } from '@core/component/OfficeSidePane/frame';
 import type { ShapeOutline, SlideOutline } from '@core/pptx-engine/types';
 import ArrowDown from '@icon/system/regular/arrow-down.svg';

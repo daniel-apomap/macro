@@ -3,6 +3,7 @@
  * Layout (rows, columns, merging, sizes, alignment).
  */
 
+import { t } from '@app/lib/i18n';
 import {
   PopoverItem,
   PopoverLabel,

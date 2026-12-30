@@ -58,4 +58,7 @@ export default {
   noFilterMatches: 'Keine E-Mails entsprechen den Filtern',
   noFilterMatchesDescription:
     'Passen Sie Ihre Filter an oder löschen Sie sie, um mehr Ergebnisse zu sehen.',
+  readReceiptsTitle: 'Keine aktuellen Lesebestätigungen',
+  readReceiptsDescription:
+    'Hier erscheinen neue Bildaufrufe aus Ihren gesendeten E-Mails mit Nachverfolgung. Bilder können auch automatisch geladen werden.',
 } satisfies NonNullable<PartialDictionary['emailEmpty']>;

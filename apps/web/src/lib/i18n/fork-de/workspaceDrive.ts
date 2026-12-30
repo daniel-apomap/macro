@@ -33,7 +33,18 @@ export default {
     other: '{{count}} Dateien werden verarbeitet',
   },
   uploaded: '„{{name}}“ wurde hochgeladen',
-  uploadFailed: 'Upload fehlgeschlagen: „{{name}}“',
+  uploadFailed:
+    '„{{name}}“ konnte nicht hochgeladen werden. Versuchen Sie es erneut.',
+  uploadFailedAppVersion:
+    '„{{name}}“ konnte mit dieser App-Version nicht hochgeladen werden. Aktualisieren Sie Macro oder laden Sie die Datei im Browser hoch.',
+  uploadFailedConnection:
+    '„{{name}}“ konnte nicht hochgeladen werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.',
+  uploadFailedSignIn:
+    '„{{name}}“ konnte nicht hochgeladen werden. Melden Sie sich erneut an und versuchen Sie es noch einmal.',
+  uploadFailedTooLarge: '„{{name}}“ ist zu groß zum Hochladen.',
+  uploadFailedServer:
+    '„{{name}}“ konnte wegen eines Serverfehlers nicht hochgeladen werden. Versuchen Sie es gleich noch einmal.',
+  uploadCancelled: 'Upload abgebrochen: „{{name}}“',
   uploadTryAgain: 'Der Upload ist fehlgeschlagen. Versuchen Sie es erneut.',
   fileSizeLimit:
     'Die Datei „{{name}}“ überschreitet die maximale Größe von {{limit}}.',

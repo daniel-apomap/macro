@@ -172,4 +172,6 @@ export default {
   creating: 'Wird erstellt…',
   saveChanges: 'Änderungen speichern',
   createAgent: 'Agent erstellen',
+  teamNeedsSharedMachine:
+    'Geben Sie dieses Gerät für Ihr Team frei, um darauf einen Team-Agenten zu erstellen.',
 } satisfies NonNullable<PartialDictionary['settingsAgents']>;

@@ -262,7 +262,7 @@ export function HomeFilterDropdown() {
       isGroupActive={filters.isGroupActive}
       onSelectionChange={filters.setSelected}
       onClear={filters.clear}
-      clearLabel={t('notificationsInbox.resetFilters')}
+      clearLabel={t('viewMenus.clearFilters')}
     />
   );
 }

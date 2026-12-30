@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { OfficeRibbonSkeleton } from '@core/component/OfficeRibbon/skeleton';
 import { createRibbonTabsOnlyStore } from '@core/component/OfficeRibbon/tabs-only';
 import { Skeleton } from '@ui/components/Skeleton';

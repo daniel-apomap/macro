@@ -15,7 +15,7 @@ export default {
   goToSearch: 'Go to search view',
   focusAi: 'Focus AI chat',
   goToView:
-    'Go to a view: then h Home, i Notifications (Home without them), a Agents, e Email (Signal), s Sent, f Files, d Documents, t Tasks, r Calendar, c Channels, o Customers; ? lists every letter, including those behind flags',
+    'Go to a view: then h Home, i Notifications (Home without them), a Agents, e Email (Signal), s Sent, f Files, d Documents, t Tasks, p Projects, r Calendar, c Channels, o Customers; ? lists every letter, including those behind flags',
   showViewShortcuts: 'Show shortcuts for the current view',
   splitBack: 'Go back in current split',
   splitForward: 'Go forward in current split',

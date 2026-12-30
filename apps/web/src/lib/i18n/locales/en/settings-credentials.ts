@@ -24,6 +24,10 @@ export default {
   deleteDescription:
     'Delete {{name}}? This cannot be undone. Anything using this key will stop working.',
   keyCreatedAt: 'Created {{date}}',
+  keyNeverExpires: 'Never expires',
+  keyExpired: 'Expired',
+  keyExpiredAt: 'Expired {{date}}',
+  keyExpiresAt: 'Expires {{date}}',
   deleteNamed: 'Delete {{name}}',
   keyCreated: 'API key created',
   newKey: 'New API key',

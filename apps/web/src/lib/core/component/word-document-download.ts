@@ -1,6 +1,6 @@
 import { createFileDownload } from '@core/util/createFileDownload';
 import { queryReadyGate } from '@queries/gate';
-import { exportedOfficeDownloadSource } from '@queries/storage/document-download';
+import { exportedDocxDownloadSource } from '@queries/storage/document-download';
 import { useDocumentMetadataQuery } from '@queries/storage/document-metadata';
 import type { Accessor } from 'solid-js';
 
@@ -18,10 +18,9 @@ export function createWordDocumentDownload(documentId: Accessor<string>) {
   const download = createFileDownload(() => {
     const document = wordDocument();
     return document
-      ? exportedOfficeDownloadSource(
+      ? exportedDocxDownloadSource(
           documentId(),
-          document.documentName,
-          'docx'
+          document.documentName
         )
       : undefined;
   });

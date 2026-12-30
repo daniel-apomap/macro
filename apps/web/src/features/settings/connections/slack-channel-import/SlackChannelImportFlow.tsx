@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { connectFailureMessage } from '@core/connectors/connect-failure';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { appConnectorKey, connectConnector } from '@queries/connectors';

@@ -4,6 +4,7 @@
  */
 
 import { moveBeside } from '@app/components/list/columns/move-beside';
+import { type TranslationKey, t } from '@app/lib/i18n';
 import { match } from 'ts-pattern';
 import type {
   Conjunction,

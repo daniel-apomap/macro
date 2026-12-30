@@ -29,18 +29,8 @@ export default {
   join: 'Beitreten',
   muteChannel: 'Kanal stummschalten',
   unmuteChannel: 'Stummschaltung aufheben',
-  onlyMentions: 'Nur @Erwähnungen',
-  muteIndefinitely: 'Bis zur Aufhebung',
-  customMute: 'Benutzerdefiniert…',
   unreadWhenCollapsed: 'Ungelesene auch eingeklappt anzeigen',
   display: 'Anzeige',
-  muteFor30Minutes: 'Für 30 Minuten',
-  muteFor1Hour: 'Für 1 Stunde',
-  muteFor3Hours: 'Für 3 Stunden',
-  muteUntilMorning: 'Bis morgen früh',
-  muteUntilMonday: 'Bis Montag',
-  muteForWeekend: 'Übers Wochenende',
-  muteForWeek: 'Für eine Woche',
   matchByName: 'Nach Namen filtern',
   matchedByName: 'Nach Namen gefiltert',
   replacePickedChannels: 'Kanalliste ersetzen',
@@ -81,8 +71,6 @@ export default {
   muteAllChannels: 'Alle Kanäle stummschalten',
   unmuteAllChannels: 'Stummschaltung für alle Kanäle aufheben',
   snoozeAllChannels: 'Alle Kanalbenachrichtigungen pausieren',
-  notificationsFailed:
-    'Die Benachrichtigungen für den Abschnitt konnten nicht geändert werden. Versuchen Sie es erneut.',
   deleteForEveryone: 'Für alle löschen',
   sectionName: 'Abschnittsname',
   manageSections: 'Abschnitte verwalten',
@@ -93,8 +81,6 @@ export default {
   resizeSection: 'Größe von „{{name}}“ ändern',
   resizeSectionHint:
     'Ziehen, um die Größe zu ändern. Doppelklicken, um sie zurückzusetzen.',
-  reorderSection: '„{{name}}“ neu anordnen',
-  reorderSectionHint: 'Ziehen, um die Reihenfolge zu ändern.',
   expandAllSections: 'Alle Abschnitte ausklappen',
   collapseAllSections: 'Alle Abschnitte einklappen',
   loading: 'Abschnitte werden geladen …',
@@ -129,7 +115,6 @@ export default {
   smartSectionDropHint:
     'Smart-Abschnitte fügen Kanäle nach Namen hinzu, nicht per Ziehen.',
   alreadyInSection: 'Dieser Kanal ist bereits in diesem Abschnitt.',
-  reorderingSection: 'Abschnitt wird neu angeordnet',
   personalDescription:
     'Nur Sie können diesen Abschnitt sehen und organisieren.',
   teamDescription:
@@ -206,12 +191,7 @@ export default {
   noMatchingTeamChannels:
     'Keiner Ihrer Teamkanäle passt zu diesem Namen. Probieren Sie eine andere Regel aus oder verwenden Sie einen persönlichen Abschnitt.',
   cancel: 'Abbrechen',
-  mute: 'Stummschalten',
-  unmute: 'Stummschaltung aufheben',
-  mutedUntil: 'Bis {{time}}',
-  mutedBySection: 'Über „{{name}}“ stummgeschaltet',
   mutedBySections: 'Über Ihre Abschnitte stummgeschaltet',
-  notificationSettings: 'Benachrichtigungseinstellungen',
   notifyAll: 'Alle Nachrichten',
   notifyInvolving: 'Nachrichten, die mich betreffen',
   notifyCustom: 'Eigene Einstellungen…',
@@ -219,7 +199,6 @@ export default {
   notifyCustomShort: 'Benutzerdefiniert',
   inheritedFrom: 'Übernommen von {{names}}',
   settingsFromChannel: 'Dieser Kanal',
-  useSectionDefault: 'Abschnittseinstellungen übernehmen',
   sectionDefaultDescription: '{{preset}} · {{names}}',
   sectionConflictTitle: 'Einige Kanäle haben eigene Einstellungen',
   sectionConflictDescription: {
@@ -248,4 +227,9 @@ export default {
   notificationSettingsSaved: 'Benachrichtigungseinstellungen gespeichert',
   notificationSettingsFailed:
     'Die Benachrichtigungseinstellungen konnten nicht geändert werden',
+  teamDirectMessages: 'Team',
+  externalDirectMessages: 'Extern',
+  macroMates: 'Macro Mates',
+  emptyTeamDirectMessages:
+    'Schreiben Sie einem Teammitglied, um eine Unterhaltung zu beginnen.',
 } satisfies NonNullable<PartialDictionary['channelSections']>;

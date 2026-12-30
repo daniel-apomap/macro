@@ -20,7 +20,7 @@ const setOverrideArgs = z.object({
 });
 
 type FlagsSourceDeps = {
-  source: 'flagpig' | 'posthog';
+  source: 'flagpig' | 'posthog' | 'selfhost';
   /** The stack's flagPig; none in deployed builds. */
   flagPig?: FlagPigOverridesClient;
   entries: () => readonly DefinedFlag[];

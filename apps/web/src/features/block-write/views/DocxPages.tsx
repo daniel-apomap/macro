@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { useSplitPanel } from '@components/app/split-layout/layoutUtils';
 import {
   advanceClipboardGeneration,

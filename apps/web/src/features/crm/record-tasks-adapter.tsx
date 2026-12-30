@@ -6,6 +6,7 @@ import {
   useTasksView,
 } from '@app/features/tasks-view/tasks-view-context';
 import type { TaskCreateOptions } from '@app/features/tasks-view/types';
+import { t } from '@app/lib/i18n';
 import { useSplitLayout } from '@components/app/split-layout/layout';
 import EmptyStateTasksGraphic from '@design/empty-state-tasks.svg';
 import { TagSetsQueryProvider } from '@property/tags/tag-sets-context';

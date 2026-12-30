@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { getSaveState } from '@core/component/LexicalMarkdown/utils';
 import { toast } from '@core/component/Toast/Toast';
 import { fireAndForget } from '@core/util/fireAndForget';

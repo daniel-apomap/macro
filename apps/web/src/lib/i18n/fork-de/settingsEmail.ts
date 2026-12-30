@@ -2,8 +2,7 @@ import type { PartialDictionary } from '../dictionary';
 
 export default {
   displayOptions: 'Anzeigeoptionen',
-  displayOptionsDescription:
-    'Passen Sie die Darstellung Ihrer E-Mail-Liste an.',
+  displayOptionsDescription: 'Passen Sie die Darstellung Ihrer E-Mail-Liste und Threads an.',
   behavior: 'Verhalten',
   markReadOnOpen: 'Beim Öffnen als gelesen markieren',
   rowStyle: 'Zeilendarstellung',
@@ -152,6 +151,8 @@ export default {
     'Zugriff auf {{email}} entfernen? Das Postfach und seine Daten bleiben beim Eigentümer.',
   removeOwnDescription:
     '{{email}} entfernen? Dabei werden alle zugehörigen E-Mail-Daten aus Macro gelöscht. Das lässt sich nicht rückgängig machen.',
+  removeLastDescription:
+    '{{email}} entfernen? Niemand sonst hat darauf Zugriff. Dabei werden alle zugehörigen E-Mail-Daten aus Macro gelöscht. Das lässt sich nicht rückgängig machen.',
   etaSeconds: 'Noch ca. {{seconds}} s',
   etaMinutes: 'Noch ca. {{minutes}} Min.',
   etaHours: 'Noch ca. {{hours}} Std.',
@@ -171,4 +172,7 @@ export default {
   freeModel: 'Kostenloses Modell',
   draftSettingsFailed:
     'Die Entwurfseinstellungen konnten nicht aktualisiert werden.',
+  threadOrder: 'Reihenfolge im Thread',
+  oldestFirst: 'Älteste zuerst',
+  recentFirst: 'Neueste zuerst',
 } satisfies NonNullable<PartialDictionary['settingsEmail']>;

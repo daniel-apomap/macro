@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { isMobile } from '@core/mobile/isMobile';
 import { swallowRestOfTap } from '@core/mobile/swallowRestOfTap';
 import { fireAndForget } from '@core/util/fireAndForget';

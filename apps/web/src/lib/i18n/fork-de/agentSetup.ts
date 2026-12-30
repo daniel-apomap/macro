@@ -25,4 +25,6 @@ export default {
   tokenIssued:
     'Ihr SDK-Token wurde beim ersten Öffnen dieser Seite angezeigt und funktioniert weiterhin. Verloren? Holen Sie sich mit der Schaltfläche unten ein neues: Das alte Token funktioniert dann sofort nicht mehr. Oder öffnen Sie unten die App und erstellen Sie unter Einstellungen → API-Schlüssel ein weiteres.',
   getNewToken: 'Neues Token holen (das alte funktioniert nicht mehr)',
+  noMacroAi:
+    'Agentenkonten sind im Team kostenlos und enthalten keine Macro-KI. Verwenden Sie einen eigenen Modellschlüssel.',
 } satisfies NonNullable<PartialDictionary['agentSetup']>;

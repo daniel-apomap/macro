@@ -5,6 +5,7 @@
  * reopened, as in PowerPoint for Microsoft 365.
  */
 
+import { formatLocale, t } from '@app/lib/i18n';
 import { PopoverItem } from '@core/component/OfficeRibbon/controls';
 import { PaneShell } from '@core/component/OfficeSidePane/frame';
 import type {

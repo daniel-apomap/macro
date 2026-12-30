@@ -2,6 +2,7 @@
  * The Design, Slide Show, View, and Shape Format tabs.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import {
   NumberField,
   PopoverItem,

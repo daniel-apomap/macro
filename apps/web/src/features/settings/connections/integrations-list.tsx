@@ -1,6 +1,5 @@
 import { t } from '@app/lib/i18n';
 import type { ConnectorSource } from '@queries/connectors';
-import { t } from '@app/lib/i18n';
 import { Badge, cn, Tooltip } from '@ui';
 import { type Component, For, type JSX, Show } from 'solid-js';
 import { match } from 'ts-pattern';

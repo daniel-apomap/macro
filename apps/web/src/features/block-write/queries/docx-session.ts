@@ -63,7 +63,8 @@ export type DocxSessionState =
         | 'couldNotOpen'
         | 'couldNotConnect'
         | 'stillProcessing'
-        | 'originalUnavailable';
+        | 'originalUnavailable'
+        | 'tooLargeForEditor';
     };
 
 export type DocxConnection = {
@@ -131,7 +132,7 @@ function isPayloadTooLarge(cause: unknown): boolean {
   return false;
 }
 
-function openFailureMessage(cause: unknown) {
+function openFailureReason(cause: unknown) {
   if (thrownResultErrorHasCode(cause, 'CONFLICT')) return 'stillProcessing';
   if (thrownResultErrorHasCode(cause, 'NOT_FOUND'))
     return 'originalUnavailable';
@@ -139,7 +140,7 @@ function openFailureMessage(cause: unknown) {
   // `/state` MAX_BINARY_BYTES (4 MiB) cap during server-side migration; surface
   // an actionable message instead of a generic failure.
   if (isPayloadTooLarge(cause))
-    return 'This document is too large to open in the live editor. You can still download it from the file menu.';
+    return 'tooLargeForEditor';
   return 'couldNotOpen';
 }
 

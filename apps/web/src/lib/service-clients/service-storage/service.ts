@@ -393,8 +393,8 @@ export const StorageService = new Svc('Document++ Storage Service API')
   .fn('createSelfhostSpreadsheet', {
     description:
       'Create a native spreadsheet through the route the self-hosted gateway allows.',
-    args: schemas.createSpreadsheetBody.shape,
-    result: schemas.createSpreadsheetResponse.shape,
+    args: schemas.CreateSpreadsheetBody.shape,
+    result: schemas.CreateSpreadsheetResponse.shape,
     modifies: true,
     throws: withFetchErrors(),
   })

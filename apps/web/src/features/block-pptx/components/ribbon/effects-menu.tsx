@@ -4,6 +4,7 @@
  * Effects with Shadow and Glow. Every tile previews its effect in CSS.
  */
 
+import { type TranslationKey, t } from '@app/lib/i18n';
 import {
   PopoverItem,
   RibbonPopover,

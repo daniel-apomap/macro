@@ -190,7 +190,7 @@ export const NodeMenuOptions: Record<ElementName, DropdownItemProps> = {
     themeClass: 'text-[1.03em] font-bold',
   },
   heading4: {
-    label: 'Heading 4',
+    label: 'markdownControls.heading4',
     icon: TextH4,
     show: true,
     themeClass: 'text-[1em] font-semibold',

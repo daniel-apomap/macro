@@ -6,10 +6,8 @@ import { formatDocumentName } from '@service-storage/util/filename';
 import { ResultAsync } from 'neverthrow';
 import { getFileDocumentBlob, loadFileDocumentData } from './file-document';
 
-const OFFICE_MIME = {
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-} as const;
+const DOCX_MIME =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const PPTX_MIME =
   'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const XLSX_MIME =
@@ -75,29 +73,22 @@ export function storedDocumentDownloadSource(
 }
 
 /**
- * The exported Office original, not the PDF rendition returned by location_v3.
+ * A Word document as document storage rebuilds it from its stored parts,
+ * named like the Word editor's own download.
  */
-export function exportedOfficeDownloadSource(
+export function exportedDocxDownloadSource(
   documentId: string,
-  documentName: string,
-  fileType: 'docx' | 'pptx'
+  documentName: string
 ): DownloadSource {
   return {
     id: documentId,
-    name: formatDocumentName(documentName || 'Document', fileType, {
+    name: formatDocumentName(documentName || 'Document', 'docx', {
       caseInsensitiveSuffix: true,
     }),
     load: ({ signal }) =>
       catchToResult(async () => {
-        const bytes =
-          fileType === 'docx'
-            ? await downloadExportedOfficeDocument(documentId, signal)
-            : await downloadExportedDocument({ documentId });
-        return {
-          blob: new Blob([bytes.slice().buffer], {
-            type: OFFICE_MIME[fileType],
-          }),
-        };
+        const bytes = await downloadExportedOfficeDocument(documentId, signal);
+        return { blob: new Blob([bytes.slice().buffer], { type: DOCX_MIME }) };
       }),
   };
 }

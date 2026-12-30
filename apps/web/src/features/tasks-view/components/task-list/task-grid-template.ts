@@ -2,6 +2,7 @@ import type {
   ColumnWidths,
   ResolvedColumn,
 } from '@app/components/list/columns/column-layout';
+import { t } from '@app/lib/i18n';
 import { SYSTEM_PROPERTY_IDS } from '@property/constants';
 import { DataType } from '@service-storage/generated/schemas/dataType';
 import { EntityType } from '@service-storage/generated/schemas/entityType';

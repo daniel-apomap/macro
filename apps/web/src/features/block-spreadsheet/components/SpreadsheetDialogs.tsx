@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@app/lib/i18n';
 import { OfficeFindReplaceBar } from '@core/component/OfficeFindReplaceBar';
 import { Button } from '@ui/components/Button';
 import { createEffect, createSignal, on, Show } from 'solid-js';

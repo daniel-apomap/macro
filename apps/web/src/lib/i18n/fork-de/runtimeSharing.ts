@@ -13,11 +13,7 @@ export default {
     other: '{{count}} Anfragen',
   },
   yourRuntimes: 'Ihre Rechner',
-  teammatesRuntimes: 'Rechner von Teammitgliedern',
-  teammatesRuntimesHint:
-    'Diese Rechner gehören Teammitgliedern. Bitten Sie den jeweiligen Inhaber um Zugriff, wenn Sie darauf Agenten ausführen möchten.',
   yourAccess: 'Ihr Zugriff: {{access}}',
-  accessNone: 'Kein Zugriff',
   private: 'Privat',
   options: 'Optionen',
   optionsTitle: 'Optionen für „{{name}}“',

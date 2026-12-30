@@ -151,17 +151,11 @@ describe('createDocxSession', () => {
   });
 
   it.each([
-    ['NOT_FOUND', 'The original file is no longer available. Upload it again.'],
-    [
-      'CONFLICT',
-      'This document is still processing. Try opening it again shortly.',
-    ],
-    [
-      'PAYLOAD_TOO_LARGE',
-      'This document is too large to open in the live editor. You can still download it from the file menu.',
-    ],
-    ['SERVER_ERROR', 'Unable to open this document.'],
-  ])('surfaces openDocument failure (%s)', async (code, message) => {
+    ['NOT_FOUND', 'originalUnavailable'],
+    ['CONFLICT', 'stillProcessing'],
+    ['PAYLOAD_TOO_LARGE', 'tooLargeForEditor'],
+    ['SERVER_ERROR', 'couldNotOpen'],
+  ])('surfaces openDocument failure (%s)', async (code, reason) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { settled, connect } = open({
       openDocument: async () => {
@@ -169,7 +163,7 @@ describe('createDocxSession', () => {
       },
     });
 
-    expect(await settled()).toEqual({ t: 'error', message });
+    expect(await settled()).toEqual({ t: 'error', reason });
     expect(connect).not.toHaveBeenCalled();
   });
 });

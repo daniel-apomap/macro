@@ -87,6 +87,8 @@ export default {
     'Dieses Dokument verwendet ein neueres Format. Aktualisieren Sie Macro, um es zu öffnen.',
   noEditableContent: 'Dieses Dokument enthält keine bearbeitbaren Inhalte.',
   couldNotOpen: 'Dieses Dokument konnte nicht geöffnet werden.',
+  tooLargeForEditor:
+    'Dieses Dokument ist zu groß für den Live-Editor. Sie können es weiterhin über das Dateimenü herunterladen.',
   couldNotConnect:
     'Die Verbindung zu diesem Dokument konnte nicht hergestellt werden.',
   stillProcessing:

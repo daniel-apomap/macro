@@ -9,6 +9,7 @@
 
 import { analytics } from '@app/lib/analytics';
 import type { UploadErrorReason } from '@app/lib/analytics/app-events';
+import { t } from '@app/lib/i18n';
 import { groupPickedFolderFiles } from '@core/client/folderUploadPaths';
 import {
   DirectoryFileCountExceededError,
@@ -284,8 +285,10 @@ function formatUploadFailureMessage(
 ): string {
   if (originalError instanceof DocumentNameTooLongError) {
     return originalError.maxLength != null
-      ? `Name too long (max ${originalError.maxLength} characters)`
-      : 'Name too long';
+      ? t('workspaceDrive.uploadNameTooLongLimit', {
+          count: originalError.maxLength,
+        })
+      : t('workspaceDrive.uploadNameTooLong');
   }
   if (
     originalError instanceof NativeRequestTooLargeError ||
@@ -296,25 +299,25 @@ function formatUploadFailureMessage(
 
   switch (details.reason) {
     case 'scope_denied':
-      return `Couldn't upload ${fileName} from this app version. Update Macro, or upload it from your browser.`;
+      return t('workspaceDrive.uploadFailedAppVersion', { name: fileName });
     case 'network':
     case 'docx_job_failed':
-      return `Couldn't upload ${fileName}. Check your connection and try again.`;
+      return t('workspaceDrive.uploadFailedConnection', { name: fileName });
     case 'http':
       if (details.httpStatus === 401) {
-        return `Couldn't upload ${fileName}. Sign in again and try again.`;
+        return t('workspaceDrive.uploadFailedSignIn', { name: fileName });
       }
       if (details.httpStatus === 413) {
-        return `${fileName} is too large to upload.`;
+        return t('workspaceDrive.uploadFailedTooLarge', { name: fileName });
       }
       if (details.httpStatus != null && details.httpStatus >= 500) {
-        return `Couldn't upload ${fileName} due to a server error. Try again in a moment.`;
+        return t('workspaceDrive.uploadFailedServer', { name: fileName });
       }
-      return `Couldn't upload ${fileName}. Please try again.`;
+      return t('workspaceDrive.uploadFailed', { name: fileName });
     case 'aborted':
-      return `Upload cancelled: ${fileName}`;
+      return t('workspaceDrive.uploadCancelled', { name: fileName });
     default:
-      return `Couldn't upload ${fileName}. Please try again.`;
+      return t('workspaceDrive.uploadFailed', { name: fileName });
   }
 }
 
@@ -610,7 +613,7 @@ function handleUploadError(error: Error): void {
     return;
   }
   if (error instanceof UploadError) {
-    toast.failure(t('workspaceDrive.uploadFailed', { name: error.fileName }));
+    toast.failure(error.message);
     return;
   }
   if (
