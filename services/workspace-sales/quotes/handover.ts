@@ -8,6 +8,7 @@ import { readConnection, readSettings } from '../settings-store.ts';
 import { documentFormats } from '../shared/document.ts';
 import type { Settings } from '../shared/settings.ts';
 import { addTask, type TaskHandler } from '../tasks.ts';
+import { postToPerson } from './personal-channel.ts';
 import { deliverQuoteMail, findQuote, type QuoteRow } from './store.ts';
 
 const dealPayload = z.object({
@@ -40,6 +41,26 @@ function dealFields(deal: Deal, stage: string, quote: QuoteRow): FieldValue[] {
   if (deal.amountField && deal.currencyField)
     set.push({ field: deal.currencyField, value: 'EUR' });
   return set;
+}
+
+async function addDeal(
+  app: App,
+  quote: QuoteRow,
+  pipelineId: string,
+  set: FieldValue[]
+): Promise<string> {
+  const { ownerId, companyId, recipient } = quote;
+  const pipelines = await app.macro.listPipelines(ownerId);
+  const pipeline = pipelines.find(({ id }) => id === pipelineId);
+  if (!pipeline || pipeline.recordType)
+    return app.macro.addDeal(ownerId, pipelineId, companyId, set);
+  // Free-form rows are not linked to a company, so the title names it.
+  const title = pipeline.fields[0]?.name;
+  const named =
+    title && set.every(({ field }) => field !== title)
+      ? [{ field: title, value: recipient.company }, ...set]
+      : set;
+  return app.macro.addDeal(ownerId, pipelineId, null, named);
 }
 
 /** Moves the quote's deal, or adds one when the company has none open. */
@@ -78,13 +99,7 @@ async function moveDeal(app: App, quote: QuoteRow, outcome: string) {
   let entryId = open?.entryId;
   if (entryId)
     await app.macro.updateDeal(quote.ownerId, deal.pipelineId, entryId, set);
-  else
-    entryId = await app.macro.addDeal(
-      quote.ownerId,
-      deal.pipelineId,
-      quote.companyId,
-      set
-    );
+  else entryId = await addDeal(app, quote, deal.pipelineId, set);
   await app.pool.query(
     `UPDATE workspace_sales.quotes SET deal_pipeline_id = $2, deal_entry_id = $3 WHERE id = $1`,
     [quote.id, deal.pipelineId, entryId]
@@ -93,6 +108,7 @@ async function moveDeal(app: App, quote: QuoteRow, outcome: string) {
 
 const texts = {
   de: {
+    channel: 'Meine Angebote',
     accepted: 'wurde unterschrieben',
     question: 'hat eine Frage',
     extension: 'möchte eine Verlängerung',
@@ -105,6 +121,7 @@ const texts = {
     }),
   },
   en: {
+    channel: 'My quotes',
     accepted: 'was signed',
     question: 'has a question',
     extension: 'asks for more time',
@@ -121,16 +138,20 @@ const texts = {
 export const plain = (text: string) =>
   text.replace(/[\\`*_{}[\]()#+\-.!|<>~@]/g, '\\$&').replace(/\s+/g, ' ');
 
-/** Posts in the team's channel, without prices: more people read it. */
+/**
+ * Posts in the team's channel, without prices: more people read it. Answers
+ * whether the team has one.
+ */
 export async function postToChannel(
   app: App,
   teamId: string,
   content: string
-): Promise<void> {
+): Promise<boolean> {
   const { settings } = await readSettings(app.pool, teamId);
   const bot = await readConnection(app.pool, app.secrets, teamId, 'channel');
-  if (!settings.channel || bot?.channelId !== settings.channel.id) return;
+  if (!settings.channel || bot?.channelId !== settings.channel.id) return false;
   await app.macro.postMessage(bot.channelId, bot.token, content);
+  return true;
 }
 
 export function quoteTasks(app: App): Record<string, TaskHandler> {
@@ -142,6 +163,22 @@ export function quoteTasks(app: App): Record<string, TaskHandler> {
     (await readSettings(app.pool, teamId)).settings.quotes.language;
   const linkTo = (quote: QuoteRow) =>
     `${app.origin}/app/sales/quotes/${quote.id}`;
+  const messageOf = async (
+    quote: QuoteRow,
+    { about, detail }: z.infer<typeof messagePayload>
+  ) => {
+    const text = texts[await languageOf(quote.teamId)];
+    const quoted = detail ? `\n\n> ${plain(detail)}` : '';
+    return `**${plain(quote.number)}** ${plain(quote.recipient.company)} ${text[about]}. [${text.open}](${linkTo(quote)})${quoted}`;
+  };
+  const tellOwner = async (quote: QuoteRow, content: string) =>
+    postToPerson(
+      app,
+      quote.teamId,
+      quote.ownerId,
+      texts[await languageOf(quote.teamId)].channel,
+      content
+    );
 
   return {
     quoteMail: (task) => deliverQuoteMail(app, task),
@@ -151,14 +188,21 @@ export function quoteTasks(app: App): Record<string, TaskHandler> {
     },
 
     message: async (task) => {
-      const { about, detail } = messagePayload.parse(task.payload);
+      const payload = messagePayload.parse(task.payload);
       const quote = await quoteOf(task);
-      const text = texts[await languageOf(task.teamId)];
-      const quoted = detail ? `\n\n> ${plain(detail)}` : '';
-      await postToChannel(
-        app,
-        task.teamId,
-        `**${plain(quote.number)}** ${plain(quote.recipient.company)} ${text[about]}. [${text.open}](${linkTo(quote)})${quoted}`
+      const content = await messageOf(quote, payload);
+      if (await postToChannel(app, task.teamId, content)) return;
+      // Without a team channel the owner hears of a signature. What a
+      // customer asks reaches them through a task of its own.
+      if (payload.about === 'accepted') await tellOwner(quote, content);
+    },
+
+    /** The customer waits for an answer, so this never depends on settings. */
+    ownerMessage: async (task) => {
+      const quote = await quoteOf(task);
+      await tellOwner(
+        quote,
+        await messageOf(quote, messagePayload.parse(task.payload))
       );
     },
 
@@ -170,11 +214,9 @@ export function quoteTasks(app: App): Record<string, TaskHandler> {
       const language = await languageOf(task.teamId);
       const text = texts[language];
       const day = documentFormats(language).day(validUntil);
-      await postToChannel(
-        app,
-        task.teamId,
-        `**${plain(quote.number)}** ${plain(quote.recipient.company)} ${text.ends(day)}. [${text.open}](${linkTo(quote)})`
-      );
+      const content = `**${plain(quote.number)}** ${plain(quote.recipient.company)} ${text.ends(day)}. [${text.open}](${linkTo(quote)})`;
+      if (!(await postToChannel(app, task.teamId, content)))
+        await tellOwner(quote, content);
     },
 
     mail: async (task) => {

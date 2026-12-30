@@ -360,12 +360,19 @@ test('a signature moves the deal, tells the channel and mails the customer', asy
     net: 141_000,
   });
   await deliver();
-  const [question, move, message] = macro.requests;
+  const posted = (id: string, words: RegExp) =>
+    macro.requests.filter(
+      ({ path, body }) =>
+        path === `/dss/channels/${id}/webhook` &&
+        words.test(JSON.stringify(body))
+    );
+  const move = macro.requests.find(({ method }) => method === 'PATCH');
   const mail = macro.requests.find(({ path }) => path === '/email/messages');
-  assert.match(
-    JSON.stringify(question?.body),
-    /hat eine Frage.*Does it \\\\\*work\\\\\* offline\?/
-  );
+  const question = /hat eine Frage.*Does it \\\\\*work\\\\\* offline\?/;
+  assert.equal(posted(channel.id, question).length, 1);
+  assert.equal(posted(macro.personalChannelId, question).length, 1);
+  const [message] = posted(channel.id, /wurde unterschrieben/);
+  assert.equal(posted(macro.personalChannelId, /unterschrieben/).length, 0);
   assert.deepEqual(move?.body, {
     updates: [
       {
@@ -395,6 +402,110 @@ test('a signature moves the deal, tells the channel and mails the customer', asy
   await act(seller, other, 'decline', { reason: 'Too expensive' });
   await deliver();
   assert.match(JSON.stringify(macro.requests.at(-1)?.body), /"value":"Lost"/);
+});
+
+test('without a team channel the owner hears of questions and signatures', async (t) => {
+  const { seller, create, send, visit, macro, deliver } = await salesTeam(t);
+  const sent = await send(seller, await create(seller));
+  macro.failWith = 503;
+  await visit(`${sent.link}/question`, { text: 'Is it blue?' });
+  await deliver();
+  macro.failWith = undefined;
+  macro.requests.length = 0;
+  await visit(`${sent.link}/question`, { text: 'Or red?' });
+  await deliver();
+  await visit(`${sent.link}/accept`, {
+    name: 'Kim Example',
+    strokes,
+    options: [],
+    net: 141_000,
+  });
+  await deliver();
+
+  const own = `/dss/channels/${macro.personalChannelId}`;
+  const asked = macro.requests.filter(({ path }) =>
+    path.startsWith('/dss/channels')
+  );
+  assert.deepEqual(
+    asked.map(({ path, as }) => ({ path, as })),
+    [
+      { path: '/dss/channels', as: seller.id },
+      { path: `${own}/bots/scoped`, as: seller.id },
+      { path: `${own}/webhook`, as: null },
+      { path: `${own}/webhook`, as: null },
+    ]
+  );
+  assert.deepEqual(asked[0]?.body, {
+    channel_type: 'private',
+    name: 'Meine Angebote',
+    participants: [],
+  });
+  assert.match(JSON.stringify(asked[2]?.body), /Or red\?/);
+  assert.match(JSON.stringify(asked[3]?.body), /wurde unterschrieben/);
+});
+
+test('a quote started from a deal moves that deal, also in a free-form pipeline', async (t) => {
+  const { seller, companyId, save, browser, send, macro, deliver } =
+    await salesTeam(t);
+  const pipelineId = randomUUID();
+  const stages = { sent: 'Offer', trial: '', won: 'Won', lost: 'Lost' };
+  await save(
+    {
+      ...settings,
+      deal: {
+        pipelineId,
+        stageField: 'Stage',
+        amountField: '',
+        currencyField: '',
+        stages,
+      },
+    },
+    1
+  );
+  const start = (entryId: string) =>
+    browser(seller, 'POST', '/sales/quotes', {
+      companyId,
+      draft,
+      deal: { pipelineId, entryId },
+    });
+  assert.equal((await start(randomUUID())).body.code, 'unknown_deal');
+  await send(seller, (await start(macro.dealId)).body);
+  await deliver();
+  assert.deepEqual(macro.requests.at(-1)?.body, {
+    updates: [
+      {
+        entryId: macro.dealId,
+        set: [{ field: 'Stage', value: 'Offer' }],
+      },
+    ],
+  });
+
+  // Without a deal, the new row is named after the company.
+  macro.pipelines = [
+    {
+      id: pipelineId,
+      name: 'Deals',
+      recordType: null,
+      fields: [{ name: 'Name', type: 'text', options: [] }],
+    },
+  ];
+  const { body: other } = await browser(seller, 'POST', '/sales/quotes', {
+    companyId,
+    draft,
+  });
+  await send(seller, other);
+  await deliver();
+  assert.deepEqual(macro.requests.at(-1)?.body, {
+    allowDuplicates: true,
+    entries: [
+      {
+        set: [
+          { field: 'Name', value: draft.recipient.company },
+          { field: 'Stage', value: 'Offer' },
+        ],
+      },
+    ],
+  });
 });
 
 test('a hand-over is tried again, given up visibly and can be repeated', async (t) => {

@@ -31,7 +31,7 @@ const baseRoutes: Route[] = [
   {
     method: 'GET',
     path: '/sales/access',
-    by: 'person or agent',
+    by: 'person, script or agent',
     run: async ({ member }): Promise<Access> => ({
       permissions: member.permissions,
     }),
@@ -59,7 +59,7 @@ const baseRoutes: Route[] = [
   {
     method: 'GET',
     path: '/sales/catalog',
-    by: 'person or agent',
+    by: 'person, script or agent',
     run: async ({ app, member }) => {
       requirePermission(member, 'quotes', 'manage');
       return readCatalog(app.pool, member.teamId);
@@ -82,7 +82,7 @@ const baseRoutes: Route[] = [
   {
     method: 'POST',
     path: '/sales/price',
-    by: 'person or agent',
+    by: 'person, script or agent',
     isRead: true,
     run: async ({ app, member, body }) => {
       requirePermission(member, 'quotes');
@@ -114,7 +114,7 @@ const forecastRoutes: Route[] = [
     // The result alone: agents need no customer's address or contract.
     method: 'GET',
     path: '/sales/forecast/months',
-    by: 'person or agent',
+    by: 'person, script or agent',
     run: async ({ app, member }): Promise<ForecastMonths> => {
       requirePermission(member, 'forecast');
       const input = await readForecast(app, member.teamId);
@@ -144,6 +144,12 @@ export const routes: Route[] = [
 ];
 const findRoute = createRouter(routes);
 
+const callers: Record<Route['by'], Identity['via'][]> = {
+  person: ['browser'],
+  'person or script': ['browser', 'key'],
+  'person, script or agent': ['browser', 'key', 'agent'],
+};
+
 function reply(status: number, body: unknown): Response {
   return Response.json(body, {
     status,
@@ -161,7 +167,7 @@ export function createHandler(
       if (!found) throw new RequestError(404, 'not_found', 'No such route');
       const { route, id } = found;
       const identity = await readIdentity(request);
-      if (route.by === 'person' && identity.via !== 'browser')
+      if (!callers[route.by].includes(identity.via))
         throw new RequestError(
           403,
           'needs_person',

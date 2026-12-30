@@ -6,7 +6,7 @@ import type { App } from '../app.ts';
 import { readCatalog, readCatalogRevision } from '../catalog-store.ts';
 import { type Database, transaction } from '../database.ts';
 import { RequestError } from '../errors.ts';
-import { checkMailbox } from '../macro.ts';
+import { checkMailbox, MacroError } from '../macro.ts';
 import { readLogo, readSettings } from '../settings-store.ts';
 import type {
   QuoteDetails,
@@ -311,13 +311,29 @@ function checkValidity(validUntil: string, today: string): void {
     throw new RequestError(400, 'wrong_date', 'Choose a day within a year');
 }
 
+async function checkDeal(
+  app: App,
+  userId: string,
+  deal: { pipelineId: string; entryId: string }
+): Promise<void> {
+  let isThere: boolean;
+  try {
+    isThere = await app.macro.hasDeal(userId, deal.pipelineId, deal.entryId);
+  } catch (error) {
+    if (!(error instanceof MacroError)) throw error;
+    throw new RequestError(502, 'crm_failed', 'The CRM did not answer');
+  }
+  if (!isThere) throw new RequestError(404, 'unknown_deal', 'No such deal');
+}
+
 export async function createQuote(
   app: App,
   member: Member,
   request: z.infer<typeof createQuoteSchema>
 ) {
-  const { draft, companyId } = request;
+  const { draft, companyId, deal } = request;
   checkDiscount(member, draft.selection);
+  if (deal) await checkDeal(app, member.userId, deal);
   const today = app.today();
   const id = randomUUID();
   await transaction(app.pool, async (client) => {
@@ -334,8 +350,9 @@ export async function createQuote(
     );
     await client.query(
       `INSERT INTO workspace_sales.quotes (id, team_id, number, company_id, recipient,
-         selection, note, discount_reason, valid_until, owner_id, created_by)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9, $10, $10)`,
+         selection, note, discount_reason, valid_until, owner_id, created_by,
+         deal_pipeline_id, deal_entry_id)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9, $10, $10, $11, $12)`,
       [
         id,
         member.teamId,
@@ -347,6 +364,8 @@ export async function createQuote(
         draft.discountReason,
         validUntil,
         member.userId,
+        deal?.pipelineId ?? null,
+        deal?.entryId ?? null,
       ]
     );
     await addEvent(client, id, {

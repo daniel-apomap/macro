@@ -9,7 +9,7 @@ test('the SDK describes exactly the routes agents may call', () => {
     entries.map(({ method, path }) => `${method} ${path}`).sort();
   assert.deepEqual(
     listed(agentOperations),
-    listed(routes.filter(({ by }) => by === 'person or agent'))
+    listed(routes.filter(({ by }) => by === 'person, script or agent'))
   );
 });
 

@@ -6,8 +6,8 @@ export type Identity = {
   userId: string;
   /** The person's root account, checked against MacroDB with `userId`. */
   subject: string;
-  /** A browser session, or a program: an agent's token or a person's API key. */
-  via: 'browser' | 'token';
+  /** A browser session, an agent's token, or a script with an API key. */
+  via: 'browser' | 'agent' | 'key';
   /** The token was issued for reading, such as to a routine's dry run. */
   isReadOnly: boolean;
 };
@@ -74,7 +74,7 @@ export function createIdentityReader(settings: IdentitySettings) {
       requiredClaims: ['exp'],
     });
     if (protectedHeader.kid !== 'macro') throw signedOut();
-    return identityFrom(payload, 'token');
+    return identityFrom(payload, 'agent');
   }
 
   async function fromApiKey(key: string): Promise<Identity> {
@@ -82,7 +82,7 @@ export function createIdentityReader(settings: IdentitySettings) {
       createHash('sha256').update(key).digest()
     );
     if (!owner) throw signedOut();
-    return { ...owner, via: 'token', isReadOnly: false };
+    return { ...owner, via: 'key', isReadOnly: false };
   }
 
   return async function readIdentity(request: Request): Promise<Identity> {

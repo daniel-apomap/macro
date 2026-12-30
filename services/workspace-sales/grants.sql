@@ -29,6 +29,7 @@ GRANT SELECT, INSERT, UPDATE ON workspace_sales.settings TO :"sales_role";
 GRANT SELECT, INSERT, UPDATE ON workspace_sales.counters TO :"sales_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_sales.logos TO :"sales_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_sales.connections TO :"sales_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_sales.personal_channels TO :"sales_role";
 
 -- A signature and what happened to a quote are never changed.
 GRANT SELECT, INSERT, UPDATE, DELETE ON workspace_sales.quotes TO :"sales_role";

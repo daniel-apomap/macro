@@ -190,19 +190,39 @@ export function createMacroClient(settings: {
     async addDeal(
       userId: string,
       pipelineId: string,
-      companyId: string,
+      /** Null in a pipeline whose entries are not linked to companies. */
+      companyId: string | null,
       set: FieldValue[]
     ): Promise<string> {
       const { added } = await storage(
         userId,
         'POST',
         `/crm/pipelines/${pipelineId}/entries`,
-        { allowDuplicates: true, entries: [{ recordId: companyId, set }] },
+        {
+          allowDuplicates: true,
+          entries: [companyId === null ? { set } : { recordId: companyId, set }],
+        },
         z.object({ added: z.array(entrySchema).min(1) })
       );
       const [entry] = added;
       if (!entry) throw new MacroError('unexpected_answer');
       return entry.entryId;
+    },
+
+    /** Whether the person can open this entry. */
+    async hasDeal(
+      userId: string,
+      pipelineId: string,
+      entryId: string
+    ): Promise<boolean> {
+      const { rows } = await storage(
+        userId,
+        'POST',
+        `/crm/pipelines/${pipelineId}/rows`,
+        { query: { filter: null }, rowIds: [entryId] },
+        z.object({ rows: z.array(z.object({ rowId: z.uuid() })) })
+      );
+      return rows.some((row) => row.rowId === entryId);
     },
 
     async updateDeal(
@@ -218,6 +238,18 @@ export function createMacroClient(settings: {
         { updates: [{ entryId, set }] },
         z.unknown()
       );
+    },
+
+    /** A channel only this person is in. */
+    async createPrivateChannel(userId: string, name: string): Promise<string> {
+      const { id } = await storage(
+        userId,
+        'POST',
+        '/channels',
+        { channel_type: 'private', name, participants: [] },
+        z.object({ id: z.uuid() })
+      );
+      return id;
     },
 
     /** Adds a bot that may post in this channel only, and returns its token. */

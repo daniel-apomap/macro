@@ -281,7 +281,7 @@ test('an agent reads and prices with its person’s permissions but changes noth
 });
 
 test('an API key drafts like an agent of its owner until it is deleted', async (t) => {
-  const { pool, owner: db, join, browser, send } = await workspace(t);
+  const { pool, owner: db, join, browser, agent, send } = await workspace(t);
   const owner = await join('owner', 'owner');
   await grantAdmins(pool);
   await browser(owner, 'PUT', '/sales/catalog', { baseRevision: 0, catalog });
@@ -306,6 +306,27 @@ test('an API key drafts like an agent of its owner until it is deleted', async (
   const change = { userId: owner.id, permission: 'stock', granted: false };
   assert.equal(
     (await send('PUT', '/sales/people', headers, change)).body.code,
+    'needs_person'
+  );
+  // Scripts keep the stock; agents only read it.
+  const product = {
+    name: 'Reader',
+    supplier: '',
+    purchasePrice: 0,
+    minimum: 0,
+    hasSerials: false,
+    isActive: true,
+    items: [],
+  };
+  const stock = await send('POST', '/sales/products', headers, product);
+  const count = `/sales/products/${stock.body.products[0].id}/count`;
+  const counted = { counted: 7, note: 'Script' };
+  assert.equal(
+    (await send('POST', count, headers, counted)).body.products[0].onHand,
+    7
+  );
+  assert.equal(
+    (await agent(owner, 'POST', count, counted)).body.code,
     'needs_person'
   );
   assert.equal(await status({ 'x-macro-user-api-key': key.slice(0, -1) }), 401);

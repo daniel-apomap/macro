@@ -358,12 +358,13 @@ async function askTeam(
       actor: 'customer',
       detail: text ? { text } : {},
     });
-    await addTask(client, {
+    const message = {
       teamId: quote.teamId,
       quoteId: quote.id,
-      kind: 'message',
       payload: { about, ...(text ? { detail: text } : {}) },
-    });
+    };
+    await addTask(client, { ...message, kind: 'message' });
+    await addTask(client, { ...message, kind: 'ownerMessage' });
   });
 }
 

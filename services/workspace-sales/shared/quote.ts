@@ -100,6 +100,10 @@ export function hasSpecialDiscount(selection: Selection): boolean {
 
 export const createQuoteSchema = z.strictObject({
   companyId: z.uuid(),
+  /** The CRM pipeline entry it was started from, which it then moves. */
+  deal: z
+    .strictObject({ pipelineId: z.uuid(), entryId: z.uuid() })
+    .optional(),
   draft: quoteDraftSchema.partial({ validUntil: true }),
 });
 export const saveQuoteSchema = z.strictObject({

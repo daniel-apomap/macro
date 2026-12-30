@@ -292,6 +292,8 @@ function standIn() {
     /** Deals the company already has, as `record-entries` returns them. */
     deals: [] as unknown[],
     dealId: randomUUID(),
+    pipelines: [] as unknown[],
+    personalChannelId: randomUUID(),
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
       const headers = new Headers(init?.headers);
@@ -328,6 +330,16 @@ function standIn() {
       }
       if (url.pathname.endsWith('/record-entries'))
         return Response.json(state.deals);
+      if (url.pathname.endsWith('/pipelines/details'))
+        return Response.json(state.pipelines);
+      if (/\/pipelines\/[^/]+\/rows$/.test(url.pathname)) {
+        const { rowIds } = JSON.parse(String(init?.body));
+        return Response.json({
+          rows: rowIds.includes(state.dealId) ? [{ rowId: state.dealId }] : [],
+        });
+      }
+      if (url.pathname.endsWith('/channels'))
+        return Response.json({ id: state.personalChannelId });
       if (url.pathname.endsWith('/entries') && init?.method === 'POST')
         return Response.json({
           added: [{ entryId: state.dealId, fields: {} }],

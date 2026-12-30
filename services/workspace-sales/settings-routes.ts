@@ -111,7 +111,7 @@ export const settingsRoutes: Route[] = [
   {
     method: 'GET',
     path: '/sales/settings',
-    by: 'person or agent',
+    by: 'person, script or agent',
     run: async ({ app, member }) => {
       requirePermission(member, 'quotes', 'stock', 'forecast', 'manage');
       return settingsOf(app, member.teamId);

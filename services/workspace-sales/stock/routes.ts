@@ -58,13 +58,13 @@ export const stockRoutes: Route[] = [
   {
     method: 'GET',
     path: '/sales/stock',
-    by: 'person or agent',
+    by: 'person, script or agent',
     run: allowed(({ app, member }) => stockOf(app, member.teamId), 'stock'),
   },
   {
     method: 'GET',
     path: '/sales/companies/:id',
-    by: 'person or agent',
+    by: 'person, script or agent',
     run: allowed(
       async ({ app, member, id }): Promise<CompanySales> => {
         const { quotes, stock } = member.permissions;
@@ -85,7 +85,7 @@ export const stockRoutes: Route[] = [
   {
     method: 'POST',
     path: '/sales/products',
-    by: 'person',
+    by: 'person or script',
     run: allowed(async ({ app, member, body }) => {
       await saveProduct(
         app,
@@ -99,7 +99,7 @@ export const stockRoutes: Route[] = [
   {
     method: 'PUT',
     path: '/sales/products/:id',
-    by: 'person',
+    by: 'person or script',
     run: allowed(async ({ app, member, id, body }) => {
       await saveProduct(app, member, id, parseBody(productDraftSchema, body));
       return stockOf(app, member.teamId);
@@ -108,7 +108,7 @@ export const stockRoutes: Route[] = [
   {
     method: 'POST',
     path: '/sales/products/:id/count',
-    by: 'person',
+    by: 'person or script',
     run: allowed(async ({ app, member, id, body }) => {
       await countProduct(app, member, id, parseBody(countSchema, body));
       return stockOf(app, member.teamId);
@@ -127,7 +127,7 @@ export const stockRoutes: Route[] = [
   {
     method: 'POST',
     path: '/sales/orders/supply',
-    by: 'person',
+    by: 'person or script',
     run: allowed(async ({ app, member, body }) => {
       await orderSupply(app, member, parseBody(supplySchema, body));
       return stockOf(app, member.teamId);
@@ -136,7 +136,7 @@ export const stockRoutes: Route[] = [
   {
     method: 'GET',
     path: '/sales/orders/:id',
-    by: 'person or agent',
+    by: 'person, script or agent',
     run: allowed(
       ({ app, member, id }) => readOrder(app.pool, member.teamId, id),
       'stock'
@@ -158,7 +158,7 @@ export const stockRoutes: Route[] = [
   {
     method: 'POST',
     path: '/sales/orders/:id/receive',
-    by: 'person',
+    by: 'person or script',
     run: allowed(
       ({ app, member, id, body }) =>
         receiveSupply(app, member, id, parseBody(receiveSchema, body)),
@@ -177,7 +177,7 @@ export const stockRoutes: Route[] = [
   {
     method: 'POST',
     path: '/sales/devices',
-    by: 'person',
+    by: 'person or script',
     run: allowed(async ({ app, member, body }) => {
       await addDevice(app, member, parseBody(newDeviceSchema, body));
       return stockOf(app, member.teamId);
@@ -186,7 +186,7 @@ export const stockRoutes: Route[] = [
   {
     method: 'GET',
     path: '/sales/devices/:id',
-    by: 'person or agent',
+    by: 'person, script or agent',
     run: allowed(
       ({ app, member, id }) => readDevice(app.pool, member.teamId, id),
       'quotes',
@@ -196,7 +196,7 @@ export const stockRoutes: Route[] = [
   {
     method: 'POST',
     path: '/sales/devices/:id/status',
-    by: 'person',
+    by: 'person or script',
     run: allowed(async ({ app, member, id, body }) => {
       await changeDevice(app, member, id, parseBody(deviceChangeSchema, body));
       return readDevice(app.pool, member.teamId, id);

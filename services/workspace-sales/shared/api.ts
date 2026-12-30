@@ -157,6 +157,8 @@ export type CompanySales = z.infer<typeof companySalesSchema>;
 export const pipelineSchema = z.object({
   id: z.uuid(),
   name: z.string(),
+  /** What each entry is about; null where entries are free-form rows. */
+  recordType: z.enum(['company', 'contact']).nullish(),
   fields: z.array(
     z.object({
       name: z.string(),

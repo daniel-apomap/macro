@@ -45,7 +45,7 @@ export const quoteRoutes: Route[] = [
   {
     method: 'GET',
     path: '/sales/quotes',
-    by: 'person or agent',
+    by: 'person, script or agent',
     run: withQuotes(({ app, member }) =>
       listQuotes(app.pool, member.teamId, app.today())
     ),
@@ -53,7 +53,7 @@ export const quoteRoutes: Route[] = [
   {
     method: 'POST',
     path: '/sales/quotes',
-    by: 'person or agent',
+    by: 'person, script or agent',
     run: withQuotes((call) =>
       forCaller(
         call,
@@ -68,7 +68,7 @@ export const quoteRoutes: Route[] = [
   {
     method: 'GET',
     path: '/sales/quotes/:id',
-    by: 'person or agent',
+    by: 'person, script or agent',
     run: withQuotes((call) =>
       forCaller(
         call,
@@ -79,7 +79,7 @@ export const quoteRoutes: Route[] = [
   {
     method: 'PUT',
     path: '/sales/quotes/:id',
-    by: 'person or agent',
+    by: 'person, script or agent',
     run: withQuotes((call) =>
       forCaller(
         call,
