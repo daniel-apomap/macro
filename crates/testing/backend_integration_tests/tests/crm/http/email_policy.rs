@@ -390,10 +390,10 @@ async fn selected_history_stops_at_withdrawal_even_for_a_page_already_read(
     let (team, link, repo) = setup(&pool).await?;
     let first = "2026-01-01T00:00:00Z".parse::<chrono::DateTime<chrono::Utc>>()?;
     let last = first + chrono::Duration::days(2);
-    let address = "selected@sample.example.com";
+    let address = "selected@sample.example.net";
     let sent = insert_interaction(&pool, link, address, first, true).await?;
     let reply = insert_interaction(&pool, link, address, last, false).await?;
-    let other = insert_interaction(&pool, link, "other@sample.example.com", last, true).await?;
+    let other = insert_interaction(&pool, link, "other@sample.example.net", last, true).await?;
     assert!(!email_thread_allowed(&pool, team, sent).await?);
 
     let authoring = app(&pool, Arc::new(AtomicBool::new(true)));

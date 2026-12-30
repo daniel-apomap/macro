@@ -53,13 +53,19 @@ mod scheduling_recovery;
 #[tracing::instrument(err)]
 async fn main() -> anyhow::Result<()> {
     MacroEntrypoint::default().init();
+    let env = Environment::new_or_prod();
 
     let aws_config = macro_aws_config::get_macro_aws_config().await;
     let secretsmanager_client = secretsmanager_client::SecretsManager::new(
         aws_sdk_secretsmanager::Client::new(&aws_config),
     );
 
-    let config = Config::from_env().context("expected to be able to generate config")?;
+    // Fork: the CalDAV credential keys are a secret of their own.
+    let config = Config::from_env()
+        .context("expected to be able to generate config")?
+        .resolve_remote_secrets(env, &secretsmanager_client)
+        .await
+        .context("expected to be able to resolve config secrets")?;
 
     let (min_connections, max_connections): (u32, u32) = match config.environment {
         Environment::Production => (3, 20),

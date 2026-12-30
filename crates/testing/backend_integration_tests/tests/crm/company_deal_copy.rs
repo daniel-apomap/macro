@@ -122,10 +122,17 @@ async fn rerun(pool: &PgPool) {
 /// A team of OWNER and MEMBER with CRM on, on the schema before `version`.
 async fn fixture(pool: &PgPool, version: i64) -> Uuid {
     // sqlx::test owns this disposable database; templates may already be migrated.
-    sqlx::raw_sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
-        .execute(pool)
-        .await
-        .unwrap();
+    // The self-hosted tables live in schemas of their own.
+    sqlx::raw_sql(
+        r"DO $$ DECLARE name TEXT; BEGIN
+            FOR name IN SELECT nspname FROM pg_namespace
+                WHERE nspname = 'public' OR nspname LIKE 'workspace\_%'
+            LOOP EXECUTE format('DROP SCHEMA %I CASCADE', name); END LOOP;
+        END $$; CREATE SCHEMA public;",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
     migrate_below(pool, version).await;
     for id in [OWNER, MEMBER, OUTSIDER] {
         let uid = macro_uuid::generate_uuid_v7();

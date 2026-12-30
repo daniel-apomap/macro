@@ -1899,7 +1899,8 @@ async fn soup_updates_subscribes_as_the_authenticated_user() {
 
     // Kafka may already have addressed an update to the viewer before the
     // grant changed. The same subscription must hydrate it through the
-    // current read, rather than reuse the previous item's data.
+    // current read, rather than reuse the previous item's data: what the
+    // viewer can no longer read leaves their cache.
     soup_service.set_raw_response(Vec::new());
     sender
         .send(Patch::Updated(
@@ -1918,11 +1919,18 @@ async fn soup_updates_subscribes_as_the_authenticated_user() {
     assert!(response.errors.is_empty(), "{:?}", response.errors);
     assert_eq!(
         response.data.into_json().unwrap()["soupUpdates"],
-        serde_json::json!([{
-            "__typename": "GraphqlCacheDeletion",
-            "graphqlTypeName": "GraphqlSoupDocument",
-            "entityId": sentinel_id,
-        }])
+        serde_json::json!([
+            {
+                "__typename": "GraphqlCacheDeletion",
+                "graphqlTypeName": "GraphqlSoupDocument",
+                "entityId": document_id.to_string(),
+            },
+            {
+                "__typename": "GraphqlCacheDeletion",
+                "graphqlTypeName": "GraphqlSoupDocument",
+                "entityId": sentinel_id,
+            }
+        ])
     );
     assert_eq!(
         subscribed_user
