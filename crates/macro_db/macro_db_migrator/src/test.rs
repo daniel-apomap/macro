@@ -9,7 +9,13 @@ use std::borrow::Cow;
 /// CI clones every test database from a `template1` that already holds the macrodb
 /// schema (`just setup_test_template`). These tests build their own schema, so they
 /// start from an empty `public` schema.
-const EMPTY_PUBLIC_SCHEMA: &str = "DROP SCHEMA public CASCADE; CREATE SCHEMA public;";
+/// Drops every migrated table, the self-hosted ones in their own schemas
+/// included, so a test can migrate the same database again.
+const EMPTY_PUBLIC_SCHEMA: &str = r"DO $$ DECLARE name TEXT; BEGIN
+    FOR name IN SELECT nspname FROM pg_namespace
+        WHERE nspname = 'public' OR nspname LIKE 'workspace\_%'
+    LOOP EXECUTE format('DROP SCHEMA %I CASCADE', name); END LOOP;
+END $$; CREATE SCHEMA public;";
 
 const SCHEMA_DROP_VERSION: i64 = 20261002150422;
 const EMAIL_DELIVERY_VERSION: i64 = 20261015141405;

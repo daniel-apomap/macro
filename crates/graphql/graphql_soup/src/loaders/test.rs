@@ -649,7 +649,7 @@ fn database_row_hydration_opts_in_only_when_the_batch_names_rows() {
 }
 
 #[test]
-fn database_and_form_hydration_targets_exact_ids_and_rules_them_out_otherwise() {
+fn database_and_form_hydration_opts_in_only_when_the_batch_names_them() {
     use item_filters::ast::{database::DatabaseLiteral, form::FormLiteral};
     let database = Uuid::from_u128(0xdb000000_0000_0000_0000_000000000001);
     let form = Uuid::from_u128(0xf0000000_0000_0000_0000_000000000001);
@@ -668,16 +668,11 @@ fn database_and_form_hydration_targets_exact_ids_and_rules_them_out_otherwise() 
         Some(&Expr::val(FormLiteral::Id(form)))
     );
 
+    // Without a filter neither kind is read at all.
     let ast = entity_filter_ast(&[EntityType::Document.with_entity_string(database.to_string())])
         .unwrap();
-    assert_eq!(
-        ast.database_filter.as_deref(),
-        Some(&Expr::val(DatabaseLiteral::Id(Uuid::nil())))
-    );
-    assert_eq!(
-        ast.form_filter.as_deref(),
-        Some(&Expr::val(FormLiteral::Id(Uuid::nil())))
-    );
+    assert!(ast.database_filter.is_none());
+    assert!(ast.form_filter.is_none());
 }
 
 struct CurrentTeam(Mutex<Option<EntityAccessReceipt<MemberTeamRole>>>);

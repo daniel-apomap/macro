@@ -159,6 +159,7 @@ async fn deleting_no_links_does_not_need_queue_grants(pool: Pool<Postgres>) -> a
         "CREATE ROLE {role} NOLOGIN;
          GRANT USAGE ON SCHEMA public TO {role};
          GRANT SELECT (document_id), DELETE ON document_email TO {role};
+         GRANT SELECT (id) ON \"Document\" TO {role};
          SET LOCAL ROLE {role};"
     ))
     .execute(tx.as_mut())
