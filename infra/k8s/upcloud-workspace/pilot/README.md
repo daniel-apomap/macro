@@ -103,6 +103,20 @@ the Control Panel.
 - Pin digests (`newName` plus `digest`) in the overlay's `images:`, never a
   mutable tag. Keep previous digests in the registry for rollback.
 
+## Sales branding
+
+On the first [sales installation](../../self-host/sales/README.md), before
+anyone saves settings, run this from the pilot directory in a POSIX shell:
+
+```sh
+kubectl -n macro-pilot exec -i deploy/workspace-sales -- node --input-type=module -e "$(cat sales-brand.mjs)" < wordmark.png
+```
+
+This sets the same wordmark and accent for customer links and PDFs. It
+refuses to replace existing settings or a logo. Use Sales setup for later
+changes and for the company details. The customer page serves Inter locally
+with its license under `/offer/assets/OFL.txt`.
+
 ## Meeting relay
 
 Set `TF_VAR_host_ssh_public_key` to the operator's **public** Ed25519 key and

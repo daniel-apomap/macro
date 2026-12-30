@@ -11,7 +11,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
 RUN mkdir billing offer quotes shared shipping stock
 COPY --chmod=0644 *.ts ./
 COPY --chmod=0644 billing/*.ts ./billing/
-COPY --chmod=0644 offer/*.ts offer/*.css ./offer/
+COPY --chmod=0644 offer/*.ts offer/*.css offer/inter.woff2 offer/OFL.txt ./offer/
 COPY --chmod=0644 quotes/*.ts ./quotes/
 COPY --chmod=0644 shared/*.ts ./shared/
 COPY --chmod=0644 shipping/*.ts ./shipping/

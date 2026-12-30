@@ -53,6 +53,7 @@ function shell(settings: Settings, title: string, body: Html): string {
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="light">
 <title>${title}</title>
+<link rel="license" href="/offer/assets/OFL.txt" title="Inter">
 <link rel="stylesheet" href="/offer/assets/theme.css">
 <link rel="stylesheet" href="/offer/assets/offer.css">
 </head>
@@ -86,7 +87,7 @@ const brand = (view: OfferView) =>
     : html`<strong class="logo">${view.settings.company.name}</strong>`;
 
 const top = (view: OfferView, word: OfferWords) => html`<header class="top">
-${brand(view)}<span>${view.document.title} ${view.document.number}</span>
+${brand(view)}<span class="number">${view.document.title} ${view.document.number}</span>
 <a id="back" href="/app/sales" hidden>${word.back}</a>
 </header>`;
 
@@ -120,8 +121,8 @@ function openBody(view: OfferView, word: OfferWords): Html {
   const { document } = view;
   return html`${top(view, word)}
 <main class="columns" data-changed="${word.changed}" data-failed="${word.failed}" data-limited="${word.limited}" data-asked="${word.asked}" data-extended="${word.extended}">
-<div>
-<h1>${word.heading(view.company)}</h1>
+<div class="details">
+<h1>${word.heading.start} <span>${word.heading.accent}</span> ${word.heading.for} ${view.company}</h1>
 <p class="soft">${word.from(view.contactPerson, view.validUntil)}</p>
 ${
   view.isExpired &&
@@ -144,7 +145,7 @@ ${questionForm('question', word)}
 <p id="answer" class="answer" role="status"></p>
 </div>
 <form id="sign" class="card" novalidate>
-<div><span class="soft">${word.net}</span><p id="net" class="sum" data-cents="${view.netCents}">${view.net}</p>
+<div class="summary"><span class="soft">${word.net}</span><p id="net" class="sum" data-cents="${view.netCents}">${view.net}</p>
 <span class="soft"><span id="gross">${word.gross(view.gross)}</span></span><p id="savings" class="soft">${document.savings}</p></div>
 ${
   !view.isExpired &&

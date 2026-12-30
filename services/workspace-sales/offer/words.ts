@@ -1,7 +1,7 @@
 import type { Settings } from '../shared/settings.ts';
 
 const de = {
-  heading: (company: string) => `Ihr Angebot für ${company}`,
+  heading: { start: 'Ihr', accent: 'Angebot', for: 'für' },
   from: (person: string, until: string) => `Von ${person}, gültig bis ${until}`,
   options: 'Möchten Sie etwas dazunehmen?',
   optionPrice: 'im ersten Jahr, alles inklusive',
@@ -50,7 +50,7 @@ const de = {
 };
 
 const en: typeof de = {
-  heading: (company) => `Your quote for ${company}`,
+  heading: { start: 'Your', accent: 'quote', for: 'for' },
   from: (person, until) => `From ${person}, valid until ${until}`,
   options: 'Would you like to add something?',
   optionPrice: 'in the first year, everything included',

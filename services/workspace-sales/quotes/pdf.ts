@@ -24,9 +24,9 @@ const right = left + width;
 const footerTop = page.height - 50;
 const bottom = footerTop - 14;
 
-const ink = '#1b1b1f';
-const soft = '#6b6b73';
-const hairline = '#e4e4e8';
+const ink = '#0a0a0c';
+const soft = '#5c5e66';
+const hairline = '#eaeaec';
 
 type Look = {
   color: string;
@@ -131,8 +131,8 @@ export async function renderQuotePdf(
     width: headWidth,
     align: 'right',
   });
-  y = Math.max(logoEnd, headEnd) + 14;
-  rule(y, look.color, 1.6);
+  y = Math.max(logoEnd + 22, headEnd + 14);
+  rule(y, look.color, 1);
   y += 18;
 
   // Both parties
@@ -200,9 +200,12 @@ export async function renderQuotePdf(
   document.sections.forEach(section);
 
   if (document.totals.length > 0) {
-    need(74);
+    const height = 20 + document.totals.length * 20;
+    need(height);
+    pdf.roundedRect(left, y, width, height, 6).fill('#f8f7ff');
+    y += 10;
     const box = 250;
-    const x = right - box;
+    const x = right - box - 12;
     document.totals.forEach(({ label, amount }, index) => {
       const isMain = index === 0;
       const style = {
@@ -215,9 +218,10 @@ export async function renderQuotePdf(
         width: box / 2,
         align: 'right',
       });
-      y = write(label, x, top, { ...style, width: box / 2 + 20 }) + 3;
+      write(label, x, top, { ...style, width: box / 2 + 20 });
+      y += 20;
     });
-    y += 4;
+    y += 20;
     if (document.savings)
       y = write(document.savings, left, y + 4, { color: soft }) + 6;
     y += 10;
@@ -252,7 +256,7 @@ export async function renderQuotePdf(
       .lineWidth(1.4 / scale)
       .lineCap('round')
       .lineJoin('round')
-      .stroke('#1a1a40')
+      .stroke(ink)
       .restore();
   }
   pdf

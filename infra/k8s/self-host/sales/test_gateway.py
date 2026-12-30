@@ -113,6 +113,8 @@ class SalesRoutes(calendar_gateway.Gateway):
             ("GET", f"{LINK}/document"),
             ("GET", f"{LINK}/logo"),
             ("GET", "/offer/assets/offer.js"),
+            ("GET", "/offer/assets/inter.woff2"),
+            ("GET", "/offer/assets/OFL.txt"),
             ("POST", f"{LINK}/price"),
             ("POST", f"{LINK}/seen"),
             ("POST", f"{LINK}/accept"),

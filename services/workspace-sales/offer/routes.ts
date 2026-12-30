@@ -52,6 +52,7 @@ const pagePolicy = [
   "script-src 'self'",
   "style-src 'self'",
   "img-src 'self'",
+  "font-src 'self'",
   "connect-src 'self'",
   "form-action 'none'",
   "base-uri 'none'",
@@ -61,6 +62,16 @@ const pagePolicy = [
 const assetFile = (name: string) =>
   readFileSync(new URL(name, import.meta.url), 'utf8');
 const assets = {
+  'inter.woff2': {
+    type: 'font/woff2',
+    body: new Uint8Array(
+      readFileSync(new URL('./inter.woff2', import.meta.url))
+    ),
+  },
+  'OFL.txt': {
+    type: 'text/plain; charset=utf-8',
+    body: assetFile('./OFL.txt'),
+  },
   'offer.css': {
     type: 'text/css; charset=utf-8',
     body: assetFile('./offer.css'),
@@ -411,8 +422,10 @@ async function answer(
   if (token === 'assets') {
     if (part === 'theme.css') {
       const { color } = (await readSettings(app.pool, teamId)).settings.company;
+      const foreground = textOn(color);
+      const highlight = foreground === '#fff' ? color : '#0a0a0c';
       return new Response(
-        `:root{--accent:${color};--on-accent:${textOn(color)}}`,
+        `:root{--accent:${color};--on-accent:${foreground};--highlight:${highlight}}`,
         {
           headers: headers('text/css; charset=utf-8'),
         }
