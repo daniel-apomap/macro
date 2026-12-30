@@ -66,7 +66,8 @@ have, and the credentials must be entered again.
 
 A script can call `/sales/…` with a personal API key in
 `x-macro-user-api-key`, without a session or an `Origin`. The gateway forwards
-only the key; the service looks up its hash and allows what an agent may do:
+only the key; the service looks up its hash and allows what an agent may do,
+and keeping the stock:
 
     curl https://<origin>/sales/quotes -H "x-macro-user-api-key: mak_…"
 

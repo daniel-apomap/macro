@@ -15,7 +15,8 @@ only when pipelines are enabled). The new-pipeline dialog's type menu
 one-line description rows, with a check on the selected type. The
 **Records** section lists **Companies**, **People**, **Sales Tasks**, **Sales Email**,
 **Sales Notes**, and **Sales Calls**, in that order; Pipelines and
-Lists follow. Record-detail tabs keep their unprefixed names.
+Lists follow. A self-hosted workspace with the sales service has **Sales**
+between them ([quotes, forecast, catalogue](self-hosted.md#sales)). Record-detail tabs keep their unprefixed names.
 There are no built-in company views or Board/List layout. Companies and People
 are plain soup lists with the shared pagination. Existing personal/team saved
 views stay in the toolbar's Views menu.
@@ -42,7 +43,7 @@ targets the selected record until you close its details.
 
 The selected Customers list is stored on the pane as `sN.crm.tab`. People uses
 `people`, activity tabs use `tasks`, `email`, `notes`, or `calls`, a list uses
-`list:<uuid>`, and hidden companies use `hidden`. Companies is the default and
+`list:<uuid>`, hidden companies use `hidden`, and sales pages use `sales:<area or quote id>`. Companies is the default and
 omits the key. A pipeline has its own path, `/app/companies/pipeline/<uuid>`;
 older `sN.crm.tab=pipeline:<uuid>` URLs and shared `crmView` links that show a
 pipeline redirect there. Choosing Companies, People, an activity tab, a pipeline,

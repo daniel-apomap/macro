@@ -126,9 +126,10 @@ A key acts as its owner, with their access, until they delete it.
   `hosts.search` at `<origin>/dss`. Room-service routes (`/dss/workspace/…`,
   document messages, project rename) and other services take sessions only.
 - **Sales and stock:** the same key works on `<origin>/sales/…` (SDK:
-  `hosts.sales`). It reads, calculates prices and drafts quotes with its
-  owner's Sales permissions, as an agent does. Sending, shipping, stock
-  changes and settings answer `403 needs_person`: people do those in the app.
+  `hosts.sales`). It reads, calculates prices, drafts quotes and keeps the
+  stock (products, counts, restocking, devices) with its owner's Sales
+  permissions. Sending quotes, shipping and settings answer
+  `403 needs_person`: people do those in the app.
 - **MCP:** clients such as Claude Code connect to `<origin>/mcp` with the
   same header; **Settings → Agent** shows the command and an IDE config. The
   harness runs with `PUBLIC_MCP=api-key` and serves the agent tools as the
@@ -279,8 +280,10 @@ access, as does the quote owner for automatic signed copies and tracking
 
 ### Sales
 
-**Sales** in the sidebar (`/app/sales`) has three areas, each with its own
-permission:
+**Sales** is a section of the Customers sidebar, on phones three of its tabs.
+Each area has its own permission. The addresses below redirect to Customers
+(`sN.crm.tab=sales:quotes`, `sales:forecast`, `sales:catalog` or
+`sales:<quote id>`), so links from messages keep working:
 
 - **Quotes**: follow-ups first, then drafts,
   open, accepted and closed ones. **New quote** asks for a CRM company and
@@ -292,7 +295,8 @@ permission:
   fixed prices while Mail confirms the send. Only then does the link work
   and the deal move. A sent quote shows visits, questions and the
   signature, and can be recalled, extended or declined there.
-- **Forecast** (`/app/sales?s0.sales.tab=forecast`): twelve months from running contracts, signed quotes and open
+- **Forecast** (`/app/sales?s0.sales.tab=forecast`), also for people without
+  CRM access: twelve months from running contracts, signed quotes and open
   ones weighted by age. Each open quote can be set to certain or lost for this
   view only. **Show sample data** swaps in invented numbers; nothing is stored.
 - **Sales catalogue** holds what a quote can offer, in three tabs: **Plans**,
@@ -311,7 +315,15 @@ permission:
     dialog keeps what was typed.
 
 A company's page in Customers has the same quotes, orders and devices in its
-overview, with **New quote**.
+overview, with **New quote**. The panel of a pipeline entry has **New quote**
+too: that quote then moves this entry. In a pipeline whose entries are not
+linked to companies it asks for the company first.
+
+What a customer asks, and a request for more time, always reaches the quote's
+owner in a private channel, **My quotes**, which the first message creates.
+The team's channel gets it as well, once one is chosen in Sales setup. A
+signature and the reminder before a quote ends go to the team's channel, or to
+the owner where there is none.
 
 ### Customer page
 

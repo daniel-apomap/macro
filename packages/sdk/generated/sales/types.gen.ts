@@ -522,6 +522,10 @@ export type SalesPriceRequest = {
 
 export type SalesQuoteCreate = {
     companyId: string;
+    deal?: {
+        pipelineId: string;
+        entryId: string;
+    };
     draft: {
         recipient: {
             company: string;
