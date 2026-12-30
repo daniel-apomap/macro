@@ -873,7 +873,7 @@ export const externalRoute = defineRoute({
   externalSearch: ['whatsappPairing'],
 });
 
-/** A quote, beside the list it came from. */
+/** A quote's own address, in messages and links; it opens in Customers. */
 export const salesQuoteRoute = defineRoute({
   info: OPEN_TO_AGENTS,
   id: 'sales-quote',
@@ -881,7 +881,7 @@ export const salesQuoteRoute = defineRoute({
   params: z.object({ quoteId: z.uuid() }),
 });
 
-/** Quotes, the forecast and prices of a self-hosted workspace. */
+/** Sales had a workspace of its own; its addresses open in Customers. */
 export const salesSplitRoute = defineRoute({
   info: OPEN_TO_AGENTS,
   id: 'view-sales',

@@ -418,6 +418,26 @@ test('a parcel takes the scanned device and what is in stock', async ({
   ]);
 });
 
+test('a quote started from a free-form deal asks for the company and names the deal', async ({
+  page,
+  baseURL,
+}) => {
+  const { state, answer } = quoteService();
+  await serve(page, baseURL ?? '', { answer });
+  await page.goto(`${FIXTURE}?page=deal&pipeline=${id(500)}&entry=${id(501)}`);
+  await page.getByRole('button', { name: 'New quote' }).click(visible);
+  await page.getByRole('dialog').getByText('Example Shop').click();
+
+  await expect(page.getByText('A-0001').first()).toBeVisible();
+  expect(state.calls[0]).toMatchObject({
+    route: 'POST /sales/quotes',
+    body: {
+      companyId: id(1),
+      deal: { pipelineId: id(500), entryId: id(501) },
+    },
+  });
+});
+
 test('a counted product shows the new stock and closes its dialog', async ({
   page,
   baseURL,

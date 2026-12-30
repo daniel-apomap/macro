@@ -21,6 +21,7 @@ it('removes records, activity, and lists on denial while keeping a shared pipeli
       active="active"
       pipelines={[{ id: 'shared', name: 'Shared pipeline' }]}
       lists={[{ id: 'saved', name: 'Saved list' }]}
+      sales={[]}
       onNavigate={() => {}}
     />
   ));

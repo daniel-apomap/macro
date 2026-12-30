@@ -41,6 +41,7 @@ import { DatabaseProvider, useDatabase } from '../database/context/database';
 import type { CardMove } from '../database/core/board-moves';
 import type { DatabaseEntityType } from '../database/core/column-inference';
 import type { DatabaseCellValue } from '../database/core/database-view';
+import type { DatabaseRow } from '../database/core/table';
 import { newViewNeedsColumn } from '../database/core/view-creation';
 import type { ViewChange } from '../database/core/view-state';
 import { boardLayout, timelineLayout } from '../database/core/views';
@@ -51,6 +52,7 @@ import {
 import type { BoardPositions } from '../database/views/database-board-view';
 import { DatabaseRecords } from '../database/views/database-records';
 import type { DatabaseRecordsActions } from '../database/views/database-records-view';
+import { DealQuote } from '../workspace-sales/crm-sales';
 import { CrmListSkeleton } from './components/list-state';
 import { StageRequirementsDialog } from './components/stage-requirements-dialog';
 import { isTrackedPipeline, type Pipeline } from './core/pipeline';
@@ -193,6 +195,13 @@ function PipelineRecords(props: {
     canEdit() && isTrackedPipeline(props.pipeline) && crmAccessAllowed();
   const recordEntityType = () =>
     props.pipeline.recordType === 'company' ? 'COMPANY' : 'CONTACT';
+  /** Known where each entry is linked to a company. */
+  const companyOf = (row: DatabaseRow) => {
+    const value = row.cells[props.pipeline.primaryColumnId];
+    return props.pipeline.recordType === 'company' && typeof value === 'string'
+      ? value
+      : undefined;
+  };
   const openTitleMention = (
     id: string,
     entityType: DatabaseEntityType,
@@ -248,6 +257,13 @@ function PipelineRecords(props: {
                   entityType={recordEntityType()}
                 />
               </Show>
+            )}
+            renderRecordActions={(row) => (
+              <DealQuote
+                pipelineId={props.pipeline.id}
+                entryId={row.rowId}
+                companyId={companyOf(row)}
+              />
             )}
             onOpenProjectMention={openProjectMention}
             onProjectReferencesChanged={refreshReferencedProjects}

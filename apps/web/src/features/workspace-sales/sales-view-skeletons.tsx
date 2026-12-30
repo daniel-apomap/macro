@@ -20,11 +20,6 @@ function WorkspaceSkeleton(props: { id: string; title: string }) {
   );
 }
 
-/** Quotes, the forecast and prices while their code loads. */
-export function SalesViewSkeleton() {
-  return <WorkspaceSkeleton id="sales" title={t('sales.title')} />;
-}
-
 /** Stock while its code loads. */
 export function StockViewSkeleton() {
   return <WorkspaceSkeleton id="stock" title={t('stock.title')} />;

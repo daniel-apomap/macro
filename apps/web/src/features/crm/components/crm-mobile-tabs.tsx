@@ -13,6 +13,7 @@ export function CrmMobileTabs(props: {
   canAccess: boolean;
   pipelines: readonly { id: string; name: string }[];
   lists: readonly { id: string; name: string }[];
+  sales: readonly PillTabItem[];
   leading?: JSX.Element;
   onNavigate(id: string): void;
 }) {
@@ -28,6 +29,7 @@ export function CrmMobileTabs(props: {
       value: pipelineTab(pipeline.id),
       label: pipeline.name,
     })),
+    ...props.sales,
     ...(props.canAccess ? props.lists : []).map((list) => ({
       value: `list:${list.id}`,
       label: list.name,

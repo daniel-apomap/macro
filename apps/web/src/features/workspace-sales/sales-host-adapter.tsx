@@ -1,7 +1,6 @@
 import { useNavigate } from '@app/lib/split-router';
 import {
-  salesQuoteRoute,
-  salesSplitRoute,
+  companiesRoute,
   stockOrderRoute,
   stockSplitRoute,
 } from '@app/routes/routes';
@@ -10,6 +9,7 @@ import { useSettingsState } from '@core/constant/SettingsState';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { createMemo, type ParentProps } from 'solid-js';
 import { openCreateCompanyModal } from '../crm/creation-adapter';
+import { crmSearch, crmSearchCodec } from '../crm/crm-route';
 import {
   useCrmCompanyPickerSearch,
   useQuickAccessCrmCompaniesQuery,
@@ -19,6 +19,7 @@ import {
   type SalesHost,
   SalesHostProvider,
 } from './context/sales-host';
+import { crmTabOfSales, type SalesPlace } from './core/areas';
 import { readCompany } from './queries/company';
 import { stockTabSearch, stockTabSearchCodec } from './sales-search';
 
@@ -74,10 +75,24 @@ function createAppSalesHost(): SalesHost {
   const settings = useSettingsState();
   const go = (result: ReturnType<typeof navigate>) =>
     fireAndForget(result, 'sales-navigation');
+  // Here, also when another split already shows Customers.
+  const openSales = (place: SalesPlace) =>
+    go(
+      navigate(
+        { route: companiesRoute, params: {} },
+        {
+          allowDuplicate: true,
+          search: {
+            [crmSearch.namespace]: crmSearchCodec.serialize({
+              tab: crmTabOfSales(place),
+            }),
+          },
+        }
+      )
+    );
   return {
-    openQuotes: () => go(navigate({ route: salesSplitRoute, params: {} })),
-    openQuote: (quoteId) =>
-      go(navigate({ route: salesQuoteRoute, params: { quoteId } })),
+    openQuotes: () => openSales({ tab: 'quotes' }),
+    openQuote: (quoteId) => openSales({ tab: 'quotes', quoteId }),
     openCompany: (id) => layout.openWithSplit({ type: 'company', id }),
     openStock: (tab = 'orders') =>
       go(

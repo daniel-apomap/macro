@@ -33,6 +33,8 @@ export function CrmSidebar(props: {
   /** Keep destinations visible until access is proven denied. */
   canAccess: boolean;
   pipelines?: JSX.Element;
+  /** Quotes, forecast and prices, for people who may use them. */
+  sales?: JSX.Element;
   /** Pinned to the bottom of the scrolling content, above the tools. */
   promotion?: JSX.Element;
   lists: { id: string; name: string; count: number }[];
@@ -119,6 +121,7 @@ export function CrmSidebar(props: {
           </CollapsibleSection.Root>
         </Show>
         {props.pipelines}
+        {props.sales}
         <Show when={props.canAccess && props.listsEnabled}>
           <CollapsibleSection.Root
             sectionId="lists"

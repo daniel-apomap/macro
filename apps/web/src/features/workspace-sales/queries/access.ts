@@ -57,7 +57,7 @@ export function useSalesPermissions(): Accessor<SalesPermissions | undefined> {
   };
 }
 
-/** Which of the two workspaces the navigation offers. */
+/** Whether Customers has sales pages, and whether the navigation offers Stock. */
 export function useSalesNavGates() {
   const permissions = useSalesPermissions();
   return () => {

@@ -14,6 +14,7 @@ import { crmRecordSectionSearch } from '@app/features/crm/crm-record-block';
 import {
   crmPeopleSearch,
   crmRecordSearch,
+  crmSearch,
   isCrmRetiredDatabasesRoute,
   legacyCrmPipelineId,
   retiredCrmDatabasesPath,
@@ -30,6 +31,11 @@ import { driveSearch } from '@app/features/drive-view/primitives/drive-search';
 import { composeDraftSearch } from '@app/features/email-compose/compose-route-draft';
 import { URL_PARAMS as EMAIL_URL_PARAMS } from '@app/features/email-thread/core/location';
 import { EMAIL_DETAIL_SEARCH_NAMESPACE } from '@app/features/email-view/email-route';
+import { crmTabOfSales } from '@app/features/workspace-sales/core/areas';
+import {
+  salesTabSearch,
+  salesTabSearchCodec,
+} from '@app/features/workspace-sales/sales-search';
 import {
   formatPanePath,
   replacePaneSearchParams,
@@ -98,6 +104,28 @@ function redirectRetiredCrmDatabases({
 
   const destination = retiredCrmDatabasesPath(routeParams(route));
   return destination ? redirect(destination) : undefined;
+}
+
+/** Sales pages are part of Customers; their own addresses still open them. */
+function redirectSalesToCustomers({
+  to,
+  redirect,
+}: SplitRouterMiddlewareContext): SplitRouterMiddlewareResult | undefined {
+  const { route, search } = to.location;
+  if (paneRootMatch(route)?.id !== 'view-sales') return;
+
+  const { quoteId } = routeParams(route);
+  const { tab } = salesTabSearchCodec.parse(
+    search?.[salesTabSearch.namespace]
+  ).value;
+  const crmTab = crmTabOfSales(
+    typeof quoteId === 'string' ? { tab: 'quotes', quoteId } : { tab }
+  );
+  const query = new URLSearchParams();
+  replacePaneSearchParams(query, [
+    { [crmSearch.namespace]: { tab: [crmTab] } },
+  ]);
+  return redirect(`/companies?${query}`);
 }
 
 function addressedCrmRecord(
@@ -440,6 +468,7 @@ export function createAppSplitRouterMiddleware(
     // redirects still run when that tab is activated.
     openInNewTabMiddleware,
     redirectRetiredCrmDatabases,
+    redirectSalesToCustomers,
     (context) => redirectLegacyRoutes(context, state),
     (context) => openCrmRecordByAddress(context, state.findCrmRecordByAddress),
     redirectLegacyCrmPipeline,

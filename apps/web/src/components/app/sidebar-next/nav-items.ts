@@ -34,10 +34,8 @@ import PlugIcon from '@icon/system/regular/plug.svg';
 import PulseIcon from '@icon/system/regular/pulse.svg';
 import AgentIcon from '@icon/system/regular/sparkle.svg';
 import PackageIcon from '@phosphor/package.svg';
-import ReceiptIcon from '@phosphor/receipt.svg';
 import PackageFillIcon from '@phosphor-fill/package-fill.svg';
 import PulseFillIcon from '@phosphor-fill/pulse-fill.svg';
-import ReceiptFillIcon from '@phosphor-fill/receipt-fill.svg';
 import type { NavIcon } from './nav-glyph';
 import type { SidebarPrefs } from './use-sidebar-prefs';
 
@@ -189,15 +187,6 @@ export const SIDEBAR_NEXT_NAV_ITEMS = [
     hotkeyToken: TOKENS.sidebar.goTo.companies,
   },
   {
-    id: 'sales',
-    get label() {
-      return t('sales.title');
-    },
-    href: '/sales',
-    icon: ReceiptIcon,
-    iconActive: ReceiptFillIcon,
-  },
-  {
     id: 'stock',
     get label() {
       return t('stock.title');
@@ -268,7 +257,6 @@ export type NavItemGates = {
   showActivity: boolean;
   showExternal: boolean;
   showPasswords: boolean;
-  showSales: boolean;
   showStock: boolean;
   /** User preferences for which items are shown and in what order. */
   prefs: SidebarPrefs;
@@ -286,7 +274,6 @@ export const isNavItemAvailable = (
   if (item.id === 'activity') return gates.showActivity;
   if (item.id === 'passwords') return gates.showPasswords;
   if (item.id === 'external') return gates.showExternal;
-  if (item.id === 'sales') return gates.showSales;
   if (item.id === 'stock') return gates.showStock;
   return true;
 };

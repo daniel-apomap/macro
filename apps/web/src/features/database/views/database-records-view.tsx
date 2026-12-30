@@ -136,6 +136,8 @@ export type DatabaseRecordsViewProps = {
   renderMentionValue?: GridCellProps['renderMentionValue'];
   /** Opens a record someone clicks somewhere else, in place of the record panel, as a view in a document opens its database; returns whether it did, else the panel opens. */
   onOpenRecord?: (rowId: string) => boolean;
+  /** The host's own actions for a saved record, in its panel. */
+  renderRecordActions?: (row: DatabaseRow) => JSX.Element;
   /** Opens document/file references in any column, including record panel fields. */
   onOpenDocumentMention?: (id: string) => void;
   /** Opens a Projects cell's project. */
@@ -778,6 +780,11 @@ export function DatabaseRecordsView(props: DatabaseRecordsViewProps) {
               onNavigate={records.navigate}
               returnFocus={records.returnFocus()}
               onRequestDelete={() => records.requestDelete(row().rowId)}
+              actions={
+                <Show when={draftRows.savedRowId(row().rowId) === row().rowId}>
+                  {props.renderRecordActions?.(row())}
+                </Show>
+              }
             />
           )}
         </Show>

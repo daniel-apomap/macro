@@ -30,9 +30,7 @@ import GitPullRequestIcon from '@icon/system/regular/git-pull-request.svg';
 import LockIcon from '@icon/system/regular/lock.svg';
 import PlugIcon from '@icon/system/regular/plug.svg';
 import PackageIcon from '@phosphor/package.svg';
-import ReceiptIcon from '@phosphor/receipt.svg';
 import PackageFillIcon from '@phosphor-fill/package-fill.svg';
-import ReceiptFillIcon from '@phosphor-fill/receipt-fill.svg';
 import { useCurrentTeamQuery } from '@queries/team/teams';
 import { createMemo } from 'solid-js';
 import type { MobileDockIcon } from './MobileDockButton';
@@ -132,14 +130,6 @@ export const MOBILE_DOCK_VIEWS: readonly MobileDockView[] = [
     iconActive: BuildingsFillIcon,
   },
   {
-    id: 'sales',
-    get label() {
-      return t('sales.title');
-    },
-    icon: ReceiptIcon,
-    iconActive: ReceiptFillIcon,
-  },
-  {
     id: 'stock',
     get label() {
       return t('stock.title');
@@ -185,10 +175,11 @@ export function useMobileDockViews() {
     MOBILE_DOCK_VIEWS.filter(
       (view) => view.id !== 'reviews' || reviews().enabled
     )
-      .filter((view) => view.id !== 'companies' || customers())
+      .filter(
+        (view) => view.id !== 'companies' || customers() || sales().showSales
+      )
       .filter((view) => view.id !== 'passwords' || passwordsAvailable())
       .filter((view) => view.id !== 'external' || external().enabled)
-      .filter((view) => view.id !== 'sales' || sales().showSales)
       .filter((view) => view.id !== 'stock' || sales().showStock)
   );
 }

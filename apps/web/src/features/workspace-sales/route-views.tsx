@@ -4,7 +4,7 @@ import {
   useNavigate,
   useParams,
 } from '@app/lib/split-router';
-import { salesSplitRoute, stockSplitRoute } from '@app/routes/routes';
+import { stockSplitRoute } from '@app/routes/routes';
 import { useSplitDisplayName } from '@components/app/split-layout/layoutUtils';
 import {
   usePageViewTracking,
@@ -14,14 +14,8 @@ import { SplitPanel } from '@components/app/split-panel';
 import { fireAndForget } from '@core/util/fireAndForget';
 import type { ParentProps } from 'solid-js';
 import { AppSalesHost } from './sales-host-adapter';
-import {
-  salesTabSearch,
-  salesTabSearchCodec,
-  stockTabSearch,
-  stockTabSearchCodec,
-} from './sales-search';
-import { SalesViewSkeleton, StockViewSkeleton } from './sales-view-skeletons';
-import { SalesWorkspace } from './views/sales-workspace';
+import { stockTabSearch, stockTabSearchCodec } from './sales-search';
+import { StockViewSkeleton } from './sales-view-skeletons';
 import { StockWorkspace } from './views/stock-workspace';
 
 function WorkspacePanel(props: ParentProps) {
@@ -33,38 +27,6 @@ function WorkspacePanel(props: ParentProps) {
     </SplitPanel.Root>
   );
 }
-
-/** `/sales`, with a quote below it when one is open. */
-export const SalesRouteView = withAuth(() => {
-  usePageViewTracking('sales');
-  useSplitDisplayName(() => t('sales.title'));
-  const navigate = useNavigate();
-  const params = useParams<{ quoteId?: string }>();
-  const [search] = createSearchParams(salesTabSearch);
-  return (
-    <WorkspacePanel>
-      <SalesWorkspace
-        tab={params.quoteId ? 'quotes' : search.tab}
-        quoteId={params.quoteId}
-        onTab={(tab) =>
-          fireAndForget(
-            navigate(
-              { route: salesSplitRoute, params: {} },
-              {
-                search: {
-                  [salesTabSearch.namespace]: salesTabSearchCodec.serialize({
-                    tab,
-                  }),
-                },
-              }
-            ),
-            'sales-navigation'
-          )
-        }
-      />
-    </WorkspacePanel>
-  );
-}, SalesViewSkeleton);
 
 /** `/stock`, with an order below it when one is open. */
 export const StockRouteView = withAuth(() => {

@@ -32,7 +32,8 @@ export function useNavItemGates(): Accessor<NavItemGates> {
 
   return createMemo(() => ({
     showForYou: suggestions(),
-    showCustomers: customers(),
+    // Sales pages live in Customers, also for someone without CRM access.
+    showCustomers: customers() || sales().showSales,
     showCalls: ENABLE_CALLS,
     showReviews: reviews().enabled,
     showActivity: activity(),
@@ -40,7 +41,7 @@ export function useNavItemGates(): Accessor<NavItemGates> {
     showPasswords:
       passwords().enabled && team.isSuccess && Boolean(team.data?.team),
     showExternal: external().enabled,
-    ...sales(),
+    showStock: sales().showStock,
     prefs: prefs(),
   }));
 }

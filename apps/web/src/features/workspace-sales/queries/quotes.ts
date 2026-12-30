@@ -73,6 +73,8 @@ const send = (path: string, method: 'POST' | 'PUT', body: object) =>
 
 export type NewQuote = {
   companyId: string;
+  /** The pipeline entry it was started from, which it then moves. */
+  deal?: { pipelineId: string; entryId: string };
   /** Without a last day the service adds the usual number of days. */
   draft: Omit<QuoteDraft, 'validUntil'>;
 };

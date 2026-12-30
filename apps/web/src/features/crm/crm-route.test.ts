@@ -26,11 +26,14 @@ import {
   crmRetiredRecordDatabasesRoute,
   legacyContentRoute,
   notFoundRoute,
+  salesQuoteRoute,
+  salesSplitRoute,
   taskDetailRoute,
 } from '@app/routes/routes';
 import { createAppSplitRouterMiddleware } from '@components/app/split-layout/split-router/app-middleware';
 import { createMacroMentionLinkResolver } from '@components/app/split-layout/split-router/mention-links';
 import { describe, expect, it, vi } from 'vitest';
+import { salesPlaceOfCrmTab } from '../workspace-sales/core/areas';
 import { pipelineTab } from './core/navigation';
 import type { CrmViewConfig } from './core/saved-view';
 import { crmRecordItemParams, crmSearchCodec } from './crm-route';
@@ -545,6 +548,33 @@ describe('legacy CRM URLs', () => {
         type: 'redirect',
         to: pipelinePath,
       });
+    }
+  );
+
+  const quoteId = '01a1212c-74e5-79bd-8767-0d4943d55b19';
+  it.each<[SerializedSearchParams | undefined, string?, unknown?]>([
+    [undefined, undefined, { tab: 'quotes' }],
+    [{ tab: ['forecast'] }, undefined, { tab: 'forecast' }],
+    [undefined, quoteId, { tab: 'quotes', quoteId }],
+  ])(
+    'opens the former Sales address %o %s in Customers',
+    (sales, id, place) => {
+      const redirected = run({
+        id: 'entry',
+        location: {
+          route: paneRoute(
+            { id: salesSplitRoute.id, params: {} },
+            ...(id ? [{ id: salesQuoteRoute.id, params: { quoteId: id } }] : [])
+          ),
+          search: sales && { sales },
+        },
+      });
+      if (redirected?.type !== 'redirect') throw new Error('Not redirected');
+      const url = new URL(redirected.to, window.location.origin);
+      expect(url.pathname).toBe('/companies');
+      expect(
+        salesPlaceOfCrmTab(url.searchParams.get('s0.crm.tab') ?? undefined)
+      ).toEqual(place);
     }
   );
 

@@ -13,6 +13,7 @@ import { queryClient } from '@queries/client';
 import { QueryClientProvider } from '@tanstack/solid-query';
 import { createSignal, Match, Switch } from 'solid-js';
 import { render } from 'solid-js/web';
+import { ViewShell, ViewSidebar } from '../../../src/components/view-shell';
 import { macroDarkTheme } from '../../../src/features/theme/themes/macro-dark';
 import { macroLightTheme } from '../../../src/features/theme/themes/macro-light';
 import { applyTheme } from '../../../src/features/theme/utils/themeUtils';
@@ -24,11 +25,13 @@ import type {
   SalesTab,
   StockTab,
 } from '../../../src/features/workspace-sales/core/areas';
+import { SalesSidebar } from '../../../src/features/workspace-sales/crm-sales';
 import { CompanySalesView } from '../../../src/features/workspace-sales/views/company-sales';
+import { DealQuoteButton } from '../../../src/features/workspace-sales/views/deal-quote';
 import { SalesAccess } from '../../../src/features/workspace-sales/views/sales-access';
 import { SalesCatalog } from '../../../src/features/workspace-sales/views/sales-catalog';
 import { SalesSetup } from '../../../src/features/workspace-sales/views/sales-setup';
-import { SalesWorkspace } from '../../../src/features/workspace-sales/views/sales-workspace';
+import { SalesPages } from '../../../src/features/workspace-sales/views/sales-workspace';
 import { StockWorkspace } from '../../../src/features/workspace-sales/views/stock-workspace';
 import { useInterfaceLanguageSync } from '../../../src/lib/i18n/use-interface-language-sync';
 
@@ -109,13 +112,34 @@ function Fixture() {
               <SalesSetup />
             </Match>
             <Match when={page() === 'sales'}>
-              <SalesWorkspace
-                tab={tab()}
-                quoteId={id()}
-                onTab={(next) => {
-                  setId(undefined);
-                  setTab(next);
-                }}
+              {/* Customers, which these pages are part of, as far as they need it. */}
+              <ViewShell.Root
+                asidePreferenceKey="crm"
+                main={{ preferredWidth: 720 }}
+              >
+                <ViewShell.Aside>
+                  <ViewSidebar.Root reorderId="crm" aria-label="Customers">
+                    <ViewSidebar.Content>
+                      <SalesSidebar
+                        active={tab()}
+                        onSelect={(next) => {
+                          setId(undefined);
+                          setTab(next);
+                        }}
+                      />
+                    </ViewSidebar.Content>
+                  </ViewSidebar.Root>
+                </ViewShell.Aside>
+                <ViewShell.Main class="flex min-h-0 flex-col">
+                  <SalesPages place={{ tab: tab(), quoteId: id() }} />
+                </ViewShell.Main>
+              </ViewShell.Root>
+            </Match>
+            <Match when={page() === 'deal'}>
+              <DealQuoteButton
+                pipelineId={params.get('pipeline') ?? ''}
+                entryId={params.get('entry') ?? ''}
+                companyId={params.get('company') ?? undefined}
               />
             </Match>
             <Match when={page() === 'stock'}>

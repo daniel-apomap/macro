@@ -65,10 +65,6 @@ const CalendarSettingsRouteView = lazyNamed(
   () => import('@app/features/calendar-view/calendar-settings-route'),
   'CalendarSettingsRouteView'
 );
-const SalesRouteView = lazyNamed(
-  () => import('@app/features/workspace-sales/route-views'),
-  'SalesRouteView'
-);
 const StockRouteView = lazyNamed(
   () => import('@app/features/workspace-sales/route-views'),
   'StockRouteView'
@@ -525,11 +521,6 @@ registerComponent(
 registerComponent(
   'booking-links',
   () => <BookingLinksRouteView />,
-  () => composableLayout()
-);
-registerComponent(
-  'sales',
-  () => <SalesRouteView />,
   () => composableLayout()
 );
 registerComponent(

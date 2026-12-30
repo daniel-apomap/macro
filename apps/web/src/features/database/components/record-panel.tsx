@@ -8,7 +8,13 @@ import XIcon from '@icon/system/regular/x.svg';
 import { Key } from '@solid-primitives/keyed';
 import { Button, buttonClasses } from '@ui/components/Button';
 import { Dialog } from '@ui/components/Dialog';
-import { type Accessor, createSignal, type JSX, Show } from 'solid-js';
+import {
+  type Accessor,
+  children,
+  createSignal,
+  type JSX,
+  Show,
+} from 'solid-js';
 import type { DatabaseViewColumn } from '../core/database-view';
 import type {
   GridCellControl,
@@ -42,11 +48,15 @@ type RecordPanelProps = {
   onNavigate: (delta: number) => void;
   onRequestDelete: () => void;
   returnFocus?: HTMLElement;
+  /** The host's own actions for this record. */
+  actions?: JSX.Element;
 };
 
 export function RecordPanel(props: RecordPanelProps) {
   const [dialog, setDialog] = createSignal<HTMLElement>();
   let focusTitle: (() => void) | undefined;
+  // Asking whether there are any would otherwise create them a second time.
+  const actions = children(() => props.actions);
   return (
     <Dialog
       open
@@ -150,6 +160,9 @@ export function RecordPanel(props: RecordPanelProps) {
             />
           )}
         </Key>
+        <Show when={actions()}>
+          <div class="mt-4 flex flex-wrap gap-2">{actions()}</div>
+        </Show>
         <Show when={props.canEdit}>
           <div class="mt-3 flex min-h-8 items-center border-t border-edge-muted/60 pt-2">
             <Button

@@ -27,7 +27,6 @@ export type MobileDockNavId =
   | 'booking-links'
   | 'external'
   | 'passwords'
-  | 'sales'
   | 'stock'
   | 'settings';
 

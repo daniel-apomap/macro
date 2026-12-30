@@ -21,7 +21,11 @@ import {
 } from '../core/quote-state';
 import { namesText, quoteStatusText } from '../core/quote-text';
 import { refusalText } from '../core/refusals';
-import { useCreateQuote, useQuotesQuery } from '../queries/quotes';
+import {
+  type NewQuote,
+  useCreateQuote,
+  useQuotesQuery,
+} from '../queries/quotes';
 import { SalesContent, SalesTopBar } from './sales-frame';
 
 const groupTitles = {
@@ -80,12 +84,16 @@ export function useNewQuote() {
   const [isReading, setIsReading] = createSignal(false);
   return {
     isPending: () => isReading() || create.isPending,
-    async start(company: Pick<CompanyChoice, 'id'>, onDone?: () => void) {
+    async start(
+      company: Pick<CompanyChoice, 'id'>,
+      options: { deal?: NewQuote['deal']; onDone?: () => void } = {}
+    ) {
       setIsReading(true);
       try {
         const known = await host.readRecipient(company.id);
         const quote = await create.mutateAsync({
           companyId: company.id,
+          deal: options.deal,
           draft: {
             recipient: {
               ...known,
@@ -99,7 +107,7 @@ export function useNewQuote() {
             discountReason: '',
           },
         });
-        onDone?.();
+        options.onDone?.();
         host.openQuote(quote.id);
       } catch (error) {
         toast.failure(refusalText(error));
@@ -228,7 +236,7 @@ export function QuoteList() {
           isPending={newQuote.isPending()}
           onChoose={(company) =>
             fireAndForget(
-              newQuote.start(company, () => setIsPicking(false)),
+              newQuote.start(company, { onDone: () => setIsPicking(false) }),
               'sales-quotes'
             )
           }
