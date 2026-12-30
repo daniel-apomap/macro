@@ -23,7 +23,7 @@ pub enum AttachmentError {
     DeliveryConflict,
     #[error("{0}")]
     Invalid(&'static str),
-    #[error("This message is too large to open in Macro (over 25 MB).")]
+    #[error("This message is too large to open in Macro (over 35 MB).")]
     ContentTooLarge,
     #[error("Attachment storage is temporarily unavailable")]
     Infrastructure,

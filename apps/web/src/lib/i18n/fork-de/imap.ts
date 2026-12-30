@@ -20,7 +20,7 @@ export default {
   inboxReconnected: 'Postfach erneut verbunden',
   mailboxBusy: 'Das Postfach ist ausgelastet. Versuchen Sie es erneut.',
   messageTooLarge:
-    'Diese Nachricht ist zu groß, um sie in Macro zu öffnen (über 25 MB).',
+    'Diese Nachricht ist zu groß, um sie in Macro zu öffnen (über 35 MB).',
   useAppPassword: 'Stattdessen ein App-Passwort verwenden',
   googlePermissions:
     'Lassen Sie den E-Mail-Zugriff auf der Berechtigungsseite von Google aktiviert.',

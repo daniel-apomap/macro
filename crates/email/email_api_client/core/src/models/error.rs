@@ -71,7 +71,7 @@ pub enum EmailApiError {
         message: String,
     },
     /// Full message content exceeds the supported download size.
-    #[error("This message is too large to open in Macro (over 25 MB).")]
+    #[error("This message is too large to open in Macro (over 35 MB).")]
     ContentTooLarge,
     /// A deterministic failure that should not be retried unchanged.
     #[error("permanent email provider failure: {message}")]

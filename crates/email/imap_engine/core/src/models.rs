@@ -44,8 +44,10 @@ impl AccountCapacity {
         i64::try_from(retained.checked_add(new).ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)
     }
 }
-/// Largest supported full RFC822 source, matching the existing transport limit.
-pub const MAX_MESSAGE_SOURCE_BYTES: u32 = 25 * 1024 * 1024;
+/// Largest supported full RFC822 source. Providers deliver mail well over the
+/// 25 MiB they accept for sending; attachments of a source this size still fit
+/// the 25 MiB that attachment storage takes per file.
+pub const MAX_MESSAGE_SOURCE_BYTES: u32 = 35 * 1024 * 1024;
 /// Duration of the fenced PostgreSQL command lease.
 pub const COMMAND_LEASE_BUDGET: std::time::Duration = std::time::Duration::from_secs(300);
 /// Duration of the distinct PostgreSQL owner lease.

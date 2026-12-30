@@ -491,7 +491,7 @@ is excluded. The email gateway maps AccountBusy to a local refusal with a
 five-second retry, without provider cooldown.
 
 MessageTooLarge is a separate permanent content failure,
-matching the existing 25 MiB full-source limit. Known oversized sources are
+above the 35 MiB full-source limit. Known oversized sources are
 rejected from indexed RFC822.SIZE before any download; actual response length
 is checked too. RecentInbox budgets the aggregate base64 bodies to the
 encoded size of one maximum-size source. Known sizes skip bodies that cannot
@@ -516,10 +516,10 @@ idle timeout and other unavailability; database text and row content are omitted
 
 The stream meters bytes per explicitly armed protocol response, rather than
 closing a healthy pooled connection after 512 MiB of lifetime reads. IMAP
-commands declare a 16 MiB metadata, 4 MiB catalog, or 26 MiB full-source/header-batch budget;
+commands declare a 16 MiB metadata, 4 MiB catalog, 26 MiB header-batch, or 36 MiB full-source budget;
 SMTP framing arms a 4 MiB reply budget. IDLE and plaintext STARTTLS boundaries
 are explicit too. No credentials or outgoing command payloads are inspected.
-The 25 MiB literal and 32 MiB line guards remain independent. Source spans
+The literal guard (35 MiB for a full source, 25 MiB otherwise) and the 32 MiB line guard remain independent. Source spans
 record response bytes and lifetime connection read bytes as counts only.
 
 A synthetic TLS regression reads thirty 20 MiB sources over one pooled socket;

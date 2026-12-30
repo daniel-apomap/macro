@@ -137,7 +137,7 @@ async fn oversized_sources_are_not_fetched_or_retried_when_the_size_is_known() {
         mut observed,
         binding,
         message_id,
-    } = read_fixture(vec![b'x'; 26 * 1024 * 1024], BTreeMap::new(), None);
+    } = read_fixture(vec![b'x'; 36 * 1024 * 1024], BTreeMap::new(), None);
     repository
         .state
         .lock()
@@ -145,7 +145,7 @@ async fn oversized_sources_are_not_fetched_or_retried_when_the_size_is_known() {
         .messages
         .get_mut(&message_id)
         .unwrap()
-        .size = 26 * 1024 * 1024;
+        .size = 36 * 1024 * 1024;
     control.released.add_permits(2);
     let result = engine
         .message(binding, OperationClass::Interactive, &message_id.clone())
@@ -285,7 +285,7 @@ async fn an_underreported_oversized_source_is_fetched_once_and_never_retried() {
         binding,
         message_id,
         ..
-    } = read_fixture(vec![b'x'; 26 * 1024 * 1024], BTreeMap::new(), None);
+    } = read_fixture(vec![b'x'; 36 * 1024 * 1024], BTreeMap::new(), None);
     control.released.add_permits(2);
     let result = engine
         .message(binding, OperationClass::Interactive, &message_id.clone())

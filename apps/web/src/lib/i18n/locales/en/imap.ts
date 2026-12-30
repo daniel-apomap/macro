@@ -7,7 +7,7 @@ export default {
   inboxConnected: 'Inbox connected',
   inboxReconnected: 'Inbox reconnected',
   mailboxBusy: 'Mailbox is busy, try again.',
-  messageTooLarge: 'This message is too large to open in Macro (over 25 MB).',
+  messageTooLarge: 'This message is too large to open in Macro (over 35 MB).',
   useAppPassword: 'Use an app password instead',
   googlePermissions: 'Keep email access enabled on Google’s permission screen.',
   personRequired: 'Sign in as yourself to connect this inbox.',

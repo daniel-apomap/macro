@@ -144,7 +144,7 @@ it.each([
     expect(result.isErr()).toBe(true);
     if (result.isErr())
       expect(result.error[0].message).toBe(
-        'This message is too large to open in Macro (over 25 MB).'
+        'This message is too large to open in Macro (over 35 MB).'
       );
   }
 );

@@ -78,16 +78,38 @@ async fn one_oversized_response_still_fails_closed() {
 
 #[tokio::test]
 async fn literal_and_line_guards_remain_independent_of_response_rearming() {
-    let mut stream = input(format!("* 1 FETCH (BODY[] {{{}}}\r\n", MAX_LITERAL + 1).into_bytes());
-    stream.begin_response(ResponseLimit::Source);
-    let error = stream.read_to_end(&mut Vec::new()).await.unwrap_err();
-    assert_eq!(error.to_string(), "mail literal limit");
+    for (limit, literal) in [
+        (ResponseLimit::Source, MAX_SOURCE_LITERAL),
+        (ResponseLimit::Headers, MAX_LITERAL),
+        (ResponseLimit::Metadata, MAX_LITERAL),
+    ] {
+        for (announced, refused) in [(literal, false), (literal + 1, true)] {
+            let mut stream = input(format!("* 1 FETCH (BODY[] {{{announced}}}\r\n").into_bytes());
+            stream.begin_response(limit);
+            let read = stream.read_to_end(&mut Vec::new()).await;
+            assert_eq!(
+                read.err().map(|error| error.to_string()),
+                refused.then(|| "mail literal limit".to_owned())
+            );
+        }
+    }
 
     let mut stream = input(vec![b'x'; MAX_LINE + 1]);
     // Isolate the older framing guard from the stricter command budget.
     stream.meter.limit = MAX_LINE + 1;
     let error = stream.read_to_end(&mut Vec::new()).await.unwrap_err();
     assert_eq!(error.to_string(), "mail line limit");
+}
+
+#[tokio::test]
+async fn the_largest_supported_source_is_read_in_full() {
+    let mut bytes = format!("* 1 FETCH (BODY[] {{{MAX_SOURCE_LITERAL}}}\r\n").into_bytes();
+    bytes.resize(bytes.len() + MAX_SOURCE_LITERAL, b'x');
+    bytes.extend_from_slice(b")\r\n");
+    let length = bytes.len();
+    let mut stream = input(bytes);
+    stream.begin_response(ResponseLimit::Source);
+    assert_eq!(stream.read_to_end(&mut Vec::new()).await.unwrap(), length);
 }
 
 #[test]

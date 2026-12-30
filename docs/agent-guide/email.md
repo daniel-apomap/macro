@@ -278,7 +278,7 @@ confirmed archive still removes its row. Cached pagination preserves its positio
 while those server-confirmed rows load their canonical previews.
 
 An IMAP original-source or attachment download above the supported size returns
-**This message is too large to open in Macro (over 25 MB).** It is a permanent
+**This message is too large to open in Macro (over 35 MB).** It is a permanent
 content limit, not a temporary server failure. A busy ordinary email mutation
 waits for the suggested delay (at most five seconds) and retries once, then
 reports **Mailbox is busy, try again.** Sending is excluded from this retry;

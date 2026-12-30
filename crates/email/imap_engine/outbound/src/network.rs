@@ -1,6 +1,6 @@
 //! Public-egress resolution, IP pinning, TLS identity and bounded transport reads.
 mod circuit;
-use imap_engine_core::models::{Endpoint, Error};
+use imap_engine_core::models::{Endpoint, Error, MAX_MESSAGE_SOURCE_BYTES};
 use std::{
     collections::BTreeMap,
     fmt, io,
@@ -27,7 +27,9 @@ use tokio_rustls::{
 use tracing::Instrument;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Largest literal of any response but a full message source.
 const MAX_LITERAL: usize = 25 * 1024 * 1024;
+const MAX_SOURCE_LITERAL: usize = MAX_MESSAGE_SOURCE_BYTES as usize;
 const MAX_LINE: usize = 32 * 1024 * 1024;
 
 /// A hard response budget, reset explicitly at protocol command boundaries.
@@ -44,7 +46,14 @@ impl ResponseLimit {
         match self {
             Self::Metadata => 16 * 1024 * 1024,
             Self::Catalog | Self::Reply => 4 * 1024 * 1024,
-            Self::Source | Self::Headers => 26 * 1024 * 1024,
+            Self::Headers => 26 * 1024 * 1024,
+            Self::Source => MAX_SOURCE_LITERAL + 1024 * 1024,
+        }
+    }
+    fn literal(self) -> usize {
+        match self {
+            Self::Source => MAX_SOURCE_LITERAL,
+            _ => MAX_LITERAL,
         }
     }
 }
@@ -60,7 +69,7 @@ pub(crate) enum ReadLimitError {
     Connection,
     #[error("mail sync transfer limit")]
     Sync,
-    /// A literal announced above `MAX_LITERAL`, refused before it is read.
+    /// A literal announced above its response's limit, refused before it is read.
     #[error("mail literal limit")]
     Literal,
 }
@@ -98,6 +107,7 @@ impl TransferBudget {
 
 struct ReadMeter {
     limit: usize,
+    literal_limit: usize,
     used: usize,
     lifetime: usize,
     lifetime_limit: Option<usize>,
@@ -107,6 +117,7 @@ impl Default for ReadMeter {
     fn default() -> Self {
         Self {
             limit: ResponseLimit::Metadata.bytes(),
+            literal_limit: ResponseLimit::Metadata.literal(),
             used: 0,
             lifetime: 0,
             lifetime_limit: Some(MAX_SESSION_BYTES),
@@ -117,6 +128,7 @@ impl Default for ReadMeter {
 impl ReadMeter {
     fn arm(&mut self, limit: ResponseLimit) {
         self.limit = limit.bytes();
+        self.literal_limit = limit.literal();
         self.used = 0;
     }
     fn charge(&mut self, bytes: usize) -> io::Result<()> {
@@ -506,7 +518,7 @@ impl AsyncRead for Stream {
                             if let Ok((rest, n)) = parsed
                                 && rest.is_empty()
                             {
-                                if n > MAX_LITERAL {
+                                if n > self.meter.literal_limit {
                                     buf.set_filled(before);
                                     return Poll::Ready(Err(io::Error::new(
                                         io::ErrorKind::InvalidData,

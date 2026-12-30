@@ -51,7 +51,7 @@ impl Default for ContentTooLargeResponse {
     fn default() -> Self {
         Self {
             code: ContentTooLargeCode::MessageTooLarge,
-            message: "This message is too large to open in Macro (over 25 MB).",
+            message: "This message is too large to open in Macro (over 35 MB).",
         }
     }
 }
