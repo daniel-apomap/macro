@@ -10,6 +10,7 @@
 use std::{collections::HashSet, sync::Arc};
 
 use channel_labels_outbound::section_membership::PgChannelSectionMembership;
+use connection_gateway_client::ConnectionGatewayClient;
 use macro_user_id::user_id::MacroUserIdStr;
 use notification_core::{
     models::{Notification, NotificationResult, SendNotificationRequest},
@@ -19,13 +20,9 @@ use notification_core::{
     },
 };
 use notification_outbound::{
-    fanout_realtime::FanoutRealtimeSender,
-    kafka_realtime::KafkaRealtimeSender,
-    queue::SqsQueue,
-    repository::DbNotificationRepository,
-    websocket::WebSocketGatewayAdapter,
+    fanout_realtime::FanoutRealtimeSender, kafka_realtime::KafkaRealtimeSender, queue::SqsQueue,
+    repository::DbNotificationRepository, websocket::WebSocketGatewayAdapter,
 };
-use connection_gateway_client::ConnectionGatewayClient;
 use rootcause::Report;
 use serde::Serialize;
 use sqlx::PgPool;

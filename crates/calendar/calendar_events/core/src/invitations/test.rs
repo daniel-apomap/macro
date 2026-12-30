@@ -78,6 +78,7 @@ fn invitation_can_respond_agrees_with_viewer_capabilities_on_linked_and_restrict
             email: "linked@example.com".to_string(),
             provider,
             writable_calendar_ids: Vec::new(),
+            aliases: Vec::new(),
             ownership: InboxOwnership::Linked,
         },
         event: CalendarEvent {

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
-use macro_user_id::user_id::MacroUserIdStr;
 use entity_kind::EntityType;
+use macro_user_id::user_id::MacroUserIdStr;
 use rootcause::{Report, prelude::ResultExt};
 use serde::Serialize;
 use uuid::Uuid;

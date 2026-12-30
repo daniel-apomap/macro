@@ -18,8 +18,8 @@ mod rpc;
 mod server;
 mod service;
 mod soup_source_items;
-mod workspace;
 mod status_catalog_repoints;
+mod workspace;
 
 /// The service's OpenAPI document, rendered by the `*_openapi` binary.
 pub use api::swagger::ApiDoc;

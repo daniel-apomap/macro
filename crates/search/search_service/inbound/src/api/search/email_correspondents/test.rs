@@ -267,7 +267,10 @@ fn build_state(correspondents: MemoryCorrespondentSource) -> SearchHandlerState<
     SearchHandlerState {
         db: readonly_pool::ReadOnlyPool(pool.clone()),
         channel_names: Arc::new(RecordingChannelNames::default()),
-        opensearch_client: index.clone(),
+        opensearch_client: Some(index.clone()),
+        primary_db: pool.clone(),
+        private_drive_search_store: None,
+        postgres_channel_find: false,
         entity_access_service: Arc::new(NoOpEntityAccessService),
         authorization_state: macro_authorization_inbound::MacroAuthorizationState::new(Arc::new(
             internal_search_authorization(INTERNAL_KEY),
@@ -287,7 +290,7 @@ fn build_state(correspondents: MemoryCorrespondentSource) -> SearchHandlerState<
                 authorization: std::marker::PhantomData,
                 crm: UnusedCrmSearch,
                 db: readonly_pool::ReadOnlyPool(pool),
-                opensearch_client: index,
+                opensearch_client: Some(index),
                 window_indexes: Default::default(),
                 agent_session_search_metadata: Arc::new(NoSessions),
                 people_names: Arc::new(NoPeople),

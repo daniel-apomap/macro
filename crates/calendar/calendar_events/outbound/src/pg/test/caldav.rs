@@ -728,7 +728,7 @@ async fn invitation_resolution_finds_a_caldav_copy(pool: PgPool) {
         .unwrap();
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].len(), 1);
-    assert_eq!(candidates[0][0].link_id, link);
+    assert_eq!(candidates[0][0].inbox.link_id, link);
 }
 
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]

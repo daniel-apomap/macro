@@ -881,10 +881,7 @@ pub async fn run() -> anyhow::Result<()> {
         egress
     } else {
         egress.with_preview_mcp(
-            url::Url::parse(&format!(
-                "{}/mcp",
-                service_urls::PreviewGatewayUrl::new()?
-            ))?,
+            url::Url::parse(&format!("{}/mcp", service_urls::PreviewGatewayUrl::new()?))?,
             matches!(config.environment, Environment::Local),
         )?
     };
@@ -892,9 +889,9 @@ pub async fn run() -> anyhow::Result<()> {
         egress
             .with_owner_approvals(Arc::clone(&tool_approvals))
             // Each exchange through an owner's connection is recorded with who
-        // served it, in the same sink as the connectors' own calls.
-        .with_audit(Arc::clone(&connectors.audit))
-        // Each account's MCP exchanges are paced per upstream, after
+            // served it, in the same sink as the connectors' own calls.
+            .with_audit(Arc::clone(&connectors.audit))
+            // Each account's MCP exchanges are paced per upstream, after
             // approvals, and a 429 is retried after its Retry-After.
             .with_actor_mcp(Arc::new(
                 agent_egress_outbound::budgeted_mcp::BudgetedMcpTransport::new(
@@ -3130,7 +3127,7 @@ pub async fn run() -> anyhow::Result<()> {
         MacroAuthorizationState::new(Arc::new(authorization_service.clone())),
         agent_git_tasks.clone(),
         feature_flags.clone(),
-        speech_gateway::VoiceCatalog(speech),
+        workspace::InstalledVoices(speech.map(speech_gateway::VoiceCatalog)),
     )
     .await?;
     let screen_router = computer_operator.as_ref().map(|operator| {

@@ -547,14 +547,12 @@ impl SelfHostCalDav {
             tokens::CalDavCredentialTokens::new(worker_repository.clone(), cipher.clone());
 
         if self.loops.sync {
-            let sync = Arc::new(
-                calendar_events_core::caldav::sync::CalDavCalendarSync::new(
-                    worker_repository.clone(),
-                    calendar_events_outbound::caldav::reader::CalDavReader::new(self.http.clone()),
-                    worker_tokens.clone(),
-                    notifier,
-                ),
-            );
+            let sync = Arc::new(calendar_events_core::caldav::sync::CalDavCalendarSync::new(
+                worker_repository.clone(),
+                calendar_events_outbound::caldav::reader::CalDavReader::new(self.http.clone()),
+                worker_tokens.clone(),
+                notifier,
+            ));
             for _ in 0..self.sync_loops {
                 let sync = Arc::clone(&sync);
                 let cancellation = cancellation.clone();

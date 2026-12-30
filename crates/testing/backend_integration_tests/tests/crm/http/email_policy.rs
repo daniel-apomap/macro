@@ -439,7 +439,7 @@ async fn selected_history_stops_at_withdrawal_even_for_a_page_already_read(
     let next = worker.history_page(&job).await?.expect("received pass");
     assert!(next.cursor.received_pass);
     let contact = repo
-        .get_contact_by_email_for_team(&team, address, false)
+        .get_contact_by_email_for_team(&team, address, false, None)
         .await?
         .expect("pre-existing correspondence populated the contact");
     assert_eq!(
@@ -448,7 +448,7 @@ async fn selected_history_stops_at_withdrawal_even_for_a_page_already_read(
     );
     let company = contact.company_id.expect("sent mail created the company");
     assert_eq!(
-        repo.list_contacts_for_company(&team, &company, false)
+        repo.list_contacts_for_company_for_viewer(&team, &company, false, None)
             .await?
             .len(),
         1
@@ -496,7 +496,7 @@ async fn selected_history_stops_at_withdrawal_even_for_a_page_already_read(
     let state = metadata(&pool, team).await?;
     assert!(state["work"].is_null() && state["outbox"].is_null());
     let retained = repo
-        .list_contacts_for_company(&team, &company, false)
+        .list_contacts_for_company_for_viewer(&team, &company, false, None)
         .await?;
     assert_eq!(retained.len(), 1);
     assert_eq!(retained[0].id, contact.id);

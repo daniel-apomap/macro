@@ -124,6 +124,7 @@ fn unified_hit(hit: SearchHit, terms: &[String]) -> UnifiedSearchResponseItem {
                 id: property.assignment_id?,
                 definition: property.definition,
                 value: property.value,
+                selected_options: Vec::new(),
             })
         })
         .collect();

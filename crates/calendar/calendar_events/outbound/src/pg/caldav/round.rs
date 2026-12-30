@@ -29,8 +29,13 @@ pub(super) async fn finish_round(
     .fetch_one(&mut **tx)
     .await
     .map_err(report)?;
-    let previously_verified =
-        source_access::snapshot_is_verified(tx, lease.account_id, calendar_id).await?;
+    let previously_verified = source_access::snapshot_is_verified(
+        tx,
+        lease.account_id,
+        calendar_id,
+        source_access::CALDAV_SNAPSHOT_NORMALIZATION_VERSION,
+    )
+    .await?;
     let stale_role = holds_stale_role(tx, calendar_id).await?;
     sqlx::query!(r#"UPDATE calendars SET synced_at=now(),last_sync_error=NULL,last_sync_error_at=NULL,last_sync_error_kind=NULL,consecutive_sync_failures=0,
         materialized_starts_at=$2,materialized_ends_at=$3,materialized_start_date=$4,materialized_end_date=$5 WHERE id=$1"#,
@@ -42,7 +47,13 @@ pub(super) async fn finish_round(
     if (previously_verified || full_scan)
         && !has_unstored_members(tx, lease.id, lease.account_id, calendar_id).await?
     {
-        source_access::verify_calendar_snapshot(tx, lease.account_id, calendar_id).await?;
+        source_access::verify_calendar_snapshot(
+            tx,
+            lease.account_id,
+            calendar_id,
+            source_access::CALDAV_SNAPSHOT_NORMALIZATION_VERSION,
+        )
+        .await?;
     }
     if stale_role {
         reset_scan(tx, lease.id).await?;

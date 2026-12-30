@@ -175,7 +175,7 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
         )?,
         email_service.service(),
         crate::outbound::draft_reply::FlagDraftReplyRollout::new(flags.clone())
-        .with_workspace_writer(config.workspace_employee_mail && config.workspace_draft_reply),
+            .with_workspace_writer(config.workspace_employee_mail && config.workspace_draft_reply),
     ));
     let entity_access_service = Arc::new(EntityAccessServiceImpl::new(PgAccessRepository::new(
         db.clone(),

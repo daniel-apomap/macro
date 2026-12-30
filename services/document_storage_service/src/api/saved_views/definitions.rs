@@ -28,8 +28,8 @@ use {
     macro_authorization_inbound::UserOrInternal,
 };
 use {
-    saved_views_core::Error, saved_views_core::SavedViewApi,
-    saved_views_core::ShareChange, saved_views_core::Update,
+    saved_views_core::Error, saved_views_core::SavedViewApi, saved_views_core::ShareChange,
+    saved_views_core::Update,
 };
 
 use crate::api::context::AuthorizationService;

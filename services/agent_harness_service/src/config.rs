@@ -148,7 +148,8 @@ pub struct Config {
     pub feature_flags_refresh_secs: Option<std::num::NonZeroU64>,
     /// Where code-mode programs run (`CODE_EXECUTION_RUNNER`): `remote`, the
     /// code-execution service (the default when unset), or `in_process`,
-    /// Deno in this process, which only a local stack may choose.
+    /// Deno in this process, which only a local stack or a self-hosted
+    /// installation (`MODEL_PROVIDERS`) may choose.
     pub code_execution_runner: Option<CodeExecutionRunnerKind>,
     /// Pinned Deno executable, read only for `CODE_EXECUTION_RUNNER=in_process`.
     pub deno_binary: Option<String>,
@@ -563,14 +564,25 @@ impl HostedBrainKeys {
 impl Config {
     /// Where code-mode programs run. Unset is `remote`, so a missing or
     /// forgotten setting never runs attacker code in this process;
-    /// `in_process` needs `DENO_BINARY` and is refused outside a local stack.
+    /// `in_process` needs `DENO_BINARY` and is refused outside a local stack
+    /// and a self-hosted installation, whose programs all come from one
+    /// company's own members and agents.
     pub fn code_execution_runner(&self) -> macro_config::MacroConfigResult<Runner> {
+        self.code_execution_runner_for(agent_loop::self_hosted::strict_routing())
+    }
+
+    /// [`Self::code_execution_runner`], given whether this is a self-hosted
+    /// installation.
+    pub(crate) fn code_execution_runner_for(
+        &self,
+        self_hosted: bool,
+    ) -> macro_config::MacroConfigResult<Runner> {
         match self.code_execution_runner {
             None | Some(CodeExecutionRunnerKind::Remote) => Ok(Runner::Remote),
             Some(CodeExecutionRunnerKind::InProcess) => {
-                if !matches!(self.environment, Environment::Local) {
+                if !matches!(self.environment, Environment::Local) && !self_hosted {
                     return Err(macro_config::MacroConfigError::Deserialize(
-                        "CODE_EXECUTION_RUNNER=in_process is only available in local environments"
+                        "CODE_EXECUTION_RUNNER=in_process is only available in local environments and self-hosted installations"
                             .to_owned(),
                     ));
                 }

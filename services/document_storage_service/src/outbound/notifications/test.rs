@@ -1,8 +1,8 @@
 use super::*;
 use entity_access_core::service::EntityAccessServiceImpl;
 use entity_access_outbound::PgAccessRepository;
-use macro_event_broker_core::NoopMacroEventBroker;
 use entity_kind::EntityType;
+use macro_event_broker_core::NoopMacroEventBroker;
 use notification_core::{
     models::{NotificationState, SendNotificationRequestBuilder},
     ports::NotificationRepository,

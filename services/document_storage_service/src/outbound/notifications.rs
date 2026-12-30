@@ -2,12 +2,21 @@
 use std::{collections::HashSet, sync::Arc};
 
 use channel_labels_outbound::section_membership::PgChannelSectionMembership;
+use connection_gateway_client::ConnectionGatewayClient;
 use entity_access_core::ports::EntityAudienceLookup;
 use macro_event_broker_core::MacroEventBroker;
 use macro_user_id::user_id::MacroUserIdStr;
-use notification_core::{models::{Notification, NotificationResult, SendNotificationRequest}, service::{ChannelNotificationAudience, InAppNotificationIngress, NotificationIngress, SendNotificationError, SqsNotificationIngress,},};
-use notification_outbound::{fanout_realtime::FanoutRealtimeSender, kafka_realtime::KafkaRealtimeSender, queue::SqsQueue, repository::DbNotificationRepository, websocket::WebSocketGatewayAdapter,};
-use connection_gateway_client::ConnectionGatewayClient;
+use notification_core::{
+    models::{Notification, NotificationResult, SendNotificationRequest},
+    service::{
+        ChannelNotificationAudience, InAppNotificationIngress, NotificationIngress,
+        SendNotificationError, SqsNotificationIngress,
+    },
+};
+use notification_outbound::{
+    fanout_realtime::FanoutRealtimeSender, kafka_realtime::KafkaRealtimeSender, queue::SqsQueue,
+    repository::DbNotificationRepository, websocket::WebSocketGatewayAdapter,
+};
 use rootcause::Report;
 use serde::Serialize;
 use sqlx::PgPool;

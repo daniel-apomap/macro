@@ -204,7 +204,8 @@ where
                 if !present {
                     return Err(CallError::Forbidden(NOT_IN_CALL.to_string()));
                 }
-                let manages = leads_call(&self.entity_access_service, &call.created_by, &user).await?;
+                let manages =
+                    leads_call(&self.entity_access_service, &call.created_by, &user).await?;
                 Ok((PollVoter::User(user.as_ref().to_string()), manages))
             }
             PollCaller::Guest { token } => {
@@ -269,7 +270,11 @@ where
     /// A lost announcement only delays clients until their next read, so it
     /// never fails the write that caused it.
     async fn announce_polls(&self, room_name: &str, change: CallPollChange) {
-        if let Err(error) = self.rtc_client.announce_poll_change(room_name, change).await {
+        if let Err(error) = self
+            .rtc_client
+            .announce_poll_change(room_name, change)
+            .await
+        {
             tracing::warn!(?error, "could not announce a call poll change");
         }
     }

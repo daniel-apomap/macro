@@ -167,7 +167,7 @@ mod test {
         .execute(&pool)
         .await?;
         let server = MockServer::start().await;
-        let CrmHomepage::Workspace { client, .. } = CrmHomepage::workspace("http://preview:8080")?
+        let CrmHomepage::Workspace { client, .. } = CrmHomepage::workspace("http://preview:8080", "internal-key")?
         else {
             panic!("expected preview client")
         };
@@ -228,7 +228,7 @@ mod test {
             .await?;
         assert_eq!(server.received_requests().await.expect("recorded").len(), 1);
         let pending = repo
-            .get_company_by_domain_for_team(&team, "peer.example.com", false)
+            .get_company_by_domain_for_team(&team, "peer.example.com", false, None)
             .await?
             .expect("company survives an invalid preview");
         assert!(pending.name.is_none());
@@ -247,7 +247,7 @@ mod test {
         assert_eq!(service.enrich_pending_domains().await?, 1);
         assert_eq!(service.enrich_pending_domains().await?, 0);
         let enriched = repo
-            .get_company_for_team(&team, &pending.company.id, false, true)
+            .get_company_for_team_for_viewer(&team, &pending.company.id, false, true, None)
             .await?
             .expect("same company after retry");
         assert_eq!(enriched.name.as_deref(), Some("Example"));
@@ -270,7 +270,7 @@ mod test {
             "http://preview:8080/unfurl",
             "http://preview:8080?url=other",
         ] {
-            assert!(CrmHomepage::workspace(invalid).is_err());
+            assert!(CrmHomepage::workspace(invalid, "internal-key").is_err());
         }
         let server = MockServer::start().await;
         let homepage = "https://example.com";
@@ -286,7 +286,7 @@ mod test {
         let CrmHomepage::Workspace {
             client,
             mut endpoint,
-        } = CrmHomepage::workspace("http://preview:8080")?
+        } = CrmHomepage::workspace("http://preview:8080", "internal-key")?
         else {
             panic!("expected preview client")
         };
@@ -310,6 +310,11 @@ mod test {
         assert_eq!(requests[0].url.query_pairs().count(), 1);
         assert!(!requests[0].headers.contains_key("authorization"));
         assert!(!requests[0].headers.contains_key("cookie"));
+        assert_eq!(requests[0].headers["x-internal-auth-key"], "internal-key");
+        assert_eq!(
+            requests[0].headers["x-internal-macro-user-id"],
+            "macro|INTERNAL@macro.com"
+        );
         assert!(requests[0].body.is_empty());
         Ok(())
     }
@@ -322,7 +327,7 @@ mod test {
             .expect(1)
             .mount(&server)
             .await;
-        let CrmHomepage::Workspace { client, .. } = CrmHomepage::workspace("http://preview:8080")?
+        let CrmHomepage::Workspace { client, .. } = CrmHomepage::workspace("http://preview:8080", "internal-key")?
         else {
             panic!("expected preview client")
         };

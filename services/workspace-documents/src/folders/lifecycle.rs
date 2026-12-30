@@ -3,12 +3,12 @@
 use super::*;
 use axum::response::{IntoResponse, Response};
 use entity_access_core::models::OwnerAccessLevel;
+use folder_core::models::ProjectError;
 use shared_types::response::GenericErrorResponse;
 use shared_types::{
     project::{BasicProject, request::PatchProjectRequestV2},
     response::{GenericSuccessResponse, SuccessResponse},
 };
-use folder_core::models::ProjectError;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -71,7 +71,8 @@ fn project_response(error: ProjectError) -> Response {
         ProjectError::BadRequest(_)
         | ProjectError::NameTooLong { .. }
         | ProjectError::CannotModifyDeleted
-        | ProjectError::RecursiveNesting => StatusCode::BAD_REQUEST,
+        | ProjectError::RecursiveNesting
+        | ProjectError::NestingTooDeep { .. } => StatusCode::BAD_REQUEST,
         ProjectError::Conflict(_) => StatusCode::CONFLICT,
         ProjectError::PermanentDeletionUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
         ProjectError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,

@@ -210,6 +210,8 @@ pub fn normalize(
             visibility: Some(visibility(exception)),
             transparency: Some(transparency(exception)),
             attendees: Some(attendees(exception, ctx)),
+            // CalDAV has no per-event color of its own.
+            color_id: None,
         });
     }
 
@@ -265,6 +267,7 @@ pub fn normalize(
         guest_policy: GuestPolicy::default(),
         is_snapshot,
         viewer_can: ViewerCapabilities::NONE,
+        color_id: None,
         created_at: created,
         updated_at: updated,
     };

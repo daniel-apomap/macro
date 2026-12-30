@@ -253,7 +253,12 @@ fn direct_tool_hosts_log_and_read_time() {
 fn code_mode_keeps_the_call_reader_for_poll_results() {
     let tools = tools_for_agent_code_mode();
     assert!(tools.toolset.tools.contains_key("ReadCallRecord"));
-    assert!(tools.deferred.iter().any(|tool| tool.name == "ReadCallRecord"));
+    assert!(
+        tools
+            .deferred
+            .iter()
+            .any(|tool| tool.name == "ReadCallRecord")
+    );
 }
 
 #[test]

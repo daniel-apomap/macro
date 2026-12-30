@@ -70,6 +70,12 @@ pub async fn handler<Adapters: SearchAdapters>(
         .map_err(|_| SearchError::InvalidUserId)?
         .lowercase();
 
+    if ctx.opensearch_client.is_none() {
+        return Err(SearchError::UnsupportedInPostgres(
+            "email correspondent suggestions are unavailable",
+        ));
+    }
+
     if draws_api_key_allowance(user) {
         search_service_core::admission::draw_search_allowance(
             &*ctx.api_key_search_buckets,

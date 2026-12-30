@@ -82,7 +82,8 @@ pub struct ReadCallRecord {
 }
 
 impl ToolAnnotated for ReadCallRecord {
-    const ANNOTATIONS: ToolAnnotations = ToolAnnotations::read_only("Read call transcript and polls");
+    const ANNOTATIONS: ToolAnnotations =
+        ToolAnnotations::read_only("Read call transcript and polls");
 }
 
 #[async_trait]

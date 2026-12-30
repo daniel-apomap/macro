@@ -1,22 +1,22 @@
 //! Wire the company-only PostgreSQL request to the CRM search service.
 
 use macro_authorization_core::models::MacroUserAuthentication;
+use search_cursor_types::{SearchCursorOption, SearchMethodCursor};
 use search_types::{
     SearchOn,
     unified::{SearchEntityFilters, UnifiedSearchRequest, UnifiedSearchResponse},
 };
-use search_cursor_types::{SearchCursorOption, SearchMethodCursor};
 
 use super::{
     QueryClock, SearchError, SearchHandlerState, SearchPaginationParams, check_filter_lengths,
     draw_search_allowance, draws_api_key_allowance, drop_wordless_terms, page_size, read_query,
     search_caller, split_operator_terms, take_search_turn, time_zone, validated_query,
 };
-use search_service_core::adapters::SearchAdapters;
 use crate::api::search::{
     crm_company::{enrich_crm_companies, resolve_crm_team_receipt, search_company_names},
     search_operators::reaches_beyond_email,
 };
+use search_service_core::adapters::SearchAdapters;
 
 pub(super) fn requested(req: &UnifiedSearchRequest) -> bool {
     if !req.include_crm || matches!(req.search_on, SearchOn::Content) {

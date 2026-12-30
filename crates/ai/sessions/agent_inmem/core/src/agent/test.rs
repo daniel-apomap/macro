@@ -774,7 +774,10 @@ async fn a_workspace_default_effort_applies_until_the_chat_chooses_one() {
         .collect();
     assert_eq!(
         efforts,
-        [agent_loop::ReasoningEffort::Medium, agent_loop::ReasoningEffort::High]
+        [
+            agent_loop::ReasoningEffort::Medium,
+            agent_loop::ReasoningEffort::High
+        ]
     );
 }
 

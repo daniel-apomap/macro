@@ -27,6 +27,7 @@ fn linked(provider: CalendarProvider, email: &str) -> OwnedInbox {
         email: email.to_string(),
         provider,
         writable_calendar_ids: Vec::new(),
+        aliases: Vec::new(),
         ownership: InboxOwnership::Linked,
     }
 }

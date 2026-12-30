@@ -129,9 +129,8 @@ impl Forwarder for ReqwestForwarder {
             match &self.loopback {
                 Some((origin, client)) if request.url().origin() == *origin => client,
                 _ => {
-                    guarded_http::check_url(self.policy, request.url()).map_err(|error| {
-                        EgressError::Upstream(rootcause::report!(error).into())
-                    })?;
+                    guarded_http::check_url(self.policy, request.url())
+                        .map_err(|error| EgressError::Upstream(rootcause::report!(error).into()))?;
                     &self.client
                 }
             }

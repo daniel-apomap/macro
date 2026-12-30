@@ -13,12 +13,11 @@ use ::notification_inbound::{
 use ::notification_outbound::{
     fanout_notification_realtime::FanoutNotificationRealtimePublisher,
     kafka_notification_realtime::KafkaNotificationRealtimePublisher,
-    notification_events::PgNotificationEventsReceiver,
-    repository::DbNotificationRepository,
+    notification_events::PgNotificationEventsReceiver, repository::DbNotificationRepository,
     websocket::WebSocketGatewayAdapter,
 };
-use connection_gateway_client::ConnectionGatewayClient;
 use anyhow::Context;
+use connection_gateway_client::ConnectionGatewayClient;
 use hmac::{Hmac, Mac};
 use macro_auth::middleware::decode_jwt::JwtValidationArgs;
 use macro_authorization_core::{
@@ -32,10 +31,10 @@ use macro_event_broker_core::service::MacroEventBrokerService;
 use macro_event_broker_outbound::{
     kafka_event_publisher::KafkaEventPublisher, spawner::GlobalSpawner,
 };
-use service_urls::ConnectionGatewayUrl;
 use rootcause::Report;
 use secretsmanager_client::SecretManager;
 use serde::Serialize;
+use service_urls::ConnectionGatewayUrl;
 use sha2::Sha256;
 use sqlx::postgres::PgPoolOptions;
 

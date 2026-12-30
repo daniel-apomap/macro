@@ -83,6 +83,10 @@ impl FakeInnerDocumentRepo {
 impl DocumentRepo for FakeInnerDocumentRepo {
     type Err = anyhow::Error;
 
+    async fn unedited_docx_version(&self, _document_id: &str) -> Result<Option<i64>, Self::Err> {
+        unimplemented!()
+    }
+
     async fn set_appearance(
         &self,
         _document_id: &str,

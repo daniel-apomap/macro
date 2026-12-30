@@ -522,7 +522,12 @@ impl crate::ports::RecordingStorage for StubRecordingStorage {
         unreachable!("recording download is not exercised by get_or_create_call tests")
     }
 
-    async fn recording_url(&self, _: &Uuid, _recording_key: &str, _: Option<i16>) -> anyhow::Result<String> {
+    async fn recording_url(
+        &self,
+        _: &Uuid,
+        _recording_key: &str,
+        _: Option<i16>,
+    ) -> anyhow::Result<String> {
         unreachable!("recording reads are not exercised by get_or_create_call tests")
     }
 

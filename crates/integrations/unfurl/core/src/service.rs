@@ -1,12 +1,12 @@
 //! Service implementation that drives the [`UnfurlFetcher`] port and turns
 //! its raw meta-tag output into a [`GetUnfurlResponse`].
 
-use std::collections::HashMap;
 use crate::{
     favicon::append_optimistic_favico,
     models::{GetUnfurlResponse, UnfurlErr},
     ports::{UnfurlFetcher, UnfurlService},
 };
+use std::collections::HashMap;
 
 /// Default [`UnfurlService`] implementation, parameterized over an
 /// [`UnfurlFetcher`] adapter.

@@ -558,9 +558,7 @@ fn instance_key(root: &Component, recurrence: &Property, ctx: &NormalizeContext)
         (super::expand::SeriesStart::AllDay(_), super::values::IcalTime::Date(date)) => {
             crate::models::EventStart::AllDay(*date)
         }
-        (_, super::values::IcalTime::Utc(instant)) => {
-            crate::models::EventStart::Timed(*instant)
-        }
+        (_, super::values::IcalTime::Utc(instant)) => crate::models::EventStart::Timed(*instant),
         (_, super::values::IcalTime::Local(local, tzid)) => {
             let zone = match tzid {
                 Some(tzid) => resolver.resolve(tzid, super::values::year_of(&time))?,

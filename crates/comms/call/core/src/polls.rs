@@ -340,7 +340,9 @@ impl StoredCallPoll {
                         PollVoter::User(user_id) => PollVoterView::User {
                             user_id: user_id.clone(),
                         },
-                        PollVoter::Guest { name, .. } => PollVoterView::Guest { name: name.clone() },
+                        PollVoter::Guest { name, .. } => {
+                            PollVoterView::Guest { name: name.clone() }
+                        }
                     },
                     choices: vote.choices.clone(),
                 })

@@ -12,8 +12,8 @@ use axum::{
 };
 use bebop::{Record, SubRecord};
 use entity_access_core::models::ViewAccessLevel;
-use shared_types::sync_service::{DocumentMetadata, PeerWithUserId, SyncServiceVersionID};
 use serde::{Deserialize, Serialize};
+use shared_types::sync_service::{DocumentMetadata, PeerWithUserId, SyncServiceVersionID};
 use subtle::ConstantTimeEq;
 use sync_service_bebop_schema::InitializeFromSnapshotRequest;
 use uuid::Uuid;

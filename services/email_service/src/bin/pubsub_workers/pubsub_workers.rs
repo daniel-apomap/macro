@@ -185,7 +185,6 @@ async fn main() -> anyhow::Result<()> {
         email_service::outlook_flags::flag_client(&flag_settings, config.posthog_api_key.as_ref())?;
     let flag_refresh = flag_settings.refresh();
     let contacts_ingress = Arc::new(email_service::selfhost::contacts::producer(
-        &config,
         sqs(aws_sdk_sqs::Client::new(&gmail_queue_aws_config)),
         flags.clone(),
         flag_refresh,
@@ -564,7 +563,10 @@ async fn main() -> anyhow::Result<()> {
     // The CRM crate's company-metadata resolver is consulted by
     // `crm_service.populate_contact` on `crm_domain_directory` misses and by
     // the enrichment worker for pending entries other binaries leave behind.
-    let homepage = email_service::composition::workers::crm_homepage(config.email_queue_backend)?;
+    let homepage = email_service::composition::workers::crm_homepage(
+        config.email_queue_backend,
+        config.internal_api_key.as_ref(),
+    )?;
     let enrich = !matches!(
         homepage,
         email_service::outbound::crm_homepage::CrmHomepage::Unavailable

@@ -1,14 +1,23 @@
 //! Only the isolated preview service may visit public sites in a workspace.
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
-use reqwest::{Client, Url};
+use macro_auth::constant::{INTERNAL_API_KEY_HEADER, INTERNAL_MACRO_USER_ID_HEADER};
+use reqwest::{
+    Client, Url,
+    header::{HeaderMap, HeaderName, HeaderValue},
+};
 use unfurl_core::{
     models::{GetUnfurlResponse, UnfurlErr},
     ports::UnfurlService,
     service::UnfurlServiceImpl,
 };
 use unfurl_outbound::ReqwestUnfurlFetcher;
+
+/// Whom the preview service sees asking: population runs for no one person,
+/// and it admits an internal caller only for a user. The same identity DSS
+/// gives its own background calls.
+const BACKGROUND_USER_ID: &str = "macro|INTERNAL@macro.com";
 
 /// One fetch path for live population, backfill, and retry work.
 pub enum CrmHomepage {
@@ -23,7 +32,10 @@ pub enum CrmHomepage {
 impl CrmHomepage {
     /// Require a bare same-namespace service name. Reject hosted URL defaults,
     /// embedded credentials, paths, and alternate ports at startup.
-    pub fn workspace(base: &str) -> anyhow::Result<Self> {
+    ///
+    /// `internal_key` is what the preview service admits our services by. The
+    /// client follows no redirect, so no other host can receive it.
+    pub fn workspace(base: &str, internal_key: &str) -> anyhow::Result<Self> {
         let mut endpoint =
             Url::parse(base).map_err(|_| anyhow::anyhow!("invalid unfurl origin"))?;
         anyhow::ensure!(
@@ -34,7 +46,17 @@ impl CrmHomepage {
             "expected the workspace unfurl service origin"
         );
         endpoint.set_path("/unfurl");
+        let mut key = HeaderValue::from_str(internal_key)
+            .map_err(|_| anyhow::anyhow!("invalid internal key"))?;
+        key.set_sensitive(true);
         let client = Client::builder()
+            .default_headers(HeaderMap::from_iter([
+                (HeaderName::from_static(INTERNAL_API_KEY_HEADER), key),
+                (
+                    HeaderName::from_static(INTERNAL_MACRO_USER_ID_HEADER),
+                    HeaderValue::from_static(BACKGROUND_USER_ID),
+                ),
+            ]))
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
@@ -56,6 +78,33 @@ impl UnfurlService for CrmHomepage {
                 .map_err(Into::into),
         }
     }
+
+    #[tracing::instrument(name = "crm.homepage.tags", skip_all)]
+    async fn meta_tags(&self, url: &str) -> Result<HashMap<String, String>, UnfurlErr> {
+        match self {
+            Self::Hosted(service) => service.meta_tags(url).await,
+            Self::Unavailable => Err(anyhow::anyhow!("homepage previews not installed").into()),
+            Self::Workspace { client, endpoint } => {
+                let preview = fetch_homepage(client, endpoint, url).await?;
+                Ok(preview_tags(url, preview))
+            }
+        }
+    }
+}
+
+/// The tags a page's preview was made of. The private preview service answers
+/// with the finished preview, so its title is the page's own title tag: a page
+/// without one repeats the address, which names no company.
+fn preview_tags(url: &str, preview: GetUnfurlResponse) -> HashMap<String, String> {
+    [
+        ("title", Some(preview.title).filter(|title| title != url)),
+        ("property:og:description", preview.description),
+        ("property:og:image", preview.image_url),
+        ("favicon", preview.favicon_url),
+    ]
+    .into_iter()
+    .filter_map(|(tag, value)| Some((tag.to_owned(), value?)))
+    .collect()
 }
 
 async fn fetch_homepage(
@@ -82,7 +131,7 @@ async fn fetch_homepage(
     );
     let mut endpoint = endpoint.clone();
     endpoint.query_pairs_mut().append_pair("url", url);
-    let mut headers = reqwest::header::HeaderMap::new();
+    let mut headers = HeaderMap::new();
     macro_tower_layers::inject_trace_headers(&mut headers);
     let mut response = client
         .get(endpoint)

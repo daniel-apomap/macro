@@ -160,9 +160,9 @@ async fn main() -> anyhow::Result<()> {
             db.clone(),
             backfill_queue_client,
             calendar_events_core::service::GoogleCalendarSyncScheduler::new(
-                PgCalendarRepository::new(db.clone())
-        .with_event_broker(macro_event_broker.clone()),
-            ),
+                PgCalendarRepository::new(db.clone()),
+            )
+            .with_event_broker(macro_event_broker.clone()),
             calendar_events_core::changes::CalendarChangeLogRetention::new(
                 PgCalendarRepository::new(db.clone()),
             ),

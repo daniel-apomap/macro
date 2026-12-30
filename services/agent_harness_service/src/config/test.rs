@@ -414,11 +414,14 @@ fn a_blank_captcha_key_fails_validation() {
     }
 }
 
-/// Code runs on the code-execution service unless a local stack asks for
-/// Deno in this process; a deployed one can't, whatever Doppler says.
+/// Code runs on the code-execution service unless a local or self-hosted stack asks for
+/// Deno in this process; a hosted one can't, whatever Doppler says.
 #[test]
-fn code_runs_remotely_unless_a_local_stack_asks_for_in_process() {
-    let runner = |selector: Option<&str>, environment: &str, deno: Option<&str>| {
+fn code_runs_remotely_unless_a_local_or_self_hosted_stack_asks_for_in_process() {
+    let runner_of = |selector: Option<&str>,
+                     environment: &str,
+                     deno: Option<&str>,
+                     self_hosted: bool| {
         let mut values = config_values();
         values["ENVIRONMENT"] = serde_json::json!(environment);
         if let Some(selector) = selector {
@@ -431,9 +434,12 @@ fn code_runs_remotely_unless_a_local_stack_asks_for_in_process() {
             .map_err(|error| error.to_string())
             .and_then(|config| {
                 config
-                    .code_execution_runner()
+                    .code_execution_runner_for(self_hosted)
                     .map_err(|error| error.to_string())
             })
+    };
+    let runner = |selector: Option<&str>, environment: &str, deno: Option<&str>| {
+        runner_of(selector, environment, deno, false)
     };
     for environment in ["local", "dev", "prod"] {
         assert_eq!(runner(None, environment, None), Ok(Runner::Remote));
@@ -455,4 +461,12 @@ fn code_runs_remotely_unless_a_local_stack_asks_for_in_process() {
         assert!(refused.contains("only available in local"), "{refused}");
     }
     assert!(runner(Some("direct"), "local", None).is_err());
+    assert_eq!(runner_of(None, "prod", None, true), Ok(Runner::Remote));
+    assert_eq!(
+        runner_of(Some("in_process"), "prod", Some("/usr/bin/deno"), true),
+        Ok(Runner::InProcess {
+            deno: "/usr/bin/deno".into()
+        })
+    );
+    assert!(runner_of(Some("in_process"), "prod", None, true).is_err());
 }

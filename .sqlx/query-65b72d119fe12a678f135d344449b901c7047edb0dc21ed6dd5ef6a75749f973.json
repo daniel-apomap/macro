@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                inbox.link_id AS \"link_id!\",\n                inbox.email_address AS \"email_address!\",\n                inbox.provider AS \"provider!\",\n                inbox.is_own AS \"is_own!\",\n                (SELECT account.provider FROM calendar_accounts account\n                    WHERE account.email_link_id = inbox.link_id) AS account_provider,\n                ARRAY(\n                    SELECT calendar.provider_calendar_id\n                    FROM calendar_accounts account\n                    JOIN calendars calendar ON calendar.account_id = account.id\n                    WHERE account.email_link_id = inbox.link_id\n                      AND account.sync_status <> 'disabled'\n                      AND NOT calendar.is_deleted\n                      AND calendar.access_role IN ('owner', 'writer')\n                ) AS \"writable_calendar_ids!\",\n                COALESCE(credential.calendar_user_addresses, '{}') AS \"aliases!\"\n            FROM (\n                SELECT\n                    link.id AS link_id,\n                    link.email_address::text AS email_address,\n                    link.provider::text AS provider,\n                    true AS is_own\n                FROM email_links link\n                -- Only inboxes with a calendar: an IMAP inbox has one only\n                -- through its CalDAV credentials.\n                WHERE link.macro_id = $1\n                  AND (link.provider IN ('GMAIL', 'OUTLOOK')\n                    OR (link.provider = 'IMAP' AND EXISTS (\n                        SELECT 1 FROM calendar_caldav_credentials caldav\n                        WHERE caldav.link_id = link.id)))\n                UNION ALL\n                SELECT DISTINCT\n                    link.id AS link_id,\n                    link.email_address::text AS email_address,\n                    link.provider::text AS provider,\n                    false AS is_own\n                FROM macro_user_links delegation\n                JOIN email_links link ON link.id = delegation.link_id\n                WHERE delegation.primary_macro_id = $1\n                  AND link.macro_id <> $1\n                  AND link.provider IN ('GMAIL', 'OUTLOOK')\n            ) inbox\n            LEFT JOIN calendar_caldav_credentials credential\n                ON credential.link_id = inbox.link_id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "link_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "email_address!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "provider!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "is_own!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "account_provider",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "writable_calendar_ids!",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 6,
+        "name": "aliases!",
+        "type_info": "TextArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "65b72d119fe12a678f135d344449b901c7047edb0dc21ed6dd5ef6a75749f973"
+}

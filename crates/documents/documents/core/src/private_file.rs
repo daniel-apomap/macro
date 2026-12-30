@@ -11,9 +11,9 @@ use entity_access_core::{
 };
 use futures::future::BoxFuture;
 use macro_user_id::user_id::MacroUserIdStr;
-use shared_types::document::{DocumentBasic, FileType};
 use s3_key::{build_cloud_storage_bucket_document_key, build_docx_to_pdf_converted_document_key};
 use sha2::{Digest, Sha256};
+use shared_types::document::{DocumentBasic, FileType};
 use uuid::Uuid;
 
 use super::{

@@ -9,7 +9,9 @@ use super::profiles;
 use super::xml::{
     MultiStatus, PROPFIND_COLLECTIONS, PROPFIND_PRINCIPAL, PROPFIND_PRINCIPAL_DETAILS, Props,
 };
-use calendar_events_core::caldav::{CalDavAccountFacts, CalDavCollectionFacts, CalDavServerFeatures};
+use calendar_events_core::caldav::{
+    CalDavAccountFacts, CalDavCollectionFacts, CalDavServerFeatures,
+};
 use calendar_events_core::calendar_color::CalendarColor;
 
 #[cfg(test)]

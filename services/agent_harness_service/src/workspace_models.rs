@@ -12,10 +12,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use agent_loop::ReasoningEffort;
 use agent_inmem_core::model_access::{
     InMemModelAccess, ModelAccess, ModelAccessError, WorkspaceModels,
 };
+use agent_loop::ReasoningEffort;
 use async_trait::async_trait;
 use model_owner::Owner;
 use sqlx::PgPool;

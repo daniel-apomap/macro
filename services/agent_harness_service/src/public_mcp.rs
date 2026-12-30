@@ -102,7 +102,14 @@ pub async fn router(
         ),
         rollout,
     ));
-    let mcp_service = mcp_service(config, &public_url, tool_context, db, code_mode)?;
+    let mcp_service = mcp_service(
+        config,
+        &public_url,
+        tool_context,
+        db,
+        code_mode,
+        Some(events),
+    )?;
 
     background_tasks.spawn(backfill);
     let cleanup_state = auth_proxy.clone();
@@ -161,7 +168,8 @@ pub fn api_key_router(
         )),
         jwt_args,
     };
-    let mcp_service = mcp_service(config, &public_url, tool_context, db, code_mode)?;
+    // No MCP Events: a subscription's delivery needs the hosted event stream.
+    let mcp_service = mcp_service(config, &public_url, tool_context, db, code_mode, None)?;
     Ok(
         mcp_auth_proxy::inbound::axum_router::api_key_mcp_router(auth, mcp_service).layer(
             macro_tower_layers::MacroRequestIdAndTracingLayer::new(
@@ -180,6 +188,7 @@ fn mcp_service(
     tool_context: agent_tools::ToolServiceContext,
     db: sqlx::PgPool,
     code_mode: Option<PublicCodeMode>,
+    events: Option<Arc<events::McpEvents>>,
 ) -> anyhow::Result<
     StreamableHttpService<
         AuthenticatedToolService<agent_tools::ToolServiceContext>,
@@ -219,7 +228,10 @@ fn mcp_service(
                 static_file_base_url.clone(),
                 analytics.clone(),
             );
-            let service = service.with_events(Arc::clone(&events));
+            let service = match &events {
+                Some(events) => service.with_events(Arc::clone(events)),
+                None => service,
+            };
             Ok(match &code_mode {
                 Some(code_mode) => service.with_code_mode(code_mode.clone()),
                 None => service,

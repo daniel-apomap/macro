@@ -1,8 +1,8 @@
 use super::access::TeamAccessService;
 use super::*;
 use crate::polls::{
-    CallPollChange, CallPollVote, NewCallPoll, PollBallots, PollCaller, PollVoter,
-    StoredCallPoll, StoredPollVote,
+    CallPollChange, CallPollVote, NewCallPoll, PollBallots, PollCaller, PollVoter, StoredCallPoll,
+    StoredPollVote,
 };
 use entity_access_core::models::TeamRole;
 
@@ -62,11 +62,10 @@ async fn only_the_organizer_and_workspace_admins_ask_polls_and_the_room_is_told(
                     assert_eq!(poll.question, "Which date works?");
                     Box::pin(async { Ok(true) })
                 });
-            repo.expect_list_call_polls()
-                .returning(|_, ballots| {
-                    assert!(matches!(ballots, PollBallots::All));
-                    Box::pin(async { Ok(vec![stored_poll(&live_room(), Vec::new())]) })
-                });
+            repo.expect_list_call_polls().returning(|_, ballots| {
+                assert!(matches!(ballots, PollBallots::All));
+                Box::pin(async { Ok(vec![stored_poll(&live_room(), Vec::new())]) })
+            });
             rtc.expect_announce_poll_change()
                 .times(1)
                 .returning(|_, change| {
@@ -104,7 +103,10 @@ async fn only_the_organizer_and_workspace_admins_ask_polls_and_the_room_is_told(
         if allowed {
             let polls = asked.expect("manager asks");
             assert!(polls.can_manage);
-            assert_eq!(polls.polls[0].results.as_ref().map(|r| r.voter_count), Some(0));
+            assert_eq!(
+                polls.polls[0].results.as_ref().map(|r| r.voter_count),
+                Some(0)
+            );
         } else {
             assert!(matches!(asked, Err(CallError::Forbidden(_))));
         }
@@ -128,33 +130,35 @@ async fn a_ballot_counts_only_while_its_poll_is_open_in_the_session_it_was_asked
         let listed_room = poll_room.clone();
         let voted = Arc::new(Mutex::new(false));
         let seen = voted.clone();
-        repo.expect_list_call_polls()
-            .returning(move |_, ballots| {
-                assert!(matches!(ballots, PollBallots::Of(PollVoter::User(_))));
-                let votes = if *seen.lock().unwrap() {
-                    vec![StoredPollVote {
-                        voter: PollVoter::User("macro|member@example.com".to_string()),
-                        choices: vec![1],
-                    }]
-                } else {
-                    Vec::new()
-                };
-                let poll = stored_poll(&listed_room, votes);
-                Box::pin(async move { Ok(vec![poll]) })
-            });
+        repo.expect_list_call_polls().returning(move |_, ballots| {
+            assert!(matches!(ballots, PollBallots::Of(PollVoter::User(_))));
+            let votes = if *seen.lock().unwrap() {
+                vec![StoredPollVote {
+                    voter: PollVoter::User("macro|member@example.com".to_string()),
+                    choices: vec![1],
+                }]
+            } else {
+                Vec::new()
+            };
+            let poll = stored_poll(&listed_room, votes);
+            Box::pin(async move { Ok(vec![poll]) })
+        });
         let mut rtc = MockCallRtcClient::new();
         if recorded {
             let record = voted.clone();
-            repo.expect_record_call_poll_vote()
-                .times(1)
-                .returning(move |_, poll_id, room, voter, choices| {
+            repo.expect_record_call_poll_vote().times(1).returning(
+                move |_, poll_id, room, voter, choices| {
                     assert_eq!(poll_id, POLL_ID);
                     assert_eq!(room, live_room());
-                    assert_eq!(voter, &PollVoter::User("macro|member@example.com".to_string()));
+                    assert_eq!(
+                        voter,
+                        &PollVoter::User("macro|member@example.com".to_string())
+                    );
                     assert_eq!(choices, [1]);
                     *record.lock().unwrap() = true;
                     Box::pin(async { Ok(true) })
-                });
+                },
+            );
             rtc.expect_announce_poll_change()
                 .times(1)
                 .returning(|_, change| {

@@ -400,7 +400,13 @@ where
                             "answering for an app nothing serves"
                         );
                         let text = not_available_text(&name);
-                        return Self::answer_unusable(&name, text, request).await;
+                        return Self::answer_unusable(
+                            &name,
+                            text,
+                            connect_prompt_listing(&name),
+                            request,
+                        )
+                        .await;
                     }
                     // The owner connected this server once and the grant
                     // has since died. Same treatment, with how to reconnect.

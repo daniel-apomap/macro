@@ -141,7 +141,6 @@ async fn run_server() -> anyhow::Result<()> {
         crate::outlook_flags::flag_client(&flag_settings, config.posthog_api_key.as_ref())?;
     let flag_refresh = flag_settings.refresh();
     let contacts_ingress = std::sync::Arc::new(crate::selfhost::contacts::producer(
-        &config,
         queues.client(aws_sdk_sqs::Client::new(&aws_config)),
         service_flags.clone(),
         flag_refresh,

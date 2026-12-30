@@ -24,7 +24,11 @@ pub type NotificationIngressType = SqsNotificationIngress<SqsQueue>;
 pub type CrmMetadataResolver = UnfurlCompanyMetadataResolver<CrmHomepage>;
 
 /// The private profile has no hosted fallback, even when previews are absent.
-pub fn crm_homepage(backend: crate::config::QueueBackend) -> anyhow::Result<CrmHomepage> {
+/// Its preview service admits this one by `internal_key`.
+pub fn crm_homepage(
+    backend: crate::config::QueueBackend,
+    internal_key: &str,
+) -> anyhow::Result<CrmHomepage> {
     use crate::config::QueueBackend;
     use service_urls::UnfurlServiceUrl;
 
@@ -36,7 +40,7 @@ pub fn crm_homepage(backend: crate::config::QueueBackend) -> anyhow::Result<CrmH
         )),
         QueueBackend::Postgres => {
             match service_urls::read_override_env(UnfurlServiceUrl::OVERRIDE_ENV_VAR_NAME)? {
-                Some(base) => CrmHomepage::workspace(&base),
+                Some(base) => CrmHomepage::workspace(&base, internal_key),
                 None => Ok(CrmHomepage::Unavailable),
             }
         }

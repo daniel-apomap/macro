@@ -71,7 +71,6 @@ entity_registry_core = {workspace = true, default-features = false}
 [dev-dependencies]
 messages_outbound = { workspace = true }
 properties_types = { workspace = true }
-system_properties_core = { workspace = true }
 axum = { workspace = true }
 bot_id = { workspace = true, features = ["test-utils"] }
 macro_db_migrator = { workspace = true }

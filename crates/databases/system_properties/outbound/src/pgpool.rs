@@ -25,25 +25,11 @@ impl PgSystemPropertiesRepository {
     pub fn new(pool: Pool<Postgres>) -> Self {
         Self { pool }
     }
-    /// Attach all required properties, including an initial status, inside
-    /// the transaction creating a task. Never use this to reset an existing task.
-    pub async fn initialize_task_in(
-        conn: &mut sqlx::PgConnection,
-        id: &str,
-        status: StatusOption,
-    ) -> Result<(), SystemPropertyError> {
-        let mut rows = system_properties_core::service::collect_task_property_rows(id);
-        for row in &mut rows {
-            if row.property_definition_id() == SystemPropertyKey::STATUS_UUID {
-                *row = PropertyRow::task_status(id, status)
-                    .map_err(SystemPropertyError::Serialization)?;
-            }
-        }
-        Self::bulk_upsert_in(conn, rows).await
-    }
+}
 
-    async fn bulk_upsert_in(
-        conn: &mut sqlx::PgConnection,
+impl SystemPropertiesRepository for PgSystemPropertiesRepository {
+    async fn bulk_upsert_properties(
+        &self,
         rows: Vec<PropertyRow>,
     ) -> Result<(), SystemPropertyError> {
         if rows.is_empty() {
@@ -104,23 +90,10 @@ impl PgSystemPropertiesRepository {
             &groups as &[Option<String>],
             &sources as &[Option<Uuid>],
         )
-        .execute(&mut *conn)
-        .await
-        .map_err(map_sqlx_error)?;
+        .execute(&self.pool)
+        .await.map_err(map_sqlx_error)?;
 
         Ok(())
-    }
-}
-
-impl SystemPropertiesRepository for PgSystemPropertiesRepository {
-    async fn bulk_upsert_properties(
-        &self,
-        rows: Vec<PropertyRow>,
-    ) -> Result<(), SystemPropertyError> {
-        if rows.is_empty() {
-            return Ok(());
-        }
-        Self::bulk_upsert_in(&mut *self.pool.acquire().await.map_err(map_sqlx_error)?, rows).await
     }
 
     async fn bulk_insert_properties_if_absent(

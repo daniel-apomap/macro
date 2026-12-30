@@ -8,23 +8,20 @@ use contacts_outbound::{gateway::ConnectionGatewayNotifier, repository::DbContac
 use sqlx::PgPool;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
-/// This transport always has a matching, list-aware consumer in the same
-/// release. Hosted rollouts continue to follow their existing flag.
+/// The contacts producer on the configured queue transport. A self-hosted
+/// installation runs the list-aware consumer in the same release, so it lists
+/// `contacts-list-writes` among its flags.
 pub fn producer(
-    config: &crate::config::Config,
     client: aws_sdk_sqs::Client,
-    flags: Option<feature_flags_outbound::posthog::PostHogFeatureFlags>,
+    flags: feature_flags_outbound::FeatureFlagsClient,
+    refresh: feature_flags_core::FlagRefresh,
 ) -> crate::composition::ContactsProducer {
-    let mut producer = crate::composition::contacts_producer(
+    crate::composition::contacts_producer(
         client,
         macro_queues::ContactsQueue::new().to_string(),
-        config.environment,
-        flags,
-    );
-    if config.email_queue_backend == super::QueueBackend::Postgres {
-        producer.writes = contacts_core::list_writes::ContactListWrites::Fixed(true);
-    }
-    producer
+        Some(flags),
+        refresh,
+    )
 }
 
 /// One claim at a time so visibility doesn't expire behind earlier work.

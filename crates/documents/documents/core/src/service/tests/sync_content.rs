@@ -9,10 +9,8 @@ async fn private_locations_keep_native_rooms_without_signing_object_urls() {
                 DocumentContentLocation::SyncService,
             )))))
         });
-        let service = spreadsheet_test_service(
-            repo,
-            crate::ports::sync::MockDocumentSyncPort::new(),
-        );
+        let service =
+            spreadsheet_test_service(repo, crate::ports::sync::MockDocumentSyncPort::new());
         let mut document = task_document_context("doc-1");
         document.file_type = Some(file_type.to_owned());
         assert_eq!(

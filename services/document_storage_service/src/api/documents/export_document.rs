@@ -2,7 +2,6 @@ use std::str::FromStr;
 
 use crate::api::context::ApiContext;
 use crate::api::context::{AuthorizationService, EntityAccessService};
-use crate::service::cloudfront::{get_cloudfront_signed_options, get_presigned_url};
 use axum::{
     Extension, Json,
     extract::{Path, State},
@@ -15,7 +14,6 @@ use macro_authorization_inbound::is_program_run;
 use model_owner::Owner;
 use office_assets_core::OfficeAssetError;
 use office_runtime_core::{OfficeRuntimeError, OfficeSyncRoomPort, SyncedOfficeExport};
-use s3_key::document_key_url_path;
 use sha2::{Digest, Sha256};
 use shared_types::{
     document::{DocumentBasic, FileType, response::LocationResponseData},
@@ -93,7 +91,9 @@ pub async fn handler(
         let location = reader
             .locate(&access.entity_access_receipt, &document_context, None)
             .await
-            .map_err(|error| documents_inbound::axum_router::DocumentRejection(error).into_response())?;
+            .map_err(|error| {
+                documents_inbound::axum_router::DocumentRejection(error).into_response()
+            })?;
         let path = match document_context.try_file_type() {
             Some(FileType::Docx | FileType::Pptx) => "private-source",
             _ if location.original_image.is_some() => "private-source",
@@ -306,22 +306,9 @@ pub(crate) fn office_export_cache_key(document_id: &str, version: &str, extensio
     )
 }
 
-fn sign_office_export_key(ctx: &ApiContext, key: &str) -> anyhow::Result<String> {
-    let signed_options = get_cloudfront_signed_options(
-        &ctx.config
-            .document_storage_service_cloudfront_signer_public_key_id,
-        ctx.config
-            .document_storage_service_cloudfront_signer_private_key
-            .as_ref(),
-        ctx.config
-            .document_storage_service_presigned_url_expiry_seconds,
-    )?;
-    get_presigned_url(
-        &ctx.config
-            .document_storage_service_cloudfront_distribution_url,
-        &document_key_url_path(key),
-        &signed_options,
-    )
+/// A download URL for a stored export, in whatever way this deployment signs.
+async fn sign_office_export_key(ctx: &ApiContext, key: &str) -> anyhow::Result<String> {
+    ctx.documents_state.service.document_download_url(key).await
 }
 
 #[tracing::instrument(skip_all, fields(document_id = %document_id, cache_hit))]
@@ -359,6 +346,7 @@ async fn export_live_office_via_runtime(
         if exists {
             tracing::Span::current().record("cache_hit", true);
             let url = sign_office_export_key(ctx, &cache_key)
+                .await
                 .map_err(UnifiedOfficeExportError::Internal)?;
             return Ok(UnifiedOfficeExport::Ready(url));
         }
@@ -398,7 +386,9 @@ async fn cache_and_sign_office_export(
             .await
             .map_err(UnifiedOfficeExportError::Internal)?;
     }
-    sign_office_export_key(ctx, &cache_key).map_err(UnifiedOfficeExportError::Internal)
+    sign_office_export_key(ctx, &cache_key)
+        .await
+        .map_err(UnifiedOfficeExportError::Internal)
 }
 
 #[tracing::instrument(skip_all, fields(document_id = %document_id, cache_hit))]
@@ -425,6 +415,7 @@ async fn try_export_unified_office(
         if exists {
             tracing::Span::current().record("cache_hit", true);
             let url = sign_office_export_key(ctx, &cache_key)
+                .await
                 .map_err(UnifiedOfficeExportError::Internal)?;
             return Ok(UnifiedOfficeExport::Ready(url));
         }

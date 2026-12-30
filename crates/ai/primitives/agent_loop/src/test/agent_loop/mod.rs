@@ -7,9 +7,9 @@ mod util;
 
 mod test_cooperative_cancellation;
 mod test_eager_tools;
-mod test_mistral;
 mod test_live_cache;
 mod test_live_gemini_4;
+mod test_mistral;
 mod test_prompt_cache;
 mod test_prompt_prefix;
 mod test_streamed_tool_calls;

@@ -19,8 +19,8 @@ use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use macro_auth::middleware::decode_jwt::MacroAccessToken;
 use macro_sync_service_jwt::{ISSUER, session::SessionKind};
 use macro_user_id::user_id::MacroUserIdStr;
-use shared_types::document::DocumentPermissionsToken;
 use permissions_types::share_permission::access_level::AccessLevel;
+use shared_types::document::DocumentPermissionsToken;
 use sqlx::{PgPool, postgres::PgListener};
 use std::{
     sync::Arc,

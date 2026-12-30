@@ -52,6 +52,9 @@ impl CalendarInvitationRepository for PgCalendarRepository {
                       AND NOT calendar.is_deleted
                       AND calendar.access_role IN ('owner', 'writer')
                 ) AS "writable_calendar_ids!",
+                COALESCE((SELECT credential.calendar_user_addresses
+                    FROM calendar_caldav_credentials credential
+                    WHERE credential.link_id = candidate.source_link_id), '{}') AS "aliases!",
                 candidate.sequence,
                 candidate.status,
                 candidate.updated_at,
@@ -185,14 +188,19 @@ impl CalendarInvitationRepository for PgCalendarRepository {
                 .as_ref()
                 .and_then(|key| projections.get(&(candidate.id, key.clone())));
             if let Some((event, occurrence)) = projection {
-                let provider = CalendarProvider::from_link(&candidate.provider)
-                    .ok_or_else(|| rootcause::report!("unsupported calendar provider"))?;
+                // An IMAP inbox has a calendar only through its CalDAV account.
+                let provider = match candidate.provider.as_str() {
+                    "IMAP" => Some(CalendarProvider::CalDav),
+                    link => CalendarProvider::from_link(link),
+                }
+                .ok_or_else(|| rootcause::report!("unsupported calendar provider"))?;
                 results[index].push(InvitationCandidate {
                     inbox: OwnedInbox {
                         link_id: candidate.source_link_id,
                         email: candidate.email_address,
                         provider,
                         writable_calendar_ids: candidate.writable_calendar_ids,
+                        aliases: candidate.aliases,
                         ownership: if candidate.is_own {
                             InboxOwnership::Own
                         } else {

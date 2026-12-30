@@ -2,6 +2,7 @@
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use macro_authorization_core::models::MacroUserAuthentication;
+use search_service_core::adapters::SearchAdapters;
 use search_types::{
     MatchType, SearchHighlight, SearchOn,
     channel::{
@@ -9,7 +10,6 @@ use search_types::{
         ChannelSearchResponseItemWithMetadata, ChannelSearchResult, ChannelSortTimestamp,
     },
 };
-use search_service_core::adapters::SearchAdapters;
 use uuid::Uuid;
 
 use super::{SearchError, SearchHandlerState, SearchPaginationParams, trimmed_query};

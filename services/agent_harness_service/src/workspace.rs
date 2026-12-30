@@ -1,13 +1,11 @@
 //! Composition for the private harness. Keep hosted adapters in the absence
-//! of the workspace model policy, including when PostHog is unavailable.
-use std::{collections::HashSet, sync::Arc, time::Duration};
+//! of the workspace model policy.
+use std::{collections::HashSet, sync::Arc};
 
 use agent_harness_core::ports::AgentSessionNotifier;
 use agent_harness_outbound::notifications::IngressAgentSessionNotifier;
 use anyhow::Context;
 use connection_gateway_client::ConnectionGatewayClient;
-use feature_flags_core::{FeatureFlags, FlagSnapshot, FlagValue};
-use feature_flags_outbound::posthog::PostHogFeatureFlags;
 use macro_event_broker_core::MacroEventBroker;
 use macro_user_id::user_id::MacroUserIdStr;
 use notification_core::service::{
@@ -20,7 +18,7 @@ use notification_outbound::{
 use rootcause::Report;
 use sqlx::PgPool;
 
-use crate::{config::HostedBrainKeys, scheduling, workspace_models::PgWorkspaceModels};
+use crate::{config::HostedBrainKeys, speech_gateway, workspace_models::PgWorkspaceModels};
 
 pub(super) fn brain_keys() -> anyhow::Result<Option<HostedBrainKeys>> {
     agent_loop::self_hosted::check_model_routing().context("model routing is misconfigured")?;
@@ -77,48 +75,18 @@ pub(super) fn session_notifier(
     Arc::new(IngressAgentSessionNotifier::new(Arc::new(ingress)))
 }
 
-#[derive(Clone)]
-pub(super) enum RoutineFlags {
-    Workspace,
-    Hosted(PostHogFeatureFlags),
-}
+/// Default call voices where a speech provider is installed; none without one.
+pub(super) struct InstalledVoices(pub Option<speech_gateway::VoiceCatalog>);
 
-impl FeatureFlags for RoutineFlags {
-    async fn load(&self, user: &MacroUserIdStr<'_>) -> Result<FlagSnapshot, Report> {
-        match self {
-            Self::Hosted(flags) => flags.load(user).await,
-            Self::Workspace => Ok(FlagSnapshot::new(
-                [
-                    scheduled_action_core::event_rollout::EVENT_ROUTINES_FLAG,
-                    scheduled_action_core::suggestions::ROUTINE_SUGGESTIONS_FLAG,
-                ]
-                .map(|key| (key.to_owned(), FlagValue::Boolean(true))),
-            )),
+impl agent_git_core::ports::VoiceCatalog for InstalledVoices {
+    type Err = <speech_gateway::VoiceCatalog as agent_git_core::ports::VoiceCatalog>::Err;
+
+    async fn available_voices(
+        &self,
+    ) -> Result<Vec<team_agents_core::models::VoiceModel>, Self::Err> {
+        match &self.0 {
+            Some(catalog) => agent_git_core::ports::VoiceCatalog::available_voices(catalog).await,
+            None => Ok(Vec::new()),
         }
     }
-}
-
-pub(super) fn routine_flags(
-    config: &scheduling::config::Config,
-) -> anyhow::Result<Option<RoutineFlags>> {
-    if agent_loop::self_hosted::strict_routing() {
-        return Ok(Some(RoutineFlags::Workspace));
-    }
-    config
-        .posthog_api_key
-        .value()
-        .map(|key| {
-            PostHogFeatureFlags::new(
-                config
-                    .posthog_host
-                    .value()
-                    .unwrap_or("https://us.i.posthog.com"),
-                key.to_owned(),
-                Duration::from_secs(3),
-                config.environment,
-            )
-            .map(RoutineFlags::Hosted)
-        })
-        .transpose()
-        .map_err(|error| anyhow::anyhow!("invalid routine feature flag configuration: {error}"))
 }

@@ -10,8 +10,8 @@ use axum::{
     http::StatusCode,
 };
 use entity_access_core::models::{EditAccessLevel, EntityAccessReceipt, OwnerAccessLevel};
-use shared_types::response::{GenericSuccessResponse, SuccessResponse};
 use serde::Deserialize;
+use shared_types::response::{GenericSuccessResponse, SuccessResponse};
 use std::sync::Arc;
 use uuid::Uuid;
 

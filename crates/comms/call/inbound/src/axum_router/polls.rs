@@ -8,7 +8,11 @@ use ip_extractor::ClientIp;
 use macro_authorization_inbound::UserOnly;
 use rate_limit_inbound::{RateLimitExtractable, RateLimitExtractor};
 
-pub(super) async fn list<S: CallService, Svc: EntityAccessService, Auth: MacroAuthorizationService>(
+pub(super) async fn list<
+    S: CallService,
+    Svc: EntityAccessService,
+    Auth: MacroAuthorizationService,
+>(
     State(state): State<CallRouterState<S, Svc, Auth>>,
     Path(call_id): Path<Uuid>,
     caller: MacroAuthorizationExtractor<Auth, UserOnly>,
@@ -74,7 +78,11 @@ pub(super) async fn close<
     ))
 }
 
-pub(super) async fn vote<S: CallService, Svc: EntityAccessService, Auth: MacroAuthorizationService>(
+pub(super) async fn vote<
+    S: CallService,
+    Svc: EntityAccessService,
+    Auth: MacroAuthorizationService,
+>(
     State(state): State<CallRouterState<S, Svc, Auth>>,
     Path((call_id, poll_id)): Path<(Uuid, Uuid)>,
     caller: MacroAuthorizationExtractor<Auth, UserOnly>,

@@ -1,6 +1,7 @@
 //! Authenticated document text; native Markdown reads collaborative storage.
 use super::DocumentRouterState;
 use crate::axum_router::DocumentRejection;
+use axum::http::HeaderMap;
 use axum::{Extension, Json, extract::State};
 use documents_core::adapters::DocumentAdapters;
 use documents_core::{
@@ -8,7 +9,6 @@ use documents_core::{
     ports::DocumentService,
     text::{DocumentTextContent, private::read_private_text, read_text},
 };
-use axum::http::HeaderMap;
 use macro_authorization_core::ports::MacroAuthorizationService;
 use macro_authorization_inbound::{MacroAuthorizationExtractor, UserOnly, is_program_run};
 use shared_types::document::DocumentBasic;

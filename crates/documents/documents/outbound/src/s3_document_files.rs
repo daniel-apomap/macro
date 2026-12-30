@@ -12,8 +12,6 @@ use s3_key::build_cloud_storage_bucket_document_key;
 use shared_types::document::FileType;
 use sqlx::PgPool;
 
-const PPTX_MIME: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-
 mod pdf;
 
 /// Reads document versions through Postgres and S3.

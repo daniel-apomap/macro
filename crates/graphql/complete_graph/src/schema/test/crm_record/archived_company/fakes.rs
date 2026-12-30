@@ -377,7 +377,7 @@ impl CompaniesRepository for InMemoryCompaniesRepo {
         _: DateTime<Utc>,
         _: DateTime<Utc>,
         _: bool,
-    ) -> Result<(), CrmError> {
+    ) -> Result<bool, CrmError> {
         unimplemented!()
     }
     async fn create_company_for_team_with_id(

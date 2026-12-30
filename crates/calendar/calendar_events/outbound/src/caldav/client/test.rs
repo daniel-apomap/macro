@@ -8,12 +8,12 @@ use wiremock::{
 };
 
 use super::*;
+use crate::caldav::http::AllowedOrigins;
 use calendar_events_core::caldav::normalize::NormalizeContext;
 use calendar_events_core::caldav::{
     CalDavServerFeatures, ClaimedOutboxMessage, DeliveryFailure, OutboxMethod, StoredMember,
 };
 use calendar_events_core::models::{CalendarProvider, EventTime, OccurrenceRange};
-use crate::caldav::http::AllowedOrigins;
 
 const AUTH: &str = "Basic YW5hOnB3";
 const COLLECTION: &str = "/cal/";

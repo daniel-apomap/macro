@@ -19,7 +19,6 @@ use entity_access_core::{
 use entity_access_management_core::service::EntityAccessManagementServiceImpl;
 use entity_access_management_outbound::PgRepository;
 use entity_registry_db_utils::OwnedEntityRegistrar;
-use macro_event_broker_core::NoopMacroEventBroker;
 use folder_core::{
     ports::{
         ProjectRepo, ProjectService, UnavailableBulkUploadRequestPort,
@@ -29,6 +28,7 @@ use folder_core::{
     service::ProjectServiceImpl,
 };
 use folder_outbound::PgProjectRepo;
+use macro_event_broker_core::NoopMacroEventBroker;
 use serde::Deserialize;
 use sqlx::PgPool;
 use std::sync::Arc;

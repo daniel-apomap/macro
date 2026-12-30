@@ -7,8 +7,8 @@ use entity_access_core::models::{
     EntityAccessAuth, EntityAccessReceipt, EntityType, ViewAccessLevel,
 };
 use futures::{future::BoxFuture, stream::BoxStream};
-use shared_types::document::{DocumentBasic, FileType};
 use s3_key::{build_cloud_storage_bucket_document_key, build_docx_to_pdf_converted_document_key};
+use shared_types::document::{DocumentBasic, FileType};
 use uuid::Uuid;
 
 use super::{

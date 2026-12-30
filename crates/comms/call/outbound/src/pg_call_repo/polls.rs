@@ -192,9 +192,8 @@ impl PgCallRepo {
                 .execute(&self.pool)
                 .await?
             }
-            PollVoter::Guest { id, name } => {
-                sqlx::query!(
-                    r#"INSERT INTO workspace_call_poll_votes (poll_id, guest_id, guest_name, choices)
+            PollVoter::Guest { id, name } => sqlx::query!(
+                r#"INSERT INTO workspace_call_poll_votes (poll_id, guest_id, guest_name, choices)
                        SELECT p.id, $4::uuid, $5::text, $6::smallint[]
                        FROM workspace_call_polls p
                        JOIN calls c ON c.id = p.call_id AND c.room_name = p.room_name
@@ -205,16 +204,15 @@ impl PgCallRepo {
                        DO UPDATE SET choices = EXCLUDED.choices,
                                      guest_name = EXCLUDED.guest_name,
                                      voted_at = now()"#,
-                    poll_id,
-                    call_id,
-                    room_name,
-                    id.as_uuid(),
-                    name,
-                    choices.as_slice(),
-                )
-                .execute(&self.pool)
-                .await?
-            }
+                poll_id,
+                call_id,
+                room_name,
+                id.as_uuid(),
+                name,
+                choices.as_slice(),
+            )
+            .execute(&self.pool)
+            .await?,
         };
         Ok(recorded.rows_affected() == 1)
     }

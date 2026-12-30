@@ -63,6 +63,8 @@ pub(super) async fn verify_source_access(
 pub(super) const GOOGLE_SNAPSHOT_NORMALIZATION_VERSION: i32 = 2;
 /// Snapshot certification level required for Outlook and non-Google fixtures.
 pub(super) const OUTLOOK_SNAPSHOT_NORMALIZATION_VERSION: i32 = 1;
+/// Snapshot certification level required for CalDAV calendars.
+pub(super) const CALDAV_SNAPSHOT_NORMALIZATION_VERSION: i32 = 1;
 
 /// Lock the calendar's certification before committing new snapshot state.
 pub(super) async fn snapshot_is_verified(

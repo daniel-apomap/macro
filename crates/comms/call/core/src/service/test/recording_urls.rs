@@ -67,7 +67,7 @@ async fn missing_recording_storage_gives_no_urls_without_error_logs() {
     let _guard = tracing::subscriber::set_default(events.clone());
 
     let recording_url = service
-        .presign_recording_url(Some("room/1700000000.mp4"))
+        .recording_url(&Uuid::nil(), Some("room/1700000000.mp4"), None)
         .await;
     let preview_url = service
         .presign_recording_preview_url(Some("calls/room/1700000000/PREVIEW.jpg"))
@@ -91,15 +91,24 @@ impl crate::ports::RecordingStorage for FailingRecordingStorage {
     async fn open_recording(
         &self,
         _recording_key: &str,
-    ) -> anyhow::Result<Option<crate::ports::RecordingDownload>> {
+        _byte_range: Option<&str>,
+    ) -> Result<Option<crate::ports::RecordingDownload>, CallError> {
+        Err(anyhow::anyhow!("storage unavailable").into())
+    }
+
+    async fn recording_url(
+        &self,
+        _call_id: &Uuid,
+        _recording_key: &str,
+        _part: Option<i16>,
+    ) -> anyhow::Result<String> {
         anyhow::bail!("storage unavailable")
     }
 
-    async fn presign_recording_url(&self, _recording_key: &str) -> anyhow::Result<String> {
-        anyhow::bail!("storage unavailable")
-    }
-
-    async fn presign_recording_preview_url(&self, _preview_key: &str) -> anyhow::Result<String> {
+    async fn presign_recording_preview_url(
+        &self,
+        _preview_key: &str,
+    ) -> anyhow::Result<Option<String>> {
         anyhow::bail!("storage unavailable")
     }
 
@@ -120,7 +129,7 @@ async fn failing_recording_storage_still_logs_an_error() {
     let _guard = tracing::subscriber::set_default(events.clone());
 
     let recording_url = service
-        .presign_recording_url(Some("room/1700000000.mp4"))
+        .recording_url(&Uuid::nil(), Some("room/1700000000.mp4"), None)
         .await;
 
     assert_eq!(recording_url, None);

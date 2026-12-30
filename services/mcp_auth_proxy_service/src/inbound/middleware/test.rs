@@ -401,7 +401,7 @@ async fn a_request_carries_its_credential_to_check_again() {
 
     send(Request::builder().header(
         axum::http::header::AUTHORIZATION,
-        format!("Bearer {}", agent_token(None, None)),
+        format!("Bearer {}", agent_token(None, None, None)),
     ))
     .await;
     let token = seen

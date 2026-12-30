@@ -13,9 +13,9 @@ use entity_access_core::ports::EntityAccessService;
 use entity_access_inbound::axum_extractors::DocumentAccessExtractor;
 use macro_authorization_core::ports::MacroAuthorizationService;
 use macro_authorization_inbound::{MacroAuthorizationExtractor, UserOnly, is_program_run};
-use shared_types::document::DocumentBasic;
 use model_error_response::ErrorResponse;
 use permissions_types::share_permission::access_level::ViewAccessLevel;
+use shared_types::document::DocumentBasic;
 
 use super::{DocumentRejection, DocumentRouterState};
 use documents_core::adapters::DocumentAdapters;

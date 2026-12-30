@@ -1,15 +1,21 @@
 //! Reminder and calendar reminder dispatch queues, and the minutely sweep
 //! tick that an EventBridge rule puts on their SQS queues.
 
-use std::time::Duration;
- use calendar_events_core::{models::CalendarReminderDispatchMessage, ports::{CalendarReminderDispatchQueue, RawCalendarDispatchMessage},};
- use calendar_events_outbound::sqs_dispatch_queue::SqsCalendarDispatchQueue;
+use calendar_events_core::{
+    models::CalendarReminderDispatchMessage,
+    ports::{CalendarReminderDispatchQueue, RawCalendarDispatchMessage},
+};
+use calendar_events_outbound::sqs_dispatch_queue::SqsCalendarDispatchQueue;
 use chrono::{DateTime, DurationRound, TimeDelta, Utc};
 use pg_queue::{OutgoingMessage, PgQueue, QueueError, QueueSettings, ReceivedMessage};
-use reminders_core::{models::ReminderDispatchMessage, ports::{RawDispatchMessage, ReminderDispatchQueue},};
+use reminders_core::{
+    models::ReminderDispatchMessage,
+    ports::{RawDispatchMessage, ReminderDispatchQueue},
+};
 use reminders_outbound::sqs_dispatch_queue::{DispatchQueueErr, SqsDispatchQueue};
 use rootcause::Report;
 use sqlx::PgPool;
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::QueueBackend;

@@ -297,7 +297,6 @@ where
         if self.email_policy_withdrawal_only && !withdraw {
             return Err(CrmError::SelectiveEmailUnavailable);
         }
-        let available = self.selective_email_available(user.clone()).await;
         let initialize = !self.email_policy_withdrawal_only && (available || withdraw);
         if let EmailPolicyChange::ReplaceRules { rules } = &mut command.change {
             *rules = canonical_rules(rules.clone())?;

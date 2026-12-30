@@ -4247,8 +4247,15 @@ async fn poll_ballots_change_until_the_poll_closes_and_never_outside_its_session
         anonymous: false,
     };
     let poll = new_poll(CALL1_ROOM);
-    assert!(repo.create_call_poll(CALL1, CALL1_ROOM, USER_A.as_ref(), &poll).await?);
-    assert!(!repo.create_call_poll(CALL1, CALL1_ROOM, USER_A.as_ref(), &poll).await?);
+    assert!(
+        repo.create_call_poll(CALL1, CALL1_ROOM, USER_A.as_ref(), &poll)
+            .await?
+    );
+    assert!(
+        !repo
+            .create_call_poll(CALL1, CALL1_ROOM, USER_A.as_ref(), &poll)
+            .await?
+    );
 
     let member = PollVoter::User(USER_B.to_string());
     let guest = PollVoter::Guest {

@@ -2810,7 +2810,7 @@ async fn keeping_a_merged_contacts_rule_does_not_restore_withdrawn_mail(
         .await;
     let repo = CompaniesRepositoryImpl::new(pool.clone());
     let link = repo
-        .email_consent(world.team, SHARER)
+        .email_consent(world.team, SHARER, None)
         .await?
         .mailbox_link_id
         .expect("connected mailbox");
@@ -2838,7 +2838,7 @@ async fn keeping_a_merged_contacts_rule_does_not_restore_withdrawn_mail(
             address: address.into()
         }]
     );
-    assert!(!repo.email_consent(world.team, SHARER).await?.enabled);
+    assert!(!repo.email_consent(world.team, SHARER, None).await?.enabled);
     assert!(!email_thread_allowed(&pool, world.team, thread).await?);
     Ok(())
 }

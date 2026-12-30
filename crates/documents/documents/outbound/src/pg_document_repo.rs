@@ -79,7 +79,9 @@ impl<B: BotFacts + 'static> PgDocumentRepo<B> {
     ) -> Result<(), DocumentError> {
         use entity_access_db_utils::{project_grants, team_share};
         let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
-        team_share::acquire_guard(&mut tx).await.map_err(map_sqlx_error)?;
+        team_share::acquire_guard(&mut tx)
+            .await
+            .map_err(map_sqlx_error)?;
         let id_text = id.to_string();
         let parent_text = parent.map(|id| id.to_string());
         if let Some(target) = parent_text.as_deref() {

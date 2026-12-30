@@ -34,11 +34,15 @@ use channels_outbound::{
 use collab_surface_inbound::axum_router::CollabSurfaceRouterState;
 use connection_gateway_client::client::ConnectionGatewayClient;
 use documents_core::models::CloudFrontConfig;
+use documents_core::pdf_read::{PrivatePdfReads, PrivatePdfService};
 use documents_core::service::DocumentServiceImpl;
 use documents_inbound::axum_router::DocumentRouterState;
+use documents_outbound::markdown_init::LexicalSyncMarkdownInitializer;
 use documents_outbound::pg_document_repo::PgDocumentRepo;
+use documents_outbound::private_text::HttpPrivateTextExtractor;
 use documents_outbound::s3_upload_url::S3UploadUrlAdapter;
 use dynamodb_client::DynamodbClient;
+use entity_mutation_core::PermanentDeletionAvailability;
 use entity_registry_core::OwnerGrantPolicy;
 use entity_registry_db_utils::OwnedEntityRegistrar;
 use github_inbound::pull_request_index_router::PullRequestIndexRouterState;
@@ -73,10 +77,6 @@ use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::{sync::Arc, time::Duration};
 use sync_service_client::SyncServiceClient;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
-use documents_core::pdf_read::{PrivatePdfReads, PrivatePdfService};
-use documents_outbound::markdown_init::LexicalSyncMarkdownInitializer;
-use documents_outbound::private_text::HttpPrivateTextExtractor;
-use entity_mutation_core::PermanentDeletionAvailability;
 use {
     account_manager_core::service::AccountManagerServiceImpl,
     account_manager_inbound::axum_router::AccountManagerRouterState,
@@ -629,8 +629,9 @@ async fn run_server() -> anyhow::Result<()> {
     } else {
         access_repo
     };
-    let entity_access_service =
-        Arc::new(entity_access_core::service::EntityAccessServiceImpl::new(access_repo.clone()));
+    let entity_access_service = Arc::new(
+        entity_access_core::service::EntityAccessServiceImpl::new(access_repo.clone()),
+    );
     // Email workers own automatic domain enrichment; explicit logo imports
     // use the image proxy and static image client below.
     let crm_record_changes: Arc<dyn crm_core::record_changes::RecordChanges> = Arc::new(
@@ -895,8 +896,9 @@ async fn run_server() -> anyhow::Result<()> {
     );
     let lexical_documents =
         documents_outbound::clients::LexicalDocuments::new(lexical_client.as_ref().clone());
-    let sync_documents =
-        documents_outbound::clients::SyncServiceDocuments::new(sync_service_client.as_ref().clone());
+    let sync_documents = documents_outbound::clients::SyncServiceDocuments::new(
+        sync_service_client.as_ref().clone(),
+    );
     let markdown_initializer = if config.dss_await_markdown_initialization {
         LexicalSyncMarkdownInitializer::new(lexical_documents, sync_documents)
     } else {
@@ -917,9 +919,9 @@ async fn run_server() -> anyhow::Result<()> {
         consumer_tracker.spawn(access_requests_inbound::dispatch::run(
             access_requests_repo,
             crate::outbound::access_requests::AccessRequestDelivery {
-                withdrawal: Arc::new(
-                    notification_outbound::withdrawal::PgNotificationWithdrawal(db.clone()),
-                ),
+                withdrawal: Arc::new(notification_outbound::withdrawal::PgNotificationWithdrawal(
+                    db.clone(),
+                )),
                 ingress: notification_ingress_service.clone(),
                 reader: graphql_notification_reader.clone(),
                 connection: connection_gateway.clone(),
@@ -1268,8 +1270,12 @@ async fn run_server() -> anyhow::Result<()> {
             .value()
             .unwrap_or(config.livekit_server_url.as_ref()),
     );
-    let usage_recorder =
-        || ai_usage_outbound::composition::pg_recorder_with_enforcement(db.clone(), config.enable_ai_usage_enforcement);
+    let usage_recorder = || {
+        ai_usage_outbound::composition::pg_recorder_with_enforcement(
+            db.clone(),
+            config.enable_ai_usage_enforcement,
+        )
+    };
     let summarizer = match config.dss_call_summarizer {
         config::CallSummarizerBackend::Disabled => None,
         config::CallSummarizerBackend::Upstream => Some(AiCallSummarizer::new(usage_recorder())),
@@ -1961,17 +1967,15 @@ async fn run_server() -> anyhow::Result<()> {
             ),
         ),
         (!in_app_notifications).then(|| {
-            ContactsChannelDispatcher::new(Arc::new(
-                contacts_core::list_writes::ListWritesGate {
-                    inner: contacts_core::service::SqsContactsIngress {
-                        queue: contacts_ingress.queue.clone(),
-                    },
-                    writes: contacts_core::list_writes::ContactListWrites::new(
-                        Some(flags.clone()),
-                        flag_refresh,
-                    ),
+            ContactsChannelDispatcher::new(Arc::new(contacts_core::list_writes::ListWritesGate {
+                inner: contacts_core::service::SqsContactsIngress {
+                    queue: contacts_ingress.queue.clone(),
                 },
-            ))
+                writes: contacts_core::list_writes::ContactListWrites::new(
+                    Some(flags.clone()),
+                    flag_refresh,
+                ),
+            }))
         }),
     )
     .with_macro_event_broker(macro_event_broker.clone());
@@ -3315,9 +3319,9 @@ async fn run_server() -> anyhow::Result<()> {
     let document_purger = Arc::new(
         documents_core::purge::DocumentPurger::new(
             documents_outbound::document_purge::LegacyDocumentPurgeRepository::new(
-            db.clone(),
-            entity_mentions.clone(),
-        ),
+                db.clone(),
+                entity_mentions.clone(),
+            ),
             document_deletes.clone(),
             documents_outbound::document_purge::RedisDocxPartReferences::new(
                 redis_sha_client.clone(),

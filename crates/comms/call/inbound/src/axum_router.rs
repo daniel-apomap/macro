@@ -11,9 +11,9 @@
 mod test;
 
 mod capture;
-mod polls;
 /// Meeting invitation HTTP endpoints.
 pub mod meetings;
+mod polls;
 
 /// The caller's call recording settings.
 pub mod recording_settings;

@@ -22,7 +22,11 @@ fn stored_poll(anonymous: bool, multiple_choice: bool) -> StoredCallPoll {
         id: Uuid::from_u128(7),
         room_name: "room-1".to_string(),
         question: "Which date works?".to_string(),
-        options: vec!["Monday".to_string(), "Tuesday".to_string(), "Friday".to_string()],
+        options: vec![
+            "Monday".to_string(),
+            "Tuesday".to_string(),
+            "Friday".to_string(),
+        ],
         multiple_choice,
         anonymous,
         created_at: DateTime::<Utc>::UNIX_EPOCH,
@@ -42,7 +46,9 @@ fn stored_poll(anonymous: bool, multiple_choice: bool) -> StoredCallPoll {
 
 #[test]
 fn validation_trims_text_and_refuses_repeated_or_missing_answers() {
-    let poll = new_poll(&[" Monday ", "Tuesday"]).validate().expect("valid poll");
+    let poll = new_poll(&[" Monday ", "Tuesday"])
+        .validate()
+        .expect("valid poll");
     assert_eq!(poll.question, "Which date works?");
     assert_eq!(poll.options, vec!["Monday", "Tuesday"]);
 
@@ -60,7 +66,10 @@ fn validation_trims_text_and_refuses_repeated_or_missing_answers() {
 
     let mut blank = new_poll(&["Monday", "Tuesday"]);
     blank.question = " ".to_string();
-    assert!(matches!(blank.validate(), Err(CallError::InvalidRequest(_))));
+    assert!(matches!(
+        blank.validate(),
+        Err(CallError::InvalidRequest(_))
+    ));
 }
 
 #[test]
@@ -76,7 +85,10 @@ fn ballots_name_existing_distinct_answers_and_respect_single_choice() {
     }
 
     let multiple = stored_poll(false, true);
-    assert_eq!(multiple.check_choices(&[2, 0]).expect("two answers"), vec![0, 2]);
+    assert_eq!(
+        multiple.check_choices(&[2, 0]).expect("two answers"),
+        vec![0, 2]
+    );
     assert!(matches!(
         multiple.check_choices(&[2, 2]),
         Err(CallError::InvalidRequest(_))

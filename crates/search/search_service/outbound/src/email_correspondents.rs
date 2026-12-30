@@ -20,10 +20,11 @@ use search_service_core::email_correspondents::{
 use uuid::Uuid;
 
 /// Reads readable inboxes and `email_contacts` display names from `db` and
-/// correspondent buckets from `opensearch_client`.
+/// correspondent buckets from `opensearch_client`, which PostgreSQL search
+/// does not have.
 pub struct EmailCorrespondentsPgSource {
     pub db: ReadOnlyPool,
-    pub opensearch_client: Arc<OpensearchClient>,
+    pub opensearch_client: Option<Arc<OpensearchClient>>,
 }
 
 impl EmailCorrespondentSource for EmailCorrespondentsPgSource {
@@ -49,6 +50,8 @@ impl EmailCorrespondentSource for EmailCorrespondentsPgSource {
         args: EmailCorrespondentAggregationArgs,
     ) -> Result<EmailCorrespondentAggregationResult, Report> {
         self.opensearch_client
+            .as_ref()
+            .ok_or_else(|| rootcause::report!("email correspondents need OpenSearch"))?
             .suggest_email_correspondents(&args, None)
             .await
             .map_err(|error| rootcause::report!("{error:#}"))

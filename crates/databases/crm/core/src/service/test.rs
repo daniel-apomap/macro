@@ -330,7 +330,7 @@ impl CompaniesRepository for StubRepo {
     ) -> Result<bool, CrmError> {
         if self.admit_contribution {
             self.populated_emails.lock().unwrap().push(email.to_owned());
-            return Ok(());
+            return Ok(true);
         }
         unimplemented!()
     }

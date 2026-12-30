@@ -55,12 +55,21 @@ fn map_search_error(error: SearchError) -> ErrorResponse {
         | SearchError::InvalidTimeZone
         | SearchError::NoQueryOrTermsProvided
         | SearchError::NoChannelIds
+        | SearchError::UnsupportedInPostgres(_)
+        | SearchError::PostgresQueryTooLong(_)
+        | SearchError::InvalidPostgresFilter
+        | SearchError::PostgresNullCharacter
+        | SearchError::PostgresAccessScopeTooLarge
+        | SearchError::ChannelFindSessionRequired
+        | SearchError::ChannelFindNotMember
+        | SearchError::ChannelFindTooLarge
         | SearchError::NameSearch(NameSearchError::IncompatibleCursor) => {
             ErrorResponse::owned(ErrorCode::InvalidRequest, error.to_string())
         }
         SearchError::Busy
         | SearchError::RateLimited { .. }
         | SearchError::CorrespondentLookupTimedOut
+        | SearchError::ChannelFindTimedOut
         | SearchError::NameSearch(NameSearchError::TimedOut) => {
             ErrorResponse::owned(ErrorCode::SearchBusy, error.to_string())
         }

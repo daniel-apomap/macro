@@ -22,9 +22,9 @@ pub mod mailbox_sync_worker;
 pub mod outbound;
 pub mod outlook_flags;
 pub mod pubsub;
+mod rpc;
 /// Self-hosted operation without cloud services (fork-owned).
 pub mod selfhost;
-mod rpc;
 mod server;
 pub mod shutdown;
 #[cfg(test)]
