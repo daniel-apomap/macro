@@ -347,6 +347,10 @@ class Gateway(unittest.TestCase):
         for method, path in (
             ("GET", "/dss/companies"),
             ("POST", "/dss/insights/x"),
+            ("GET", "/dss/crm/pipelines"),
+            ("POST", f"/dss/crm/pipelines/{UUID}/rows"),
+            ("GET", "/dss/databases"),
+            ("POST", f"/dss/forms/{UUID}/responses"),
             ("DELETE", f"/dss/documents/{UUID}"),
             ("GET", f"/dss/projects/{UUID}"),
             ("DELETE", f"/dss/projects/{UUID}"),

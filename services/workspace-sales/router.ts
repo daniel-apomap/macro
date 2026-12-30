@@ -18,8 +18,9 @@ export type Route = {
   /** One segment may be `:id`, a UUID. */
   path: string;
   /**
-   * Who may call it. Agents read, calculate and draft; what others notice or
-   * what cannot be undone needs a person in the browser.
+   * Who may call it. Agents, and scripts with a person's API key, read,
+   * calculate and draft; what others notice or what cannot be undone needs a
+   * person in the browser.
    */
   by: 'person' | 'person or agent';
   /** Changes nothing although it is not a GET. */

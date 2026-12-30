@@ -16,6 +16,9 @@ GRANT SELECT (email) ON public."BlockedEmail" TO :"sales_role";
 GRANT SELECT (macro_user_id, first_name, last_name) ON public.macro_user_info TO :"sales_role";
 GRANT SELECT (user_id, team_id, team_role, crm_access) ON public.team_user TO :"sales_role";
 
+-- Whose API key a request carries. Keys are stored as hashes only.
+GRANT SELECT (hash, user_id) ON public."UserApiKey" TO :"sales_role";
+
 -- The access log and catalogue revisions are only ever added to.
 GRANT USAGE ON SCHEMA workspace_sales TO :"sales_role";
 GRANT SELECT, INSERT, UPDATE ON workspace_sales.access TO :"sales_role";

@@ -112,8 +112,9 @@ flowchart LR
   rest of Macro as retried tasks. Customer emails use one selected inbox,
   subject to the acting employee's Mail access. For emailed quotes, Sales
   checks the send attempt through DSS before moving the deal or planning
-  reminders. Agents use `macro.sales` in code mode to read and to draft; sending,
-  shipping and settings need a person.
+  reminders. Agents use `macro.sales` in code mode, and scripts a person's API
+  key on `/sales`, to read and to draft; sending, shipping and settings need a
+  person.
 - **Files and previews**: upstream `static_file_service` with
   `STATIC_FILE_METADATA_BACKEND=postgres`; `unfurl_service` and
   `image_proxy_service` fetch public addresses only.

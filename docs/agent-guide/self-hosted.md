@@ -125,6 +125,10 @@ A key acts as its owner, with their access, until they delete it.
   the SDK, set `apiKey` and point `hosts.storage`, `hosts.properties` and
   `hosts.search` at `<origin>/dss`. Room-service routes (`/dss/workspace/…`,
   document messages, project rename) and other services take sessions only.
+- **Sales and stock:** the same key works on `<origin>/sales/…` (SDK:
+  `hosts.sales`). It reads, calculates prices and drafts quotes with its
+  owner's Sales permissions, as an agent does. Sending, shipping, stock
+  changes and settings answer `403 needs_person`: people do those in the app.
 - **MCP:** clients such as Claude Code connect to `<origin>/mcp` with the
   same header; **Settings → Agent** shows the command and an IDE config. The
   harness runs with `PUBLIC_MCP=api-key` and serves the agent tools as the

@@ -1,6 +1,6 @@
 // Access and catalogue against PostgreSQL. See workspace.ts for what it needs.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { grantAdmins } from '../access.ts';
 import { emptyCatalog } from '../shared/catalog.ts';
@@ -278,6 +278,47 @@ test('an agent reads and prices with its person’s permissions but changes noth
     (await agent(owner, 'PUT', '/sales/people', grant)).body.code,
     'needs_person'
   );
+});
+
+test('an API key drafts like an agent of its owner until it is deleted', async (t) => {
+  const { pool, owner: db, join, browser, send } = await workspace(t);
+  const owner = await join('owner', 'owner');
+  await grantAdmins(pool);
+  await browser(owner, 'PUT', '/sales/catalog', { baseRevision: 0, catalog });
+  const key = `mak_${randomBytes(32).toString('hex')}`;
+  const headers = { 'x-macro-user-api-key': key };
+  const status = async (sent: Record<string, string>) =>
+    (await send('GET', '/sales/access', sent)).status;
+
+  assert.equal(await status(headers), 401);
+  await db.query('INSERT INTO "UserApiKey" (user_id, hash) VALUES ($1, $2)', [
+    owner.id,
+    createHash('sha256').update(key).digest(),
+  ]);
+  assert.deepEqual((await send('GET', '/sales/access', headers)).body, {
+    permissions: all,
+  });
+  assert.equal(
+    (await send('POST', '/sales/price', headers, { selection })).body.price
+      .total.firstYear,
+    60000
+  );
+  const change = { userId: owner.id, permission: 'stock', granted: false };
+  assert.equal(
+    (await send('PUT', '/sales/people', headers, change)).body.code,
+    'needs_person'
+  );
+  assert.equal(await status({ 'x-macro-user-api-key': key.slice(0, -1) }), 401);
+  assert.equal(
+    await status({
+      ...headers,
+      cookie: `macro-access-token=${await sessionToken(owner)}`,
+    }),
+    401
+  );
+
+  await db.query('DELETE FROM "UserApiKey"');
+  assert.equal(await status(headers), 401);
 });
 
 test('refuses credentials it cannot trust', async (t) => {

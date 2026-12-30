@@ -5,10 +5,10 @@ import http from 'node:http';
 import { text } from 'node:stream/consumers';
 import { setTimeout } from 'node:timers/promises';
 import pg from 'pg';
-import { grantAdmins, soleTeam } from './access.ts';
+import { findKeyOwner, grantAdmins, soleTeam } from './access.ts';
 import type { App } from './app.ts';
 import { readCatalog, saveCatalog } from './catalog-store.ts';
-import { createIdentityReader } from './identity.ts';
+import { apiKeyHeader, createIdentityReader } from './identity.ts';
 import { createMacroClient } from './macro.ts';
 import { handleOffer } from './offer/routes.ts';
 import { quoteTasks } from './quotes/handover.ts';
@@ -60,6 +60,7 @@ async function serve(pool: pg.Pool): Promise<void> {
       sessionSecret: required('WORKSPACE_JWT_SECRET'),
       tokenIssuer: required('MACRO_API_TOKEN_ISSUER'),
       tokenPublicKey: required('MACRO_API_TOKEN_PUBLIC_KEY'),
+      findKeyOwner: (hash) => findKeyOwner(pool, hash),
     })
   );
 
@@ -89,6 +90,7 @@ async function serve(pool: pg.Pool): Promise<void> {
           'content-type',
           'cookie',
           'origin',
+          apiKeyHeader,
         ]) {
           const value = incoming.headers[name];
           if (typeof value === 'string') headers.set(name, value);

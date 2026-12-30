@@ -29,13 +29,13 @@ class SalesRoutes(calendar_gateway.Gateway):
             "/sales/catalog",
             "/sales/settings",
             "/sales/mailboxes",
-            "/sales/logo?v=1798579000000",
             f"/sales/quotes/{UUID}",
             f"/sales/quotes/{UUID}/document",
             f"/sales/companies/{UUID}",
             "/sales/stock",
             f"/sales/orders/{UUID}/label",
             "/sales/forecast",
+            "/sales/forecast/months",
         ):
             with self.subTest(path=path):
                 self.setUp()
@@ -82,14 +82,62 @@ class SalesRoutes(calendar_gateway.Gateway):
         self.assertNotIn("authorization", headers)
         self.assertNotIn("x-internal-auth-key", headers)
 
+    def test_the_logo_loads_as_an_image_of_the_app_only(self):
+        for path in ("/sales/logo", "/sales/logo?v=1798579000000"):
+            with self.subTest(path=path):
+                self.setUp()
+                response = self.request(path, origin=None, site="same-origin", mode="no-cors", dest="image")
+                self.assertEqual(response.status, 200)
+                self.assertEqual(self.checks(), ["/_workspace/session/check-read"])
+                self.assertEqual(self.last("workspace-sales")[:2], ("GET", path))
+        self.setUp()
+        response = self.request("/sales/logo", origin=None, site="cross-site", mode="no-cors", dest="image")
+        self.assertEqual(response.status, 403)
+        self.assertEqual(self.request("/sales/logo", cookie=False).status, 401)
+        self.assertEqual(self.served_by(), [])
+
+    def test_an_api_key_goes_to_the_service_alone(self):
+        key = "mak_" + "0123456789abcdef" * 4
+        sent = {
+            "X-Macro-User-Api-Key": key,
+            "Authorization": "Bearer x.y.z",
+            "X-Internal-Auth-Key": "key",
+            "Cookie": f"macro-access-token={TOKEN}",
+        }
+        for method, path in (
+            ("GET", "/sales/access"),
+            ("GET", "/sales/stock"),
+            ("GET", "/sales/forecast/months"),
+            ("POST", "/sales/quotes"),
+            ("PUT", f"/sales/quotes/{UUID}"),
+        ):
+            with self.subTest(method=method, path=path):
+                self.setUp()
+                self.assertEqual(self.request(path, method=method, cookie=False, origin=None, headers=sent).status, 200)
+                self.assertEqual(self.checks(), [])
+                seen = self.last("workspace-sales")
+                self.assertEqual(seen[:2], (method, path))
+                self.assertEqual(seen[2]["x-macro-user-api-key"], key)
+                for name in ("cookie", "authorization", "x-internal-auth-key"):
+                    self.assertNotIn(name, seen[2])
+        self.setUp()
+        for status, path, changed in (
+            (404, "/sales/health", {}),
+            (400, "/sales/stock?token=x", {}),
+            (403, "/sales/stock", {"X-Macro-Code-Execution": "1"}),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.request(path, cookie=False, headers={**sent, **changed}).status, status)
+        malformed = {"X-Macro-User-Api-Key": "mak_short"}
+        self.assertEqual(self.request("/sales/stock", cookie=False, headers=malformed).status, 401)
+        self.assertEqual(self.served_by(), [])
+
     def test_refuses_everything_else_before_any_check(self):
         for status, method, path in (
             (404, "GET", "/sales"),
             (404, "GET", "/sales/"),
             (404, "GET", "/sales/health"),
             (404, "GET", "/sales/access/more"),
-            # What only agents read, privately.
-            (404, "GET", "/sales/forecast/months"),
             (404, "GET", "/sales/connections/channel"),
             (404, "POST", f"/sales/orders/{UUID}/delete"),
             (405, "GET", "/sales/connections/dhl"),

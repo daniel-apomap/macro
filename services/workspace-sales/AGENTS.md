@@ -14,8 +14,9 @@ directly: erasable syntax only, `.ts` in import paths, no build step.
   here for every route; hiding a page in the web app protects nothing.
 - Catalogue revisions and the access log are only added to; `grants.sql`
   enforces it. A quote names its revision, which is how it keeps its prices.
-- A route says who may call it (`router.ts`). An API token, such as an agent's,
-  reads, calculates and drafts with the permissions of the person it acts for;
+- A route says who may call it (`router.ts`). An agent's API token, and a
+  person's own API key (`x-macro-user-api-key`, stored as a hash in
+  `"UserApiKey"`), reads, calculates and drafts with that person's permissions;
   what others notice or what cannot be undone needs a person in the browser. A
   token with a signed scope only reads, and no agent gets a customer's link.
 - What agents may call is described in `openapi.ts`, from which the SDK's

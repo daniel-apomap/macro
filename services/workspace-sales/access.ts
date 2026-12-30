@@ -18,7 +18,7 @@ export type Member = {
   userId: string;
   teamId: string;
   permissions: Permissions;
-  /** An agent is acting for this person. It drafts; people decide. */
+  /** A program is acting for this person. It drafts; people decide. */
   byAgent: boolean;
 };
 
@@ -106,6 +106,21 @@ export async function readMember(
     permissions: { ...person.permissions, quotes, discounts },
     byAgent: identity.via !== 'browser',
   };
+}
+
+/** Finds whose API key has this hash. `readMember` decides what they may do. */
+export async function findKeyOwner(
+  db: Database,
+  hash: Buffer
+): Promise<Pick<Identity, 'userId' | 'subject'> | undefined> {
+  const { rows } = await db.query<Pick<Identity, 'userId' | 'subject'>>(
+    `SELECT account.id AS "userId", account.macro_user_id AS subject
+     FROM "UserApiKey" api_key
+     JOIN "User" account ON account.id = api_key.user_id
+     WHERE api_key.hash = $1`,
+    [hash]
+  );
+  return rows[0];
 }
 
 /** How a teammate is called, also after they have left. */

@@ -20,7 +20,8 @@ for the session verifiers.
   64 hex digits) skips the session check in the DSS verifiers
   (`/_workspace/authorize-dss*`) and reaches DSS with the key instead of the
   cookie, never both; DSS authenticates the key. This covers every route that
-  falls back to DSS, including component namespaces. A browser cannot send
+  falls back to DSS, including component namespaces and the pairs that
+  `data-workflows` otherwise checks with the session (databases, forms, CRM). A browser cannot send
   this header cross-site without a CORS preflight, which the gateway never
   answers. Private routes, component-owned routes, programs and the query
   rules still apply; room-service routes take sessions only.

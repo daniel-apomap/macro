@@ -4,6 +4,8 @@
 # verifiers) in the same overlay. See README.md for the login and first steps.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
+components:
+  - ../media-session
 resources:
   - sales.yaml
   - network.yaml

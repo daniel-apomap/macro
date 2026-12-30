@@ -48,7 +48,10 @@ An import adds a revision and can be repeated. Existing revisions stay.
 
 ## Upgrades
 
-Run `grants.sql` again after migrations that add `workspace_sales` tables.
+Run `grants.sql` again after migrations that add `workspace_sales` tables, and
+before the first release that accepts API keys: the login then needs to read
+the key hashes in `"UserApiKey"`. Without that grant only requests with an API
+key fail.
 
 ## What leaves the cluster
 
@@ -58,6 +61,16 @@ Nothing until an administrator enters credentials. Then the service calls
 ([provider-egress.yaml](provider-egress.yaml)). The credentials are stored
 sealed with `SALES_SECRET_KEY`. Replacing that key ends all links customers
 have, and the credentials must be entered again.
+
+## API keys
+
+A script can call `/sales/…` with a personal API key in
+`x-macro-user-api-key`, without a session or an `Origin`. The gateway forwards
+only the key; the service looks up its hash and allows what an agent may do:
+
+    curl https://<origin>/sales/quotes -H "x-macro-user-api-key: mak_…"
+
+Routes that need a person answer `403` with the code `needs_person`.
 
 ## The public page
 

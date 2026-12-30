@@ -10,6 +10,7 @@ import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SignJWT } from 'jose';
 import pg from 'pg';
+import { findKeyOwner } from '../access.ts';
 import type { App } from '../app.ts';
 import { createIdentityReader } from '../identity.ts';
 import { createMacroClient } from '../macro.ts';
@@ -76,6 +77,7 @@ export async function workspace(t: TestContext) {
   });
 
   await owner.query(readFileSync(accountTables, 'utf8'));
+  await owner.query('ALTER TABLE "UserApiKey" ADD COLUMN hash bytea UNIQUE');
   // As sqlx does it: one transaction a file.
   for (const file of migrationFiles)
     await owner.query(
@@ -155,6 +157,7 @@ export async function workspace(t: TestContext) {
       tokenPublicKey: publicKey
         .export({ type: 'spki', format: 'pem' })
         .toString(),
+      findKeyOwner: (hash) => findKeyOwner(pool, hash),
     })
   );
   const send = async (
